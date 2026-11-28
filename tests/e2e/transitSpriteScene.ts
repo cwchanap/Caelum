@@ -496,8 +496,11 @@ export async function expectTransitSpriteScene(
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 1440, height: 900 });
   await settleLayout(page);
-  await page.getByTestId("map-zoom-fit").click();
-  await settleLayout(page);
+  // The viewport change is passive: canonical Fit refits on the new board, so
+  // the map is already the Large-map Fit and Fit is disabled (clicking it
+  // would wait forever for an enabled button).
+  expect((await runtimeSnapshot(page)).camera).toBeNull();
+  await expect(page.getByTestId("map-zoom-fit")).toBeDisabled();
   const fit = await sampleFrameTransform(page);
   await checkSeams();
   const fitTileCssPx = fit!.scale * tileSize;
