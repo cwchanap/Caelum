@@ -58,6 +58,32 @@ describe("selectShellState inspector", () => {
     };
   }
 
+  it("does not inspect a stale selection while a building, area or route draft is armed", () => {
+    const state = placeTestBuilding(
+      createTestGameState(),
+      "smallHouse",
+      { x: 1, y: 1 },
+      0,
+    );
+    const selected = inspectAt("1,1");
+    expect(selectShellState(state, selected).inspector).not.toBeNull();
+    expect(
+      selectShellState(state, { ...selected, selectedBuilding: "smallHouse" })
+        .inspector,
+    ).toBeNull();
+    expect(
+      selectShellState(state, { ...selected, selectedArea: "residential" })
+        .inspector,
+    ).toBeNull();
+    expect(
+      selectShellState(state, {
+        ...selected,
+        activeTool: "busRoute",
+        routeDraft: createDraft("bus", 1),
+      }).inspector,
+    ).toBeNull();
+  });
+
   it("emits a residents building inspector from presentation occupancy", () => {
     let state = createTestGameState();
     state = placeTestBuilding(state, "smallHouse", { x: 1, y: 1 }, 0);

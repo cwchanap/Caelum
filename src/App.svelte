@@ -973,7 +973,7 @@
             />
           {/key}
 
-          {#if snapshot.shell.inspector !== null && snapshot.ui.activeCommandDestination === null}
+          {#if snapshot.shell.inspector !== null}
             <InspectPanel
               inspector={snapshot.shell.inspector}
               selectedId={snapshot.ui.selectedId}

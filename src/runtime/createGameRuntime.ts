@@ -37,6 +37,7 @@ import {
 import {
   clearRoadMutationPreview,
   createUiState,
+  isSelectMode,
   type CommandDestination,
   type RouteDraftCheckpoint,
   type RouteDraftHistory,
@@ -194,11 +195,12 @@ function nextToolUiState(activeTool: Tool, current = createUiState()): UiState {
     roadMutationPreview: null,
     roadMutationPreviewError: null,
     roadMutationPreviewPending: false,
-    selectedRouteId: null,
+    selectedRouteId: activeTool === "inspect" ? current.selectedRouteId : null,
     routeFailureFocus: null,
     roadPreset: current.roadPreset,
     drag: null,
-    activeCommandDestination: null,
+    activeCommandDestination:
+      activeTool === "inspect" ? current.activeCommandDestination : null,
   };
 }
 
@@ -1412,11 +1414,7 @@ export async function createGameRuntime(
         activeBuildGroup: null,
       });
     }
-    if (
-      ui.activeTool !== "inspect" ||
-      ui.selectedBuilding !== null ||
-      ui.selectedArea !== null
-    ) {
+    if (!isSelectMode(ui)) {
       invalidateRoadPreview();
       return commit(state, nextToolUiState("inspect", ui));
     }
@@ -1982,8 +1980,7 @@ export async function createGameRuntime(
             : commitRouteDraft(routeDraft);
         }
       }
-      const isSelectClick =
-        ui.activeTool === "inspect" && ui.selectedBuilding === null;
+      const isSelectClick = isSelectMode(ui);
       if (
         isSelectClick ||
         ui.activeTool === "busRoute" ||
@@ -2251,7 +2248,6 @@ export async function createGameRuntime(
         {
           ...ui,
           activeTool: "inspect",
-          activeCommandDestination: null,
           selectedId: `${node.position.x},${node.position.y}`,
           selectedNodeKind: node.kind,
           selectedVehicleId: null,

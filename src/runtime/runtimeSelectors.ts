@@ -27,7 +27,7 @@ import {
   routeFailureGuidance,
   warningMessage,
 } from "./rejectionMessages";
-import type { UiState } from "../ui/uiState";
+import { isSelectMode, type UiState } from "../ui/uiState";
 import type { RouteDraft } from "../ui/routeDraft";
 import { roadMutationForUi, roadMutationIsPrefix } from "./roadMutations";
 import type {
@@ -295,6 +295,7 @@ function buildInspector(
   state: GameState,
   ui: UiState,
 ): ShellInspectorState | null {
+  if (!isSelectMode(ui)) return null;
   const point = parseSelectedPoint(ui.selectedId);
   if (point === null) {
     return null;
@@ -955,10 +956,7 @@ export function selectShellState(
     activeDestination: ui.activeCommandDestination,
     activeModeLabel: activeToolLabel,
     routeDraftActive: draftActive,
-    selectActive:
-      ui.activeTool === "inspect" &&
-      ui.selectedBuilding === null &&
-      ui.selectedArea === null,
+    selectActive: isSelectMode(ui),
     demolishActive: ui.activeTool === "remove",
     lineCount,
     activeOverlayLabel:

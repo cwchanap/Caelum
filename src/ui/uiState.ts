@@ -108,6 +108,14 @@ export interface UiState {
   activeCommandDestination: CommandDestination | null;
 }
 
+export function isSelectMode(ui: UiState): boolean {
+  return (
+    ui.activeTool === "inspect" &&
+    ui.selectedBuilding === null &&
+    ui.selectedArea === null
+  );
+}
+
 /** Clears the held road-mutation preview together with its pending and error
  *  markers — the three fields describe one request's lifecycle, so they move
  *  as a unit. Returns the same object when nothing is armed, so callers can
