@@ -73,7 +73,9 @@ function wcagContrast(foreground: string, background: string): number {
 
 function blockFor(selector: string): string {
   const match = styles.match(
-    new RegExp(`${selector.replace(/[.*]/g, "\\$&")}\\s*{([^}]*)}`),
+    new RegExp(
+      `${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*{([^}]*)}`,
+    ),
   );
   return match?.[1] ?? "";
 }
@@ -159,6 +161,18 @@ describe("sunny diorama visual foundation", () => {
       );
       const hex = `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
       expect(wcagContrast(hex, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("fills the inspector arrow with the card surface on every side", () => {
+    const surface = blockFor(".card").match(
+      /background:\s*(var\(--[\w-]+\))/,
+    )?.[1];
+    expect(surface).toBe("var(--surface-raised)");
+    const borderFor = { left: "right", right: "left", bottom: "top" };
+    for (const [side, edge] of Object.entries(borderFor)) {
+      const block = blockFor(`.inspection-card[data-side="${side}"]::after`);
+      expect(block).toContain(`border-${edge}-color: ${surface}`);
     }
   });
 
