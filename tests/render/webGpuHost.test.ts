@@ -1519,8 +1519,12 @@ describe("createGameHost lifecycle", () => {
   });
 
   it("window resize updates the backing store when no ResizeObserver exists", () => {
-    const { container, canvas, renderer, fireFrame, callbacks } =
-      createFixture();
+    const camera: Camera = { zoom: 2, center: { x: 14, y: 9 } };
+    const { container, canvas, renderer, fireFrame, callbacks } = createFixture(
+      {
+        camera,
+      },
+    );
     fireFrame(0);
 
     // jsdom ships no ResizeObserver, so mount seeds the size from the board
@@ -1548,11 +1552,11 @@ describe("createGameHost lifecycle", () => {
     expect(canvas.height).toBe(300);
     expect(renderer.resize).toHaveBeenCalledWith(400, 300);
 
-    // The fallback resize also rebases the camera so the map keeps its
+    // The fallback resize also rebases the framed camera so the map keeps its
     // rendered scale and offsets instead of snapping to the new Fit. The
-    // preserved pixels land exactly on the new clamp boundary — the map
-    // filled the old board edge-to-edge — so the result is an ordinary
-    // camera, not a retained one.
+    // preserved pixels stay inside the ordinary clamp range — the framed view
+    // already sat well within the map — so the result is an ordinary camera,
+    // not a retained one.
     expect(callbacks.onCameraChange).toHaveBeenCalledTimes(1);
     const rebased = callbacks.onCameraChange.mock.calls[0]![0] as Camera;
     expect(rebased.retained).toBeFalsy();
@@ -1561,7 +1565,7 @@ describe("createGameHost lifecycle", () => {
       width: map.width * tileSize,
       height: map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom,
     };
-    const before = getBoardTransform(previous, map, null);
+    const before = getBoardTransform(previous, map, camera);
     const after = getBoardTransform({ width: 400, height: 300 }, map, rebased);
     expect(after.scale).toBeCloseTo(before.scale, 9);
     expect(after.offsetX).toBeCloseTo(before.offsetX, 6);
@@ -1586,8 +1590,11 @@ describe("createGameHost lifecycle", () => {
         y: 0,
         toJSON: () => ({}),
       }) as DOMRect;
-    const { container, canvas, renderer, fireFrame, callbacks } =
-      createFixture();
+    const { container, canvas, renderer, fireFrame, callbacks } = createFixture(
+      {
+        camera: { zoom: 2, center: { x: 14, y: 9 } },
+      },
+    );
     fireFrame(0);
 
     // A positive fallback resize rebases and pins the backing store.
@@ -1833,11 +1840,41 @@ describe("createGameHost passive resize camera", () => {
     expect(callbacks.onCameraChange).not.toHaveBeenCalled();
   });
 
+  it("a paused Fit resize refits the map so a far-edge pick lands", () => {
+    const fake = withFakeResizeObserver();
+    const { canvas, callbacks, fireFrame, getState } = createFixture({
+      ui: { activeTool: "inspect" },
+    });
+    fireFrame(0);
+    callbacks.onCameraChange.mockClear();
+
+    const resized = { width: 400, height: 300 };
+    fake.fire([{ contentRect: resized }]);
+    // Fit stays `null` instead of publishing a pixel-retaining camera.
+    expect(callbacks.onCameraChange).not.toHaveBeenCalled();
+    fireFrame(16);
+
+    // The settled frame draws the new canonical Fit, so the far map corner
+    // is visible and maps back to its own tile through the new board size.
+    const map = getState().map;
+    const fit = getBoardTransform(resized, map, null);
+    const far = { x: map.width - 1, y: map.height - 1 };
+    canvas.dispatchEvent(
+      new MouseEvent("click", {
+        clientX: fit.offsetX + (far.x + 0.5) * tileSize * fit.scale,
+        clientY: fit.offsetY + (far.y + 0.5) * tileSize * fit.scale,
+        bubbles: true,
+      }),
+    );
+    expect(callbacks.onTileClick).toHaveBeenCalledWith(far, null);
+  });
+
   it("ignores sub-device-pixel size wobble between observer batches", () => {
     vi.stubGlobal("devicePixelRatio", 2);
     const fake = withFakeResizeObserver();
+    const camera: Camera = { zoom: 2, center: { x: 14, y: 9 } };
     const { container, callbacks, fireFrame, getState, renderer } =
-      createFixture();
+      createFixture({ camera });
     fireFrame(0);
     const verticesBefore = new Float32Array(
       renderer.frames.at(-1)!.solids[0]!.vertices,
@@ -1853,7 +1890,7 @@ describe("createGameHost passive resize camera", () => {
     const before = getBoardTransform(
       { width: box.width, height: box.height },
       map,
-      null,
+      camera,
     );
     fake.fire([
       { contentRect: { width: box.width + 0.2, height: box.height } },
@@ -1878,7 +1915,10 @@ describe("createGameHost passive resize camera", () => {
   it("wheel zoom and drag pan between a resize observation and the next draw use the rebased board size", () => {
     const fake = withFakeResizeObserver();
     const { canvas, container, callbacks, fireFrame, getState, renderer } =
-      createFixture({ ui: { activeTool: "inspect" } });
+      createFixture({
+        ui: { activeTool: "inspect" },
+        camera: { zoom: 2, center: { x: 14, y: 9 } },
+      });
     fireFrame(0);
 
     const box = container.getBoundingClientRect();
@@ -1967,16 +2007,17 @@ describe("createGameHost passive resize camera", () => {
 
   it("rebases each resize against the latest rendered size without double-rebasing", () => {
     const fake = withFakeResizeObserver();
-    const { callbacks, fireFrame, getState } = createFixture();
+    const { callbacks, fireFrame, getState } = createFixture({
+      camera: { zoom: 2, center: { x: 14, y: 9 } },
+    });
     fireFrame(0);
     const map = getState().map;
 
     fake.fire([{ contentRect: { width: 400, height: 300 } }]);
     expect(callbacks.onCameraChange).toHaveBeenCalledTimes(1);
     const first = callbacks.onCameraChange.mock.calls[0]![0] as Camera;
-    // The fixture's board fits the map exactly at tile scale, so the
-    // preserved pixels sit exactly on the new clamp boundary — an ordinary
-    // camera, not a retained one.
+    // The preserved framed pixels remain inside the ordinary clamp range on
+    // the narrower board, so this is an ordinary camera, not a retained one.
     expect(first.retained).toBeFalsy();
 
     // A second batch before the next frame must rebase from the first size
@@ -1995,15 +2036,18 @@ describe("createGameHost passive resize camera", () => {
 
   it("a fresh mount cannot rebase its camera against the previous city's size", () => {
     const fake = withFakeResizeObserver();
-    const { host, callbacks, cleanup, fireFrame } = createFixture();
+    const { host, callbacks, cleanup, fireFrame } = createFixture({
+      camera: { zoom: 2, center: { x: 14, y: 9 } },
+    });
     fireFrame(0);
     fake.fire([{ contentRect: { width: 400, height: 300 } }]);
     expect(callbacks.onCameraChange).toHaveBeenCalledTimes(1);
 
-    // Detach resets the rendered-size cache along with the observed sizes,
-    // so a newly mounted city starts from its own freshly measured board.
+    // Detach resets the rendered-size cache along with the observed sizes.
+    // Keep a framed camera so a stale rebase would still be observable, then
+    // a newly mounted city starts from its own freshly measured board.
     cleanup();
-    callbacks.onCameraChange(null);
+    callbacks.onCameraChange({ zoom: 2, center: { x: 14, y: 9 } });
     callbacks.onCameraChange.mockClear();
 
     const second = document.createElement("div");
@@ -2247,14 +2291,17 @@ describe("createGameHost passive resize camera", () => {
 
   it("preserves the last usable size reference across a zero-fit resize", () => {
     const fake = withFakeResizeObserver();
-    const { container, callbacks, fireFrame, getState } = createFixture();
+    const camera: Camera = { zoom: 2, center: { x: 14, y: 9 } };
+    const { container, callbacks, fireFrame, getState } = createFixture({
+      camera,
+    });
     fireFrame(0);
     const initialBox = container.getBoundingClientRect();
     const map = getState().map;
     const before = getBoardTransform(
       { width: initialBox.width, height: initialBox.height },
       map,
-      null,
+      camera,
     );
 
     // Collapse height inside the HUD inset band (<= 160px): width and height
@@ -3277,12 +3324,12 @@ describe("createGameHost grid mode scene caching", () => {
     fx.container.getBoundingClientRect = vi.fn(
       () =>
         ({
-          width: 400,
-          height: 400,
+          width: 720,
+          height: 720,
           left: 0,
           top: 0,
-          right: 400,
-          bottom: 400,
+          right: 720,
+          bottom: 720,
           x: 0,
           y: 0,
           toJSON: () => ({}),
@@ -3292,8 +3339,9 @@ describe("createGameHost grid mode scene caching", () => {
     fx.fireFrame(66);
     expect(callsForState(state)).toBe(3);
 
-    // Passive resize preserves the drawn tile size, so the grid band stays
-    // put; a retained sub-fit camera (smaller drawn tiles) crosses to faint.
+    // A Fit refit on the new size stays in the normal band, so selecting a
+    // building still arms the grid normally; a retained sub-fit camera
+    // (smaller drawn tiles) crosses to faint.
     fx.callbacks.onCameraChange({
       zoom: 0.5,
       center: { x: 14, y: 9 },
@@ -3316,6 +3364,7 @@ describe("createGameHost grid mode scene caching", () => {
     const fx = createFixture({
       state: unpaused(createTestGameState()),
       ui: { activeTool: "road" },
+      camera: { zoom: 2, center: { x: 14, y: 9 } },
     });
     vi.mocked(buildMapBatch).mockClear();
     const state = fx.getState();
