@@ -413,13 +413,13 @@ export function createGameHostWithRenderer(
     return board;
   };
 
-  /** Passive dock/window resizes must not move the map: rebase the camera so
-   *  the drawn scale and offsets survive the new board size. The boardCss
-   *  dimensions update here synchronously so a second observer batch before
-   *  the next frame rebases against the latest size instead of double-rebasing
-   *  against stale ones. First mount, equal sizes, and zero-fit boxes (e.g.
-   *  when HUD insets consume the board height) leave the usable reference
-   *  untouched so restoration can still rebase from it. */
+  /** Passive dock/window resizes refit a canonical Fit (`null`) and preserve
+   *  a non-null framed camera's drawn scale and offsets on the new board. The
+   *  boardCss dimensions update here synchronously so a second observer batch
+   *  before the next frame rebases against the latest size instead of
+   *  double-rebasing against stale ones. First mount, equal sizes, and
+   *  zero-fit boxes (e.g. when HUD insets consume the board height) leave the
+   *  usable reference untouched so restoration can still rebase from it. */
   const rebaseForResize = (nextWidth: number, nextHeight: number): void => {
     if (!(boardCssWidth > 0 && boardCssHeight > 0)) {
       return;

@@ -29,10 +29,11 @@ type MapSize = Pick<GameMap, "width" | "height">;
  * Local map view: never persisted and never sent to Rust. `zoom` multiplies
  * the fit-to-safe-viewport scale (1 shows the whole map); `center` is the
  * world point, in tiles, drawn at the middle of the safe viewport. `null`
- * everywhere means "fit". `retained` marks a passive layout result (dock or
- * window resize) that the ordinary clamp would move: the rendered pixels are
- * authoritative, so clamping is bypassed until navigation or an explicit Fit
- * takes over.
+ * everywhere means canonical Fit: the whole map is fitted and centered, and a
+ * passive resize refits it on the new board. `retained` marks a non-null
+ * passive layout result (dock or window resize) that the ordinary clamp would
+ * move: the rendered pixels are authoritative, so clamping is bypassed until
+ * navigation or an explicit Fit takes over.
  */
 export interface Camera {
   zoom: number;
@@ -241,15 +242,16 @@ function fittedAsNull(camera: Camera): Camera | null {
 }
 
 /**
- * Passive resize (dock open/close, window resize): compute the camera that
- * redraws the same CSS scale and offsets on the new board, so the map never
- * moves under a layout change — even from the default Fit, where clamping
- * would recenter a letterboxed view. No pointer anchor is involved. Returns
- * `null` when the preserved pixels already are the new board's canonical Fit
- * (e.g. an exact dock round trip), so the ordinary fitted view resumes. A
- * preserved view the ordinary clamp would leave untouched comes back as a
- * plain camera — `retained` is reserved for pixels clamping cannot
- * reproduce, so later navigation applies the normal limits.
+ * Passive resize (dock open/close, window resize): a canonical Fit (`null`)
+ * stays `null`, so the new board's own safe fit redraws centered between the
+ * HUD bands. A non-null framed camera instead redraws the same CSS scale and
+ * offsets on the new board, so the map never moves under a layout change. No
+ * pointer anchor is involved. Returns `null` when the preserved pixels already
+ * are the new board's canonical Fit (e.g. a framed view that realigns with
+ * it), so the ordinary fitted view resumes. A preserved view the ordinary
+ * clamp would leave untouched comes back as a plain camera — `retained` is
+ * reserved for pixels clamping cannot reproduce, so later navigation applies
+ * the normal limits.
  */
 export function rebaseCameraForResize(
   oldBoard: BoardSize,
@@ -257,6 +259,9 @@ export function rebaseCameraForResize(
   map: MapSize,
   camera: Camera | null,
 ): Camera | null {
+  if (camera === null) {
+    return null;
+  }
   const previous = getBoardTransform(oldBoard, map, camera);
   const fit = fitScale(newBoard, map);
   if (!(previous.scale > 0) || !(fit > 0)) {

@@ -312,6 +312,11 @@ describe("passive dock resize", () => {
   const map = { width: 84, height: 54 };
   const full = { width: 1280, height: 800 };
   const docked = { width: 800, height: 800 };
+  /** A real non-null framed camera: a dock opening preserves its pixels. */
+  const framed: Camera = {
+    zoom: 1.2,
+    center: { x: map.width / 2, y: map.height / 2 },
+  };
 
   /** Rendered CSS scale and offsets a board+camera pair draws with. */
   function rendered(
@@ -352,45 +357,40 @@ describe("passive dock resize", () => {
     expectSameRender(rendered(full, closed), before);
   });
 
-  it("a default Fit dock round trip keeps visible map points and coalesces back to Fit", () => {
-    const opened = rebaseCameraForResize(full, docked, map, null);
-    expect(opened).not.toBeNull();
-    expect(opened?.retained).toBe(true);
+  it("a default Fit dock round trip stays null and refits on each size", () => {
+    expect(rebaseCameraForResize(full, docked, map, null)).toBeNull();
 
-    // A map point that was visible before the dock opened keeps its exact
-    // rendered position (scale and offsets are preserved).
-    const world = { x: 12 * tileSize, y: 14 * tileSize };
-    const before = getBoardTransform(full, map, null);
-    const after = getBoardTransform(docked, map, opened);
-    expect(after.offsetX + world.x * after.scale).toBeCloseTo(
-      before.offsetX + world.x * before.scale,
-      6,
-    );
-    expect(after.offsetY + world.y * after.scale).toBeCloseTo(
-      before.offsetY + world.y * before.scale,
-      6,
-    );
+    // The narrower stage draws its own canonical safe fit: the whole map,
+    // centered between the HUD bands.
+    const fit = getBoardTransform(docked, map, null);
+    const safe = safeViewport(docked);
+    expect(fit.scale).toBeCloseTo(fitScale(docked, map), 9);
+    expect(fit.width).toBeLessThanOrEqual(safe.width + 1e-6);
+    expect(fit.height).toBeLessThanOrEqual(safe.height + 1e-6);
+    expect(fit.offsetX).toBeCloseTo(safe.x + (safe.width - fit.width) / 2, 6);
+    expect(fit.offsetY).toBeCloseTo(safe.y + (safe.height - fit.height) / 2, 6);
 
-    // Closing restores the canonical Fit exactly, so the camera clears.
-    expect(rebaseCameraForResize(docked, full, map, opened)).toBeNull();
-    expect(rebaseCameraForResize(full, full, map, null)).toBeNull();
+    // Closing refits the full stage rather than preserving docked pixels.
+    expect(rebaseCameraForResize(docked, full, map, null)).toBeNull();
+    expect(getBoardTransform(full, map, null).scale).toBeGreaterThan(fit.scale);
   });
 
-  it("closing the dock after a docked Fit keeps the smaller scale and margins", () => {
+  it("closing the dock after a docked Fit refits the larger board", () => {
     const dockedFit = rendered(docked, null);
-    const closed = rebaseCameraForResize(docked, full, map, null);
-    expect(closed?.retained).toBe(true);
-    expect(closed!.zoom).toBeLessThan(1);
+    expect(rebaseCameraForResize(docked, full, map, null)).toBeNull();
 
-    // The map renders smaller than the full-board fit, un-clamped, exactly
-    // where the docked stage drew it.
-    const after = rendered(full, closed);
-    expectSameRender(after, dockedFit);
-    expect(after.scale).toBeLessThan(fitScale(full, map));
+    const after = rendered(full, null);
+    expect(after.scale).toBeCloseTo(fitScale(full, map), 9);
+    expect(after.scale).toBeGreaterThan(dockedFit.scale);
   });
 
   it("a retained sub-fit view ignores pan and Zoom Out and anchors Zoom In without a jump", () => {
-    const retained = rebaseCameraForResize(docked, full, map, null)!;
+    // What a framed docked view becomes after the board grows.
+    const retained: Camera = {
+      zoom: 0.6,
+      center: { x: map.width / 2, y: map.height / 2 },
+      retained: true,
+    };
     expect(retained.zoom).toBeLessThan(1);
 
     expect(panCamera(full, map, retained, 50, 50)).toBe(retained);
@@ -424,9 +424,12 @@ describe("passive dock resize", () => {
   });
 
   it("small Zoom In steps stay retained below fit without jumping", () => {
-    // A much narrower dock leaves the closed view far below fit.
-    const narrow = { width: 600, height: 800 };
-    const start = rebaseCameraForResize(narrow, full, map, null)!;
+    // A much narrower dock leaves a passive sub-fit camera after close.
+    const start: Camera = {
+      zoom: 0.6,
+      center: { x: map.width / 2, y: map.height / 2 },
+      retained: true,
+    };
     expect(start.zoom).toBeLessThan(0.8);
 
     // Each small step stays passive below fit and keeps the world point
@@ -496,7 +499,7 @@ describe("passive dock resize", () => {
   });
 
   it("zooming in from a passive view never snaps and resumes ordinary navigation", () => {
-    const letterboxed = rebaseCameraForResize(full, docked, map, null)!;
+    const letterboxed = rebaseCameraForResize(full, docked, map, framed)!;
     const anchor = { x: 400, y: 392 };
     const before = getBoardTransform(docked, map, letterboxed);
     const worldUnder = {
@@ -520,10 +523,10 @@ describe("passive dock resize", () => {
   });
 
   it("a retained zoomed pan stays bounded and resumes ordinary clamped navigation", () => {
-    // A docked Fit leaves a passive above-fit view with a cropped edge; an
-    // endless drag must stop at the ordinary map boundary instead of pushing
-    // the whole map off the board.
-    const opened = rebaseCameraForResize(full, docked, map, null)!;
+    // A framed docked camera leaves a passive above-fit view with a cropped
+    // edge; an endless drag must stop at the ordinary map boundary instead of
+    // pushing the whole map off the board.
+    const opened = rebaseCameraForResize(full, docked, map, framed)!;
     expect(opened.retained).toBe(true);
     const dragged = panCamera(docked, map, opened, -1e6, -1e6)!;
     expect(dragged).toEqual(clampCamera(docked, map, dragged));
@@ -553,11 +556,11 @@ describe("passive dock resize", () => {
   });
 
   it("Zoom Out on a retained view with a cropped edge shrinks below fit until the whole map is inside", () => {
-    // The dock-toggle trap: a Fit view rebased onto the narrower docked
+    // The dock-toggle trap: a framed camera rebased onto the narrower docked
     // board parks the camera with the map's right edge cropped offscreen.
     // Zoom Out must not stop at zoom 1 — it crosses below fit until every
     // edge is inside the safe viewport.
-    const opened = rebaseCameraForResize(full, docked, map, null)!;
+    const opened = rebaseCameraForResize(full, docked, map, framed)!;
     expect(opened.retained).toBe(true);
     expect(opened.zoom).toBeGreaterThan(1);
     const parked = getBoardTransform(docked, map, opened);
@@ -596,7 +599,7 @@ describe("passive dock resize", () => {
     // converge the map onto a point it can never bring inside the safe
     // viewport. The anchor must fall back to the safe edge so the shrink
     // still lands the whole map inside and then stops.
-    const opened = rebaseCameraForResize(full, docked, map, null)!;
+    const opened = rebaseCameraForResize(full, docked, map, framed)!;
     expect(opened.retained).toBe(true);
 
     let camera: Camera | null = opened;
@@ -702,8 +705,8 @@ describe("passive dock resize", () => {
     );
   });
 
-  it("a tiny wheel Zoom Out on a letterboxed retained view never snaps larger", () => {
-    const letterboxed = rebaseCameraForResize(full, docked, map, null)!;
+  it("a tiny wheel Zoom Out on a retained cropped view never snaps larger", () => {
+    const letterboxed = rebaseCameraForResize(full, docked, map, framed)!;
     expect(letterboxed.zoom).toBeGreaterThan(1);
 
     const anchor = { x: 400, y: 392 };
@@ -720,16 +723,20 @@ describe("passive dock resize", () => {
     expect(after.offsetY + worldUnder.y * after.scale).toBeCloseTo(anchor.y, 6);
   });
 
-  it("wheel-zooming over the blank margin after docked Fit cannot push the map offstage", () => {
+  it("wheel-zooming over the blank margin after a framed dock cannot push the map offstage", () => {
     const stage = { width: 1024, height: 768 };
     const dockedStage = { width: 664, height: 768 };
-    // Start at Fit with the dock open, then close the dock to expose a blank
+    // A framed camera is docked, then the dock closes to expose a blank
     // margin at x = 664..1024.
+    const dockedFramed: Camera = {
+      zoom: 1.1,
+      center: { x: map.width / 2, y: map.height / 2 },
+    };
     let camera: Camera | null = rebaseCameraForResize(
       dockedStage,
       stage,
       map,
-      null,
+      dockedFramed,
     );
     expect(camera?.retained).toBe(true);
 
