@@ -13,6 +13,7 @@ import {
   mapBoardScale,
   mapTileViewportPoint,
   mapWorldViewportPoint,
+  measureDrawnMapBounds,
   openCommandDestination,
   rebuildRoadTile,
   removeMapTile,
@@ -539,6 +540,26 @@ test("a route-path click that opens Lines refits canonical Fit and keeps a zoome
     await mapBoardScale(canvas),
     "refit map shrinks into the docked stage",
   ).toBeLessThan(fitScaleBefore - 1e-6);
+  // The camera-derived corners must agree with the map rectangle the renderer
+  // actually drew in a captured frame, not just with a helper recompute.
+  const drawn = await measureDrawnMapBounds(page);
+  expect(drawn, "refit rendered frame has a measurable map").not.toBeNull();
+  expect(
+    Math.abs(drawn!.left - fitTopLeft.x),
+    "drawn refit map left matches the mapped corner",
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(drawn!.top - fitTopLeft.y),
+    "drawn refit map top matches the mapped corner",
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(drawn!.right - fitBottomRight.x),
+    "drawn refit map right matches the mapped corner",
+  ).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(drawn!.bottom - fitBottomRight.y),
+    "drawn refit map bottom matches the mapped corner",
+  ).toBeLessThanOrEqual(2);
   await expect
     .poll(async () => {
       await hoverMapTile(canvas, pathTile);
@@ -1833,12 +1854,15 @@ test("navigates from a selected stop to its serving line and back", async ({
     })
     .toEqual({ routes: 1, draftClosed: true });
 
-  // Saving leaves the Lines panel open; the stop inspector must be usable
-  // beside it with the ordinary Inspect tool.
+  // Saving leaves the Lines panel open; close it so the serving-line chip
+  // below has to reopen the dock from the stop inspector.
+  await page.getByRole("button", { name: "Close Lines" }).click();
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  await settleLayout(page);
   await selectTool(page, "select");
   await clickMapTile(canvas, SIMPLE_ROUTE_STOPS[0]);
   await expect(page.getByTestId("panel-inspect")).toBeVisible();
-  await expect(page.getByTestId("panel-lines")).toBeVisible();
+  await expect(page.getByTestId("panel-lines")).toHaveCount(0);
 
   const selected = await runtimeSnapshot(page);
   expect(selected.ui.selectedId).toBe(
