@@ -227,6 +227,78 @@ describe("placeInspectorPopover", () => {
     expect(returned!.top + CARD.height).toBeLessThanOrEqual(safe.bottom);
   });
 
+  it.each([
+    ["left", 0],
+    ["right", 83],
+  ] as const)(
+    "keeps a Large-map outer tile inspectable at the docked Fit (%s edge)",
+    (_edge, x) => {
+      // At 1024×768 with the dock open the stage is 664 px wide and the
+      // 84-column map fills it exactly, so an outer tile's center sits about
+      // 4 px from the stage edge — inside the card's placement margin.
+      const stage = { width: 664, height: 768 };
+      const largeMap = { width: 84, height: 54 };
+      const transform = getBoardTransform(stage, largeMap);
+      const size = tileSize * transform.scale;
+      const centerX = transform.offsetX + (x + 0.5) * size;
+      expect(centerX).toBeGreaterThan(0);
+      expect(centerX).toBeLessThan(stage.width);
+      expect(
+        centerX < INSPECTOR_POPOVER_EDGE ||
+          centerX > stage.width - INSPECTOR_POPOVER_EDGE,
+      ).toBe(true);
+
+      const result = placeInspectorPopover({
+        stage,
+        card: CARD,
+        tile: { x, y: 8 },
+        map: largeMap,
+        camera: null,
+      });
+
+      expect(result).not.toBeNull();
+      expect(result!.left).toBeGreaterThanOrEqual(INSPECTOR_POPOVER_EDGE);
+      expect(result!.left + CARD.width).toBeLessThanOrEqual(
+        stage.width - INSPECTOR_POPOVER_EDGE,
+      );
+      expect(result!.top).toBeGreaterThanOrEqual(HUD_INSET.top);
+      expect(result!.top + CARD.height).toBeLessThanOrEqual(
+        stage.height - HUD_INSET.bottom,
+      );
+    },
+  );
+
+  it("still hides a Large-map anchor panned past either stage edge", () => {
+    const stage = { width: 664, height: 768 };
+    const largeMap = { width: 84, height: 54 };
+    const zoomed = { zoom: 2, center: { x: 42, y: 27 } };
+    const transform = getBoardTransform(stage, largeMap, zoomed);
+    const size = tileSize * transform.scale;
+    const offRight = transform.offsetX + (83 + 0.5) * size;
+    const offLeft = transform.offsetX + 0.5 * size;
+    expect(offRight).toBeGreaterThan(stage.width);
+    expect(offLeft).toBeLessThan(0);
+
+    expect(
+      placeInspectorPopover({
+        stage,
+        card: CARD,
+        tile: { x: 83, y: 8 },
+        map: largeMap,
+        camera: zoomed,
+      }),
+    ).toBeNull();
+    expect(
+      placeInspectorPopover({
+        stage,
+        card: CARD,
+        tile: { x: 0, y: 8 },
+        map: largeMap,
+        camera: zoomed,
+      }),
+    ).toBeNull();
+  });
+
   it("hides an anchor under the top HUD band", () => {
     const tile = { x: 4, y: 4 };
     const underTopbar = { zoom: 2, center: { x: 4.5, y: 17.5 } };

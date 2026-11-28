@@ -384,14 +384,43 @@ describe("passive dock resize", () => {
     expect(after.scale).toBeGreaterThan(dockedFit.scale);
   });
 
+  it("a non-null docked view that matches the new Fit coalesces back to null", () => {
+    // A docked board can draw exactly the full board's canonical Fit pixels
+    // (a framed view rebased before the dock opened). Closing the dock then
+    // rebases a non-null camera onto its own canonical Fit, which must clear
+    // rather than keep a retained copy of identical pixels.
+    const fitted = getBoardTransform(full, map, null);
+    const tileCssPx = fitted.scale * tileSize;
+    const dockedSafe = safeViewport(docked);
+    const preservedFit: Camera = {
+      zoom: fitted.scale / fitScale(docked, map),
+      center: {
+        x: (dockedSafe.x + dockedSafe.width / 2 - fitted.offsetX) / tileCssPx,
+        y: (dockedSafe.y + dockedSafe.height / 2 - fitted.offsetY) / tileCssPx,
+      },
+      retained: true,
+    };
+    expectSameRender(rendered(docked, preservedFit), {
+      scale: fitted.scale,
+      offsetX: fitted.offsetX,
+      offsetY: fitted.offsetY,
+    });
+
+    expect(rebaseCameraForResize(docked, full, map, preservedFit)).toBeNull();
+  });
+
   it("a retained sub-fit view ignores pan and Zoom Out and anchors Zoom In without a jump", () => {
-    // What a framed docked view becomes after the board grows.
+    // What a framed docked view becomes after the board grows. Off-center:
+    // anchoring and the no-op rules are only meaningful away from the
+    // letterboxed midpoint.
     const retained: Camera = {
       zoom: 0.6,
-      center: { x: map.width / 2, y: map.height / 2 },
+      center: { x: map.width / 2 - 6, y: map.height / 2 + 4 },
       retained: true,
     };
     expect(retained.zoom).toBeLessThan(1);
+    expect(retained.center.x).not.toBeCloseTo(map.width / 2);
+    expect(retained.center.y).not.toBeCloseTo(map.height / 2);
 
     expect(panCamera(full, map, retained, 50, 50)).toBe(retained);
     expect(
@@ -404,9 +433,9 @@ describe("passive dock resize", () => {
       retained,
     );
 
-    // A tiny wheel zoom-in keeps the world point under the cursor fixed and
-    // stays retained below fit.
-    const anchor = { x: 300, y: 300 };
+    // A tiny wheel zoom-in over the map keeps the world point under the
+    // cursor fixed and stays retained below fit.
+    const anchor = { x: 500, y: 300 };
     const before = getBoardTransform(full, map, retained);
     const worldUnder = {
       x: (anchor.x - before.offsetX) / before.scale,

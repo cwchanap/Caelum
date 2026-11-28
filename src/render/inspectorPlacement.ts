@@ -37,8 +37,12 @@ export const INSPECTOR_POPOVER_ARROW_INSET = 12;
 /**
  * Stage-local position for the Inspector card, or `null` when the selected
  * tile's center is outside the visible map area (or nothing is measured yet).
- * The anchor itself is never pinned to a stage edge; only the card is nudged
- * inside the safe area once its tile is actually visible.
+ * Horizontally that is the stage itself: a docked Fit fills the stage width,
+ * so an outer tile's center sits inside the card's placement margin yet is
+ * plainly visible and must stay inspectable. Vertically the HUD bands still
+ * bound it, since a tile under them is hidden. The anchor is never pinned to a
+ * stage edge; only the card is nudged inside the safe area once its tile is
+ * actually visible.
  */
 export function placeInspectorPopover({
   stage,
@@ -79,8 +83,8 @@ export function placeInspectorPopover({
   const centerX = transform.offsetX + (tile.x + 0.5) * size;
   const centerY = transform.offsetY + (tile.y + 0.5) * size;
   if (
-    centerX < safeLeft ||
-    centerX > safeRight ||
+    centerX < 0 ||
+    centerX > stage.width ||
     centerY < safeTop ||
     centerY > safeBottom
   ) {
