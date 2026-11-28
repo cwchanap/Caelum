@@ -135,7 +135,7 @@ export function parseSelectedPoint(selectedId: string | null): {
   return match === null ? null : { x: Number(match[1]), y: Number(match[2]) };
 }
 
-function nodeLabel(state: GameState, nodeId: string): string {
+function nodeKindLabel(state: GameState, nodeId: string): string {
   const stop = state.transit.stops.find((candidate) => candidate.id === nodeId);
   if (stop !== undefined) {
     return stop.kind === "busTerminal" ? "Bus Terminal" : "Bus Stop";
@@ -344,7 +344,8 @@ function buildInspector(
     return {
       kind: "transit",
       nodeId: node.id,
-      nodeLabel: nodeLabel(state, node.id),
+      nodeLabel: waypointLabel(state, node.id),
+      nodeKindLabel: nodeKindLabel(state, node.id),
       canReassign: node.platforms.length > 1,
       platforms,
     };

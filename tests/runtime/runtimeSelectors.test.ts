@@ -220,6 +220,14 @@ describe("selectShellState inspector", () => {
       throw new Error("expected transit inspector");
     }
     expect(inspector.nodeId).toBe(terminal.id);
+    expect(inspector.nodeLabel).toBe("Stop A");
+    expect(inspector.nodeKindLabel).toBe("Bus Terminal");
+    const editor = selectShellState(state, {
+      ...createUiState(),
+      activeTool: "busRoute",
+      routeDraft: { ...createDraft("bus", 1), waypointIds: [terminal.id] },
+    }).routeDraft;
+    expect(editor?.waypoints[0].label).toBe(inspector.nodeLabel);
     expect(inspector.canReassign).toBe(true);
     const routeIds = inspector.platforms.flatMap((p) =>
       p.routes.map((r) => r.id),
@@ -398,7 +406,14 @@ describe("selectShellState inspector", () => {
       throw new Error("expected transit inspector");
     }
     expect(inspector.nodeId).toBe(station.id);
-    expect(inspector.nodeLabel).toBe("Metro Station");
+    expect(inspector.nodeLabel).toBe("Station A");
+    expect(inspector.nodeKindLabel).toBe("Metro Station");
+    const editor = selectShellState(state, {
+      ...createUiState(),
+      activeTool: "metroLine",
+      routeDraft: { ...createDraft("metro", 1), waypointIds: [station.id] },
+    }).routeDraft;
+    expect(editor?.waypoints[0].label).toBe(inspector.nodeLabel);
     expect(inspector.canReassign).toBe(true);
 
     const lineChip = inspector.platforms

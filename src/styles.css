@@ -2085,6 +2085,12 @@ body {
   color: var(--ink);
 }
 
+.inspect-subtitle {
+  margin: 2px 16px 0;
+  color: var(--ink-mid);
+  font-size: 11px;
+}
+
 .inspect-close {
   flex: 0 0 auto;
   min-width: 32px;
@@ -2133,7 +2139,14 @@ body {
 .zone-panel .zone-hint {
   margin: 8px 0 0;
   font-size: 11px;
-  color: var(--ink-mid);
+}
+
+.zone-panel .zone-hint--uncovered {
+  color: var(--warning);
+}
+
+.zone-panel .zone-hint--covered {
+  color: var(--accent);
 }
 
 .build-detail {

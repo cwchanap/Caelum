@@ -72,7 +72,8 @@ function transitInspector(
   return {
     kind: "transit",
     nodeId: "stop-001",
-    nodeLabel: "Bus Stop",
+    nodeLabel: "Stop A",
+    nodeKindLabel: "Bus Stop",
     canReassign: true,
     platforms: [
       {
@@ -186,11 +187,28 @@ describe("InspectPanel workplace status", () => {
 });
 
 describe("InspectPanel header, close and queue bar", () => {
-  it("presents the inspector label as the header without numbered headings", () => {
+  it("presents the transit identity and multi-platform kind", () => {
     renderPanel(transitInspector());
 
-    expect(screen.getByTestId("inspect-title")).toHaveTextContent("Bus Stop");
+    expect(screen.getByTestId("inspect-title")).toHaveTextContent("Stop A");
+    expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
+      "Bus Stop · 2 platforms",
+    );
+    expect(screen.getByText("Platform A")).toBeInTheDocument();
+    expect(screen.getByText("Platform B")).toBeInTheDocument();
     expect(screen.queryByText(/07/)).toBeNull();
+  });
+
+  it("uses the actual label for a single platform", () => {
+    const inspector = transitInspector();
+    renderPanel({
+      ...inspector,
+      platforms: [{ ...inspector.platforms[0], label: "C" }],
+    });
+
+    expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
+      "Bus Stop · Platform C",
+    );
   });
 
   it("closes the inspector from the card button", async () => {
@@ -225,10 +243,13 @@ describe("InspectPanel vacant zone", () => {
     expect(screen.getByTestId("inspect-title")).toHaveTextContent(
       "Residential Zone",
     );
+    expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
+      "Zoned land · Empty",
+    );
     expect(screen.getByTestId("zone-hint-route")).toHaveTextContent("Bus 1");
     expect(screen.getByTestId("zone-hint")).toHaveTextContent("Bus stop");
     expect(screen.getByTestId("zone-hint")).toHaveTextContent(
-      /proximity hint, growth not guaranteed/i,
+      "Covered by Bus 1. Land near running transit can develop over time.",
     );
   });
 
@@ -244,6 +265,10 @@ describe("InspectPanel vacant zone", () => {
     );
 
     expect(screen.getByTestId("zone-hint")).toHaveTextContent("Metro station");
+    expect(screen.getByTestId("zone-hint-route")).toHaveTextContent("Metro 1");
+    expect(screen.getByTestId("zone-hint")).toHaveTextContent(
+      "Covered by Metro 1. Land near running transit can develop over time.",
+    );
   });
 
   it("stays quiet when no running line covers the zone", () => {
@@ -251,7 +276,10 @@ describe("InspectPanel vacant zone", () => {
 
     expect(screen.queryByTestId("zone-hint-route")).toBeNull();
     expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
-      /no running line serves this land yet/i,
+      "Outside running transit coverage.",
+    );
+    expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
+      "Place a stop within walking reach of this land, then run a line through it.",
     );
   });
 });

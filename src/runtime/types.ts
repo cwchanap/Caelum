@@ -103,6 +103,7 @@ export interface ShellTransitInspectorState {
   kind: "transit";
   nodeId: string;
   nodeLabel: string;
+  nodeKindLabel: string;
   canReassign: boolean;
   platforms: ShellPlatform[];
 }
