@@ -512,6 +512,98 @@ export async function sampleFrameTransform(
   return { scale, offsetX, offsetY, dpr: shot.width / rectWidth };
 }
 
+export interface DrawnMapBounds {
+  /** Viewport CSS px of the drawn map rectangle. */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// colors.empty — the renderer clears the board to this outside the map, and
+// the map's own edge tiles draw darker (BOARD_EDGE_SHADE), so a captured
+// frame can locate the drawn map rectangle by scanning in from each edge.
+const CLEAR_RGB = [0xc3, 0xd9, 0x9a] as const;
+
+/**
+ * Measure the drawn map rectangle from a captured gameplay frame: scan inward
+ * from each canvas edge along the centre lines for the first pixel that is not
+ * the renderer's clear colour. This reads the actual rendered bounds, so a
+ * renderer-only shift or crop disagrees with the camera-derived corners the
+ * board-transform helpers compute. Returns null without a canvas or frame.
+ */
+export async function measureDrawnMapBounds(
+  page: Page,
+): Promise<DrawnMapBounds | null> {
+  return page.evaluate(async (clear) => {
+    const canvas = document.querySelector("canvas[data-runtime-canvas='true']");
+    if (!(canvas instanceof HTMLCanvasElement)) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime?: {
+          debugCaptureFrame?: () => Promise<{
+            width: number;
+            height: number;
+            pixels: Uint8ClampedArray;
+          } | null>;
+        };
+      }
+    ).__caelumRuntime;
+    const shot = await runtime?.debugCaptureFrame?.();
+    if (shot === null || shot === undefined || shot.width === 0) return null;
+    const { width, height, pixels } = shot;
+    const dpr = width / rect.width;
+    // Map edge tiles mix shades, but every one stays ≥15 RGB units from the
+    // clear fill; interior shades can sit within ~10 of it.
+    const isMapPixel = (x: number, y: number): boolean => {
+      const index = (y * width + x) * 4;
+      const dr = pixels[index]! - clear[0];
+      const dg = pixels[index + 1]! - clear[1];
+      const db = pixels[index + 2]! - clear[2];
+      return dr * dr + dg * dg + db * db > 64;
+    };
+    const middleX = Math.floor(width / 2);
+    const middleY = Math.floor(height / 2);
+    let left = -1;
+    for (let x = 0; x < width; x += 1) {
+      if (isMapPixel(x, middleY)) {
+        left = x;
+        break;
+      }
+    }
+    let right = -1;
+    for (let x = width - 1; x >= 0; x -= 1) {
+      if (isMapPixel(x, middleY)) {
+        right = x;
+        break;
+      }
+    }
+    let top = -1;
+    for (let y = 0; y < height; y += 1) {
+      if (isMapPixel(middleX, y)) {
+        top = y;
+        break;
+      }
+    }
+    let bottom = -1;
+    for (let y = height - 1; y >= 0; y -= 1) {
+      if (isMapPixel(middleX, y)) {
+        bottom = y;
+        break;
+      }
+    }
+    if (left < 0 || right < 0 || top < 0 || bottom < 0) return null;
+    return {
+      left: rect.left + left / dpr,
+      top: rect.top + top / dpr,
+      right: rect.left + (right + 1) / dpr,
+      bottom: rect.top + (bottom + 1) / dpr,
+    };
+  }, CLEAR_RGB);
+}
+
 /**
  * Samples RGB triples from the rendered gameplay frame at world-space points
  * expressed as tile + world-pixel offsets. One capture covers every probe;

@@ -552,7 +552,9 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   }));
   expect(clip.cardOverflowY).toBe("visible");
   expect(clip.regionOverflowY).toBe("auto");
-  // The serving-line chip selects the route and keeps both surfaces open.
+  // The route is unselected before the chip click, so the click must select it
+  // and keep both surfaces open.
+  await expect(selectRoute).toHaveAttribute("aria-pressed", "false");
   await inspector.getByTestId(`open-service-${route.id}`).click();
   await expect(page.getByTestId("command-panel")).toHaveAttribute(
     "data-command-panel",
@@ -579,8 +581,9 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
 
-  // Building click at the dock-side map edge: catalog label as header, and the
-  // card stays entirely inside the visible stage and its HUD-safe bounds.
+  // One dock round trip covers the building and the vacant zone: the
+  // dock-side building card must stay inside the visible stage and HUD-safe
+  // bounds, and the zone keeps its coverage copy beside the dock.
   await openCommandDestination(page, "lines");
   await clickMapTile(canvas, houseEdgeTile);
   await expect(inspector).toBeVisible();
@@ -613,15 +616,13 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
     cardBox!.y + cardBox!.height,
     "Inspector bottom edge stays inside the HUD-safe stage",
   ).toBeLessThanOrEqual(safe.bottom + 1);
-  await page.getByRole("button", { name: "Close Lines" }).click();
-  await expect(page.getByTestId("command-panel")).toHaveCount(0);
-  await expect(inspector).toBeVisible();
-  await page.keyboard.press("Escape");
+  await inspector.getByTestId("inspect-close").click();
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "lines",
+  );
 
-  // Vacant zoned land near the running stop shows the proximity hint beside
-  // the open dock.
-  await openCommandDestination(page, "lines");
   await clickMapTile(canvas, zonedTile);
   await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId("inspect-title")).toHaveText(

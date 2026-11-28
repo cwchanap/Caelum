@@ -11,6 +11,7 @@ import {
   mapBoardScale,
   mapTileViewportPoint,
   mapWorldViewportPoint,
+  measureDrawnMapBounds,
   openCommandDestination,
   runtimeSnapshot,
   selectBuildLeaf,
@@ -80,7 +81,7 @@ for (const viewport of desktopViewports) {
 
     const map = MAP_SIZES.small;
     const mapZoomFit = page.getByTestId("map-zoom-fit");
-    const expectCanonicalFit = async (label: string) => {
+    const expectCanonicalFit = async (label: string, rendered = false) => {
       await settleLayout(page);
       await expect
         .poll(async () => (await runtimeSnapshot(page)).camera)
@@ -130,6 +131,31 @@ for (const viewport of desktopViewports) {
         ),
         `${label}: map is centred vertically in the safe stage`,
       ).toBeLessThanOrEqual(1);
+      if (rendered) {
+        // Corroborate the camera-derived corners against the map rectangle the
+        // renderer actually drew in a captured frame (not a helper recompute).
+        const drawn = await measureDrawnMapBounds(page);
+        expect(
+          drawn,
+          `${label}: rendered frame has a measurable map`,
+        ).not.toBeNull();
+        expect(
+          Math.abs(drawn!.left - topLeft.x),
+          `${label}: drawn map left matches the mapped corner`,
+        ).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(drawn!.top - topLeft.y),
+          `${label}: drawn map top matches the mapped corner`,
+        ).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(drawn!.right - bottomRight.x),
+          `${label}: drawn map right matches the mapped corner`,
+        ).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(drawn!.bottom - bottomRight.y),
+          `${label}: drawn map bottom matches the mapped corner`,
+        ).toBeLessThanOrEqual(2);
+      }
     };
 
     const closedCanvas = await canvas.boundingBox();
@@ -138,7 +164,7 @@ for (const viewport of desktopViewports) {
     expect(
       Math.abs(closedCanvas!.x + closedCanvas!.width - viewport.width),
     ).toBeLessThanOrEqual(1);
-    await expectCanonicalFit("dock closed");
+    await expectCanonicalFit("dock closed", true);
 
     // A road tool stays armed when the Build workspace opens, so a map click
     // beside the dock proves the clickable area reaches the right map column.
@@ -172,7 +198,7 @@ for (const viewport of desktopViewports) {
     // Canonical Fit refits into the docked stage without a compensating Fit
     // click: the camera stays null, Fit stays disabled, and the whole map is
     // centred inside the HUD-safe stage.
-    await expectCanonicalFit("fit with dock open");
+    await expectCanonicalFit("fit with dock open", true);
 
     // Render and hit-test agree right after the resize. Each poll attempt
     // re-hovers from the live transform, healing a hover that raced the
