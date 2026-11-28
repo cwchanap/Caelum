@@ -138,6 +138,30 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
+  it("keeps zone status and guidance colors at AA contrast on the inspector card", () => {
+    const token = (name: string): string =>
+      styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
+    const surface = token("--surface-raised");
+    expect(blockFor(".card")).toContain("background: var(--surface-raised)");
+    for (const [selector, signal] of [
+      [".zone-panel .zone-hint--uncovered", "--warning"],
+      [".zone-panel .zone-hint--covered", "--accent"],
+    ]) {
+      const color = blockFor(selector).match(
+        /color:\s*color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\(--ink\)\)/,
+      );
+      expect(color?.[1]).toBe(signal);
+      const weight = Number(color?.[2]) / 100;
+      const signalRgb = rgbOf(token(signal));
+      const inkRgb = rgbOf(token("--ink"));
+      const mixed = signalRgb.map((channel, i) =>
+        Math.round((channel * weight + inkRgb[i] * (1 - weight)) * 255),
+      );
+      const hex = `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+      expect(wcagContrast(hex, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("applies the display face to existing headings", () => {
     for (const selector of [
       ".new-city-card h1",

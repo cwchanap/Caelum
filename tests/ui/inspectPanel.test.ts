@@ -278,8 +278,17 @@ describe("InspectPanel vacant zone", () => {
     expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
       "Outside running transit coverage.",
     );
-    expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
+    expect(screen.getByTestId("zone-quiet")).not.toHaveTextContent(
+      "Place a stop within walking reach",
+    );
+    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
       "Place a stop within walking reach of this land, then run a line through it.",
+    );
+    expect(screen.getByTestId("zone-quiet")).toHaveClass(
+      "zone-hint--uncovered",
+    );
+    expect(screen.getByTestId("zone-guidance")).toHaveClass(
+      "zone-hint--covered",
     );
   });
 });
