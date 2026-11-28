@@ -85,8 +85,10 @@
 
 <aside
   bind:this={cardEl}
-  class="card inspection-card"
-  class:inspection-card--hidden={placement === null}
+  class={[
+    "card inspection-card",
+    { "inspection-card--hidden": placement === null },
+  ]}
   data-side={placement?.side}
   style:--arrow-offset={placement === null
     ? undefined
@@ -119,6 +121,19 @@
         ×
       </button>
     </header>
+
+    {#if inspector.kind === "transit"}
+      <p class="inspect-subtitle" data-testid="inspect-subtitle">
+        {inspector.nodeKindLabel} ·
+        {inspector.platforms.length === 1
+          ? `Platform ${inspector.platforms[0].label}`
+          : `${inspector.platforms.length} platforms`}
+      </p>
+    {:else if inspector.kind === "zone"}
+      <p class="inspect-subtitle" data-testid="inspect-subtitle">
+        Zoned land · Empty
+      </p>
+    {/if}
 
     {#if inspector.kind === "transit"}
       <div class="inspect-queue-summary">
@@ -260,8 +275,9 @@
     {:else}
       <section class="panel-section zone-panel" data-testid="zone-panel">
         {#if inspector.runningHint === null}
-          <p class="zone-hint" data-testid="zone-quiet">
-            No running line serves this land yet
+          <p class="zone-hint zone-hint--uncovered" data-testid="zone-quiet">
+            Outside running transit coverage. Place a stop within walking reach
+            of this land, then run a line through it.
           </p>
         {:else}
           <span
@@ -271,11 +287,12 @@
           >
             {inspector.runningHint.routeName}
           </span>
-          <p class="zone-hint" data-testid="zone-hint">
+          <p class="zone-hint zone-hint--covered" data-testid="zone-hint">
+            Covered by {inspector.runningHint.routeName}. Land near running
+            transit can develop over time.
             {inspector.runningHint.nodeKind === "stop"
               ? "Bus stop"
-              : "Metro station"}
-            nearby on a running line · proximity hint, growth not guaranteed
+              : "Metro station"} nearby.
           </p>
         {/if}
       </section>

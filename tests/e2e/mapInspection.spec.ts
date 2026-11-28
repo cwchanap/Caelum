@@ -520,7 +520,7 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   // Stop click: label header, node queue bar, and the route chip opens Lines.
   await clickMapTile(canvas, ROUTE_STOPS[1]);
   await expect(inspector).toBeVisible();
-  await expect(inspector.getByTestId("inspect-title")).toHaveText("Bus Stop");
+  await expect(inspector.getByTestId("inspect-title")).toHaveText("Stop B");
   await expect(inspector.getByTestId("inspect-queue-bar")).toHaveAttribute(
     "aria-hidden",
     "true",
@@ -568,7 +568,7 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   );
   await expect(inspector.getByTestId("zone-hint-route")).toHaveText(route.name);
   await expect(inspector.getByTestId("zone-hint")).toContainText(
-    "growth not guaranteed",
+    "Land near running transit can develop over time.",
   );
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
