@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { tileSize } from "../../src/render/boardTransform";
 import {
+  runtimeSnapshot,
   sampleFrameTransform,
   sampleTilePixels,
   settleLayout,
@@ -136,8 +137,10 @@ test("transit Fit badge structure holds at DPR 2", async ({ browser }) => {
     await buildTransitSpriteScene(page, "webgpu");
     await page.setViewportSize({ width: 1440, height: 900 });
     await settleLayout(page);
-    await page.getByTestId("map-zoom-fit").click();
-    await settleLayout(page);
+    // Canonical Fit refits on the passive viewport resize, so Fit is already
+    // active and disabled; no explicit Fit click is needed.
+    expect((await runtimeSnapshot(page)).camera).toBeNull();
+    await expect(page.getByTestId("map-zoom-fit")).toBeDisabled();
     const fit = await sampleFrameTransform(page);
     expect(fit).not.toBeNull();
     expect(fit!.dpr).toBeCloseTo(2, 5);

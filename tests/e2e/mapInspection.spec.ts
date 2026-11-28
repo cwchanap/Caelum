@@ -468,10 +468,13 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   }
   const home = ROUTE_STOPS[0];
   const zonedTile = { x: home.x, y: home.y + 2 };
-  const houseOrigin = { x: 6, y: 6 };
+  // A two-tile lot at the map's right edge: once the Lines dock narrows the
+  // stage, its anchored Inspector has to stay clear of the dock.
+  const houseOrigin = { x: 26, y: 6 };
+  const houseEdgeTile = { x: houseOrigin.x + 1, y: houseOrigin.y };
 
-  // Residential land near the stop, and a two-tile lot for a hand-placed
-  // house off the covered land.
+  // Residential land near the stop, and the two-tile dock-edge lot for a
+  // hand-placed house off the covered land.
   await selectBuildLeaf(page, "zones", "residential");
   await clickMapTile(canvas, zonedTile);
   await dragMapTiles(page, canvas, houseOrigin, {
@@ -516,11 +519,19 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
 
   await selectTool(page, "select");
   const inspector = page.getByTestId("panel-inspect");
+  const selectRoute = page
+    .getByTestId("panel-lines")
+    .getByRole("button", { name: `Select ${route.name}` });
 
-  // Stop click: label header, node queue bar, and the route chip opens Lines.
+  // Stop click beside the open Lines dock: the anchored card keeps its label
+  // header and kind subtitle, node queue bar, and the route chip still works.
+  await openCommandDestination(page, "lines");
   await clickMapTile(canvas, ROUTE_STOPS[1]);
   await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId("inspect-title")).toHaveText("Stop B");
+  await expect(inspector.getByTestId("inspect-subtitle")).toHaveText(
+    "Bus Stop · Platform A",
+  );
   await expect(inspector.getByTestId("inspect-queue-bar")).toHaveAttribute(
     "aria-hidden",
     "true",
@@ -541,37 +552,96 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   }));
   expect(clip.cardOverflowY).toBe("visible");
   expect(clip.regionOverflowY).toBe("auto");
+  // The serving-line chip selects the route and keeps both surfaces open.
   await inspector.getByTestId(`open-service-${route.id}`).click();
   await expect(page.getByTestId("command-panel")).toHaveAttribute(
     "data-command-panel",
     "lines",
   );
-  await page.getByRole("button", { name: "Close Lines" }).click();
-  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  await expect(selectRoute).toHaveAttribute("aria-pressed", "true");
   await expect(inspector).toBeVisible();
+
+  // Closing Inspect clears only the selection; Lines stays open.
   await inspector.getByTestId("inspect-close").click();
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "lines",
+  );
 
-  // Building click: catalog label as header; Escape dismisses.
-  await clickMapTile(canvas, houseOrigin);
+  // Escape prioritises the dock: the first press closes Lines and leaves the
+  // Inspector visible; the second clears the selection.
+  await clickMapTile(canvas, ROUTE_STOPS[1]);
+  await expect(inspector).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  await expect(inspector).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+
+  // Building click at the dock-side map edge: catalog label as header, and the
+  // card stays entirely inside the visible stage and its HUD-safe bounds.
+  await openCommandDestination(page, "lines");
+  await clickMapTile(canvas, houseEdgeTile);
   await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId("inspect-title")).toHaveText(
     BUILDING_CATALOG.smallHouse.label,
   );
+  const cardBox = await inspector.boundingBox();
+  const stageBox = await page.getByTestId("game-stage").boundingBox();
+  expect(cardBox, "docked Inspector has a bounding box").not.toBeNull();
+  expect(stageBox, "game stage has a bounding box").not.toBeNull();
+  const safe = {
+    left: stageBox!.x,
+    top: stageBox!.y + HUD_INSET.top,
+    right: stageBox!.x + stageBox!.width,
+    bottom: stageBox!.y + stageBox!.height - HUD_INSET.bottom,
+  };
+  expect(
+    cardBox!.x,
+    "Inspector left edge stays inside the dock-side stage",
+  ).toBeGreaterThanOrEqual(safe.left - 1);
+  expect(
+    cardBox!.y,
+    "Inspector top edge stays inside the HUD-safe stage",
+  ).toBeGreaterThanOrEqual(safe.top - 1);
+  expect(
+    cardBox!.x + cardBox!.width,
+    "Inspector right edge stays inside the dock-side stage",
+  ).toBeLessThanOrEqual(safe.right + 1);
+  expect(
+    cardBox!.y + cardBox!.height,
+    "Inspector bottom edge stays inside the HUD-safe stage",
+  ).toBeLessThanOrEqual(safe.bottom + 1);
+  await page.getByRole("button", { name: "Close Lines" }).click();
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  await expect(inspector).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
 
-  // Vacant zoned land near the running stop shows the proximity hint.
+  // Vacant zoned land near the running stop shows the proximity hint beside
+  // the open dock.
+  await openCommandDestination(page, "lines");
   await clickMapTile(canvas, zonedTile);
+  await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId("inspect-title")).toHaveText(
     "Residential Zone",
+  );
+  await expect(inspector.getByTestId("inspect-subtitle")).toHaveText(
+    "Zoned land · Empty",
   );
   await expect(inspector.getByTestId("zone-hint-route")).toHaveText(route.name);
   await expect(inspector.getByTestId("zone-hint")).toContainText(
     "Land near running transit can develop over time.",
   );
-  await page.keyboard.press("Escape");
+  await inspector.getByTestId("inspect-close").click();
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "lines",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
 
   // Blank uncovered land stays quiet.
   await clickMapTile(canvas, blankTile);

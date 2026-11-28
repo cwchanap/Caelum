@@ -79,9 +79,24 @@ for (const viewport of desktopViewports) {
     await expect(dock).toHaveCount(0);
 
     const map = MAP_SIZES.small;
-    const expectMapFitsCanvas = async (label: string) => {
+    const mapZoomFit = page.getByTestId("map-zoom-fit");
+    const expectCanonicalFit = async (label: string) => {
+      await settleLayout(page);
+      await expect
+        .poll(async () => (await runtimeSnapshot(page)).camera)
+        .toBeNull();
+      await expect(
+        mapZoomFit,
+        `${label}: Fit is disabled at canonical Fit`,
+      ).toBeDisabled();
       const canvasBox = await canvas.boundingBox();
       expect(canvasBox, `${label}: canvas has a bounding box`).not.toBeNull();
+      const safe = {
+        left: canvasBox!.x,
+        top: canvasBox!.y + HUD_INSET.top,
+        right: canvasBox!.x + canvasBox!.width,
+        bottom: canvasBox!.y + canvasBox!.height - HUD_INSET.bottom,
+      };
       const topLeft = await mapWorldViewportPoint(canvas, { x: 0, y: 0 });
       const bottomRight = await mapWorldViewportPoint(canvas, {
         x: map.width * tileSize,
@@ -89,20 +104,32 @@ for (const viewport of desktopViewports) {
       });
       expect(
         topLeft.x,
-        `${label}: map left fits in canvas`,
-      ).toBeGreaterThanOrEqual(canvasBox!.x - 1);
+        `${label}: map left fits in the safe stage`,
+      ).toBeGreaterThanOrEqual(safe.left - 1);
       expect(
         topLeft.y,
-        `${label}: map top fits in canvas`,
-      ).toBeGreaterThanOrEqual(canvasBox!.y - 1);
+        `${label}: map top fits in the safe stage`,
+      ).toBeGreaterThanOrEqual(safe.top - 1);
       expect(
         bottomRight.x,
-        `${label}: map right fits in canvas`,
-      ).toBeLessThanOrEqual(canvasBox!.x + canvasBox!.width + 1);
+        `${label}: map right fits in the safe stage`,
+      ).toBeLessThanOrEqual(safe.right + 1);
       expect(
         bottomRight.y,
-        `${label}: map bottom fits in canvas`,
-      ).toBeLessThanOrEqual(canvasBox!.y + canvasBox!.height + 1);
+        `${label}: map bottom fits in the safe stage`,
+      ).toBeLessThanOrEqual(safe.bottom + 1);
+      expect(
+        Math.abs(
+          (topLeft.x + bottomRight.x) / 2 - (safe.left + safe.right) / 2,
+        ),
+        `${label}: map is centred horizontally in the safe stage`,
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(
+          (topLeft.y + bottomRight.y) / 2 - (safe.top + safe.bottom) / 2,
+        ),
+        `${label}: map is centred vertically in the safe stage`,
+      ).toBeLessThanOrEqual(1);
     };
 
     const closedCanvas = await canvas.boundingBox();
@@ -111,16 +138,12 @@ for (const viewport of desktopViewports) {
     expect(
       Math.abs(closedCanvas!.x + closedCanvas!.width - viewport.width),
     ).toBeLessThanOrEqual(1);
-    await expectMapFitsCanvas("dock closed");
+    await expectCanonicalFit("dock closed");
 
     // A road tool stays armed when the Build workspace opens, so a map click
     // beside the dock proves the clickable area reaches the right map column.
     await selectBuildLeaf(page, "roads", "road-twoWay");
-    // HPA-977: opening the dock must not move the map, even at default Fit.
-    // Record where a map tile and the map corner sit before the resize.
     const stableTile = { x: 10, y: 9 };
-    const tilePointBefore = await mapTileViewportPoint(canvas, stableTile);
-    const mapCornerBefore = await mapWorldViewportPoint(canvas, { x: 0, y: 0 });
     await openCommandDestination(page, "build");
     await expect(dock).toBeVisible();
     const dockLeft = (await dock.boundingBox())!.x;
@@ -146,29 +169,14 @@ for (const viewport of desktopViewports) {
       "dock stays inside the viewport",
     ).toBeLessThanOrEqual(viewport.width + 1);
     expect(openCanvas!.width).toBeLessThan(closedCanvas!.width - 1);
-    // Passive resize preserves the rendered scale and offsets: the tile and
-    // the map's top-left corner keep their exact viewport positions.
-    const tilePointAfter = await mapTileViewportPoint(canvas, stableTile);
-    expect(
-      tilePointAfter.x,
-      "dock open: stable tile keeps its viewport x",
-    ).toBeCloseTo(tilePointBefore.x, 0);
-    expect(
-      tilePointAfter.y,
-      "dock open: stable tile keeps its viewport y",
-    ).toBeCloseTo(tilePointBefore.y, 0);
-    const mapCornerAfter = await mapWorldViewportPoint(canvas, { x: 0, y: 0 });
-    expect(
-      mapCornerAfter.x,
-      "dock open: map corner keeps its viewport x",
-    ).toBeCloseTo(mapCornerBefore.x, 0);
-    expect(
-      mapCornerAfter.y,
-      "dock open: map corner keeps its viewport y",
-    ).toBeCloseTo(mapCornerBefore.y, 0);
-    // Render and hit-test agree: the tile under a resting in-stage cursor is
-    // unchanged by the resize. Each poll attempt re-hovers from the live
-    // transform, healing a hover that raced the resize publish.
+    // Canonical Fit refits into the docked stage without a compensating Fit
+    // click: the camera stays null, Fit stays disabled, and the whole map is
+    // centred inside the HUD-safe stage.
+    await expectCanonicalFit("fit with dock open");
+
+    // Render and hit-test agree right after the resize. Each poll attempt
+    // re-hovers from the live transform, healing a hover that raced the
+    // resize publish.
     await expect
       .poll(async () => {
         await hoverMapTile(canvas, stableTile);
@@ -176,16 +184,8 @@ for (const viewport of desktopViewports) {
       })
       .toEqual(stableTile);
 
-    await page.getByTestId("map-zoom-in").click();
-    await expect
-      .poll(async () => (await runtimeSnapshot(page)).camera?.zoom ?? 1)
-      .toBeGreaterThan(1);
-    await page.getByTestId("map-zoom-fit").click();
-    await expect
-      .poll(async () => (await runtimeSnapshot(page)).camera)
-      .toBeNull();
-    await expectMapFitsCanvas("fit with dock open");
-
+    // The far-right column is reachable immediately after opening, not only
+    // after a compensating Fit click.
     const rightMostColumn = { x: map.width - 1, y: 9 };
     await expect
       .poll(async () => {
@@ -215,9 +215,9 @@ for (const viewport of desktopViewports) {
       })
       .toBe("road");
 
-    // Switching destinations with the dock open must also keep the map
-    // still at Fit: the tile keeps its viewport position through each
-    // switch, and render and hit-test still agree afterwards.
+    // Switching destinations with the dock open keeps Fit canonical: the
+    // stage width is unchanged, so the tile keeps its viewport position
+    // through each switch, and render and hit-test still agree afterwards.
     const fitSwitchBefore = await mapTileViewportPoint(canvas, stableTile);
     const fitSwitchScaleBefore = await mapBoardScale(canvas);
     await openCommandDestination(page, "lines");
@@ -234,6 +234,10 @@ for (const viewport of desktopViewports) {
       await mapBoardScale(canvas),
       "dock switch to Lines keeps the drawn CSS scale",
     ).toBeCloseTo(fitSwitchScaleBefore, 6);
+    expect(
+      (await runtimeSnapshot(page)).camera,
+      "dock switch to Lines stays at canonical Fit",
+    ).toBeNull();
     await openCommandDestination(page, "data");
     const fitDataPoint = await mapTileViewportPoint(canvas, stableTile);
     expect(
@@ -248,6 +252,10 @@ for (const viewport of desktopViewports) {
       await mapBoardScale(canvas),
       "dock switch to Data keeps the drawn CSS scale",
     ).toBeCloseTo(fitSwitchScaleBefore, 6);
+    expect(
+      (await runtimeSnapshot(page)).camera,
+      "dock switch to Data stays at canonical Fit",
+    ).toBeNull();
     await openCommandDestination(page, "build");
     const fitBackPoint = await mapTileViewportPoint(canvas, stableTile);
     expect(
@@ -262,12 +270,17 @@ for (const viewport of desktopViewports) {
       await mapBoardScale(canvas),
       "dock switch back to Build keeps the drawn CSS scale",
     ).toBeCloseTo(fitSwitchScaleBefore, 6);
+    expect(
+      (await runtimeSnapshot(page)).camera,
+      "dock switch back to Build stays at canonical Fit",
+    ).toBeNull();
     await expect
       .poll(async () => {
         await hoverMapTile(canvas, stableTile);
         return (await runtimeSnapshot(page)).ui.hoverTile;
       })
       .toEqual(stableTile);
+    await expectCanonicalFit("fit through dock switches");
 
     await page.getByRole("button", { name: "Close Build" }).click();
     await expect(dock).toHaveCount(0);
@@ -276,7 +289,28 @@ for (const viewport of desktopViewports) {
         Math.abs(((await canvas.boundingBox())?.width ?? 0) - viewport.width),
       )
       .toBeLessThanOrEqual(1);
-    await expectMapFitsCanvas("dock closed again");
+    await expectCanonicalFit("dock closed again");
+
+    // An explicit Fit after zooming with the dock open restores canonical
+    // Fit; closing the dock then refits the full stage, still without a
+    // manual pixel-compensating click.
+    await page.getByTestId("map-zoom-in").click();
+    await expect
+      .poll(async () => (await runtimeSnapshot(page)).camera?.zoom ?? 1)
+      .toBeGreaterThan(1);
+    await openCommandDestination(page, "build");
+    await expect(dock).toBeVisible();
+    await expect(mapZoomFit).toBeEnabled();
+    await mapZoomFit.click();
+    await expectCanonicalFit("explicit fit with dock open");
+    await page.getByRole("button", { name: "Close Build" }).click();
+    await expect(dock).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        Math.abs(((await canvas.boundingBox())?.width ?? 0) - viewport.width),
+      )
+      .toBeLessThanOrEqual(1);
+    await expectCanonicalFit("explicit fit dock closed");
 
     // A zoomed view survives the dock round trip without moving either.
     await page.getByTestId("map-zoom-in").click();

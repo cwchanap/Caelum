@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { MovementKind, RouteLegPath } from "../../src/domain/types";
+import { tileSize } from "../../src/render/boardTransform";
 import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
   selectBuildLeaf,
@@ -11,6 +12,7 @@ import {
   hoverMapTile,
   mapBoardScale,
   mapTileViewportPoint,
+  mapWorldViewportPoint,
   openCommandDestination,
   rebuildRoadTile,
   removeMapTile,
@@ -386,10 +388,9 @@ test("proves route drafting can reach a stop beneath the Lines panel", async ({
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New Bus" }).click();
   await expect(page.getByTestId("command-panel")).toBeVisible();
-  // HPA-977 passive resize keeps the drawn map where it was, so the dock now
-  // covers the covered stop's viewport position. An explicit Fit reframes the
-  // whole map into the docked stage, exposing it for drafting again.
-  await page.getByTestId("map-zoom-fit").click();
+  // Canonical Fit refits into the docked stage as the Lines dock opens, so the
+  // stop that sat under the old centred panel stays clickable without an
+  // explicit Fit click.
   await expect
     .poll(async () => (await runtimeSnapshot(page)).camera)
     .toBeNull();
@@ -415,7 +416,7 @@ const ROUTE_PATH_DOCK_STOPS = [
   { x: 11, y: 3 },
 ] as const;
 
-test("a route-path click that opens Lines keeps the map still at Fit and zoomed", async ({
+test("a route-path click that opens Lines refits canonical Fit and keeps a zoomed view still", async ({
   page,
 }) => {
   await createDefaultCity(page, "Route Path Dock", "blankGrid");
@@ -497,29 +498,47 @@ test("a route-path click that opens Lines keeps the map still at Fit and zoomed"
   }
   await selectTool(page, "select");
 
-  // At Fit, clicking the route path opens the Lines dock and the map keeps
-  // its rendered position through the dock opening.
-  const fitBefore = await mapTileViewportPoint(canvas, pathTile);
+  // At Fit, clicking the route path opens the Lines dock: canonical Fit stays
+  // null and the map refits into the narrower stage.
   const fitScaleBefore = await mapBoardScale(canvas);
   await clickMapTile(canvas, pathTile);
   await expect(dock).toBeVisible();
   await expect(page.getByTestId("panel-lines")).toBeVisible();
-  // The camera rebases when the resize is observed; wait for the drawn box
-  // to settle so the measurement is not taken mid-resize.
+  // The canvas follows the dock resize on its next frame; measure the settled
+  // stage rather than a mid-resize box.
   await settleLayout(page);
-  const fitAfter = await mapTileViewportPoint(canvas, pathTile);
-  expect(fitAfter.x, "route-path dock open: tile keeps viewport x").toBeCloseTo(
-    fitBefore.x,
-    0,
-  );
-  expect(fitAfter.y, "route-path dock open: tile keeps viewport y").toBeCloseTo(
-    fitBefore.y,
-    0,
-  );
+  expect(
+    (await runtimeSnapshot(page)).camera,
+    "canonical Fit stays null through the dock opening",
+  ).toBeNull();
+  const fitCanvas = await canvas.boundingBox();
+  expect(fitCanvas).not.toBeNull();
+  const openedMap = (await runtimeSnapshot(page)).state.map;
+  const fitTopLeft = await mapWorldViewportPoint(canvas, { x: 0, y: 0 });
+  const fitBottomRight = await mapWorldViewportPoint(canvas, {
+    x: openedMap.width * tileSize,
+    y: openedMap.height * tileSize,
+  });
+  expect(
+    fitTopLeft.x,
+    "refit map left stays in the docked stage",
+  ).toBeGreaterThanOrEqual(fitCanvas!.x - 1);
+  expect(
+    fitTopLeft.y,
+    "refit map top stays in the docked stage",
+  ).toBeGreaterThanOrEqual(fitCanvas!.y - 1);
+  expect(
+    fitBottomRight.x,
+    "refit map right stays in the docked stage",
+  ).toBeLessThanOrEqual(fitCanvas!.x + fitCanvas!.width + 1);
+  expect(
+    fitBottomRight.y,
+    "refit map bottom stays in the docked stage",
+  ).toBeLessThanOrEqual(fitCanvas!.y + fitCanvas!.height + 1);
   expect(
     await mapBoardScale(canvas),
-    "route-path dock open keeps the drawn CSS scale",
-  ).toBeCloseTo(fitScaleBefore, 6);
+    "refit map shrinks into the docked stage",
+  ).toBeLessThan(fitScaleBefore - 1e-6);
   await expect
     .poll(async () => {
       await hoverMapTile(canvas, pathTile);
@@ -1814,14 +1833,12 @@ test("navigates from a selected stop to its serving line and back", async ({
     })
     .toEqual({ routes: 1, draftClosed: true });
 
-  // Saving leaves the Lines panel open; close it so the stop inspector can
-  // render, then select the served stop with the ordinary Inspect tool.
-  await page.getByRole("button", { name: "Close Lines" }).click();
-  await expect(page.getByTestId("command-panel")).toHaveCount(0);
-  await settleLayout(page);
+  // Saving leaves the Lines panel open; the stop inspector must be usable
+  // beside it with the ordinary Inspect tool.
   await selectTool(page, "select");
   await clickMapTile(canvas, SIMPLE_ROUTE_STOPS[0]);
   await expect(page.getByTestId("panel-inspect")).toBeVisible();
+  await expect(page.getByTestId("panel-lines")).toBeVisible();
 
   const selected = await runtimeSnapshot(page);
   expect(selected.ui.selectedId).toBe(
