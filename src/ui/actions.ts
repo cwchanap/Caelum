@@ -9,7 +9,7 @@ import {
   resolveStopAtTile,
   type RouteDraft,
 } from "./routeDraft";
-import type { UiState } from "./uiState";
+import { isSelectMode, type UiState } from "./uiState";
 
 export type ResolvedNode =
   | { kind: "stop"; node: Stop }
@@ -130,7 +130,7 @@ export function applyUiTileClick(
     };
   }
 
-  if (ui.activeTool === "inspect") {
+  if (isSelectMode(ui)) {
     const nodes = resolveNodesAtTile(state, point);
     const isSameTile = ui.selectedId === `${point.x},${point.y}`;
     const vehicle =
@@ -147,7 +147,6 @@ export function applyUiTileClick(
           selectedId: `${point.x},${point.y}`,
           selectedNodeKind: null,
           selectedVehicleId: vehicle.id,
-          activeCommandDestination: null,
         },
         lineIdToOpen: null,
       };

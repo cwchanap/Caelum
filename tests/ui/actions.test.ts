@@ -282,7 +282,7 @@ describe("applyUiTileClick vehicle pick", () => {
     expect(result.ui.selectedNodeKind).toBe("stop");
   });
 
-  it("closes an open command destination so vehicle Inspect mounts", () => {
+  it("keeps an open command destination when selecting a vehicle", () => {
     const state = vehicleState();
     const ui = {
       ...createUiState(),
@@ -298,7 +298,7 @@ describe("applyUiTileClick vehicle pick", () => {
     );
 
     expect(result.ui.selectedVehicleId).toBe("vehicle-001");
-    expect(result.ui.activeCommandDestination).toBeNull();
+    expect(result.ui.activeCommandDestination).toBe("data");
   });
 
   it("keeps a supplied pick out of route-draft resolution", () => {

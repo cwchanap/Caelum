@@ -1,5 +1,5 @@
 import type { GameMap, GameState, Point, Tool } from "../domain/types";
-import type { UiState } from "../ui/uiState";
+import { isSelectMode, type UiState } from "../ui/uiState";
 import {
   applyCameraAction,
   applyCanvasPixelSize,
@@ -1107,7 +1107,7 @@ export function createGameHostWithRenderer(
       // Pick candidates exist only while the drawn frame's scene revision is
       // current — a click just after a city load maps onto the live world but
       // carries no stale samples — and only while the Select tool can consume
-      // them (same selectedBuilding gate handleTileClick applies).
+      // them (the same Select-mode gate handleTileClick applies).
       const drawn =
         drawnTargets !== null &&
         drawnTargets.revision === ctx.getSceneRevision()
@@ -1116,7 +1116,7 @@ export function createGameHostWithRenderer(
       const ui = ctx.getUi();
       ctx.onTileClick(
         target.tile,
-        ui.activeTool === "inspect" && ui.selectedBuilding === null
+        isSelectMode(ui)
           ? pickMapTarget(drawn, target.world, target.tile)
           : null,
       );

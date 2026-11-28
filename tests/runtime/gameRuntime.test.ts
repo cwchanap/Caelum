@@ -7817,11 +7817,26 @@ describe("route creation and management", () => {
     expect(runtime.getSnapshot().state.transit.routes[0].active).toBe(true);
   });
 
-  it("clears the selected route when switching tools", async () => {
+  it("retains the selected route in Select and clears it for another tool", async () => {
     const { runtime } = await withTwoStops();
     await runtime.saveRouteDraft();
     expect(runtime.getSnapshot().ui.selectedRouteId).toBe("route-001");
-    expect(runtime.setTool("inspect").ui.selectedRouteId).toBe(null);
+    const selected = runtime.setTool("inspect");
+    expect(selected.ui.selectedRouteId).toBe("route-001");
+    expect(selected.ui.activeCommandDestination).toBe("lines");
+    expect(runtime.setTool("road").ui.selectedRouteId).toBeNull();
+  });
+
+  it("keeps Lines open when Select disarms a building", async () => {
+    const { runtime } = await withTwoStops();
+    await runtime.saveRouteDraft();
+    runtime.setBuilding("smallHouse");
+    runtime.setCommandDestination("lines");
+
+    const selected = runtime.setTool("inspect");
+    expect(selected.ui.activeCommandDestination).toBe("lines");
+    expect(selected.ui.selectedBuilding).toBeNull();
+    expect(selected.ui.activeTool).toBe("inspect");
   });
 
   it("focuses a route failure without toggling route selection", async () => {
@@ -7883,6 +7898,7 @@ describe("route creation and management", () => {
 
     it("focuses a present stop without dispatching and keeps the route selected", async () => {
       const { backend, runtime } = await navigationRuntime();
+      runtime.setCommandDestination("lines");
 
       const snapshot = runtime.focusWaitLocation("route-001", "stop-001");
 
@@ -7890,7 +7906,7 @@ describe("route creation and management", () => {
       expect(snapshot.ui.selectedId).toBe("14,7");
       expect(snapshot.ui.selectedNodeKind).toBe("stop");
       expect(snapshot.ui.selectedRouteId).toBe("route-001");
-      expect(snapshot.ui.activeCommandDestination).toBeNull();
+      expect(snapshot.ui.activeCommandDestination).toBe("lines");
       expect(snapshot.ui.routeDraft).toBeNull();
       expect(backend.intents).toEqual([]);
     });
@@ -7950,13 +7966,14 @@ describe("route creation and management", () => {
       const { backend, runtime } = await navigationRuntime(
         snapshotWithMetroLine(),
       );
+      runtime.setCommandDestination("lines");
 
       const snapshot = runtime.focusWaitLocation("metro-001", "station-001");
 
       expect(snapshot.ui.selectedId).toBe("14,7");
       expect(snapshot.ui.selectedNodeKind).toBe("station");
       expect(snapshot.ui.selectedRouteId).toBe("metro-001");
-      expect(snapshot.ui.activeCommandDestination).toBeNull();
+      expect(snapshot.ui.activeCommandDestination).toBe("lines");
       expect(backend.intents).toEqual([]);
     });
 

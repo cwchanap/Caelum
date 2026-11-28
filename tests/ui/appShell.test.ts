@@ -179,11 +179,24 @@ function createRuntimeHarness(
       return publish();
     }),
     setTool: vi.fn((tool) => {
+      if (ui.routeDraft !== null) return publish();
       ui = {
         ...ui,
         activeTool: tool,
         activeCommandDestination:
-          tool === "busRoute" || tool === "metroLine" ? "lines" : null,
+          tool === "inspect"
+            ? ui.activeCommandDestination
+            : tool === "busRoute" || tool === "metroLine"
+              ? "lines"
+              : null,
+        selectedRouteId: tool === "inspect" ? ui.selectedRouteId : null,
+        selectedId: tool === "inspect" ? ui.selectedId : null,
+        selectedNodeKind: tool === "inspect" ? ui.selectedNodeKind : null,
+        selectedVehicleId: tool === "inspect" ? ui.selectedVehicleId : null,
+        selectedBuilding: null,
+        selectedArea: null,
+        activeBuildGroup: null,
+        routeFailureFocus: null,
         routeDraft:
           tool === "busRoute" || tool === "metroLine"
             ? createDraft(tool === "busRoute" ? "bus" : "metro", 1)
@@ -242,6 +255,7 @@ function createRuntimeHarness(
     selectRoute: vi.fn(() => publish()),
     focusRouteFailure: vi.fn(() => publish()),
     focusWaitLocation: vi.fn((routeId: string, nodeId: string) => {
+      if (ui.routeDraft !== null) return publish();
       const node = [...state.transit.stops, ...state.transit.stations].find(
         (candidate) =>
           candidate.id === nodeId && candidate.status === "present",
@@ -250,7 +264,6 @@ function createRuntimeHarness(
       ui = {
         ...ui,
         activeTool: "inspect",
-        activeCommandDestination: null,
         selectedId: `${node.position.x},${node.position.y}`,
         selectedNodeKind: state.transit.stations.some(
           (candidate) => candidate.id === nodeId,
@@ -259,6 +272,9 @@ function createRuntimeHarness(
           : "stop",
         selectedRouteId: routeId,
         routeFailureFocus: null,
+        selectedBuilding: null,
+        selectedArea: null,
+        selectedVehicleId: null,
       };
       return publish();
     }),
@@ -1572,7 +1588,7 @@ describe("App command shell", () => {
     );
   });
 
-  it("shows one command panel at a time and contextual Inspect only when no destination is open", async () => {
+  it("shows contextual Inspect while Lines is open", async () => {
     const clientWidthSpy = vi
       .spyOn(HTMLElement.prototype, "clientWidth", "get")
       .mockReturnValue(1000);
@@ -1599,25 +1615,18 @@ describe("App command shell", () => {
       expect(inspector).not.toHaveClass("inspection-card--hidden");
       expect(inspector.style.left).not.toBe("");
       expect(inspector.style.top).not.toBe("");
-      await fireEvent.click(screen.getByTestId("command-destination-build"));
+      await fireEvent.click(screen.getByTestId("command-destination-lines"));
       expect(screen.getByTestId("command-panel")).toHaveAttribute(
         "data-command-panel",
-        "build",
+        "lines",
       );
-      expect(screen.queryByTestId("panel-inspect")).toBeNull();
+      expect(screen.getByTestId("panel-inspect")).toBeVisible();
       await fireEvent.click(screen.getByTestId("command-destination-data"));
       expect(screen.getByTestId("command-panel")).toHaveAttribute(
         "data-command-panel",
         "data",
       );
-      expect(screen.queryByTestId("command-panel-build")).toBeNull();
-
-      await fireEvent.click(screen.getByRole("button", { name: "Close Data" }));
-      const reopenedInspector = screen.getByTestId("panel-inspect");
-      expect(reopenedInspector).toBeVisible();
-      expect(reopenedInspector).not.toHaveClass("inspection-card--hidden");
-      expect(reopenedInspector.style.left).not.toBe("");
-      expect(reopenedInspector.style.top).not.toBe("");
+      expect(screen.queryByTestId("panel-lines")).toBeNull();
     } finally {
       clientWidthSpy.mockRestore();
       clientHeightSpy.mockRestore();
@@ -2308,12 +2317,13 @@ describe("App command shell", () => {
     );
     const focused = runtime.getSnapshot().ui;
     expect(focused.activeTool).toBe("inspect");
-    expect(focused.activeCommandDestination).toBeNull();
+    expect(focused.activeCommandDestination).toBe("lines");
     expect(focused.selectedId).toBe("7,7");
     expect(focused.selectedNodeKind).toBe("stop");
     expect(focused.selectedRouteId).toBe("route-001");
     expect(focused.routeDraft).toBeNull();
     expect(screen.getByTestId("panel-inspect")).toBeInTheDocument();
+    expect(screen.getByTestId("panel-lines")).toBeVisible();
     expect(runtime.focusWaitLocation).toHaveBeenCalledWith("route-001", stopId);
 
     // Activating the serving-line chip returns to Lines on the SAME route,
@@ -2329,6 +2339,7 @@ describe("App command shell", () => {
     expect(returned.routeDraft).toBeNull();
     expect(returned.selectedId).toBe("7,7");
     expect(screen.getByTestId("panel-lines")).toBeVisible();
+    expect(screen.getByTestId("panel-inspect")).toBeInTheDocument();
     expect(runtime.openServiceControls).toHaveBeenCalledWith("route-001");
 
     // Closing Lines returns to the same stop inspector.
