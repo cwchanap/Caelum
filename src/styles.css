@@ -2037,7 +2037,9 @@ body {
 
 /* Arrow pointing toward the selected tile; the side comes from
  * placeInspectorPopover and flips with the card around stage edges, while
- * --arrow-offset slides the arrow along that edge toward the tile center. */
+ * --arrow-offset slides the arrow along that edge toward the tile center.
+ * Each side fills the wedge with the card surface; --line is translucent and
+ * disappears into the map behind the card. */
 .inspection-card[data-side]::after {
   content: "";
   position: absolute;
@@ -2050,21 +2052,21 @@ body {
   left: -15px;
   top: var(--arrow-offset, 50%);
   margin-top: -8px;
-  border-right-color: var(--line);
+  border-right-color: var(--surface-raised);
 }
 
 .inspection-card[data-side="right"]::after {
   right: -15px;
   top: var(--arrow-offset, 50%);
   margin-top: -8px;
-  border-left-color: var(--line);
+  border-left-color: var(--surface-raised);
 }
 
 .inspection-card[data-side="bottom"]::after {
   bottom: -15px;
   left: var(--arrow-offset, 50%);
   margin-left: -8px;
-  border-top-color: var(--line);
+  border-top-color: var(--surface-raised);
 }
 
 .inspect-head {
