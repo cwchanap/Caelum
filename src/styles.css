@@ -2142,11 +2142,11 @@ body {
 }
 
 .zone-panel .zone-hint--uncovered {
-  color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 80%, var(--ink));
 }
 
 .zone-panel .zone-hint--covered {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
 }
 
 .build-detail {

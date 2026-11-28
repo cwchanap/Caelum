@@ -276,8 +276,11 @@
       <section class="panel-section zone-panel" data-testid="zone-panel">
         {#if inspector.runningHint === null}
           <p class="zone-hint zone-hint--uncovered" data-testid="zone-quiet">
-            Outside running transit coverage. Place a stop within walking reach
-            of this land, then run a line through it.
+            Outside running transit coverage.
+          </p>
+          <p class="zone-hint zone-hint--covered" data-testid="zone-guidance">
+            Place a stop within walking reach of this land, then run a line
+            through it.
           </p>
         {:else}
           <span
