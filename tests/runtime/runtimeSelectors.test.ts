@@ -221,7 +221,7 @@ describe("selectShellState inspector", () => {
     }
     expect(inspector.nodeId).toBe(terminal.id);
     expect(inspector.nodeLabel).toBe("Stop A");
-    expect(inspector.nodeKindLabel).toBe("Bus Terminal");
+    expect(inspector.nodeKindLabel).toBe("Bus terminal");
     const editor = selectShellState(state, {
       ...createUiState(),
       activeTool: "busRoute",
@@ -407,7 +407,7 @@ describe("selectShellState inspector", () => {
     }
     expect(inspector.nodeId).toBe(station.id);
     expect(inspector.nodeLabel).toBe("Station A");
-    expect(inspector.nodeKindLabel).toBe("Metro Station");
+    expect(inspector.nodeKindLabel).toBe("Metro station");
     const editor = selectShellState(state, {
       ...createUiState(),
       activeTool: "metroLine",
@@ -2418,10 +2418,11 @@ describe("selectShellState vacant zone", () => {
         routeName: "Bus 1",
         routeColor,
       },
+      nearbyNodeKind: "busStop",
     });
   });
 
-  it("stays quiet about nearby service that is not running", () => {
+  it("reports a nearby node whose line is not running", () => {
     let state = createTestGameState();
     state = withRoads(state, pointsOnRow(1, 2, 6));
     state = addTestBusStop(state, { x: 2, y: 1 });
@@ -2438,6 +2439,23 @@ describe("selectShellState vacant zone", () => {
       kind: "zone",
       zoneLabel: "Commercial Zone",
       runningHint: null,
+      nearbyNodeKind: "busStop",
+    });
+  });
+
+  it("keeps the terminal kind when only a terminal is in reach", () => {
+    let state = createTestGameState();
+    state = withRoads(state, pointsOnRow(1, 2, 6));
+    state = addTestBusStop(state, { x: 2, y: 1 }, "busTerminal");
+    state = withTestZone(state, { x: 4, y: 3 }, "residential");
+
+    const inspector = selectShellState(state, inspectAt("4,3")).inspector;
+
+    expect(inspector).toEqual({
+      kind: "zone",
+      zoneLabel: "Residential Zone",
+      runningHint: null,
+      nearbyNodeKind: "busTerminal",
     });
   });
 
@@ -2451,6 +2469,7 @@ describe("selectShellState vacant zone", () => {
       kind: "zone",
       zoneLabel: "Industrial Zone",
       runningHint: null,
+      nearbyNodeKind: null,
     });
   });
 

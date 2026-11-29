@@ -1979,6 +1979,138 @@ describe("createGameHost passive resize camera", () => {
     expect(after.offsetY).toBeCloseTo(before.offsetY, 6);
   });
 
+  it("paints a canonical Fit refit in the resize callback so the next wheel stays anchored", () => {
+    const fake = withFakeResizeObserver();
+    const { canvas, container, callbacks, getState, renderer, fireFrame } =
+      createFixture({
+        ui: { activeTool: "inspect" },
+      });
+    fireFrame(0);
+    const map = getState().map;
+    const box = container.getBoundingClientRect();
+    const resized = {
+      width: Math.round(box.width * 0.65),
+      height: box.height,
+    };
+    Element.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          width: resized.width,
+          height: resized.height,
+          left: 0,
+          top: 0,
+          right: resized.width,
+          bottom: resized.height,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+    const framesBefore = renderer.frames.length;
+
+    fake.fire([{ contentRect: resized }]);
+
+    // The refit is already painted with no rAF or extra fireFrame, so the
+    // canvas cannot move a frame after the DOM card and map labels.
+    expect(renderer.frames.length).toBe(framesBefore + 1);
+    const fit = getBoardTransform(resized, map, null);
+    const clipX = (worldX: number) =>
+      (2 * (fit.offsetX + worldX * fit.scale)) / resized.width - 1;
+    const clipY = (worldY: number) =>
+      1 - (2 * (fit.offsetY + worldY * fit.scale)) / resized.height;
+    const vertices = renderer.frames.at(-1)!.solids[0]!.vertices;
+    expect(vertices[0]).toBeCloseTo(clipX(0), 6);
+    expect(vertices[1]).toBeCloseTo(clipY(0), 6);
+    expect(vertices[6]).toBeCloseTo(clipX(tileSize), 6);
+    expect(vertices[7]).toBeCloseTo(clipY(0), 6);
+
+    // A wheel landing immediately after the resize anchors the tile the
+    // freshly painted Fit shows under the cursor.
+    const pointer = {
+      clientX: fit.offsetX + 10.5 * tileSize * fit.scale,
+      clientY: fit.offsetY + 8.5 * tileSize * fit.scale,
+    };
+    const worldUnder = {
+      x: (pointer.clientX - fit.offsetX) / fit.scale,
+      y: (pointer.clientY - fit.offsetY) / fit.scale,
+    };
+    canvas.dispatchEvent(
+      new WheelEvent("wheel", {
+        clientX: pointer.clientX,
+        clientY: pointer.clientY,
+        deltaY: -400,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const wheeled = callbacks.onCameraChange.mock.lastCall?.[0] as Camera;
+    const afterWheel = getBoardTransform(resized, map, wheeled);
+    expect(afterWheel.offsetX + worldUnder.x * afterWheel.scale).toBeCloseTo(
+      pointer.clientX,
+      6,
+    );
+    expect(afterWheel.offsetY + worldUnder.y * afterWheel.scale).toBeCloseTo(
+      pointer.clientY,
+      6,
+    );
+  });
+
+  it("paints the last usable Fit synchronously when a zero-fit stage is restored", () => {
+    const fake = withFakeResizeObserver();
+    const { container, renderer, fireFrame, rafCount, getState } =
+      createFixture({
+        ui: { activeTool: "inspect" },
+      });
+    fireFrame(0);
+    const map = getState().map;
+    const box = container.getBoundingClientRect();
+
+    // HUD insets consume the height, so this observation draws zero-fit.
+    fake.fire([{ contentRect: { width: 150, height: 150 } }]);
+    fireFrame(16);
+    const framesBefore = renderer.frames.length;
+
+    // The restore matches the last usable rebase size, so the identity guard
+    // must still paint over the zero-fit frame in this callback.
+    fake.fire([{ contentRect: box }]);
+    expect(renderer.frames.length).toBe(framesBefore + 1);
+    expect(rafCount()).toBe(0);
+
+    const fit = getBoardTransform(box, map, null);
+    const clipX = (worldX: number) =>
+      (2 * (fit.offsetX + worldX * fit.scale)) / box.width - 1;
+    const vertices = renderer.frames.at(-1)!.solids[0]!.vertices;
+    expect(vertices[0]).toBeCloseTo(clipX(0), 6);
+    expect(vertices[6]).toBeCloseTo(clipX(tileSize), 6);
+  });
+
+  it("replaces a queued one-shot draw when a Fit resize paints immediately", () => {
+    const fake = withFakeResizeObserver();
+    const { host, container, renderer, fireFrame, rafCount } = createFixture({
+      ui: { activeTool: "inspect" },
+    });
+    fireFrame(0);
+    host.render();
+    expect(rafCount()).toBe(1);
+    const framesBefore = renderer.frames.length;
+
+    const box = container.getBoundingClientRect();
+    fake.fire([
+      {
+        contentRect: {
+          width: Math.round(box.width * 0.65),
+          height: box.height,
+        },
+      },
+    ]);
+
+    // The resize paint supersedes the queued one-shot instead of submitting
+    // the same frame twice; the stale callback must not paint again.
+    expect(renderer.frames.length).toBe(framesBefore + 1);
+    fireFrame(16);
+    expect(renderer.frames.length).toBe(framesBefore + 1);
+  });
+
   it("wheel zoom and drag pan between a resize observation and the next draw use the rebased board size", () => {
     const fake = withFakeResizeObserver();
     const { canvas, container, callbacks, fireFrame, getState, renderer } =

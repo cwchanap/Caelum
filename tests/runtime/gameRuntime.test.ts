@@ -3961,7 +3961,7 @@ describe("Game Runtime", () => {
       throw new Error("expected transit inspector");
     }
     expect(inspector.nodeLabel).toBe("Station A");
-    expect(inspector.nodeKindLabel).toBe("Metro Station");
+    expect(inspector.nodeKindLabel).toBe("Metro station");
   });
 
   it("opens and closes one command destination", async () => {
