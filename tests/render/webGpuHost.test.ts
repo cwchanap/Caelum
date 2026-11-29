@@ -1869,6 +1869,73 @@ describe("createGameHost passive resize camera", () => {
     expect(callbacks.onTileClick).toHaveBeenCalledWith(far, null);
   });
 
+  it("re-pins a live Fit stroke when a dock resize refits the map", () => {
+    const fake = withFakeResizeObserver();
+    const { canvas, container, callbacks, setUi, fireFrame, getState } =
+      createFixture({ ui: { activeTool: "remove" } });
+    fireFrame(0);
+    const map = getState().map;
+    const oldBox = container.getBoundingClientRect();
+    const startTile = { x: 10, y: 7 };
+    const fit = getBoardTransform(oldBox, map, null);
+    const start = {
+      clientX: fit.offsetX + (startTile.x + 0.5) * tileSize * fit.scale,
+      clientY: fit.offsetY + (startTile.y + 0.5) * tileSize * fit.scale,
+    };
+
+    dispatchPointer(canvas, "pointerdown", {
+      ...start,
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+    });
+    setUi({ drag: { tool: "remove", start: startTile, current: startTile } });
+
+    // Dock open: the board narrows, so canonical Fit refits on the next draw.
+    const resized = {
+      width: Math.round(oldBox.width * 0.65),
+      height: oldBox.height,
+    };
+    Element.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          width: resized.width,
+          height: resized.height,
+          left: 0,
+          top: 0,
+          right: resized.width,
+          bottom: resized.height,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+    fake.fire([{ contentRect: resized }]);
+    fireFrame(16);
+
+    // The release point is the center of a tile in the refitted frame.
+    const targetTile = { x: 6, y: 4 };
+    const next = getBoardTransform(resized, map, null);
+    const target = {
+      clientX: next.offsetX + (targetTile.x + 0.5) * tileSize * next.scale,
+      clientY: next.offsetY + (targetTile.y + 0.5) * tileSize * next.scale,
+    };
+    dispatchPointer(canvas, "pointermove", {
+      ...target,
+      pointerId: 1,
+      buttons: 1,
+    });
+    dispatchPointer(canvas, "pointerup", {
+      ...target,
+      pointerId: 1,
+      button: 0,
+      buttons: 0,
+    });
+
+    expect(callbacks.onDragCurrent).toHaveBeenLastCalledWith(targetTile);
+    expect(callbacks.onDragCommit).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores sub-device-pixel size wobble between observer batches", () => {
     vi.stubGlobal("devicePixelRatio", 2);
     const fake = withFakeResizeObserver();

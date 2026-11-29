@@ -454,6 +454,10 @@ export function createGameHostWithRenderer(
     boardCssHeight = nextHeight;
     if (rebased !== ctx.getCamera()) {
       ctx.onCameraChange(rebased);
+    } else if (rebased === null) {
+      // Canonical Fit refits on the next frame: re-pin a live stroke after
+      // that paint instead of leaving it on the pre-resize geometry.
+      requestDragCameraRepaint?.();
     }
   };
 
