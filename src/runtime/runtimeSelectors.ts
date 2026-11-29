@@ -5,6 +5,7 @@ import type {
   MetroLine,
   Route,
   RouteLegPath,
+  Stop,
   Tile,
   Tool,
   Point,
@@ -138,9 +139,9 @@ export function parseSelectedPoint(selectedId: string | null): {
 function nodeKindLabel(state: GameState, nodeId: string): string {
   const stop = state.transit.stops.find((candidate) => candidate.id === nodeId);
   if (stop !== undefined) {
-    return stop.kind === "busTerminal" ? "Bus Terminal" : "Bus Stop";
+    return stop.kind === "busTerminal" ? "Bus terminal" : "Bus stop";
   }
-  return "Metro Station";
+  return "Metro station";
 }
 
 function routeNameAndColor(
@@ -184,37 +185,54 @@ function runningRouteForNode(
     : { nodeKind, routeName: running.name, routeColor: running.color };
 }
 
+function zoneNodeKind(stop: Stop): "busStop" | "busTerminal" {
+  return stop.kind === "busTerminal" ? "busTerminal" : "busStop";
+}
+
 /** Serving node on a running line within the same Chebyshev coverage square
- *  the overlay draws, stops before stations. */
-function zoneRunningHint(
+ *  the overlay draws, stops before stations. `nearbyNodeKind` names a node in
+ *  reach even when no line is running, so uncovered guidance targets that
+ *  node (and its actual bus stop/terminal kind) instead of telling the player
+ *  to place a second one. */
+function zoneTransitHint(
   state: GameState,
   point: Point,
-): ShellZoneRunningHint | null {
-  const stopHint = state.transit.stops
-    .filter(
-      (stop) =>
-        isPresentTransitNode(stop) &&
-        chebyshevWithin(stop.position, point, stopCoverageRadius(stop)),
-    )
-    .map((stop) => runningRouteForNode(state, "stop", stop.id))
-    .find((hint): hint is ShellZoneRunningHint => hint !== null);
-  if (stopHint !== undefined) {
-    return stopHint;
-  }
-  return (
-    state.transit.stations
-      .filter(
-        (station) =>
-          isPresentTransitNode(station) &&
-          chebyshevWithin(
-            station.position,
-            point,
-            METRO_STATION_COVERAGE_RADIUS,
-          ),
-      )
-      .map((station) => runningRouteForNode(state, "station", station.id))
-      .find((hint): hint is ShellZoneRunningHint => hint !== null) ?? null
+): {
+  running: ShellZoneRunningHint | null;
+  nearbyNodeKind: "busStop" | "busTerminal" | "metroStation" | null;
+} {
+  const nearbyStops = state.transit.stops.filter(
+    (stop) =>
+      isPresentTransitNode(stop) &&
+      chebyshevWithin(stop.position, point, stopCoverageRadius(stop)),
   );
+  for (const stop of nearbyStops) {
+    const hint = runningRouteForNode(state, "stop", stop.id);
+    if (hint !== null) {
+      return { running: hint, nearbyNodeKind: zoneNodeKind(stop) };
+    }
+  }
+  const nearbyStations = state.transit.stations.filter(
+    (station) =>
+      isPresentTransitNode(station) &&
+      chebyshevWithin(station.position, point, METRO_STATION_COVERAGE_RADIUS),
+  );
+  for (const station of nearbyStations) {
+    const hint = runningRouteForNode(state, "station", station.id);
+    if (hint !== null) {
+      return { running: hint, nearbyNodeKind: "metroStation" };
+    }
+  }
+  const nearbyStop = nearbyStops.at(0);
+  return {
+    running: null,
+    nearbyNodeKind:
+      nearbyStop !== undefined
+        ? zoneNodeKind(nearbyStop)
+        : nearbyStations.length > 0
+          ? "metroStation"
+          : null,
+  };
 }
 
 // The tiles array is shared unchanged across presentation publishes, so a
@@ -250,10 +268,12 @@ function buildZoneInspector(
   ) {
     return null;
   }
+  const transit = zoneTransitHint(state, point);
   return {
     kind: "zone",
     zoneLabel: `${AREA_LABELS[tile.area]} Zone`,
-    runningHint: zoneRunningHint(state, point),
+    runningHint: transit.running,
+    nearbyNodeKind: transit.nearbyNodeKind,
   };
 }
 

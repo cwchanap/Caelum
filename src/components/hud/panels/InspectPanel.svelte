@@ -34,20 +34,8 @@
     onClose,
   }: Props = $props();
 
-  let cardEl: HTMLElement | null = $state(null);
   let cardWidth = $state(0);
   let cardHeight = $state(0);
-
-  // Measure synchronously after mount or content changes so remounting the
-  // card (for instance when a dock closes) does not leave it hidden for a
-  // frame waiting on ResizeObserver; bind:offset* keeps tracking later resizes.
-  $effect(() => {
-    void inspector;
-    void selectedId;
-    if (cardEl === null) return;
-    cardWidth = cardEl.offsetWidth;
-    cardHeight = cardEl.offsetHeight;
-  });
 
   // Stage and card size stay 0 until measured. The card remains mounted (and
   // hidden) so measurements can populate, then the helper either places it
@@ -81,10 +69,15 @@
       ratio: capacity === 0 ? 0 : Math.min(1, occupancy / capacity),
     };
   });
+
+  const zoneNearbyNodeLabels = {
+    busStop: "bus stop",
+    busTerminal: "bus terminal",
+    metroStation: "metro station",
+  } as const;
 </script>
 
 <aside
-  bind:this={cardEl}
   class={[
     "card inspection-card",
     { "inspection-card--hidden": placement === null },
@@ -278,9 +271,14 @@
           <p class="zone-hint zone-hint--uncovered" data-testid="zone-quiet">
             Outside running transit coverage.
           </p>
-          <p class="zone-hint zone-hint--covered" data-testid="zone-guidance">
-            Place a stop within walking reach of this land, then run a line
-            through it.
+          <p class="zone-hint zone-hint--guidance" data-testid="zone-guidance">
+            {#if inspector.nearbyNodeKind === null}
+              Place a stop within walking reach of this land, then run a line
+              through it.
+            {:else}
+              A nearby {zoneNearbyNodeLabels[inspector.nearbyNodeKind]} has no running
+              line. Start or repair a line through it.
+            {/if}
           </p>
         {:else}
           <span
@@ -290,7 +288,7 @@
           >
             {inspector.runningHint.routeName}
           </span>
-          <p class="zone-hint zone-hint--covered" data-testid="zone-hint">
+          <p class="zone-hint zone-hint--guidance" data-testid="zone-hint">
             Covered by {inspector.runningHint.routeName}. Land near running
             transit can develop over time.
             {inspector.runningHint.nodeKind === "stop"

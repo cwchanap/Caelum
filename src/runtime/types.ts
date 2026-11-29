@@ -144,6 +144,9 @@ export interface ShellZoneInspectorState {
   kind: "zone";
   zoneLabel: string;
   runningHint: ShellZoneRunningHint | null;
+  /** A present stop or station in the same coverage square even when it has
+   *  no running line, so uncovered guidance can point at the real blocker. */
+  nearbyNodeKind: "busStop" | "busTerminal" | "metroStation" | null;
 }
 
 export type ShellInspectorState =

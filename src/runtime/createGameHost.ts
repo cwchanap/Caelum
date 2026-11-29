@@ -417,13 +417,17 @@ export function createGameHostWithRenderer(
    *  a non-null framed camera's drawn scale and offsets on the new board. The
    *  boardCss dimensions update here synchronously so a second observer batch
    *  before the next frame rebases against the latest size instead of
-   *  double-rebasing against stale ones. First mount, equal sizes, and
-   *  zero-fit boxes (e.g. when HUD insets consume the board height) leave the
-   *  usable reference untouched so restoration can still rebase from it. */
-  const rebaseForResize = (nextWidth: number, nextHeight: number): void => {
+   *  double-rebasing against stale ones. First mount and zero-fit boxes (e.g.
+   *  when HUD insets consume the board height) leave the usable reference
+   *  untouched so restoration can still rebase from it. Returns true when a
+   *  canonical Fit must repaint now (no camera to publish), including a
+   *  usable size restored over a zero-fit draw, so the canvas and the DOM
+   *  overlay agree. */
+  const rebaseForResize = (nextWidth: number, nextHeight: number): boolean => {
     if (!(boardCssWidth > 0 && boardCssHeight > 0)) {
-      return;
+      return false;
     }
+    const map = ctx.getState().map;
     // Compare at device-pixel granularity: fractional CSS sizes (e.g. at
     // 110% browser zoom) can oscillate by sub-pixel amounts between observer
     // batches, and a spurious rebase parks a retained camera that turns the
@@ -438,11 +442,17 @@ export function createGameHostWithRenderer(
         dpr,
       )
     ) {
-      return;
+      // A zero-fit board painted the last observation while this usable
+      // reference stayed put; restoring it must repaint now instead of
+      // waiting a frame for an unchanged rebase.
+      return (
+        drawnTargets !== null &&
+        !(drawnTargets.transform.scale > 0) &&
+        fitScale({ width: nextWidth, height: nextHeight }, map) > 0
+      );
     }
-    const map = ctx.getState().map;
     if (!(fitScale({ width: nextWidth, height: nextHeight }, map) > 0)) {
-      return;
+      return false;
     }
     const rebased = rebaseCameraForResize(
       { width: boardCssWidth, height: boardCssHeight },
@@ -454,11 +464,15 @@ export function createGameHostWithRenderer(
     boardCssHeight = nextHeight;
     if (rebased !== ctx.getCamera()) {
       ctx.onCameraChange(rebased);
-    } else if (rebased === null) {
-      // Canonical Fit refits on the next frame: re-pin a live stroke after
-      // that paint instead of leaving it on the pre-resize geometry.
-      requestDragCameraRepaint?.();
+      return rebased === null;
     }
+    if (rebased === null) {
+      // Canonical Fit refits when the refit is painted: re-pin a live stroke
+      // after that paint instead of leaving it on the pre-resize geometry.
+      requestDragCameraRepaint?.();
+      return true;
+    }
+    return false;
   };
 
   const transformVertices = (
@@ -672,6 +686,19 @@ export function createGameHostWithRenderer(
     return captured;
   };
 
+  /** Cancel only a queued one-shot repaint; the active animation loop and its
+   *  timing stay untouched. The epoch bump also disables a callback already
+   *  delivered to the frame queue, where cancelAnimationFrame cannot reach. */
+  const cancelPendingDraw = (): void => {
+    if (pendingDrawId !== null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(pendingDrawId);
+      }
+      drawEpoch += 1;
+      pendingDrawId = null;
+    }
+  };
+
   const cancelPendingFrame = (): void => {
     if (
       animationFrameId !== null &&
@@ -680,10 +707,7 @@ export function createGameHostWithRenderer(
       cancelAnimationFrame(animationFrameId);
       animationFrameId = null;
     }
-    if (pendingDrawId !== null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(pendingDrawId);
-      pendingDrawId = null;
-    }
+    cancelPendingDraw();
     // A callback already delivered to the frame queue can still fire after
     // cancellation; the epoch check makes it a no-op.
     drawEpoch += 1;
@@ -893,10 +917,10 @@ export function createGameHostWithRenderer(
 
     const boardRect = (): DOMRect => nextCanvas.getBoundingClientRect();
 
-    // After a resize observation and before the next drawFrame, the canvas
-    // element keeps its old fixed pixel box while ctx.getCamera() has already
-    // been rebased to (boardCssWidth, boardCssHeight). Use those rebased
-    // dimensions for zoom/pan math so wheel and drag gestures stay anchored.
+    // After a resize observation the board size is already updated: a
+    // canonical Fit refit is painted synchronously in that callback, and a
+    // framed camera is rebased to preserve its drawn pixels. Use the updated
+    // size for zoom/pan math so wheel and drag gestures stay anchored.
     const cameraBoardSize = (
       rect: DOMRect,
     ): { width: number; height: number } =>
@@ -1368,8 +1392,19 @@ export function createGameHostWithRenderer(
       observedCssWidth = sameAsBoard ? boardCssWidth : nextWidth;
       observedCssHeight = sameAsBoard ? boardCssHeight : nextHeight;
       hasObservedSize = true;
-      rebaseForResize(observedCssWidth, observedCssHeight);
-      render();
+      const fitRefit = rebaseForResize(observedCssWidth, observedCssHeight);
+      // Canonical Fit has no camera to publish, so paint the refit in this
+      // callback: the canvas then refits in the same frame as the DOM card
+      // and map labels instead of moving under them on the next frame. A
+      // framed rebase keeps the drawn pixels, so its coalesced draw can wait.
+      if (fitRefit) {
+        // This paint replaces a queued one-shot; a draw requested after it
+        // (new hover or drag state) still schedules normally.
+        cancelPendingDraw();
+        drawFrame(performance.now());
+      } else {
+        render();
+      }
     };
 
     const handleResize = (): void => {

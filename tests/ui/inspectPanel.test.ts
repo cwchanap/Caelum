@@ -73,7 +73,7 @@ function transitInspector(
     kind: "transit",
     nodeId: "stop-001",
     nodeLabel: "Stop A",
-    nodeKindLabel: "Bus Stop",
+    nodeKindLabel: "Bus stop",
     canReassign: true,
     platforms: [
       {
@@ -115,6 +115,7 @@ function zoneInspector(
       routeName: "Bus 1",
       routeColor: "#2563eb",
     },
+    nearbyNodeKind: "busStop",
     ...overrides,
   };
 }
@@ -192,7 +193,7 @@ describe("InspectPanel header, close and queue bar", () => {
 
     expect(screen.getByTestId("inspect-title")).toHaveTextContent("Stop A");
     expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
-      "Bus Stop · 2 platforms",
+      "Bus stop · 2 platforms",
     );
     expect(screen.getByText("Platform A")).toBeInTheDocument();
     expect(screen.getByText("Platform B")).toBeInTheDocument();
@@ -207,7 +208,7 @@ describe("InspectPanel header, close and queue bar", () => {
     });
 
     expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
-      "Bus Stop · Platform C",
+      "Bus stop · Platform C",
     );
   });
 
@@ -272,7 +273,7 @@ describe("InspectPanel vacant zone", () => {
   });
 
   it("stays quiet when no running line covers the zone", () => {
-    renderPanel(zoneInspector({ runningHint: null }));
+    renderPanel(zoneInspector({ runningHint: null, nearbyNodeKind: null }));
 
     expect(screen.queryByTestId("zone-hint-route")).toBeNull();
     expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
@@ -288,7 +289,30 @@ describe("InspectPanel vacant zone", () => {
       "zone-hint--uncovered",
     );
     expect(screen.getByTestId("zone-guidance")).toHaveClass(
-      "zone-hint--covered",
+      "zone-hint--guidance",
+    );
+  });
+
+  it("points at the nearby node instead of telling the player to place another", () => {
+    renderPanel(
+      zoneInspector({ runningHint: null, nearbyNodeKind: "busStop" }),
+    );
+
+    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+      "A nearby bus stop has no running line. Start or repair a line through it.",
+    );
+    expect(screen.getByTestId("zone-guidance")).not.toHaveTextContent(
+      "Place a stop within walking reach",
+    );
+  });
+
+  it("names a nearby terminal rather than calling it a bus stop", () => {
+    renderPanel(
+      zoneInspector({ runningHint: null, nearbyNodeKind: "busTerminal" }),
+    );
+
+    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+      "A nearby bus terminal has no running line. Start or repair a line through it.",
     );
   });
 });

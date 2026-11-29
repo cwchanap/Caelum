@@ -147,7 +147,7 @@ describe("sunny diorama visual foundation", () => {
     expect(blockFor(".card")).toContain("background: var(--surface-raised)");
     for (const [selector, signal] of [
       [".zone-panel .zone-hint--uncovered", "--warning"],
-      [".zone-panel .zone-hint--covered", "--accent"],
+      [".zone-panel .zone-hint--guidance", "--accent"],
     ]) {
       const color = blockFor(selector).match(
         /color:\s*color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\(--ink\)\)/,
