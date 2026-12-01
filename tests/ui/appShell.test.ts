@@ -2274,6 +2274,75 @@ describe("App command shell", () => {
     expect(runtime.addServiceVehicle).toHaveBeenCalledTimes(2);
   });
 
+  it("shares one per-line latch between Set Target and Deploy", async () => {
+    let state = createTestGameState();
+    state = withRoads(state, [{ x: 7, y: 7 }]);
+    state = addTestBusStop(state, { x: 7, y: 7 }, "busTerminal");
+    const stopId = state.transit.stops[0].id;
+    state = addTestBusRoute(state, [stopId]);
+    state = {
+      ...state,
+      transit: {
+        ...state.transit,
+        routes: state.transit.routes.map((route) => ({
+          ...route,
+          targetHeadwaySeconds: 360,
+          serviceMetrics: createTestServiceMetrics({
+            roundTripSeconds: 900,
+            requiredFleet: 3,
+            estimatedDeploymentCost: 150_000,
+          }),
+        })),
+      },
+    };
+    const { runtime } = createRuntimeHarness({ state });
+    render(App, { props: { runtime } });
+
+    await fireEvent.click(screen.getByTestId("command-destination-lines"));
+    const increase = screen.getByTestId("route-headway-increase-route-001");
+    const decrease = screen.getByTestId("route-headway-decrease-route-001");
+    const deploy = screen.getByRole("button", {
+      name: "Deploy fleet · est. $150,000",
+    });
+
+    // A pending target change must hold Deploy: no dispatch against a
+    // stale quote while the line's command is in flight.
+    let releaseTarget: () => void = () => {};
+    vi.mocked(runtime.setServiceTargetHeadway).mockImplementationOnce(
+      () =>
+        new Promise<RuntimeSnapshot>((resolve) => {
+          releaseTarget = () => resolve(runtime.getSnapshot());
+        }),
+    );
+    await fireEvent.click(increase);
+    expect(runtime.setServiceTargetHeadway).toHaveBeenCalledTimes(1);
+    expect(deploy).toBeDisabled();
+    await fireEvent.click(deploy);
+    expect(runtime.deployInitialFleet).not.toHaveBeenCalled();
+    releaseTarget();
+    await waitFor(() => expect(deploy).toBeEnabled());
+
+    // And a pending Deploy must hold the target stepper: no stepping a
+    // moving target while the deployment quote is being authorized.
+    let releaseDeploy: () => void = () => {};
+    vi.mocked(runtime.deployInitialFleet).mockImplementationOnce(
+      () =>
+        new Promise<RuntimeSnapshot>((resolve) => {
+          releaseDeploy = () => resolve(runtime.getSnapshot());
+        }),
+    );
+    await fireEvent.click(deploy);
+    expect(runtime.deployInitialFleet).toHaveBeenCalledTimes(1);
+    expect(increase).toBeDisabled();
+    expect(decrease).toBeDisabled();
+    await fireEvent.click(increase);
+    await fireEvent.click(decrease);
+    expect(runtime.setServiceTargetHeadway).toHaveBeenCalledTimes(1);
+    releaseDeploy();
+    await waitFor(() => expect(deploy).toBeEnabled());
+    expect(increase).toBeEnabled();
+  });
+
   it("round-trips a wait location to the inspector and back to service controls", async () => {
     let state = createTestGameState();
     state = withRoads(state, [{ x: 7, y: 7 }]);

@@ -144,6 +144,11 @@
     void onRetireServiceVehicle(route.id);
   }
 
+  function deployFleet(route: ShellRouteListState[number]): void {
+    if (pendingServiceActions[route.id] === true) return;
+    onDeployInitialFleet(route.id);
+  }
+
   function fleetNoun(mode: "bus" | "metro", count: number): string {
     if (mode === "metro") return count === 1 ? "train" : "trains";
     return count === 1 ? "bus" : "buses";
@@ -466,7 +471,8 @@
                         type="button"
                         class="route-toggle"
                         data-testid={`route-deploy-${route.id}`}
-                        onclick={() => onDeployInitialFleet(route.id)}
+                        disabled={pendingServiceActions[route.id] === true}
+                        onclick={() => deployFleet(route)}
                       >
                         {route.service.estimatedDeploymentCost === null
                           ? "Deploy fleet"
