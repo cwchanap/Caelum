@@ -20,9 +20,16 @@ use crate::transit::{append_vehicle_costed, initial_vehicle, vehicle_cost, vehic
 use crate::trips::current_leg_wait_seconds;
 
 /// Authoritative floor for `target_headway_seconds` on a transit route.
-pub const MIN_HEADWAY_SECONDS: u32 = 60;
-/// Default service target assigned to newly created Bus routes and Metro lines.
-pub const DEFAULT_TARGET_HEADWAY_SECONDS: u32 = 600;
+/// 25 sim s is the 30 game-minute ladder entry (1 game min = 5/6 sim s).
+pub const MIN_HEADWAY_SECONDS: u32 = 25;
+/// Default service target assigned to newly created Bus routes and Metro
+/// lines: 100 sim s is the 120 game-minute (2 game-hour) ladder entry.
+pub const DEFAULT_TARGET_HEADWAY_SECONDS: u32 = 100;
+/// Pre-existing passenger low-patience threshold in the wait-risk
+/// predicate. Deliberately separate from [`MIN_HEADWAY_SECONDS`] so
+/// lowering the target floor does not change which waiting riders count as
+/// at risk.
+const LOW_PATIENCE_SECONDS: u32 = 60;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct WaitingHealth {
@@ -75,7 +82,7 @@ pub(crate) fn waiting_location_health(
             row.longest_wait_seconds = row.longest_wait_seconds.max(wait_seconds);
             if let Some(target) = target {
                 if wait_seconds > f64::from(target)
-                    || trip.patience_remaining <= f64::from(MIN_HEADWAY_SECONDS)
+                    || trip.patience_remaining <= f64::from(LOW_PATIENCE_SECONDS)
                 {
                     row.at_risk_count += 1;
                 }

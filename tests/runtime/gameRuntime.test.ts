@@ -6218,7 +6218,8 @@ describe("route creation and management", () => {
     expect(committed.legs.map(routeLegProjection)).toEqual(
       preview.legs.map(routeLegProjection),
     );
-    expect(committed.targetHeadwaySeconds).toBe(600);
+    // New routes carry the Rust default: 100 sim s = 2 game hours.
+    expect(committed.targetHeadwaySeconds).toBe(100);
     expect(committed.vehicleIds.length).toBeGreaterThan(0);
   });
 
@@ -6267,7 +6268,8 @@ describe("route creation and management", () => {
 
     const snapshot = runtime.getSnapshot();
     const savedRoute = snapshot.state.transit.routes.at(-1);
-    expect(savedRoute?.targetHeadwaySeconds).toBe(600);
+    // New routes carry the Rust default: 100 sim s = 2 game hours.
+    expect(savedRoute?.targetHeadwaySeconds).toBe(100);
     expect(savedRoute?.vehicleIds).toHaveLength(0);
     expect(snapshot.state.transit.vehicles).toHaveLength(0);
     expect(snapshot.persistence.dirty).toBe(true);
@@ -6379,7 +6381,8 @@ describe("route creation and management", () => {
     const snapshot = runtime.getSnapshot();
     const route = snapshot.state.transit.routes[0];
     const row = snapshot.shell.routes[0];
-    expect(route.targetHeadwaySeconds).toBe(600);
+    // New routes carry the Rust default: 100 sim s = 2 game hours.
+    expect(route.targetHeadwaySeconds).toBe(100);
     expect(route.vehicleIds).toEqual([]);
     expect(snapshot.state.transit.vehicles).toHaveLength(0);
     expect(snapshot.ui.routeDraft).toBeNull();
@@ -6409,7 +6412,7 @@ describe("route creation and management", () => {
     }
     expect(row).toMatchObject({
       status: { primary: "noFleet" },
-      service: { targetHeadwaySeconds: 600, assignedFleet: 0 },
+      service: { targetHeadwaySeconds: 100, assignedFleet: 0 },
     });
     expect(row.service.requiredFleet).not.toBeNull();
   });

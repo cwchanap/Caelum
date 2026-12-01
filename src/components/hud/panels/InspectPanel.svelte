@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMinutes } from "../../../format";
+  import { formatClockDuration } from "../../../format";
   import type { GameMap } from "../../../domain/types";
   import type { Camera } from "../../../render/boardTransform";
   import { placeInspectorPopover } from "../../../render/inspectorPlacement";
@@ -183,7 +183,7 @@
                       {route.waitingCount} waiting ·
                       {route.longestWaitSeconds === null
                         ? "No current wait"
-                        : formatMinutes(route.longestWaitSeconds)}
+                        : formatClockDuration(route.longestWaitSeconds)}
                     </span>
                     {#if inspector.canReassign}
                       {#each route.moveTargets as target (target.platformId)}

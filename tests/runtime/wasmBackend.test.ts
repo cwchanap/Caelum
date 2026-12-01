@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { simSecondsToClockMinutes } from "../../src/format";
 import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
 
 const request = {
@@ -38,6 +39,37 @@ describe("WASM backend", () => {
 
     expect(result.applied).toBe(true);
     expect(result.update.scene).toBeNull();
+  });
+
+  it("advances the projected clock by the shared conversion at speed 1", async () => {
+    const backend = await createWasmBackend();
+    const built = await backend.buildSandboxSnapshot(request);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const restored = await backend.restoreSnapshot(built.snapshot);
+    expect(restored.ok).toBe(true);
+
+    // Restores force a paused engine; run at speed 1 from the exact
+    // midnight minute so floor rounding cannot hide a rate mismatch.
+    await backend.dispatch({ type: "setSpeed", speed: 1 });
+    await backend.dispatch({ type: "setPaused", paused: false });
+    const before = (await backend.presentation()).frame;
+    expect(before.clockMinutes).toBe(0);
+
+    const elapsed = 50;
+    const result = await backend.tick(elapsed);
+    expect(result.applied).toBe(true);
+    const after = (await backend.presentation()).frame;
+
+    const projectedClockMinutes =
+      (after.day - before.day) * 1440 +
+      after.clockMinutes -
+      before.clockMinutes;
+    // The applied elapsed sim time is exactly the 50 s request at speed 1;
+    // the TS conversion mirrors crates/caelum-core/src/clock.rs, so a Rust
+    // clock-rate change fails here.
+    expect(projectedClockMinutes).toBe(simSecondsToClockMinutes(elapsed));
+    expect(projectedClockMinutes).toBe(60);
   });
 
   it("forwards the fieldless undoLastBuild intent to the engine", async () => {

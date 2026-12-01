@@ -256,7 +256,7 @@ describe("RouteEditor", () => {
       "2 buses",
     );
     expect(screen.getByTestId("route-after-save-target")).toHaveTextContent(
-      "Every 10.0 min",
+      "Every 12 h",
     );
     expect(screen.getByTestId("route-after-save-running")).toHaveTextContent(
       "$800/day",
@@ -302,7 +302,7 @@ describe("RouteEditor", () => {
       "None yet",
     );
     expect(screen.getByTestId("route-after-save-target")).toHaveTextContent(
-      "Every 10.0 min",
+      "Every 12 h",
     );
     expect(screen.getByTestId("route-after-save-running")).toHaveTextContent(
       "$0/day",

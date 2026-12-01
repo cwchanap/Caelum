@@ -7,8 +7,12 @@
   } from "../../../domain/types";
   import type { RouteDraft, RouteEditorView } from "../../../runtime/types";
   import type { ShellRouteListState } from "../../../runtime/types";
-  import { formatMinutes } from "../../../format";
+  import { formatClockDuration } from "../../../format";
   import { formatBudget } from "../../../runtime/runtimeSelectors";
+  import {
+    nextHeadwaySeconds,
+    previousHeadwaySeconds,
+  } from "../../../ui/serviceHeadway";
   import { ROUTE_COLOR_PALETTE } from "../../../ui/routePalette";
   import InlineNameEditor from "../../city/InlineNameEditor.svelte";
   import RouteEditor from "./RouteEditor.svelte";
@@ -86,13 +90,9 @@
   }: Props = $props();
 
   let pendingDeleteId = $state<string | null>(null);
-  let headwayMinuteDrafts = $state<Record<string, string>>({});
   let listRegion: HTMLElement | null = $state(null);
   let previousDraftActive = $state<boolean | null>(null);
   let previousSelectedRouteId: string | null = null;
-
-  // Rust stores target_headway_seconds as u32; minutes * 60 must not overflow it.
-  const MAX_HEADWAY_MINUTES = Math.floor(0xffff_ffff / 60);
 
   function handleDeleteClick(routeId: string): void {
     if (pendingDeleteId === routeId) {
@@ -103,32 +103,19 @@
     }
   }
 
-  function handleHeadwayInput(
-    routeId: string,
-    event: Event & { currentTarget: HTMLInputElement },
-  ): void {
-    headwayMinuteDrafts[routeId] = event.currentTarget.value;
-  }
-
-  function commitHeadway(routeId: string): void {
-    const minutes = Number(headwayMinuteDrafts[routeId]);
-    delete headwayMinuteDrafts[routeId];
-    // UI validation is convenience; Rust's 60s floor is authoritative.
-    if (!Number.isInteger(minutes) || minutes < 1) return;
-    if (minutes > MAX_HEADWAY_MINUTES) return;
-    onSetServiceTargetHeadway(routeId, minutes * 60);
-  }
-
-  function headwayMinuteValue(
-    routeId: string,
-    targetHeadwaySeconds: number | null,
-  ): string {
-    const draft = headwayMinuteDrafts[routeId];
-    return draft !== undefined
-      ? draft
-      : targetHeadwaySeconds === null
-        ? ""
-        : String(targetHeadwaySeconds / 60);
+  // One ladder step per click; Rust validates and authorizes the integer
+  // seconds. The per-line pending latch (via App's runServiceAction) keeps
+  // rapid clicks from stacking stale steps.
+  function stepTarget(routeId: string, direction: -1 | 1): void {
+    const route = routes.find((candidate) => candidate.id === routeId);
+    if (route === undefined) return;
+    if (pendingServiceActions[routeId] === true) return;
+    const next =
+      direction === 1
+        ? nextHeadwaySeconds(route.service.targetHeadwaySeconds)
+        : previousHeadwaySeconds(route.service.targetHeadwaySeconds);
+    if (next === null) return;
+    onSetServiceTargetHeadway(routeId, next);
   }
 
   function statusLabel(
@@ -162,21 +149,21 @@
     return count === 1 ? "bus" : "buses";
   }
 
-  // Live interval while Rust projects one. A valid undeployed route marks
-  // its target as the "~" estimate; a broken path has no derivable interval
-  // (Rust withholds service metrics), so the value stays unavailable.
-  // No TypeScript service math.
+  // The interval presentation follows the card's primary status: a running
+  // line shows its Rust-projected nominal interval (em dash if unavailable);
+  // paused, no-fleet and broken cards never imply live departures. The
+  // planning target stays in its own row; no ~target estimate is invented.
   function intervalLabel(route: ShellRouteListState[number]): string {
-    if (route.service.nominalHeadwaySeconds !== null) {
-      return formatMinutes(route.service.nominalHeadwaySeconds);
+    switch (route.status.primary) {
+      case "running":
+        return formatClockDuration(route.service.nominalHeadwaySeconds);
+      case "paused":
+        return "Paused";
+      case "noFleet":
+        return "No service yet";
+      case "broken":
+        return "—";
     }
-    if (
-      route.status.primary === "broken" ||
-      route.service.targetHeadwaySeconds === null
-    ) {
-      return formatMinutes(null);
-    }
-    return `~${formatMinutes(route.service.targetHeadwaySeconds)}`;
   }
 
   $effect(() => {
@@ -365,34 +352,35 @@
                   </div>
                   <div class="route-service-row">
                     <span class="route-service-label">Target</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max={MAX_HEADWAY_MINUTES}
-                      step="1"
-                      class="route-headway-input route-input"
-                      data-testid={`route-headway-${route.id}`}
-                      value={headwayMinuteValue(
-                        route.id,
-                        route.service.targetHeadwaySeconds,
-                      )}
-                      aria-label={`Set target headway for ${route.name}`}
-                      oninput={(event) =>
-                        handleHeadwayInput(
-                          route.id,
-                          event as Event & {
-                            currentTarget: HTMLInputElement;
-                          },
-                        )}
-                    />
-                    <span class="route-service-label">min</span>
                     <button
                       type="button"
-                      class="route-toggle"
-                      data-testid={`route-headway-set-${route.id}`}
-                      onclick={() => commitHeadway(route.id)}
+                      class="route-step-btn"
+                      data-testid={`route-headway-decrease-${route.id}`}
+                      disabled={previousHeadwaySeconds(
+                        route.service.targetHeadwaySeconds,
+                      ) === null || pendingServiceActions[route.id] === true}
+                      aria-label={`Step target interval down for ${route.name}`}
+                      onclick={() => stepTarget(route.id, -1)}
                     >
-                      Set
+                      −
+                    </button>
+                    <span
+                      class="route-service-value"
+                      data-testid={`route-headway-${route.id}`}
+                    >
+                      {formatClockDuration(route.service.targetHeadwaySeconds)}
+                    </span>
+                    <button
+                      type="button"
+                      class="route-step-btn"
+                      data-testid={`route-headway-increase-${route.id}`}
+                      disabled={nextHeadwaySeconds(
+                        route.service.targetHeadwaySeconds,
+                      ) === null || pendingServiceActions[route.id] === true}
+                      aria-label={`Step target interval up for ${route.name}`}
+                      onclick={() => stepTarget(route.id, 1)}
+                    >
+                      +
                     </button>
                   </div>
                   <div class="route-service-row">
@@ -501,7 +489,7 @@
                       <div class="route-service-row">
                         <span class="route-service-label">Longest wait</span>
                         <span class="route-service-value"
-                          >{formatMinutes(
+                          >{formatClockDuration(
                             route.service.longestWaitSeconds,
                           )}</span
                         >
@@ -537,7 +525,7 @@
                           >
                             {location.nodeLabel} · {location.atRiskCount}
                             {location.atRiskCount === 1 ? "rider" : "riders"}
-                            at risk · {formatMinutes(
+                            at risk · {formatClockDuration(
                               location.longestWaitSeconds,
                             )}
                           </button>

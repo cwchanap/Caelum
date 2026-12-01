@@ -75,8 +75,8 @@ fn creative_one_bus_service_engine() -> GameEngine {
     GameEngine::from_snapshot(snapshot).unwrap()
 }
 
-/// A connected loop bus route whose cycle exceeds the 60-second headway floor,
-/// so a target at the floor requires at least two vehicles.
+/// Connected loop bus route whose cycle exceeds the tightened 60-second
+/// test target, so tightening to it requires at least two vehicles.
 fn long_bus_route_engine() -> GameEngine {
     let mut engine = GameEngine::new();
     let road = engine.dispatch(GameIntent::LayRoadLine {
@@ -85,6 +85,37 @@ fn long_bus_route_engine() -> GameEngine {
     });
     assert!(road.applied, "fixture road should apply: {road:?}");
     for point in [Point { x: 2, y: 4 }, Point { x: 27, y: 4 }] {
+        let stop = engine.dispatch(GameIntent::AddBusStop { point });
+        assert!(stop.applied, "fixture stop should apply: {stop:?}");
+    }
+    let route = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: caelum_core::model::ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(route.applied, "fixture route should apply: {route:?}");
+    engine
+}
+
+/// Connected free-flow loop bus route sized so the 50 sim s (1 game-hour)
+/// target deploys exactly two evenly spaced vehicles and the projected
+/// nominal headway lands on the target. The medium blank grid fits the
+/// 40-tile straight road whose round trip is exactly 100 sim s.
+fn even_headway_loop_engine() -> GameEngine {
+    let mut engine = GameEngine::from_sandbox_request(caelum_core::SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "medium".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(120_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("medium blank-grid fixture should construct");
+    let road = engine.dispatch(GameIntent::LayRoadLine {
+        points: (2..=42).map(|x| Point { x, y: 5 }).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(road.applied, "fixture road should apply: {road:?}");
+    for point in [Point { x: 2, y: 4 }, Point { x: 42, y: 4 }] {
         let stop = engine.dispatch(GameIntent::AddBusStop { point });
         assert!(stop.applied, "fixture stop should apply: {stop:?}");
     }
@@ -242,7 +273,8 @@ fn bus_route_creation_is_fleet_free_and_budget_free() {
 
     assert_eq!(
         engine.snapshot().transit.routes[0].target_headway_seconds,
-        Some(600)
+        Some(100),
+        "new routes start at the 100 sim s (2 game-hour) default"
     );
     assert!(engine.snapshot().transit.routes[0].vehicle_ids.is_empty());
     assert!(engine.snapshot().transit.vehicles.is_empty());
@@ -261,7 +293,8 @@ fn metro_line_creation_sets_default_headway_without_fleet() {
 
     assert_eq!(
         engine.snapshot().transit.metro_lines[0].target_headway_seconds,
-        Some(600)
+        Some(100),
+        "new Metro lines start at the same 2 game-hour default"
     );
     assert!(engine.snapshot().transit.metro_lines[0]
         .vehicle_ids
@@ -474,21 +507,46 @@ fn target_headway_is_a_persistent_planning_input_and_enforces_the_minimum() {
     let before = engine.snapshot();
     let revision = before.transit.routes[0].revision;
 
-    let applied = engine.dispatch(GameIntent::SetServiceTargetHeadway {
+    // Contract values, kept explicit so a constant change cannot silently
+    // drift: the floor is 25 sim s (30 game minutes) and the default is
+    // 100 sim s (2 game hours).
+    assert_eq!(caelum_core::MIN_HEADWAY_SECONDS, 25);
+    assert_eq!(caelum_core::DEFAULT_TARGET_HEADWAY_SECONDS, 100);
+    assert_eq!(
+        before.transit.routes[0].target_headway_seconds,
+        Some(caelum_core::DEFAULT_TARGET_HEADWAY_SECONDS)
+    );
+
+    let invalid = engine.dispatch(GameIntent::SetServiceTargetHeadway {
         line_id: "route-001".to_string(),
-        target_headway_seconds: 60,
+        target_headway_seconds: 24,
     });
-    assert!(applied.applied, "minimum headway should apply: {applied:?}");
+    assert_eq!(
+        invalid.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::InvalidHeadway),
+        "24 sim s sits below the 30 game-minute floor"
+    );
     assert_eq!(
         engine.snapshot().transit.routes[0].target_headway_seconds,
-        Some(60)
+        Some(caelum_core::DEFAULT_TARGET_HEADWAY_SECONDS)
+    );
+
+    let applied = engine.dispatch(GameIntent::SetServiceTargetHeadway {
+        line_id: "route-001".to_string(),
+        target_headway_seconds: 25,
+    });
+    assert!(applied.applied, "floor headway should apply: {applied:?}");
+    assert_eq!(
+        engine.snapshot().transit.routes[0].target_headway_seconds,
+        Some(25)
     );
     assert_eq!(engine.snapshot().transit.routes[0].revision, revision);
     assert!(engine.snapshot().transit.routes[0].vehicle_ids.is_empty());
+    assert_eq!(engine.snapshot().budget, before.budget);
 
     let unchanged = engine.dispatch(GameIntent::SetServiceTargetHeadway {
         line_id: "route-001".to_string(),
-        target_headway_seconds: 60,
+        target_headway_seconds: 25,
     });
     assert!(
         !unchanged.applied,
@@ -497,17 +555,17 @@ fn target_headway_is_a_persistent_planning_input_and_enforces_the_minimum() {
     assert!(unchanged.rejection.is_none());
     assert_eq!(engine.snapshot().transit.routes[0].revision, revision);
 
-    let invalid = engine.dispatch(GameIntent::SetServiceTargetHeadway {
+    let one_game_hour = engine.dispatch(GameIntent::SetServiceTargetHeadway {
         line_id: "route-001".to_string(),
-        target_headway_seconds: 59,
+        target_headway_seconds: 50,
     });
-    assert_eq!(
-        invalid.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::InvalidHeadway),
+    assert!(
+        one_game_hour.applied,
+        "the 1 game-hour (50 sim s) ladder step should apply: {one_game_hour:?}"
     );
     assert_eq!(
         engine.snapshot().transit.routes[0].target_headway_seconds,
-        Some(60)
+        Some(50)
     );
 
     // A deployed service can be retargeted: only the planning target moves;
@@ -661,6 +719,41 @@ fn deployed_metro_retarget_updates_target_without_touching_live_state() {
             })
             .applied
     );
+
+    // Representative Metro floor case on the same fixture: the 25 sim s
+    // floor applies to Metro lines too, and 24 sim s is rejected without
+    // building a candidate.
+    let below_floor = engine.dispatch(GameIntent::SetServiceTargetHeadway {
+        line_id: "metro-001".to_string(),
+        target_headway_seconds: 24,
+    });
+    assert_eq!(
+        below_floor
+            .rejection
+            .as_ref()
+            .map(|rejection| &rejection.code),
+        Some(&RejectionCode::InvalidHeadway),
+        "24 sim s sits below the Metro floor too"
+    );
+    assert!(
+        engine
+            .dispatch(GameIntent::SetServiceTargetHeadway {
+                line_id: "metro-001".to_string(),
+                target_headway_seconds: 25,
+            })
+            .applied,
+        "the Metro floor target should apply"
+    );
+    assert!(
+        engine
+            .dispatch(GameIntent::SetServiceTargetHeadway {
+                line_id: "metro-001".to_string(),
+                target_headway_seconds: 3_600,
+            })
+            .applied,
+        "restore the fixture target for the retarget scenario"
+    );
+
     let before = engine.snapshot();
     let revision = before.transit.metro_lines[0].revision;
 
@@ -690,6 +783,100 @@ fn deployed_metro_retarget_updates_target_without_touching_live_state() {
         before.transit.metro_lines[0].vehicle_ids
     );
     assert_eq!(after.budget, before.budget);
+}
+
+/// Deterministic arrival-spacing proof on a free-flow loop: after deploying
+/// the actual fleet at the 50 sim s target, successive arrivals at one stop
+/// are spaced one projected nominal headway apart. The observation is pure
+/// Rust — fixed small engine ticks read vehicle itinerary transitions; no
+/// wall clock, browser polling, or production arrival instrumentation.
+#[test]
+fn deployed_fleet_arrivals_match_the_nominal_headway_at_target() {
+    let mut engine = even_headway_loop_engine();
+    assert!(
+        engine
+            .dispatch(GameIntent::SetServiceTargetHeadway {
+                line_id: "route-001".to_string(),
+                target_headway_seconds: 50,
+            })
+            .applied
+    );
+    assert!(
+        engine
+            .dispatch(GameIntent::DeployInitialFleet {
+                line_id: "route-001".to_string(),
+            })
+            .applied
+    );
+    assert!(
+        engine
+            .dispatch(GameIntent::SetPaused { paused: false })
+            .applied
+    );
+
+    // Nominal comes from the projected service metrics, not local arithmetic.
+    let metrics = engine.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("a deployed route publishes service metrics");
+    assert_eq!(
+        metrics.assigned_fleet, 2,
+        "the fixture is sized so the 50 s target needs two vehicles"
+    );
+    let nominal = metrics
+        .nominal_headway_seconds
+        .expect("a deployed fleet publishes a nominal headway");
+    assert!(
+        nominal <= 50.0,
+        "nominal must respect the target after initial deployment: {nominal}"
+    );
+    assert!(
+        (nominal - 50.0).abs() < 1e-9,
+        "the fixture is tuned so nominal lands on the 50 s target, got {nominal}"
+    );
+
+    let legs = engine.snapshot().transit.routes[0].legs.clone();
+    assert_eq!(legs.len(), 2, "two-stop Loop fixture has two service legs");
+    let arrival_stop = "stop-002";
+    assert_eq!(legs[1].from_waypoint_id, arrival_stop);
+
+    // Initial placement is excluded: the baseline cursors are read after the
+    // deployment and before any tick, so only in-motion transitions count.
+    let mut previous: Vec<usize> = engine
+        .snapshot()
+        .transit
+        .vehicles
+        .iter()
+        .map(|vehicle| vehicle.itinerary_index % legs.len())
+        .collect();
+    let step = 0.5_f64;
+    let mut elapsed = 0.0_f64;
+    let mut arrivals: Vec<f64> = Vec::new();
+    while arrivals.len() < 3 && elapsed < 400.0 {
+        engine.tick(step);
+        elapsed += step;
+        let snapshot = engine.snapshot();
+        for (index, vehicle) in snapshot.transit.vehicles.iter().enumerate() {
+            let leg_index = vehicle.itinerary_index % legs.len();
+            if leg_index != previous[index] && legs[leg_index].from_waypoint_id == arrival_stop {
+                arrivals.push(elapsed);
+            }
+            previous[index] = leg_index;
+        }
+    }
+    assert!(
+        arrivals.len() >= 3,
+        "expected three arrivals at {arrival_stop}, got {arrivals:?}"
+    );
+    // Each arrival is observed within one tick and a gap spans two tick
+    // boundaries, so only the bounded observation-step error is allowed.
+    for pair in arrivals.windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(
+            (gap - nominal).abs() <= 2.0 * step,
+            "measured gap {gap} s must match nominal {nominal} s within the observation error"
+        );
+    }
 }
 
 #[test]
@@ -1635,7 +1822,7 @@ fn engine_snapshot_publishes_metro_service_metrics() {
     let snapshot = engine.snapshot();
     assert_eq!(
         snapshot.transit.metro_lines[0].target_headway_seconds,
-        Some(600)
+        Some(100)
     );
     let metrics = snapshot.transit.metro_lines[0]
         .service_metrics
@@ -1860,14 +2047,14 @@ fn retargeting_moves_only_the_wait_risk_threshold() {
 
 #[test]
 fn snapshot_restore_rejects_bus_headway_below_floor() {
-    // `MIN_HEADWAY_SECONDS` (60) is the authoritative floor enforced by
+    // `MIN_HEADWAY_SECONDS` (25) is the authoritative floor enforced by
     // both `SetServiceTargetHeadway` and `DeployInitialFleet`. A persisted target
     // below it is a service state the gameplay API cannot create, so
     // `GameEngine::from_snapshot` must reject it rather than adopt it as
-    // engine authority. 59 is one second below the floor.
+    // engine authority. 24 is one sim second below the floor.
     let engine = bus_route_engine();
     let mut state = engine.snapshot();
-    state.transit.routes[0].target_headway_seconds = Some(59);
+    state.transit.routes[0].target_headway_seconds = Some(24);
     let error = match GameEngine::from_snapshot(state) {
         Ok(_) => panic!("sub-floor headway should be rejected on restore"),
         Err(error) => error,
@@ -1886,8 +2073,8 @@ fn snapshot_restore_rejects_bus_headway_below_floor() {
         value["context"]["reason"]["kind"],
         serde_json::json!("outOfRange")
     );
-    assert_eq!(value["context"]["reason"]["details"]["minimum"], 60.0);
-    assert_eq!(value["context"]["reason"]["details"]["actual"], 59.0);
+    assert_eq!(value["context"]["reason"]["details"]["minimum"], 25.0);
+    assert_eq!(value["context"]["reason"]["details"]["actual"], 24.0);
     assert_eq!(
         value["context"]["entity"]["kind"],
         serde_json::json!("busRoute")
@@ -1896,14 +2083,14 @@ fn snapshot_restore_rejects_bus_headway_below_floor() {
 
 #[test]
 fn snapshot_restore_accepts_bus_headway_at_floor() {
-    // The floor itself (60) is valid and must load.
+    // The floor itself (25) is valid and must load.
     let engine = bus_route_engine();
     let mut state = engine.snapshot();
-    state.transit.routes[0].target_headway_seconds = Some(60);
+    state.transit.routes[0].target_headway_seconds = Some(25);
     let restored = GameEngine::from_snapshot(state).expect("floor headway loads");
     assert_eq!(
         restored.snapshot().transit.routes[0].target_headway_seconds,
-        Some(60)
+        Some(25)
     );
 }
 
@@ -1911,7 +2098,7 @@ fn snapshot_restore_accepts_bus_headway_at_floor() {
 fn snapshot_restore_rejects_metro_headway_below_floor() {
     let engine = metro_line_engine();
     let mut state = engine.snapshot();
-    state.transit.metro_lines[0].target_headway_seconds = Some(59);
+    state.transit.metro_lines[0].target_headway_seconds = Some(24);
     let error = match GameEngine::from_snapshot(state) {
         Ok(_) => panic!("sub-floor metro headway should be rejected on restore"),
         Err(error) => error,
@@ -1930,8 +2117,8 @@ fn snapshot_restore_rejects_metro_headway_below_floor() {
         value["context"]["reason"]["kind"],
         serde_json::json!("outOfRange")
     );
-    assert_eq!(value["context"]["reason"]["details"]["minimum"], 60.0);
-    assert_eq!(value["context"]["reason"]["details"]["actual"], 59.0);
+    assert_eq!(value["context"]["reason"]["details"]["minimum"], 25.0);
+    assert_eq!(value["context"]["reason"]["details"]["actual"], 24.0);
     assert_eq!(
         value["context"]["entity"]["kind"],
         serde_json::json!("metroLine")
@@ -1942,11 +2129,11 @@ fn snapshot_restore_rejects_metro_headway_below_floor() {
 fn snapshot_restore_accepts_metro_headway_at_floor() {
     let engine = metro_line_engine();
     let mut state = engine.snapshot();
-    state.transit.metro_lines[0].target_headway_seconds = Some(60);
+    state.transit.metro_lines[0].target_headway_seconds = Some(25);
     let restored = GameEngine::from_snapshot(state).expect("metro floor headway loads");
     assert_eq!(
         restored.snapshot().transit.metro_lines[0].target_headway_seconds,
-        Some(60)
+        Some(25)
     );
 }
 

@@ -22,7 +22,7 @@ import { OVERLAY_CATALOG } from "../ui/overlayCatalog";
 import { resolveNodeAtTile } from "../ui/actions";
 import { isPresentTransitNode } from "./presentationView";
 import { canSaveRouteDraft } from "../ui/routeDraft";
-import { pad2 } from "../format";
+import { formatClockDuration, pad2 } from "../format";
 import {
   rejectionMessage,
   routeFailureGuidance,
@@ -1025,7 +1025,7 @@ export function selectShellState(
       population: `${state.populationCount}`,
       late: `${state.metrics.lateTrips}`,
       unserved: `${state.metrics.unservedTrips}`,
-      avgWait: `${Math.floor(state.metrics.averageWaitSeconds)}s`,
+      avgWait: formatClockDuration(state.metrics.averageWaitSeconds),
       tripIssues,
     },
     command,
