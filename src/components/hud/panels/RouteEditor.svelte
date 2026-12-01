@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMinutes } from "../../../format";
+  import { formatClockDuration } from "../../../format";
   import { formatBudget } from "../../../runtime/runtimeSelectors";
   import type {
     RouteDraft,
@@ -237,7 +237,7 @@
       <div class="route-after-save-row">
         <dt>Target</dt>
         <dd data-testid="route-after-save-target">
-          Every {formatMinutes(editor.initialFleet.targetHeadwaySeconds)}
+          Every {formatClockDuration(editor.initialFleet.targetHeadwaySeconds)}
         </dd>
       </div>
       <div class="route-after-save-row">

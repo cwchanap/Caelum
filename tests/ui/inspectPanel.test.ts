@@ -326,7 +326,7 @@ describe("InspectPanel platform wait evidence", () => {
     );
     const wait = screen.getByTestId("route-wait-route-001");
     expect(wait).toHaveTextContent("2 waiting");
-    expect(wait).toHaveTextContent("3.2 min");
+    expect(wait).toHaveTextContent("3 h 50 min");
   });
 
   it("shows a serving line with zero wait as present but without a current wait", () => {

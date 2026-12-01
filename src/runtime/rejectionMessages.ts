@@ -90,7 +90,7 @@ export function rejectionMessage(rejection: GameplayRejection): string {
     case "blockedFootprint":
       return "The full footprint must contain only empty or replaceable road tiles.";
     case "invalidHeadway":
-      return "Headway must be at least 1 minute.";
+      return "Target interval must be at least 30 min (game clock).";
     case "headwayNotSet":
       return "Set a target headway before deploying buses.";
     case "fleetAlreadyAssigned":

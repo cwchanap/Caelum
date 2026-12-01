@@ -2221,7 +2221,7 @@ describe("action feedback selector", () => {
   it.each([
     [
       { code: "invalidHeadway" as const, context: {} },
-      "Headway must be at least 1 minute.",
+      "Target interval must be at least 30 min (game clock).",
     ],
     [
       { code: "headwayNotSet" as const, context: {} },

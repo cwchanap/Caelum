@@ -2113,12 +2113,19 @@ describe("App command shell", () => {
     render(App, { props: { runtime } });
 
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    const input = screen.getByTestId("route-headway-route-001");
-    await fireEvent.input(input, { target: { value: "6" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    const decrease = screen.getByTestId("route-headway-decrease-route-001");
+    const increase = screen.getByTestId("route-headway-increase-route-001");
+    // Off-ladder 360 sim s target steps down to the nearest 300 s preset.
+    await fireEvent.click(decrease);
     expect(runtime.setServiceTargetHeadway).toHaveBeenCalledWith(
       "route-001",
-      360,
+      300,
+    );
+    // And up to the next strictly higher preset.
+    await fireEvent.click(increase);
+    expect(runtime.setServiceTargetHeadway).toHaveBeenLastCalledWith(
+      "route-001",
+      600,
     );
     await fireEvent.click(
       screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
@@ -2385,12 +2392,13 @@ describe("App command shell", () => {
       }),
     ).toBeVisible();
 
-    const input = screen.getByTestId("route-headway-metro-001");
-    await fireEvent.input(input, { target: { value: "5" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    // The on-ladder 300 sim s target (5 game hours) steps down to 200.
+    await fireEvent.click(
+      screen.getByTestId("route-headway-decrease-metro-001"),
+    );
     expect(runtime.setServiceTargetHeadway).toHaveBeenCalledWith(
       "metro-001",
-      300,
+      200,
     );
     await fireEvent.click(
       screen.getByRole("button", {
@@ -2529,7 +2537,7 @@ describe("App command shell", () => {
       name: /Unserved 0.*show Coverage overlay/,
     });
     const avgWait = metrics.getByRole("button", {
-      name: /Avg Wait 0s.*show Crowding overlay/,
+      name: /Avg Wait 0 min.*show Crowding overlay/,
     });
     expect(avgWait).toBeVisible();
     expect(late).toBeVisible();

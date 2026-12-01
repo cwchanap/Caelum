@@ -174,21 +174,38 @@ async function applyLongValueFixture(
 ): Promise<void> {
   await debugSetBudget(page, -120_000);
   await expect(page.getByTestId("topbar").getByText("$-120,000")).toBeVisible();
-  await page.evaluate(() => {
-    const readout = Array.from(
-      document.querySelectorAll<HTMLElement>('[data-testid="topbar"] .readout'),
-    ).find(
-      (candidate) =>
-        candidate.querySelector<HTMLElement>(".readout-label")?.textContent ===
-        "Daily cost",
+  const setReadoutValue = async (
+    label: string,
+    value: string,
+  ): Promise<void> => {
+    await page.evaluate(
+      ({ label, value }) => {
+        const readout = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '[data-testid="topbar"] .readout',
+          ),
+        ).find(
+          (candidate) =>
+            candidate.querySelector<HTMLElement>(".readout-label")
+              ?.textContent === label,
+        );
+        const valueEl = readout?.querySelector<HTMLElement>(".readout-value");
+        if (valueEl === undefined || valueEl === null) {
+          throw new Error(`${label} readout is missing`);
+        }
+        valueEl.textContent = value;
+      },
+      { label, value },
     );
-    const value = readout?.querySelector<HTMLElement>(".readout-value");
-    if (value === undefined || value === null) {
-      throw new Error("Daily cost readout is missing");
-    }
-    value.textContent = "$20,000";
-  });
+  };
+  // DOM fixtures verify layout only; the formatter and the real-WASM drift
+  // assertion verify actual values.
+  await setReadoutValue("Daily cost", "$20,000");
+  await setReadoutValue("Avg Wait", "1 h 12 min");
   await expect(page.getByTestId("topbar").getByText("$20,000")).toBeVisible();
+  await expect(
+    page.getByTestId("topbar").getByText("1 h 12 min"),
+  ).toBeVisible();
 }
 
 async function applyDirtyFixture(
@@ -538,6 +555,7 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
       expect.arrayContaining([
         expect.objectContaining({ label: "Money", value: "$-120,000" }),
         expect.objectContaining({ label: "Daily cost", value: "$20,000" }),
+        expect.objectContaining({ label: "Avg Wait", value: "1 h 12 min" }),
       ]),
     );
     expect(stressed.saveStatus).toMatch(/^Saved \d+ (s|min) ago$/);

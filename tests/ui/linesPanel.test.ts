@@ -250,10 +250,10 @@ describe("LinesPanel line workspace", () => {
       within(card).getByRole("button", { name: "Select Harbour Bus" }),
     ).toHaveAttribute("aria-pressed", "true");
     const service = within(card).getByTestId("route-service-route-bus-001");
-    expect(serviceValue(service, "Every")).toBe("5.8 min");
-    expect(within(card).getByTestId("route-headway-route-bus-001")).toHaveValue(
-      6,
-    );
+    expect(serviceValue(service, "Every")).toBe("6 h 58 min");
+    expect(
+      within(card).getByTestId("route-headway-route-bus-001"),
+    ).toHaveTextContent("7 h 12 min");
     expect(serviceValue(service, "Fleet")).toBe("2");
     expect(serviceValue(service, "Daily cost")).toBe("$800");
 
@@ -394,9 +394,9 @@ describe("LinesPanel line workspace", () => {
     const service = within(card).getByTestId("route-service-route-bus-001");
     expect(serviceValue(service, "Fleet")).toBe("0");
     expect(serviceValue(service, "Daily cost")).toBe("$400");
-    // The undeployed target estimate is marked as approximate, distinct
-    // from a live operating interval.
-    expect(serviceValue(service, "Every")).toBe("~6.0 min");
+    // The undeployed card never implies live departures: the interval row
+    // reads as not-yet-service even when a planning target exists.
+    expect(serviceValue(service, "Every")).toBe("No service yet");
     // Deployment estimates and actions stay in the zero-fleet setup block.
     expect(serviceValue(service, "Recommended")).toBe("3 buses");
     expect(serviceValue(service, "Est. deploy cost")).toBe("$150,000");
@@ -605,7 +605,7 @@ describe("LinesPanel line workspace", () => {
     expect(screen.getByText("No fleet")).toBeVisible();
     const service = screen.getByTestId("route-service-route-bus-001");
     expect(service).toHaveTextContent("Target");
-    expect(serviceValue(service, "Every")).toBe("~6.0 min");
+    expect(serviceValue(service, "Every")).toBe("No service yet");
     expect(service).toHaveTextContent("Recommended");
     expect(service).toHaveTextContent("3 buses");
     expect(service).toHaveTextContent("Est. daily cost");
@@ -613,25 +613,31 @@ describe("LinesPanel line workspace", () => {
     // Zero-fleet setup still reports the actual fleet and daily cost.
     expect(serviceValue(service, "Fleet")).toBe("0");
     expect(serviceValue(service, "Daily cost")).toBe("$0");
-    const input = screen.getByTestId("route-headway-route-bus-001");
-    expect(input).toHaveValue(6); // no draft: initialized from 360 / 60
-    expect(input).toHaveAttribute("type", "number");
-    expect(input).toHaveAttribute("min", "1");
-    expect(input).toHaveAttribute("step", "1");
-    expect(screen.getByRole("button", { name: "Set" })).toBeVisible();
+    // The off-ladder persisted target renders its converted duration and
+    // steps to the nearest presets; Rust validates and authorizes each set.
+    const targetValue = screen.getByTestId("route-headway-route-bus-001");
+    expect(targetValue).toHaveTextContent("7 h 12 min");
+    const decrease = screen.getByTestId("route-headway-decrease-route-bus-001");
+    const increase = screen.getByTestId("route-headway-increase-route-bus-001");
+    expect(decrease).toBeEnabled();
+    expect(increase).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
     ).toBeVisible();
 
-    await fireEvent.input(input, { target: { value: "6" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    await fireEvent.click(decrease);
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledTimes(1);
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledWith(
       "route-bus-001",
-      360,
+      300,
     );
-    // Set deleted the draft; the display falls back to the persisted target.
-    expect(input).toHaveValue(6);
+
+    await fireEvent.click(increase);
+    expect(props.onSetServiceTargetHeadway).toHaveBeenCalledTimes(2);
+    expect(props.onSetServiceTargetHeadway).toHaveBeenLastCalledWith(
+      "route-bus-001",
+      600,
+    );
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
@@ -671,6 +677,7 @@ describe("LinesPanel line workspace", () => {
     const service = screen.getByTestId("route-service-line-metro-setup");
     expect(screen.getByText("No fleet")).toBeVisible();
     expect(service).toHaveTextContent("Target");
+    expect(serviceValue(service, "Every")).toBe("No service yet");
     expect(service).toHaveTextContent("Recommended");
     expect(service).toHaveTextContent("2 trains");
     expect(service).toHaveTextContent("Est. deploy cost");
@@ -680,12 +687,13 @@ describe("LinesPanel line workspace", () => {
       }),
     ).toBeVisible();
 
-    const input = screen.getByTestId("route-headway-line-metro-setup");
-    await fireEvent.input(input, { target: { value: "5" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Set" }));
+    // The on-ladder 300 sim s target (5 game hours) steps down to 200.
+    await fireEvent.click(
+      screen.getByTestId("route-headway-decrease-line-metro-setup"),
+    );
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledWith(
       "line-metro-setup",
-      300,
+      200,
     );
     await fireEvent.click(
       screen.getByRole("button", {
@@ -750,7 +758,9 @@ describe("LinesPanel line workspace", () => {
       expect(service).toHaveTextContent("Recommended");
       expect(screen.queryByTestId(`route-deploy-${routeId}`)).toBeNull();
     }
-    expect(screen.getByText("Paused")).toBeVisible();
+    // The status pill and the paused card's interval row both read "Paused";
+    // a broken card's interval is an em dash, not an implied departure.
+    expect(screen.getAllByText("Paused")).toHaveLength(2);
     expect(screen.getByText("Broken")).toBeVisible();
     expect(screen.queryByTestId("route-health-route-bus-paused")).toBeNull();
   });
@@ -910,23 +920,26 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-002");
-    expect(serviceValue(service, "Every")).toBe("5.8 min");
+    expect(serviceValue(service, "Every")).toBe("6 h 58 min");
     expect(serviceValue(service, "Fleet")).toBe("2");
     expect(serviceValue(service, "Recommended")).toBe("3 buses");
     expect(serviceValue(service, "Daily cost")).toBe("$800");
     expect(service.textContent).not.toContain("required");
     expect(service.textContent).not.toContain("Est. daily cost");
 
-    // The deployed row keeps the target editor and dispatches minutes * 60.
+    // The deployed row keeps the ladder target stepper and dispatches
+    // integer sim seconds.
     const serviceScope = within(service);
-    const input = serviceScope.getByTestId("route-headway-route-bus-002");
-    expect(input).toHaveValue(6); // no draft: initialized from 360 / 60
-    await fireEvent.input(input, { target: { value: "4" } });
-    await fireEvent.click(serviceScope.getByRole("button", { name: "Set" }));
+    expect(
+      serviceScope.getByTestId("route-headway-route-bus-002"),
+    ).toHaveTextContent("7 h 12 min");
+    await fireEvent.click(
+      serviceScope.getByTestId("route-headway-decrease-route-bus-002"),
+    );
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledTimes(1);
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledWith(
       "route-bus-002",
-      240,
+      300,
     );
 
     // Setup-only deploy controls stay absent after deployment.
@@ -934,7 +947,8 @@ describe("LinesPanel line workspace", () => {
     expect(screen.queryByRole("button", { name: /Deploy/ })).toBeNull();
 
     const metroService = screen.getByTestId("route-service-line-metro-001");
-    expect(serviceValue(metroService, "Every")).toBe("5.0 min");
+    // A broken card never implies live departures even with a metric.
+    expect(serviceValue(metroService, "Every")).toBe("—");
     expect(serviceValue(metroService, "Fleet")).toBe("2");
     expect(serviceValue(metroService, "Recommended")).toBe("2 trains");
     expect(serviceValue(metroService, "Daily cost")).toBe("$0");
@@ -973,7 +987,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-paused-wait");
-    expect(serviceValue(service, "Longest wait")).toBe("2.5 min");
+    expect(serviceValue(service, "Longest wait")).toBe("3 h");
     expect(
       screen.queryByTestId("route-health-route-bus-paused-wait"),
     ).toBeNull();
@@ -1010,7 +1024,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-zero-wait");
-    expect(serviceValue(service, "Longest wait")).toBe("0.0 min");
+    expect(serviceValue(service, "Longest wait")).toBe("0 min");
     expect(screen.queryByTestId("route-health-route-bus-zero-wait")).toBeNull();
   });
 
@@ -1086,7 +1100,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-top-up");
-    expect(serviceValue(service, "Longest wait")).toBe("3.2 min");
+    expect(serviceValue(service, "Longest wait")).toBe("3 h 50 min");
     const health = screen.getByTestId("route-health-route-bus-top-up");
     expect(health).toHaveTextContent("2 riders at risk");
     expect(health).not.toHaveTextContent("longest");
@@ -1421,7 +1435,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-no-offer");
-    expect(serviceValue(service, "Longest wait")).toBe("2.5 min");
+    expect(serviceValue(service, "Longest wait")).toBe("3 h");
     const health = screen.getByTestId("route-health-route-bus-no-offer");
     expect(health).toHaveTextContent("1 rider at risk");
     expect(health).not.toHaveTextContent("recover");
@@ -1511,11 +1525,13 @@ describe("LinesPanel wait locations", () => {
     render(LinesPanel, { props });
 
     const own = screen.getByTestId("route-wait-locations-route-001");
-    expect(own).toHaveTextContent("Bus Stop B · 1 rider at risk · 3.2 min");
+    expect(own).toHaveTextContent("Bus Stop B · 1 rider at risk · 3 h 50 min");
     expect(own).not.toHaveTextContent("Bus Stop C");
 
     const other = screen.getByTestId("route-wait-locations-route-002");
-    expect(other).toHaveTextContent("Bus Stop C · 2 riders at risk · 1.0 min");
+    expect(other).toHaveTextContent(
+      "Bus Stop C · 2 riders at risk · 1 h 12 min",
+    );
     expect(other).not.toHaveTextContent("Bus Stop B");
   });
 

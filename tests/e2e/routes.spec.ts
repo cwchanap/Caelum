@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { MovementKind, RouteLegPath } from "../../src/domain/types";
+import { formatClockDuration } from "../../src/format";
 import { tileSize } from "../../src/render/boardTransform";
 import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
@@ -273,6 +274,7 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   await createDefaultCity(page, "Crossroads First Line");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await expect(canvas).toBeVisible();
+  const startingBudget = (await runtimeSnapshot(page)).state.budget;
 
   // No road is built: the default arm lanes and their new x=0 cap are the
   // whole fixture. The stops sit on opposite sides of the west arm.
@@ -280,6 +282,7 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   for (const stop of CROSSROADS_ARM_STOPS) {
     await clickMapTile(canvas, stop);
   }
+  const afterStopsBudget = (await runtimeSnapshot(page)).state.budget;
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New Bus" }).click();
   for (const stop of CROSSROADS_ARM_STOPS) {
@@ -300,6 +303,18 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
     "Connected",
   );
   await expect(page.getByTestId("route-preview-failures")).toHaveCount(0);
+
+  // Permanent affordability gate: the Rust initial-fleet quote must fit the
+  // live pre-save balance, the editor target label must render the quoted
+  // default on the game clock, and the deployment must charge exactly the
+  // quote for exactly the quoted fleet.
+  const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
+    ?.initialFleet;
+  expect(quote).not.toBeNull();
+  expect(quote!.cost).toBeLessThanOrEqual(afterStopsBudget);
+  await expect(page.getByTestId("route-after-save-target")).toContainText(
+    `Every ${formatClockDuration(quote!.targetHeadwaySeconds)}`,
+  );
   await page.getByRole("button", { name: /^Save & run/ }).click();
 
   await openCommandDestination(page, "lines");
@@ -315,7 +330,14 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
       );
       return route?.vehicleIds.length ?? 0;
     })
-    .toBeGreaterThan(0);
+    .toBe(quote!.vehicles);
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.budget)
+    .toBe(afterStopsBudget - quote!.cost);
+  // Recorded observations for the HPA-981 default-target choice.
+  console.log(
+    `[crossroads-first-loop] starting=${startingBudget} afterStops=${afterStopsBudget} quote=${quote!.cost} fleet=${quote!.vehicles} defaultTargetSeconds=${quote!.targetHeadwaySeconds} label=${formatClockDuration(quote!.targetHeadwaySeconds)}`,
+  );
 
   // The deployed buses actually operate: resuming changes their itinerary
   // progress over the arm and its cap.
@@ -717,6 +739,16 @@ test("create a metro line on laid track", async ({ page }) => {
   await clickMapTile(canvas, { x: 8, y: 2 });
   await clickMapTile(canvas, { x: 12, y: 2 });
   await expect(page.getByTestId("route-draft")).toBeVisible();
+
+  // Metro gets the same Rust-quote affordability gate as the first bus.
+  const preSaveBudget = (await runtimeSnapshot(page)).state.budget;
+  const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
+    ?.initialFleet;
+  expect(quote).not.toBeNull();
+  expect(quote!.cost).toBeLessThanOrEqual(preSaveBudget);
+  await expect(page.getByTestId("route-after-save-target")).toContainText(
+    `Every ${formatClockDuration(quote!.targetHeadwaySeconds)}`,
+  );
   await page.getByRole("button", { name: /^Save & run/ }).click();
 
   await openCommandDestination(page, "lines");
@@ -729,7 +761,13 @@ test("create a metro line on laid track", async ({ page }) => {
       );
       return line?.vehicleIds.length ?? 0;
     })
-    .toBeGreaterThan(0);
+    .toBe(quote!.vehicles);
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.budget)
+    .toBe(preSaveBudget - quote!.cost);
+  console.log(
+    `[metro-first-line] preSave=${preSaveBudget} quote=${quote!.cost} fleet=${quote!.vehicles} defaultTargetSeconds=${quote!.targetHeadwaySeconds} label=${formatClockDuration(quote!.targetHeadwaySeconds)}`,
+  );
 });
 
 test("finishing a bus route starts its initial fleet", async ({ page }) => {
@@ -1144,23 +1182,26 @@ test("starts a bus service and recovers fleet after a route edit", async ({
     "Running",
   );
 
-  // Edit the already-running service's whole-minute target headway.
+  // Edit the already-running service's target via the ladder stepper: two
+  // steps down from the 100 s default land on the 1 game-hour (50 s) entry,
+  // below the edited route's cycle so Rust projects a real post-edit
+  // shortfall.
   const service = page.getByTestId("route-service-route-001");
-  await page.getByTestId("route-headway-route-001").fill("1");
-  await page.getByTestId("route-headway-set-route-001").click();
+  await page.getByTestId("route-headway-decrease-route-001").click();
+  await page.getByTestId("route-headway-decrease-route-001").click();
   await expect
     .poll(async () => {
       const route = (await runtimeSnapshot(page)).state.transit.routes.find(
         (candidate) => candidate.id === "route-001",
       );
       return (
-        route?.targetHeadwaySeconds === 60 &&
+        route?.targetHeadwaySeconds === 50 &&
         route?.serviceMetrics?.requiredFleet != null
       );
     })
     .toBe(true);
-  // The single target editor reflects the applied whole-minute target.
-  await expect(page.getByTestId("route-headway-route-001")).toHaveValue("1");
+  // The single target readout reflects the applied ladder entry on the clock.
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("1 h");
   await expect(service).toContainText("Fleet");
 
   // Save & run already deployed the initial fleet. Changing the target does
@@ -1191,14 +1232,20 @@ test("starts a bus service and recovers fleet after a route edit", async ({
   if (postDeployRequired === null || postDeployRequired === undefined) {
     throw new Error("Post-deploy Rust required fleet is missing");
   }
+  const postDeployNominal =
+    postDeployRoute?.serviceMetrics?.nominalHeadwaySeconds ?? null;
+  if (postDeployNominal === null) {
+    throw new Error("Post-deploy Rust nominal headway is missing");
+  }
 
-  // Running-service UI keeps the single target editor and shows the live
+  // Running-service UI keeps the ladder target stepper and shows the live
   // Every interval with separate Fleet/Recommended values; setup deploy
-  // controls stay absent.
-  await expect(page.getByTestId("route-headway-route-001")).toHaveValue("1");
+  // controls stay absent. The interval is compared against the authoritative
+  // Rust nominal, formatted by the shared clock conversion.
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("1 h");
   await expect(
     service.getByText("Every").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(/^\d+\.\d min$/);
+  ).toHaveText(formatClockDuration(postDeployNominal));
   await expect(
     service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
   ).toHaveText(String(deployedFleet));
@@ -1210,7 +1257,7 @@ test("starts a bus service and recovers fleet after a route edit", async ({
   await expect(service.getByText("No fleet")).toHaveCount(0);
   await expect(page.getByTestId("route-headway-route-001")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Set", exact: true }),
+    page.getByTestId("route-headway-decrease-route-001"),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Deploy/, exact: true }),
@@ -1395,15 +1442,15 @@ test("tunes a Save & run bus service from its line summary", async ({
     })
     .toBeGreaterThan(0);
 
-  await page.getByTestId("route-headway-route-001").fill("1");
-  await page.getByTestId("route-headway-set-route-001").click();
+  // Step the target down one ladder entry: 100 s default → 90 game minutes.
+  await page.getByTestId("route-headway-decrease-route-001").click();
   await expect
     .poll(async () => {
       const route = (await runtimeSnapshot(page)).state.transit.routes.find(
         (candidate) => candidate.id === "route-001",
       );
       return (
-        route?.targetHeadwaySeconds === 60 &&
+        route?.targetHeadwaySeconds === 75 &&
         route?.serviceMetrics?.requiredFleet != null
       );
     })
@@ -1438,19 +1485,19 @@ test("tunes a Save & run bus service from its line summary", async ({
   expect(baselineAssigned).toBeGreaterThan(0);
   expect(baselineNominal).not.toBeNull();
 
-  // Retarget the deployed service to a longer headway. Rust's required fleet
-  // is monotone in the target, so 4 minutes cannot exceed the fleet that was
-  // deployed at 1 minute — read the post-dispatch snapshot rather than
+  // Retarget the deployed service to a longer headway by stepping back up
+  // one ladder entry (75 s → 100 s). Rust's required fleet is monotone in
+  // the target, so the longer target cannot exceed the fleet that was
+  // deployed at 75 s — read the post-dispatch snapshot rather than
   // recomputing the recommendation in the browser.
-  await page.getByTestId("route-headway-route-001").fill("4");
-  await page.getByTestId("route-headway-set-route-001").click();
+  await page.getByTestId("route-headway-increase-route-001").click();
   await expect
     .poll(async () => {
       const route = (await runtimeSnapshot(page)).state.transit.routes.find(
         (candidate) => candidate.id === "route-001",
       );
       return (
-        route?.targetHeadwaySeconds === 240 &&
+        route?.targetHeadwaySeconds === 100 &&
         route?.serviceMetrics?.requiredFleet != null
       );
     })
@@ -1524,7 +1571,7 @@ test("tunes a Save & run bus service from its line summary", async ({
   const service = page.getByTestId("route-service-route-001");
   await expect(
     service.getByText("Every").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(`${(postAddNominal / 60).toFixed(1)} min`);
+  ).toHaveText(formatClockDuration(postAddNominal));
   await expect(
     service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
   ).toHaveText(String(postAddRoute.vehicleIds.length));
@@ -1760,26 +1807,33 @@ test("starts a Metro service with Save & run and tunes its target headway", asyn
     "Running",
   );
 
-  // Set a whole-minute target; the panel displays Rust's service metrics.
+  // Set a ladder target; the panel displays Rust's service metrics.
   const service = page.getByTestId(`route-service-${lineId}`);
-  await page.getByTestId(`route-headway-${lineId}`).fill("6");
-  await page.getByTestId(`route-headway-set-${lineId}`).click();
+  await page.getByTestId(`route-headway-decrease-${lineId}`).click();
   // The saved running line shows the actual target in its single editor and
   // the live interval, with separate Fleet/Recommended; setup deploy controls
   // stay absent.
-  await expect(page.getByTestId(`route-headway-${lineId}`)).toHaveValue("6");
+  await expect(page.getByTestId(`route-headway-${lineId}`)).toHaveText(
+    "1 h 30 min",
+  );
+  const updatedSnapshot = await runtimeSnapshot(page);
+  const updatedLine = updatedSnapshot.state.transit.metroLines.find(
+    (line) => line.id === lineId,
+  );
+  const updatedNominal =
+    updatedLine?.serviceMetrics?.nominalHeadwaySeconds ?? null;
+  if (updatedNominal === null) {
+    throw new Error("Running Metro nominal headway is missing");
+  }
+  // The live interval mirrors the authoritative Rust nominal on the clock.
   await expect(
     service.getByText("Every").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(/^\d+\.\d min$/);
+  ).toHaveText(formatClockDuration(updatedNominal));
   await expect(
     service
       .getByText("Recommended")
       .locator("xpath=following-sibling::span[1]"),
   ).toHaveText("1 train");
-  const updatedSnapshot = await runtimeSnapshot(page);
-  const updatedLine = updatedSnapshot.state.transit.metroLines.find(
-    (line) => line.id === lineId,
-  );
   const requiredFleet = updatedLine?.serviceMetrics?.requiredFleet;
   if (requiredFleet === null || requiredFleet === undefined) {
     throw new Error(
@@ -1799,7 +1853,7 @@ test("starts a Metro service with Save & run and tunes its target headway", asyn
   await expect(service.getByText("Est. deploy cost")).toHaveCount(0);
   await expect(page.getByTestId(`route-headway-${lineId}`)).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Set", exact: true }),
+    page.getByTestId(`route-headway-decrease-${lineId}`),
   ).toBeVisible();
   await expect(page.getByTestId(`route-deploy-${lineId}`)).toHaveCount(0);
 

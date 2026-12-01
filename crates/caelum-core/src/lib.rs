@@ -86,4 +86,4 @@ pub use sandbox::{
     SandboxCreationRequest, SandboxResetError, SandboxResetErrorCode, SandboxResetErrorContext,
     ValidatedSandboxCreationRequest, DEFAULT_STARTING_CAPITAL,
 };
-pub use service_control::MIN_HEADWAY_SECONDS;
+pub use service_control::{DEFAULT_TARGET_HEADWAY_SECONDS, MIN_HEADWAY_SECONDS};

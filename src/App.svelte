@@ -485,15 +485,19 @@
     }
   }
 
+  // Set-target joins the same per-line latch as Add/Retire so the card's
+  // target stepper disables while that line's command is in flight.
   function handleSetServiceTargetHeadway(
     lineId: string,
     targetHeadwaySeconds: number,
-  ): void {
-    if (runtime !== null) {
-      void applyRuntimeResult(() =>
-        runtime.setServiceTargetHeadway(lineId, targetHeadwaySeconds),
-      );
-    }
+  ): Promise<void> {
+    return runServiceAction(lineId, (id) =>
+      runtime !== null
+        ? applyRuntimeResult(() =>
+            runtime.setServiceTargetHeadway(id, targetHeadwaySeconds),
+          )
+        : Promise.resolve(),
+    );
   }
 
   function handleDeployInitialFleet(lineId: string): void {
