@@ -736,6 +736,9 @@ test("create a metro line on laid track", async ({ page }) => {
   // Connect them with a metro line.
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New Metro" }).click();
+  await expect(
+    page.getByRole("heading", { name: "New metro line" }),
+  ).toBeVisible();
   await clickMapTile(canvas, { x: 8, y: 2 });
   await clickMapTile(canvas, { x: 12, y: 2 });
   await expect(page.getByTestId("route-draft")).toBeVisible();
@@ -989,13 +992,14 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByText("Saved without fleet")).toHaveCount(0);
 
   // The selected no-fleet card states the shortfall statically — same
-  // needs/available phrasing the rejection toast uses — while the dock keeps
-  // its plain "Lines" heading with no numbered plate.
+  // needs/available phrasing the rejection toast uses. The dock is back on
+  // the plain list, so the outer command panel is the only title owner: the
+  // inner Lines heading was removed with the draft-aware dock header.
   const shortfallLine = page.getByTestId("route-deploy-shortfall-route-001");
   await expect(shortfallLine).toBeVisible();
   await expect(shortfallLine).toContainText(`Needs ${formatBudget(quote)}`);
   const linesHeading = page
-    .getByTestId("panel-lines")
+    .getByTestId("command-panel")
     .getByRole("heading", { name: "Lines" });
   await expect(linesHeading).toHaveText("Lines");
 

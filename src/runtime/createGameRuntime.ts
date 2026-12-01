@@ -1053,6 +1053,12 @@ export async function createGameRuntime(
       return getSnapshot();
     }
     activeRouteSaveTokens.add(tokenKey);
+    // The Save was admitted, so the brief's clear-on-save applies to the
+    // notice it was admitted with — even when Rust rejects the save. A
+    // blocked attempt made while this save is in flight commits a fresh
+    // notice object that must survive; identity still matches only when no
+    // later attempt replaced it.
+    const noticeAtAdmission = ui.routeDraftNotice;
     let nextDraftInstanceIdAtAcceptedCreate: number | null = null;
     const intent: GameIntent =
       draft.source.kind === "create"
@@ -1233,6 +1239,10 @@ export async function createGameRuntime(
               ...ui,
               routePreviewError: result.rejection,
               routePreviewHostError: null,
+              routeDraftNotice:
+                ui.routeDraftNotice === noticeAtAdmission
+                  ? null
+                  : ui.routeDraftNotice,
             },
             intent,
           );
