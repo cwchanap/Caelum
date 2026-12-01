@@ -244,11 +244,24 @@ test("create, manage, and delete a bus route", async ({ page }) => {
   const metrics = page.getByTestId("panel-data").getByRole("region", {
     name: "Metrics",
   });
-  await expect(
-    metrics.getByRole("button", {
-      name: /Avg Wait \d+s.*show Crowding overlay/,
-    }),
-  ).toBeVisible();
+  // The Data panel renders the average wait on the shared game clock (D2);
+  // the underlying average drifts while service runs, so compare the
+  // rendered readout against a concurrently read authoritative snapshot,
+  // retrying past tick boundaries rather than hardcoding a value.
+  const avgWaitButton = metrics.getByRole("button", { name: /Avg Wait/ });
+  await expect(avgWaitButton).toBeVisible();
+  await expect
+    .poll(async () => {
+      const rendered = ((await avgWaitButton.textContent()) ?? "")
+        .replace(/\s+/g, " ")
+        .trim();
+      const snapshot = await runtimeSnapshot(page);
+      return (
+        rendered ===
+        `Avg Wait ${formatClockDuration(snapshot.state.metrics.averageWaitSeconds)} — show Crowding overlay`
+      );
+    })
+    .toBe(true);
   await expect(
     metrics.getByRole("button", {
       name: /Unserved \d+.*show Coverage overlay/,
@@ -2039,10 +2052,22 @@ test("reroutes when possible, then preserves a dotted last-valid leg until repai
   await expect(page.getByTestId("route-status-" + broken.id)).toHaveText(
     "Running",
   );
+  // The restored running card shows the Rust nominal on the clock (D2),
+  // read from the authoritative snapshot rather than a stale sim-minute
+  // decimal; the nominal is stable once service resumes.
+  const restoredSnapshot = await runtimeSnapshot(page);
+  const restoredRoute = restoredSnapshot.state.transit.routes.find(
+    (route) => route.id === broken.id,
+  );
+  const restoredNominal =
+    restoredRoute?.serviceMetrics?.nominalHeadwaySeconds ?? null;
+  if (restoredNominal === null) {
+    throw new Error("Restored nominal headway is missing from the runtime");
+  }
   await expect(
     page
       .getByTestId(`route-service-${broken.id}`)
       .getByText("Every")
       .locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(/^\d+\.\d min$/);
+  ).toHaveText(formatClockDuration(restoredNominal));
 });
