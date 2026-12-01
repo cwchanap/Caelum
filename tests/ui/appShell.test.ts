@@ -18,7 +18,7 @@ import {
   createTestServiceMetrics,
 } from "../helpers/gameState";
 import { pointsOnRow, withRoads, withTracks } from "../helpers/mapFixtures";
-import { createDraft } from "../../src/ui/routeDraft";
+import { createDraft, editDraft } from "../../src/ui/routeDraft";
 import { createUiState } from "../../src/ui/uiState";
 import { selectShellState } from "../../src/runtime/runtimeSelectors";
 import { HUD_INSET } from "../../src/render/boardTransform";
@@ -163,6 +163,14 @@ function createRuntimeHarness(
     dispose: vi.fn(),
     isRunning: vi.fn(() => false),
     setCommandDestination: vi.fn((destination) => {
+      if (
+        ui.routeDraft !== null &&
+        destination !== null &&
+        destination !== "lines"
+      ) {
+        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        return publish();
+      }
       ui = {
         ...ui,
         activeCommandDestination:
@@ -171,6 +179,7 @@ function createRuntimeHarness(
           destination === "build" && destination !== ui.activeCommandDestination
             ? ui.activeBuildGroup
             : null,
+        routeDraftNotice: null,
       };
       return publish();
     }),
@@ -179,7 +188,10 @@ function createRuntimeHarness(
       return publish();
     }),
     setTool: vi.fn((tool) => {
-      if (ui.routeDraft !== null) return publish();
+      if (ui.routeDraft !== null) {
+        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        return publish();
+      }
       ui = {
         ...ui,
         activeTool: tool,
@@ -211,6 +223,10 @@ function createRuntimeHarness(
     armRoundabout: vi.fn(() => publish()),
     rotateBuilding: vi.fn(() => publish()),
     setOverlay: vi.fn((overlay) => {
+      if (ui.routeDraft !== null) {
+        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        return publish();
+      }
       ui = { ...ui, activeOverlay: overlay };
       return publish();
     }),
@@ -239,6 +255,7 @@ function createRuntimeHarness(
         activeTool: "inspect",
         activeCommandDestination: "lines",
         routeDraft: null,
+        routeDraftNotice: null,
       };
       return publish();
     }),
@@ -2511,7 +2528,7 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("route-deploy-route-001")).toBeNull();
   });
 
-  it("keeps route-draft gate IDs unique and scopes shelf descriptions", () => {
+  it("keeps the sr-only shelf gate as the only draft gate and nonempty before any attempt", () => {
     const { runtime } = createRuntimeHarness({
       ui: {
         ...createUiState(),
@@ -2527,10 +2544,13 @@ describe("App command shell", () => {
         '[data-testid^="route-draft-"][data-testid$="gate"]',
       ),
     );
-    expect(gates.map((gate) => gate.id).sort()).toEqual([
-      "route-draft-panel-gate",
-      "route-draft-shelf-gate",
-    ]);
+    expect(gates.map((gate) => gate.id)).toEqual(["route-draft-shelf-gate"]);
+    expect(gates[0]!.textContent?.trim().length).toBeGreaterThan(0);
+    // The stage notice is mounted but silent before any blocked attempt.
+    const stageNotice = screen.getByTestId("route-draft-blocked-notice");
+    expect(stageNotice).toHaveAttribute("role", "status");
+    expect(stageNotice).toHaveAttribute("aria-live", "polite");
+    expect(stageNotice).toHaveTextContent("");
     const lines = screen.getByTestId("command-destination-lines");
     expect(lines).not.toHaveAttribute("aria-describedby");
     for (const control of screen
@@ -2542,6 +2562,101 @@ describe("App command shell", () => {
         "route-draft-shelf-gate",
       );
     }
+  });
+
+  it("titles the dock header from the draft and shows the mode badge", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-lines"));
+    expect(
+      within(screen.getByTestId("command-panel")).getByRole("heading", {
+        name: "Lines",
+      }),
+    ).toBeVisible();
+
+    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    const panel = screen.getByTestId("command-panel");
+    expect(
+      within(panel).getByRole("heading", { name: "New bus line" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("route-draft-badge")).toHaveTextContent("Bus");
+    expect(within(panel).getByTestId("route-editor-footer")).toBeVisible();
+    // The body keeps only the editor; the old visible gate sentence is gone.
+    expect(screen.queryByTestId("route-draft-panel-gate")).toBeNull();
+    expect(runtime.setTool).toHaveBeenCalledWith("busRoute");
+  });
+
+  it("badges an edited draft with the route's own name chip", () => {
+    let state = createTestGameState();
+    state = withRoads(state, [{ x: 7, y: 7 }]);
+    state = addTestBusStop(state, { x: 7, y: 7 }, "busTerminal");
+    const stopId = state.transit.stops[0].id;
+    state = addTestBusRoute(state, [stopId]);
+    const routeId = state.transit.routes[0].id;
+    const { runtime } = createRuntimeHarness({
+      state,
+      ui: {
+        ...createUiState(),
+        activeTool: "busRoute",
+        activeCommandDestination: "lines",
+        routeDraft: editDraft(
+          {
+            routeId,
+            expectedRevision: 0,
+            mode: "bus",
+            pattern: "loop",
+            waypointIds: [stopId],
+          },
+          1,
+        ),
+      },
+    });
+    render(App, { props: { runtime } });
+
+    expect(
+      within(screen.getByTestId("command-panel")).getByRole("heading", {
+        name: "Edit Bus 1",
+      }),
+    ).toBeVisible();
+    const badge = screen.getByTestId("route-draft-badge");
+    expect(badge).toHaveTextContent("Bus 1");
+    expect(badge.getAttribute("style")).toContain(
+      state.transit.routes[0].color,
+    );
+  });
+
+  it("shows the stage blocked notice only after an attempt and clears it on allowed close", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-lines"));
+    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+
+    const stageNotice = screen.getByTestId("route-draft-blocked-notice");
+    expect(stageNotice).toHaveTextContent("");
+    expect(screen.queryByText(/before changing commands/i)).toBeNull();
+
+    // A blocked tool attempt (aria-disabled shelf click forwards) commits
+    // the notice; it stays visible because the draft survives.
+    await fireEvent.click(screen.getByTestId("command-tool-select"));
+    expect(runtime.setTool).toHaveBeenCalledWith("inspect");
+    expect(stageNotice).toHaveTextContent(
+      "Save or cancel this line before changing commands",
+    );
+
+    // Closing the Lines dock is allowed: it keeps the draft and clears the
+    // notice while the dock is closed.
+    await fireEvent.click(screen.getByRole("button", { name: "Close Lines" }));
+    expect(screen.queryByTestId("command-panel")).toBeNull();
+    expect(runtime.getSnapshot().ui.routeDraft).not.toBeNull();
+    expect(stageNotice).toHaveTextContent("");
+
+    // Reopening Lines is allowed too and keeps the notice cleared.
+    await fireEvent.click(screen.getByTestId("command-destination-lines"));
+    expect(screen.getByTestId("command-panel")).toHaveAttribute(
+      "data-command-panel",
+      "lines",
+    );
+    expect(stageNotice).toHaveTextContent("");
   });
 
   it("renders a fatal shell error without game chrome", async () => {

@@ -674,12 +674,13 @@ export function selectRouteEditorView(
   const title =
     routeMeta === null
       ? draft.mode === "metro"
-        ? "New Metro Line"
-        : "New Bus Route"
-      : `Editing ${routeMeta.name}`;
+        ? "New metro line"
+        : "New bus line"
+      : `Edit ${routeMeta.name}`;
   return {
     source: draft.source.kind,
     title,
+    name: routeMeta?.name ?? null,
     color: routeMeta?.color ?? null,
     mode: draft.mode,
     pattern: draft.pattern,

@@ -39,14 +39,15 @@
   }>;
 
   function activate(destination: CommandDestination): void {
-    if (command.routeDraftActive && destination !== "lines") return;
+    // Blocked attempts still forward while the button stays aria-disabled:
+    // the runtime commits the blocked-by-draft notice so the player learns
+    // why nothing happened.
     onSetDestination(
       command.activeDestination === destination ? null : destination,
     );
   }
 
   function activateTool(tool: "inspect" | "remove"): void {
-    if (command.routeDraftActive) return;
     onSetTool(tool);
   }
 

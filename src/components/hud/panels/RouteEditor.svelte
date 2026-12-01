@@ -18,9 +18,6 @@
     onMove,
     onReverse,
     onPattern,
-    onSave,
-    onCancel,
-    onReload,
   }: {
     editor: RouteEditorView;
     /** Saved route colour while editing; `null` for an unsaved new draft. */
@@ -35,9 +32,6 @@
     onMove: (delta: -1 | 1) => void;
     onReverse: () => void;
     onPattern: (pattern: ServicePattern) => void;
-    onSave: () => void;
-    onCancel: () => void;
-    onReload: () => void;
   } = $props();
 
   const hasSelection = $derived(editor.selectedIndex !== null);
@@ -62,12 +56,9 @@
 </script>
 
 <div class="route-editor" data-testid="route-draft">
-  <header class="route-editor-head">
-    <h4>{editor.title}</h4>
-    {#if editor.source === "edit"}
-      <p>Saved service stays live until Save.</p>
-    {/if}
-  </header>
+  {#if editor.source === "edit"}
+    <p class="route-editor-live-note">Saved service stays live until Save.</p>
+  {/if}
 
   <fieldset class="route-pattern route-pattern--segmented">
     <legend>Service pattern</legend>
@@ -167,15 +158,42 @@
     >
     <button
       type="button"
+      class="route-tool-icon"
       disabled={editor.waypoints.length < 2}
-      onclick={onReverse}>Reverse</button
+      aria-label="Reverse"
+      title="Reverse"
+      onclick={onReverse}
     >
-    <button type="button" disabled={!editor.canUndo} onclick={onUndo}
-      >Undo</button
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path
+          d="M5 3v10M5 13l-2.4-2.4M5 13l2.4-2.4M11 13V3M11 3l-2.4 2.4M11 3l2.4 2.4"
+        />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="route-tool-icon"
+      disabled={!editor.canUndo}
+      aria-label="Undo"
+      title="Undo"
+      onclick={onUndo}
     >
-    <button type="button" disabled={!editor.canRedo} onclick={onRedo}
-      >Redo</button
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M6.5 4 3.5 7l3 3M3.5 7H10a3 3 0 0 1 0 6H7" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="route-tool-icon"
+      disabled={!editor.canRedo}
+      aria-label="Redo"
+      title="Redo"
+      onclick={onRedo}
     >
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M9.5 4l3 3-3 3M12.5 7H6a3 3 0 0 0 0 6h3" />
+      </svg>
+    </button>
   </div>
 
   <p
@@ -264,31 +282,4 @@
       </p>
     {/if}
   {/if}
-
-  <div class="route-editor-actions">
-    <button
-      type="button"
-      class="route-save"
-      class:route-save--deferred={editor.source === "create" &&
-        editor.initialFleet?.shortfall}
-      disabled={editor.previewPending || !editor.canSave}
-      onclick={onSave}
-      >{editor.previewPending
-        ? "Checking route…"
-        : editor.source === "edit"
-          ? "Save route"
-          : editor.initialFleet !== null && editor.initialFleet.shortfall
-            ? "Save without fleet"
-            : editor.initialFleet !== null
-              ? `Save & run · ${formatBudget(editor.initialFleet.cost)}`
-              : "Save & run"}</button
-    >
-    <button type="button" class="route-cancel" onclick={onCancel}>Cancel</button
-    >
-    {#if editor.canReload}
-      <button type="button" class="route-reload" onclick={onReload}
-        >Reload saved route</button
-      >
-    {/if}
-  </div>
 </div>

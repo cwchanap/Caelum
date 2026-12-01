@@ -7,10 +7,25 @@
     title: string;
     canClose: boolean;
     onClose: () => void;
+    /** Header chip next to the title (the Lines draft's mode/route badge). */
+    badge?: Snippet;
+    /** Pinned below the scroll body (the Lines draft's Save/Cancel bar). */
+    footer?: Snippet;
+    /** Accessible name for the × control; defaults to `Close ${title}`. */
+    closeLabel?: string;
     children?: Snippet;
   }
 
-  let { destination, title, canClose, onClose, children }: Props = $props();
+  let {
+    destination,
+    title,
+    canClose,
+    onClose,
+    badge,
+    footer,
+    closeLabel,
+    children,
+  }: Props = $props();
   let region: HTMLElement | null = $state(null);
 
   $effect(() => {
@@ -31,18 +46,24 @@
   tabindex="-1"
 >
   <header class="command-panel__header">
-    <h2 id={`command-panel-title-${destination}`}>{title}</h2>
+    <div class="command-panel__title-row">
+      <h2 id={`command-panel-title-${destination}`}>{title}</h2>
+      {#if badge}{@render badge()}{/if}
+    </div>
     <button
       type="button"
       class="btn"
       disabled={!canClose}
       onclick={onClose}
-      aria-label={`Close ${title}`}>×</button
+      aria-label={closeLabel ?? `Close ${title}`}>×</button
     >
   </header>
   <div class="command-panel__body">
     {#if children}{@render children()}{/if}
   </div>
+  {#if footer}
+    <footer class="command-panel__footer">{@render footer()}</footer>
+  {/if}
 </section>
 
 <style>
@@ -67,6 +88,20 @@
     gap: 16px;
     padding: 12px 16px;
     border-bottom: 1px solid var(--panel-line);
+  }
+
+  .command-panel__title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .command-panel__footer {
+    flex: 0 0 auto;
+    padding: 12px 16px;
+    border-top: 1px solid var(--panel-line);
+    background: var(--panel-surface);
   }
 
   .command-panel__header h2 {

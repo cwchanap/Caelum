@@ -27,9 +27,6 @@ function callbacks() {
     onMove: vi.fn(),
     onReverse: vi.fn(),
     onPattern: vi.fn(),
-    onSave: vi.fn(),
-    onCancel: vi.fn(),
-    onReload: vi.fn(),
     onRenameRoute: vi.fn(),
     onRecolorRoute: vi.fn(),
     onToggleRouteActive: vi.fn(),
@@ -207,7 +204,8 @@ describe("LinesPanel line workspace", () => {
       props: panelProps({
         routeDraft: createDraftView({
           source: "edit",
-          title: "Editing Harbour Bus",
+          title: "Edit Harbour Bus",
+          name: "Harbour Bus",
           color: routes[0].color,
           initialFleet: null,
         }),
@@ -314,7 +312,8 @@ describe("LinesPanel line workspace", () => {
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
     const draft = createDraftView({
       source: "edit",
-      title: "Editing Harbour Bus",
+      title: "Edit Harbour Bus",
+      name: "Harbour Bus",
       initialFleet: null,
     });
     const { rerender } = render(LinesPanel, {
@@ -355,7 +354,8 @@ describe("LinesPanel line workspace", () => {
     // scroll back into view once the list returns.
     const draft = createDraftView({
       source: "edit",
-      title: "Editing Harbour Bus",
+      title: "Edit Harbour Bus",
+      name: "Harbour Bus",
       initialFleet: null,
     });
     await rerender(panelProps({ routeDraft: draft, routes }));
@@ -471,22 +471,12 @@ describe("LinesPanel line workspace", () => {
     ).toBeNull();
   });
 
-  it("shows the plain Lines heading without numbered plate chrome", () => {
-    render(LinesPanel, { props: panelProps() });
-
-    const heading = screen.getByRole("heading", { name: "Lines" });
-    expect(heading).toBeVisible();
-    expect(heading.querySelector(".num")).toBeNull();
-  });
-
-  it("keeps the plain Lines heading in the draft-gate editor branch", () => {
+  it("keeps the dock body free of a duplicate Lines heading while drafting", () => {
     render(LinesPanel, {
       props: panelProps({ routeDraft: createDraftView() }),
     });
 
-    const heading = screen.getByRole("heading", { name: "Lines" });
-    expect(heading).toBeVisible();
-    expect(heading.querySelector(".num")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Lines" })).toBeNull();
     expect(screen.getByTestId("route-draft")).toBeVisible();
   });
 
@@ -557,15 +547,15 @@ describe("LinesPanel line workspace", () => {
     expect(props.onDeleteRoute).toHaveBeenCalledWith("route-bus-001");
   });
 
-  it("pins the route editor behind an explicit draft gate", () => {
+  it("keeps the draft editor in the dock body without the list or a visible gate sentence", () => {
     render(LinesPanel, {
       props: panelProps({ routeDraft: createDraftView() }),
     });
 
-    expect(screen.getByTestId("route-draft-panel-gate")).toBeVisible();
-    expect(screen.getByTestId("route-draft-panel-gate")).toHaveTextContent(
-      "Save or Cancel this line before changing commands",
-    );
+    // The blocked-command hint lives in the stage's live region, not in the
+    // panel body; the sr-only shelf gate owns the disabled-description role.
+    expect(screen.queryByTestId("route-draft-panel-gate")).toBeNull();
+    expect(screen.queryByText(/before changing commands/i)).toBeNull();
     expect(screen.getByTestId("route-draft")).toBeVisible();
     expect(screen.queryByRole("button", { name: "New Bus" })).toBeNull();
     expect(screen.queryByRole("button", { name: "New Metro" })).toBeNull();
