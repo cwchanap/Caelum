@@ -372,6 +372,29 @@ function routePreview(
   };
 }
 
+/** Rust rejects a draft with fewer than two waypoints before building legs. */
+function tooFewRoutePreview(generation: number): RoutePreviewResponse {
+  return {
+    generation,
+    legs: [],
+    totalTravelSeconds: 0,
+    turnSummary: {
+      straight: 0,
+      rightTurn: 0,
+      leftTurn: 0,
+      uTurn: 0,
+      roundaboutEntry: 0,
+    },
+    missingWaypointIds: [],
+    warnings: [],
+    rejection: {
+      code: "tooFewRouteNodes",
+      context: { affectedRouteIds: [] },
+    },
+    initialFleet: null,
+  };
+}
+
 function routeLegProjection(leg: RouteLegPath) {
   return {
     legKey: {
@@ -5350,6 +5373,88 @@ describe("route creation and management", () => {
     expect(resolvedSnapshot.shell.routeDraft?.previewMessage).toBe(
       "Choose a stop or station that matches this route.",
     );
+  });
+
+  it("keeps a transient incompatible-click error when a deferred one-stop preview resolves TooFew", async () => {
+    // D1 regression: a one-stop create draft is expected progress, so Rust
+    // deliberately returns `tooFewRouteNodes` with no legs. That resolution
+    // must not overwrite an incompatible-click error made while the preview
+    // was pending, and the incomplete draft stays neutral (not red) with
+    // Save still disabled until a valid interaction resumes the draft.
+    const snapshotWithStation = fullRustSnapshot({
+      map: routeMap(),
+      transit: {
+        stops: [
+          createStop("stop-001", { x: 14, y: 7 }),
+          createStop("stop-002", { x: 14, y: 8 }),
+        ],
+        stations: [
+          {
+            id: "station-001",
+            status: "present",
+            position: { x: 10, y: 5 },
+            platforms: [
+              {
+                id: "station-001-p0",
+                label: "A",
+                capacity: 300,
+                routeIds: [],
+              },
+            ],
+          },
+        ],
+        routes: [],
+        metroLines: [],
+        vehicles: [],
+      },
+    });
+    const previews = deferredPreviewBackend(snapshotWithStation);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: previews.backend,
+    });
+
+    runtime.setTool("busRoute");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    expect(runtime.getSnapshot().ui.routeDraft?.waypointIds).toEqual([
+      "stop-001",
+    ]);
+    expect(runtime.getSnapshot().ui.routeDraft?.previewPending).toBe(true);
+
+    // Click the metro station tile — incompatible with a bus route draft —
+    // before the pending one-stop preview returns.
+    runtime.handleTileClick({ x: 10, y: 5 });
+    expect(runtime.getSnapshot().ui.routePreviewError).toEqual({
+      code: "incompatibleRouteNode",
+      context: { nodeId: "station-001", affectedRouteIds: [] },
+    });
+
+    // Resolve the pending preview with the expected TooFew rejection.
+    previews.resolveRoute(1, tooFewRoutePreview(1));
+    await flushPromises();
+
+    const resolved = runtime.getSnapshot();
+    expect(resolved.ui.routePreviewError).toEqual({
+      code: "incompatibleRouteNode",
+      context: { nodeId: "station-001", affectedRouteIds: [] },
+    });
+    // The authoritative TooFew response is still stored unchanged.
+    expect(resolved.ui.routeDraft?.preview).toEqual(tooFewRoutePreview(1));
+    // The click error remains shown (the selector must not reinterpret it),
+    // and Save stays disabled.
+    expect(resolved.shell.routeDraft?.previewMessage).toBe(
+      "Choose a stop or station that matches this route.",
+    );
+    expect(resolved.shell.routeDraft?.canSave).toBe(false);
+
+    // A valid subsequent interaction (second compatible stop) clears the
+    // transient click error and returns to neutral progress.
+    await runtime.handleTileClick({ x: 14, y: 8 });
+    const resumed = runtime.getSnapshot();
+    expect(resumed.ui.routePreviewError).toBeNull();
+    expect(resumed.ui.routeDraft?.previewPending).toBe(true);
+    expect(resumed.shell.routeDraft?.previewMessage).toBe("Checking route…");
   });
 
   it("replaces a transient click error with a persistent routeChangedWhileEditing rejection when the preview resolves stale", async () => {

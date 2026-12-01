@@ -348,6 +348,38 @@ describe("RouteEditor", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
   });
 
+  it("styles an incomplete draft as neutral and a real rejection as rejected", async () => {
+    const { rerender } = render(RouteEditor, {
+      props: editorProps(
+        createDraftView({
+          canSave: false,
+          previewStatus: "empty",
+          previewMessage:
+            "1 of 2 stops. Add one more stop and the route appears on the map.",
+        }),
+      ),
+    });
+    const status = screen.getByTestId("route-preview-status");
+    expect(status).toHaveClass("route-preview--empty");
+    expect(status).not.toHaveClass("route-preview--rejected");
+    expect(status).toHaveTextContent(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+
+    await rerender(
+      editorProps(
+        createDraftView({
+          canSave: false,
+          previewStatus: "rejected",
+          previewMessage: "Route preview was rejected.",
+        }),
+      ),
+    );
+    expect(screen.getByTestId("route-preview-status")).toHaveClass(
+      "route-preview--rejected",
+    );
+  });
+
   it("renders retained missing waypoints directly in the editor", () => {
     render(RouteEditor, {
       props: editorProps(
