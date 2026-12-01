@@ -555,7 +555,10 @@ function routeDraftPreviewMessage(
         : "That route node is missing.";
     return { status: "rejected", message };
   }
-  if (draft.previewPending) {
+  // D1: "Checking route…" is reserved for complete drafts. A pending
+  // incomplete preview falls through to the stable guidance (and any
+  // interaction hint) instead of flashing a transient checking state.
+  if (draft.previewPending && draft.waypointIds.length >= 2) {
     return { status: "empty", message: "Checking route…" };
   }
   if (ui.routePreviewHostError !== null) {

@@ -2057,7 +2057,32 @@ describe("route selectors", () => {
 
     const draft = selectShellState(state, ui).routeDraft;
     expect(draft?.previewStatus).toBe("empty");
-    expect(draft?.previewMessage).toBe("Checking route…");
+    // D1: pending incomplete previews keep the stable one-stop guidance —
+    // "Checking route…" is reserved for complete drafts.
+    expect(draft?.previewMessage).toBe(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("shows the interaction hint over guidance while an incomplete draft's preview is pending", () => {
+    const state = twoStops();
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: {
+        ...busDraft(["stop-001"]),
+        previewPending: true,
+      },
+      routePreviewError: {
+        code: "invalidRouteDraftInteraction" as const,
+        context: { operation: "removeWaypoint" as const, waypointIndex: null },
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe("Select a waypoint to remove.");
     expect(draft?.canSave).toBe(false);
   });
 
