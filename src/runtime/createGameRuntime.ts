@@ -814,9 +814,14 @@ export async function createGameRuntime(
           // error, otherwise a later valid click would clear the transient
           // error and permanently hide the stale-revision rejection (Save
           // disabled, Reload unavailable, "Add at least two waypoints").
+          // The expected `tooFewRouteNodes` for an incomplete draft (< two
+          // waypoints) is progress, not a failure — it must not wipe the
+          // click error either (D1).
           routePreviewError:
             isTransientRouteClickError(ui.routePreviewError) &&
-            response.rejection === null
+            (response.rejection === null ||
+              (response.rejection.code === "tooFewRouteNodes" &&
+                current.waypointIds.length < 2))
               ? ui.routePreviewError
               : response.rejection,
           routePreviewHostError: null,

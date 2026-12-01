@@ -482,6 +482,20 @@ function alphabeticOrdinal(value: number): string {
   return label;
 }
 
+/** Neutral guidance for an expected incomplete draft (fewer than two
+ *  waypoints). D1: a partial route is progress, not a failure — Rust's
+ *  `tooFewRouteNodes` for such a draft maps to this copy instead of a
+ *  rejection. */
+function incompleteDraftGuidance(
+  mode: RouteDraft["mode"],
+  waypointCount: number,
+): string {
+  if (waypointCount === 0) return "Add at least two waypoints.";
+  return mode === "metro"
+    ? "1 of 2 stations. Add one more station and the route appears on the map."
+    : "1 of 2 stops. Add one more stop and the route appears on the map.";
+}
+
 function waypointLabel(state: GameState, waypointId: string): string {
   const stop = state.transit.stops.find((node) => node.id === waypointId);
   const station = state.transit.stations.find((node) => node.id === waypointId);
@@ -549,24 +563,36 @@ function routeDraftPreviewMessage(
   }
   const preview = draft.preview;
   if (preview === null || preview.legs.length === 0) {
-    // A preview-level rejection (e.g. `missingRouteNode` from
-    // validate_waypoints, or `routeChangedWhileEditing`) is persistent and
-    // authoritative — it lives in `draft.preview.rejection` and survives a
-    // generation-stable selection that clears the transient click error in
+    // An expected incomplete draft (fewer than two waypoints) is progress,
+    // not a failure: the known `tooFewRouteNodes` rejection — in
+    // `draft.preview.rejection` or its mirrored local error — classifies as
+    // neutral guidance below. Any other preview-level rejection (e.g.
+    // `missingRouteNode` from validate_waypoints, or
+    // `routeChangedWhileEditing`) is persistent and authoritative — it lives
+    // in `draft.preview.rejection` and survives a generation-stable
+    // selection that clears the transient click error in
     // `routePreviewError`. Derive the persistent failure directly from
     // `preview.rejection` so Save stays disabled with a real reason rather
-    // than degrading to "Add at least two waypoints." once the click error is
-    // cleared.
+    // than degrading to "Add at least two waypoints." once the click error
+    // is cleared.
     if (preview !== null && preview.rejection !== null) {
-      const message =
-        preview.rejection.code === "routeChangedWhileEditing"
-          ? "Saved route changed. Reload the latest revision."
-          : "Route preview was rejected.";
-      return { status: "rejected", message };
+      if (
+        preview.rejection.code === "tooFewRouteNodes" &&
+        draft.waypointIds.length < 2
+      ) {
+        // Expected incomplete draft — fall through to neutral guidance.
+      } else {
+        const message =
+          preview.rejection.code === "routeChangedWhileEditing"
+            ? "Saved route changed. Reload the latest revision."
+            : "Route preview was rejected.";
+        return { status: "rejected", message };
+      }
     }
     if (
       localError !== null &&
-      localError.code !== "invalidRouteDraftInteraction"
+      localError.code !== "invalidRouteDraftInteraction" &&
+      !(localError.code === "tooFewRouteNodes" && draft.waypointIds.length < 2)
     ) {
       const message =
         localError.code === "routeChangedWhileEditing"
@@ -576,7 +602,9 @@ function routeDraftPreviewMessage(
     }
     return {
       status: "empty",
-      message: interactionMessage ?? "Add at least two waypoints.",
+      message:
+        interactionMessage ??
+        incompleteDraftGuidance(draft.mode, draft.waypointIds.length),
     };
   }
   const rejectedLeg = preview.legs.find((leg) => leg.status !== "connected");

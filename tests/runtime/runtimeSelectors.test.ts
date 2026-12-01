@@ -821,7 +821,7 @@ describe("route selectors", () => {
     ]);
     expect(shell.routeDraft?.canSave).toBe(false);
     expect(shell.routeDraft?.previewMessage).toBe(
-      "Add at least two waypoints.",
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
     );
   });
 
@@ -2028,6 +2028,150 @@ describe("route selectors", () => {
     expect(draft?.previewStatus).toBe("rejected");
     expect(draft?.previewMessage).not.toBe("Add at least two waypoints.");
     expect(draft?.canSave).toBe(false);
+  });
+
+  it("shows neutral zero-waypoint guidance before the first preview returns", () => {
+    const state = twoStops();
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: busDraft([]),
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe("Add at least two waypoints.");
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("keeps neutral progress while an incomplete draft's preview is pending", () => {
+    const state = twoStops();
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: {
+        ...busDraft(["stop-001"]),
+        previewPending: true,
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe("Checking route…");
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("classifies a settled TooFew one-stop preview as neutral progress, not a rejection", () => {
+    // Rust deliberately rejects a one-stop draft with `tooFewRouteNodes` and
+    // no legs; the runtime mirrors it into `routePreviewError` and stores it
+    // in `draft.preview.rejection`. The incomplete draft is progress, so the
+    // selector must classify it neutral with the one-more-stop guidance.
+    const state = twoStops();
+    const tooFew: RoutePreviewResponse = {
+      ...routePreview([]),
+      rejection: {
+        code: "tooFewRouteNodes" as const,
+        context: { affectedRouteIds: [] },
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: { ...busDraft(["stop-001"]), preview: tooFew },
+      routePreviewError: {
+        code: "tooFewRouteNodes" as const,
+        context: { affectedRouteIds: [] },
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("classifies a mirrored TooFew local error as neutral for a zero-stop draft", () => {
+    const state = twoStops();
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: busDraft([]),
+      routePreviewError: {
+        code: "tooFewRouteNodes" as const,
+        context: { affectedRouteIds: [] },
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe("Add at least two waypoints.");
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("uses station wording for an incomplete metro draft", () => {
+    const state = twoStations();
+    const ui = {
+      ...createUiState(),
+      activeTool: "metroLine" as const,
+      routeDraft: {
+        ...createDraft("metro", 1),
+        waypointIds: ["station-001"],
+        generation: 1,
+        previewPending: false,
+        preview: null,
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("empty");
+    expect(draft?.previewMessage).toBe(
+      "1 of 2 stations. Add one more station and the route appears on the map.",
+    );
+    expect(draft?.canSave).toBe(false);
+  });
+
+  it("does not let the expected incomplete TooFew mask a persistent stale rejection", () => {
+    const state = twoStops();
+    const tooFew = {
+      ...routePreview([]),
+      rejection: {
+        code: "tooFewRouteNodes" as const,
+        context: { affectedRouteIds: [] },
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: {
+        ...editDraft(
+          {
+            routeId: "route-001",
+            expectedRevision: 0,
+            mode: "bus",
+            pattern: "loop",
+            waypointIds: ["stop-001"],
+          },
+          1,
+        ),
+        generation: 1,
+        previewPending: false,
+        preview: tooFew,
+      },
+      routePreviewError: {
+        code: "routeChangedWhileEditing" as const,
+        context: { routeId: "route-001", affectedRouteIds: ["route-001"] },
+      },
+    };
+
+    const draft = selectShellState(state, ui).routeDraft;
+    expect(draft?.previewStatus).toBe("rejected");
+    expect(draft?.previewMessage).toBe(
+      "Saved route changed. Reload the latest revision.",
+    );
+    expect(draft?.canSave).toBe(false);
+    expect(draft?.canReload).toBe(true);
   });
 });
 
