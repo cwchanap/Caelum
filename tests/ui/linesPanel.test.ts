@@ -1323,6 +1323,40 @@ describe("LinesPanel line workspace", () => {
     expect(props.onAddServiceVehicle).toHaveBeenCalledWith("route-bus-b");
   });
 
+  it("holds Deploy and the target stepper while the line's service action is pending", async () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 3,
+          estimatedDeploymentCost: 150_000,
+        }),
+        deployShortfallReason: null,
+      },
+    };
+    const props = panelProps({ routes });
+    props.pendingServiceActions = { "route-bus-001": true };
+    render(LinesPanel, { props });
+
+    // One in-flight command holds both actions on that line: Deploy cannot
+    // submit against a stale quote and the target cannot be stepped while
+    // the pending command authorizes.
+    const deploy = screen.getByRole("button", {
+      name: "Deploy fleet · est. $150,000",
+    });
+    expect(deploy).toBeDisabled();
+    await fireEvent.click(deploy);
+    expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
+    const increase = screen.getByTestId("route-headway-increase-route-bus-001");
+    expect(increase).toBeDisabled();
+    await fireEvent.click(increase);
+    expect(props.onSetServiceTargetHeadway).not.toHaveBeenCalled();
+  });
+
   it("disables retire when canRetireVehicle is false even with multiple vehicles", async () => {
     const props = panelProps({
       routes: [

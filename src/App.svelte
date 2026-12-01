@@ -485,8 +485,10 @@
     }
   }
 
-  // Set-target joins the same per-line latch as Add/Retire so the card's
-  // target stepper disables while that line's command is in flight.
+  // Set-target and Deploy join the same per-line latch as Add/Retire so a
+  // card's target stepper and Deploy disable while that line's command is
+  // in flight — no deploying against a stale quote and no stepping a
+  // target while a deploy authorizes.
   function handleSetServiceTargetHeadway(
     lineId: string,
     targetHeadwaySeconds: number,
@@ -500,13 +502,16 @@
     );
   }
 
-  function handleDeployInitialFleet(lineId: string): void {
-    if (runtime !== null) {
-      void applyRuntimeResult(() => runtime.deployInitialFleet(lineId));
-    }
+  function handleDeployInitialFleet(lineId: string): Promise<void> {
+    return runServiceAction(lineId, (id) =>
+      runtime !== null
+        ? applyRuntimeResult(() => runtime.deployInitialFleet(id))
+        : Promise.resolve(),
+    );
   }
 
-  // One in-flight Add/Retire per route id. The guard lives in the shell —
+  // One in-flight service action (add/retire/target/deploy) per route id.
+  // The guard lives in the shell —
   // a latch inside LinesPanel would reset when switching command
   // destinations unmounts the panel mid-flight — and it holds until that
   // route's own command settles: ticks and hover publishes rebuild `routes`

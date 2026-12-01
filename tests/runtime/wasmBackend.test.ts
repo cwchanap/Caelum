@@ -49,26 +49,30 @@ describe("WASM backend", () => {
     const restored = await backend.restoreSnapshot(built.snapshot);
     expect(restored.ok).toBe(true);
 
-    // Restores force a paused engine; run at speed 1 from the exact
-    // midnight minute so floor rounding cannot hide a rate mismatch.
+    // Restores force a paused engine; run at speed 1 from the exact midnight
+    // instant so floor rounding cannot hide a rate mismatch.
     await backend.dispatch({ type: "setSpeed", speed: 1 });
     await backend.dispatch({ type: "setPaused", paused: false });
     const before = (await backend.presentation()).frame;
-    expect(before.clockMinutes).toBe(0);
+    expect(before.time).toBe(0);
 
-    const elapsed = 50;
-    const result = await backend.tick(elapsed);
+    const result = await backend.tick(50);
     expect(result.applied).toBe(true);
     const after = (await backend.presentation()).frame;
 
+    // Measure the applied delta from PresentationFrame.time, not the
+    // requested one.
+    const appliedSeconds = after.time - before.time;
+    expect(appliedSeconds).toBe(50);
     const projectedClockMinutes =
       (after.day - before.day) * 1440 +
       after.clockMinutes -
       before.clockMinutes;
-    // The applied elapsed sim time is exactly the 50 s request at speed 1;
-    // the TS conversion mirrors crates/caelum-core/src/clock.rs, so a Rust
+    // The TS conversion mirrors crates/caelum-core/src/clock.rs, so a Rust
     // clock-rate change fails here.
-    expect(projectedClockMinutes).toBe(simSecondsToClockMinutes(elapsed));
+    expect(projectedClockMinutes).toBe(
+      simSecondsToClockMinutes(appliedSeconds),
+    );
     expect(projectedClockMinutes).toBe(60);
   });
 
