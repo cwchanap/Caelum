@@ -5448,13 +5448,20 @@ describe("route creation and management", () => {
     );
     expect(resolved.shell.routeDraft?.canSave).toBe(false);
 
-    // A valid subsequent interaction (second compatible stop) clears the
-    // transient click error and returns to neutral progress.
-    await runtime.handleTileClick({ x: 14, y: 8 });
+    // A generation-stable interaction — selecting the existing waypoint —
+    // clears the transient click error without changing the preview
+    // generation, revealing the neutral one-stop hint on the same settled
+    // TooFew preview; Save stays disabled.
+    runtime.selectRouteWaypoint(0, "append");
     const resumed = runtime.getSnapshot();
     expect(resumed.ui.routePreviewError).toBeNull();
-    expect(resumed.ui.routeDraft?.previewPending).toBe(true);
-    expect(resumed.shell.routeDraft?.previewMessage).toBe("Checking route…");
+    expect(resumed.ui.routeDraft?.generation).toBe(1);
+    expect(resumed.ui.routeDraft?.previewPending).toBe(false);
+    expect(resumed.ui.routeDraft?.preview).toEqual(tooFewRoutePreview(1));
+    expect(resumed.shell.routeDraft?.previewMessage).toBe(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+    expect(resumed.shell.routeDraft?.canSave).toBe(false);
   });
 
   it("replaces a transient click error with a persistent routeChangedWhileEditing rejection when the preview resolves stale", async () => {
