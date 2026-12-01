@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import RouteEditorFooter from "../../src/components/hud/panels/RouteEditorFooter.svelte";
 import RouteEditor from "../../src/components/hud/panels/RouteEditor.svelte";
 import type { RouteEditorView } from "../../src/runtime/types";
 import { ROUTE_COLOR_PALETTE } from "../../src/ui/routePalette";
@@ -10,7 +11,8 @@ function editDraftView(
 ): RouteEditorView {
   return createDraftView({
     source: "edit",
-    title: "Editing Route 1",
+    title: "Edit Route 1",
+    name: "Route 1",
     initialFleet: null,
     ...overrides,
   });
@@ -26,17 +28,16 @@ function editorProps(editor: RouteEditorView) {
     onMove: vi.fn(),
     onReverse: vi.fn(),
     onPattern: vi.fn(),
+  };
+}
+
+function footerProps(editor: RouteEditorView) {
+  return {
+    editor,
     onSave: vi.fn(),
     onCancel: vi.fn(),
     onReload: vi.fn(),
   };
-}
-
-function rowProps(
-  editor: RouteEditorView,
-  overrides: Partial<ReturnType<typeof editorProps>> = {},
-) {
-  return { ...editorProps(editor), ...overrides };
 }
 
 describe("RouteEditor", () => {
@@ -101,6 +102,21 @@ describe("RouteEditor", () => {
     expect(screen.getByText(guidance)).toBeVisible();
   });
 
+  it("drops the inner title header but keeps the edit-live notice", async () => {
+    const { rerender } = render(RouteEditor, {
+      props: editorProps(createDraftView()),
+    });
+    expect(screen.queryByText("New bus line")).toBeNull();
+    expect(
+      screen.queryByText("Saved service stays live until Save."),
+    ).toBeNull();
+
+    await rerender(editorProps(editDraftView()));
+    expect(
+      screen.getByText("Saved service stays live until Save."),
+    ).toBeVisible();
+  });
+
   it("renders the same editor controls for creation and committed edits", async () => {
     const toolbarControls = [
       "Append",
@@ -109,7 +125,6 @@ describe("RouteEditor", () => {
       "Reverse",
       "Undo",
       "Redo",
-      "Cancel",
     ];
     const rowActionNames = (label: string) => [
       `Move up ${label}`,
@@ -135,20 +150,20 @@ describe("RouteEditor", () => {
     }
 
     await rerender(editorProps(editDraftView()));
-    expect(screen.getByText("Editing Route 1")).toBeVisible();
-    expect(
-      screen.getByText("Saved service stays live until Save."),
-    ).toBeVisible();
     for (const name of toolbarControls) {
       expect(screen.getByRole("button", { name })).toBeVisible();
     }
-    expect(screen.getByRole("button", { name: "Save route" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save route" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("keeps the native pattern radio group for keyboard arrow navigation", async () => {
     const onPattern = vi.fn();
     render(RouteEditor, {
-      props: rowProps(createDraftView({ pattern: "shuttle" }), { onPattern }),
+      props: {
+        ...editorProps(createDraftView({ pattern: "shuttle" })),
+        onPattern,
+      },
     });
 
     const loop = screen.getByRole("radio", { name: "Loop" });
@@ -188,11 +203,12 @@ describe("RouteEditor", () => {
       },
     ];
     render(RouteEditor, {
-      props: rowProps(createDraftView({ waypoints, selectedIndex: 1 }), {
+      props: {
+        ...editorProps(createDraftView({ waypoints, selectedIndex: 1 })),
         onSelectWaypoint,
         onMove,
         onRemove,
-      }),
+      },
     });
 
     expect(screen.getByTestId("route-waypoint-move-up-0")).toBeDisabled();
@@ -245,107 +261,6 @@ describe("RouteEditor", () => {
     expect(
       within(toolbar).queryByRole("button", { name: "Move up" }),
     ).toBeNull();
-  });
-
-  it("renders the After saving quote for an affordable new draft", () => {
-    render(RouteEditor, { props: editorProps(createDraftView()) });
-
-    expect(screen.getByTestId("route-after-save")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "After saving" })).toBeVisible();
-    expect(screen.getByTestId("route-after-save-fleet")).toHaveTextContent(
-      "2 buses",
-    );
-    expect(screen.getByTestId("route-after-save-target")).toHaveTextContent(
-      "Every 12 h",
-    );
-    expect(screen.getByTestId("route-after-save-running")).toHaveTextContent(
-      "$800/day",
-    );
-    expect(screen.getByTestId("route-after-save-qualifier")).toHaveTextContent(
-      /Estimate from the current quote/,
-    );
-    expect(screen.queryByTestId("route-shortfall-reason")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Save & run · $16,000" }),
-    ).toBeEnabled();
-  });
-
-  it("phrases the quoted fleet singular and mode-aware", () => {
-    render(RouteEditor, {
-      props: editorProps(
-        createDraftView({
-          mode: "metro",
-          initialFleet: { ...FLEET_QUOTE, vehicles: 1 },
-        }),
-      ),
-    });
-
-    expect(screen.getByTestId("route-after-save-fleet")).toHaveTextContent(
-      "1 train",
-    );
-  });
-
-  it("shows the low-money After saving summary and Save without fleet", () => {
-    render(RouteEditor, {
-      props: editorProps(
-        createDraftView({
-          initialFleet: {
-            ...FLEET_QUOTE,
-            shortfall: true,
-            shortfallReason: "Needs $16,000; only $12,000 is available.",
-          },
-        }),
-      ),
-    });
-
-    expect(screen.getByTestId("route-after-save-fleet")).toHaveTextContent(
-      "None yet",
-    );
-    expect(screen.getByTestId("route-after-save-target")).toHaveTextContent(
-      "Every 12 h",
-    );
-    expect(screen.getByTestId("route-after-save-running")).toHaveTextContent(
-      "$0/day",
-    );
-    expect(screen.getByTestId("route-shortfall-reason")).toHaveTextContent(
-      "Needs $16,000; only $12,000 is available.",
-    );
-    const save = screen.getByRole("button", { name: "Save without fleet" });
-    expect(save).toBeEnabled();
-  });
-
-  it("hides After saving for edits and without a quote", () => {
-    const { rerender } = render(RouteEditor, {
-      props: editorProps(editDraftView()),
-    });
-    expect(screen.queryByTestId("route-after-save")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save route" })).toBeVisible();
-
-    void rerender(editorProps(createDraftView({ initialFleet: null })));
-    expect(screen.queryByTestId("route-after-save")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save & run" })).toBeEnabled();
-  });
-
-  it("offers Reload after a stale revision and keeps Cancel available", () => {
-    render(RouteEditor, {
-      props: editorProps(
-        editDraftView({
-          canReload: true,
-          canSave: false,
-          previewStatus: "rejected",
-          previewMessage:
-            "This route changed while you were editing it. Reload the saved route.",
-        }),
-      ),
-    });
-    expect(
-      screen.getByRole("button", { name: "Reload saved route" }),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save route" })).toBeDisabled();
-    expect(screen.getByTestId("route-preview-status")).toHaveTextContent(
-      "This route changed while you were editing it. Reload the saved route.",
-    );
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
   });
 
   it("styles an incomplete draft as neutral and a real rejection as rejected", async () => {
@@ -454,5 +369,101 @@ describe("RouteEditor", () => {
     expect(neutralRail!.getAttribute("style") ?? "").not.toContain(
       "--route-color",
     );
+  });
+});
+
+describe("RouteEditorFooter", () => {
+  it("renders the quoted Save & run price with working callbacks", async () => {
+    const onSave = vi.fn();
+    const onCancel = vi.fn();
+    render(RouteEditorFooter, {
+      props: { ...footerProps(createDraftView()), onSave, onCancel },
+    });
+
+    const save = screen.getByRole("button", { name: "Save & run · $16,000" });
+    expect(save).toBeEnabled();
+    await fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: "Reload saved route" }),
+    ).toBeNull();
+  });
+
+  it("offers Reload with its callback after a stale revision and keeps Cancel available", async () => {
+    const props = footerProps(
+      editDraftView({
+        canReload: true,
+        canSave: false,
+        previewStatus: "rejected",
+        previewMessage:
+          "This route changed while you were editing it. Reload the saved route.",
+      }),
+    );
+    render(RouteEditorFooter, { props });
+
+    const reload = screen.getByRole("button", { name: "Reload saved route" });
+    expect(reload).toBeVisible();
+    await fireEvent.click(reload);
+    expect(props.onReload).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Save route" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+  });
+
+  it("disables Save while the preview is pending or incomplete", async () => {
+    const { rerender } = render(RouteEditorFooter, {
+      props: footerProps(
+        createDraftView({
+          canSave: false,
+          previewStatus: "empty",
+          previewMessage:
+            "1 of 2 stops. Add one more stop and the route appears on the map.",
+        }),
+      ),
+    });
+    expect(
+      screen.getByRole("button", { name: "Save & run · $16,000" }),
+    ).toBeDisabled();
+
+    await rerender(
+      footerProps({
+        ...createDraftView(),
+        previewPending: true,
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Checking route…" }),
+    ).toBeDisabled();
+  });
+
+  it("labels the save by source and shows the low-money Save without fleet", async () => {
+    const { rerender } = render(RouteEditorFooter, {
+      props: footerProps(editDraftView()),
+    });
+    expect(screen.getByRole("button", { name: "Save route" })).toBeEnabled();
+
+    await rerender(
+      footerProps(
+        createDraftView({
+          initialFleet: {
+            ...FLEET_QUOTE,
+            shortfall: true,
+            shortfallReason: "Needs $16,000; only $12,000 is available.",
+          },
+        }),
+      ),
+    );
+    const save = screen.getByRole("button", { name: "Save without fleet" });
+    expect(save).toBeEnabled();
+    expect(save).toHaveClass("route-save--deferred");
+  });
+
+  it("falls back to plain Save & run when no quote is available", () => {
+    render(RouteEditorFooter, {
+      props: footerProps(createDraftView({ initialFleet: null })),
+    });
+    expect(screen.getByRole("button", { name: "Save & run" })).toBeEnabled();
   });
 });

@@ -36,9 +36,6 @@
     onMove: (delta: -1 | 1) => void;
     onReverse: () => void;
     onPattern: (pattern: ServicePattern) => void;
-    onSave: () => void;
-    onCancel: () => void;
-    onReload: () => void;
     onRenameRoute: (routeId: string, name: string) => void;
     onRecolorRoute: (routeId: string, color: string) => void;
     onToggleRouteActive: (routeId: string) => void;
@@ -71,9 +68,6 @@
     onMove,
     onReverse,
     onPattern,
-    onSave,
-    onCancel,
-    onReload,
     onRenameRoute,
     onRecolorRoute,
     onToggleRouteActive,
@@ -207,14 +201,6 @@
 <div class="hud-panel" data-testid="panel-lines">
   {#if routeDraft !== null}
     <section class="panel-section lines-section">
-      <h3 class="section-head">Lines</h3>
-      <p
-        id="route-draft-panel-gate"
-        data-testid="route-draft-panel-gate"
-        class="route-draft-gate"
-      >
-        Save or Cancel this line before changing commands
-      </p>
       <RouteEditor
         editor={routeDraft}
         color={routeDraft.color}
@@ -225,14 +211,10 @@
         {onMove}
         {onReverse}
         {onPattern}
-        {onSave}
-        {onCancel}
-        {onReload}
       />
     </section>
   {:else}
     <section class="panel-section lines-section">
-      <h3 class="section-head">Lines</h3>
       <div class="toolbar toolbar--compact" aria-label="Line creation">
         <button
           type="button"

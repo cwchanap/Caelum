@@ -178,6 +178,8 @@ export interface RouteEditorInitialFleetView {
 export interface RouteEditorView {
   source: "create" | "edit";
   title: string;
+  /** Edited route's saved name; `null` for an unsaved new draft. */
+  name: string | null;
   color: string | null;
   mode: TransitMode;
   pattern: ServicePattern;

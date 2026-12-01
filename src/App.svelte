@@ -5,6 +5,7 @@
   import CommandPanel from "./components/hud/CommandPanel.svelte";
   import BuildPanel from "./components/hud/panels/BuildPanel.svelte";
   import LinesPanel from "./components/hud/panels/LinesPanel.svelte";
+  import RouteEditorFooter from "./components/hud/panels/RouteEditorFooter.svelte";
   import DataPanel from "./components/hud/panels/DataPanel.svelte";
   import CityPanel from "./components/hud/panels/CityPanel.svelte";
   import InspectPanel from "./components/hud/panels/InspectPanel.svelte";
@@ -1001,6 +1002,23 @@
             onDismiss={handleDismissRejection}
           />
 
+          <!-- Draft-blocked command hint: permanently mounted polite live
+               region in the same top-centre band as ActionFeedback (which is
+               suppressed while a draft is open). Text renders only while a
+               blocked attempt is outstanding, even with the dock closed. -->
+          <div
+            class="action-feedback-slot"
+            role="status"
+            aria-live="polite"
+            data-testid="route-draft-blocked-notice"
+          >
+            {#if snapshot.shell.routeDraft?.notice?.kind === "commandBlocked"}
+              <span class="card route-draft-blocked"
+                >Save or cancel this line before changing commands</span
+              >
+            {/if}
+          </div>
+
           <CommandShelf
             bind:this={commandShelf}
             command={currentSnapshot.shell.command}
@@ -1034,10 +1052,38 @@
             {:else if currentSnapshot.ui.activeCommandDestination === "lines"}
               <CommandPanel
                 destination="lines"
-                title="Lines"
+                title={currentSnapshot.shell.routeDraft?.title ?? "Lines"}
+                closeLabel="Close Lines"
                 canClose={true}
                 onClose={() => handleCloseCommandPanel("lines")}
               >
+                {#snippet badge()}
+                  {#if currentSnapshot.shell.routeDraft !== null}
+                    <span
+                      class="route-mode-badge"
+                      style:--route-color={currentSnapshot.shell.routeDraft
+                        .color ?? "var(--accent)"}
+                      data-testid="route-draft-badge"
+                    >
+                      <span class="route-mode-badge-dot" aria-hidden="true"
+                      ></span>
+                      {currentSnapshot.shell.routeDraft.name ??
+                        (currentSnapshot.shell.routeDraft.mode === "metro"
+                          ? "Metro"
+                          : "Bus")}
+                    </span>
+                  {/if}
+                {/snippet}
+                {#snippet footer()}
+                  {#if currentSnapshot.shell.routeDraft !== null}
+                    <RouteEditorFooter
+                      editor={currentSnapshot.shell.routeDraft}
+                      onSave={handleSaveRouteDraft}
+                      onCancel={handleCancelRouteDraft}
+                      onReload={handleReloadRouteDraft}
+                    />
+                  {/if}
+                {/snippet}
                 <LinesPanel
                   activeTool={currentSnapshot.ui.activeTool}
                   selectedBuilding={currentSnapshot.ui.selectedBuilding}
@@ -1052,9 +1098,6 @@
                   onMove={handleMoveRouteWaypoint}
                   onReverse={handleReverseRouteDraft}
                   onPattern={handleSetRoutePattern}
-                  onSave={handleSaveRouteDraft}
-                  onCancel={handleCancelRouteDraft}
-                  onReload={handleReloadRouteDraft}
                   onRenameRoute={handleRenameRoute}
                   onRecolorRoute={handleRecolorRoute}
                   onToggleRouteActive={handleToggleRouteActive}

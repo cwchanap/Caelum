@@ -89,23 +89,63 @@ describe("CommandShelf", () => {
       },
     });
 
-    for (const label of ["Build", "Data", "City"]) {
-      const destination = screen.getByRole("button", { name: label });
-      expect(destination.getAttribute("aria-disabled")).toBe("true");
-      await fireEvent.click(destination);
+    // Blocked buttons keep aria-disabled and their gate description, but the
+    // clicks still forward so the runtime can commit the blocked notice.
+    for (const [label, destination] of [
+      ["Build", "build"],
+      ["Data", "data"],
+      ["City", "city"],
+    ] as const) {
+      const button = screen.getByRole("button", { name: label });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await fireEvent.click(button);
+      expect(onSetDestination).toHaveBeenCalledWith(destination);
     }
-    for (const label of ["Select", "Demolish"]) {
-      const tool = screen.getByRole("button", { name: label });
-      expect(tool.getAttribute("aria-disabled")).toBe("true");
-      await fireEvent.click(tool);
+    for (const [label, tool] of [
+      ["Select", "inspect"],
+      ["Demolish", "remove"],
+    ] as const) {
+      const toolButton = screen.getByRole("button", { name: label });
+      expect(toolButton.getAttribute("aria-disabled")).toBe("true");
+      await fireEvent.click(toolButton);
+      expect(onSetTool).toHaveBeenCalledWith(tool);
     }
 
     const lines = screen.getByTestId("command-destination-lines");
     expect(lines.getAttribute("aria-disabled")).toBeNull();
+    onSetDestination.mockClear();
     await fireEvent.click(lines);
     expect(onSetDestination).toHaveBeenCalledTimes(1);
     expect(onSetDestination).toHaveBeenCalledWith(null);
-    expect(onSetTool).not.toHaveBeenCalled();
+  });
+
+  it("points every gated control at a nonempty draft-gate description", () => {
+    render(CommandShelf, {
+      props: {
+        command: {
+          ...command,
+          activeDestination: "lines",
+          routeDraftActive: true,
+        },
+        onSetDestination: vi.fn(),
+        onSetTool: vi.fn(),
+      },
+    });
+
+    const gate = document.getElementById("route-draft-shelf-gate");
+    expect(gate).not.toBeNull();
+    expect(gate!.textContent?.trim().length).toBeGreaterThan(0);
+    const lines = screen.getByTestId("command-destination-lines");
+    expect(lines).not.toHaveAttribute("aria-describedby");
+    for (const control of screen
+      .getByTestId("command-shelf")
+      .querySelectorAll("button")) {
+      if (control === lines) continue;
+      expect(control).toHaveAttribute(
+        "aria-describedby",
+        "route-draft-shelf-gate",
+      );
+    }
   });
 
   it("keeps destination labels accessible", () => {

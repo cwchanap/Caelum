@@ -866,6 +866,52 @@ describe("route selectors", () => {
     expect(selectShellState(state, ui).routeDraft?.canSave).toBe(true);
   });
 
+  it("titles the dock header truthfully from the draft source", () => {
+    const state = twoStops();
+    const withDraft = (mode: "bus" | "metro") => ({
+      ...createUiState(),
+      activeTool:
+        mode === "bus" ? ("busRoute" as const) : ("metroLine" as const),
+      routeDraft: {
+        ...busDraft(["stop-001"]),
+        mode,
+      },
+    });
+    expect(selectShellState(state, withDraft("bus")).routeDraft).toMatchObject({
+      title: "New bus line",
+      name: null,
+    });
+    expect(
+      selectShellState(state, withDraft("metro")).routeDraft,
+    ).toMatchObject({
+      title: "New metro line",
+      name: null,
+    });
+
+    const edited = selectShellState(
+      addTestBusRoute(state, ["stop-001", "stop-002"]),
+      {
+        ...createUiState(),
+        activeTool: "busRoute" as const,
+        routeDraft: editDraft(
+          {
+            routeId: "route-001",
+            expectedRevision: 0,
+            mode: "bus",
+            pattern: "loop",
+            waypointIds: ["stop-001"],
+          },
+          1,
+        ),
+      },
+    ).routeDraft;
+    expect(edited).toMatchObject({
+      title: "Edit Bus 1",
+      name: "Bus 1",
+    });
+    expect(edited?.color).toBeTruthy();
+  });
+
   it("keeps the selector Save gate in parity with the shared predicate", () => {
     const state = twoStops();
     const routeDraft = busDraft(["stop-001", "stop-002"], true);
@@ -1144,7 +1190,8 @@ describe("route selectors", () => {
     const editor = selectShellState(state, ui).routeDraft;
     expect(editor).toMatchObject({
       source: "edit",
-      title: "Editing Bus 1",
+      title: "Edit Bus 1",
+      name: "Bus 1",
       previewStatus: "broken",
     });
     expect(editor?.waypoints[1]).toMatchObject({

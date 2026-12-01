@@ -4457,12 +4457,16 @@ describe("command destination navigation", () => {
     expect(collapsed.ui.routeDraft).toBe(draft);
 
     const blockedBuild = runtime.setCommandDestination("build");
-    expect(blockedBuild.ui).toBe(collapsed.ui);
+    expect(blockedBuild.ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+    expect(blockedBuild.ui.activeCommandDestination).toBeNull();
     expect(blockedBuild.state).toBe(collapsed.state);
 
     const reopened = runtime.setCommandDestination("lines");
     expect(reopened.ui.activeCommandDestination).toBe("lines");
     expect(reopened.ui.routeDraft).toBe(draft);
+    expect(reopened.ui.routeDraftNotice).toBeNull();
 
     for (const next of [
       () => runtime.setCommandDestination("data"),
@@ -4477,7 +4481,8 @@ describe("command destination navigation", () => {
       () => runtime.startRouteEdit("route-001"),
     ]) {
       const after = next();
-      expect(after.ui).toBe(reopened.ui);
+      expect(after.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+      expect(after.ui.activeCommandDestination).toBe("lines");
       expect(after.state).toBe(reopened.state);
     }
   });
@@ -4738,6 +4743,167 @@ describe("command destination navigation", () => {
 
     const again = runtime.clearSelection();
     expect(again.ui).toBe(cleared.ui);
+  });
+});
+
+describe("route draft blocked-command notice", () => {
+  async function draftRuntime(
+    initial: RustGameSnapshot = fullRustSnapshot(),
+  ): Promise<{ backend: BackendSpy; runtime: RuntimeController }> {
+    const backend = backendSpy(initial);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    runtime.setTool("busRoute");
+    return { backend, runtime };
+  }
+
+  it("blocked command attempts commit only the notice without gameplay mutation", async () => {
+    const { backend, runtime } = await draftRuntime();
+    const before = runtime.getSnapshot();
+
+    for (const attempt of [
+      async () => runtime.setTool("road"),
+      async () => runtime.setBuilding("smallHouse"),
+      async () => runtime.setArea("commercial"),
+      async () => runtime.setRoadPreset("oneWay"),
+      async () => runtime.armRoad("oneWay"),
+      async () => runtime.armRoundabout("standard3x3"),
+      async () => runtime.setOverlay("coverage"),
+      async () => runtime.setCommandDestination("build"),
+      async () => runtime.setCommandDestination("data"),
+      async () => runtime.undoLastBuild(),
+      async () => runtime.startRouteEdit("route-001"),
+      async () => runtime.focusWaitLocation("route-001", "stop-001"),
+      async () => runtime.openServiceControls("route-001"),
+    ]) {
+      const after = await attempt();
+      expect(after.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+      expect(after.state).toBe(before.state);
+      expect(after.ui.routeDraft).toBe(before.ui.routeDraft);
+      expect(after.ui.activeTool).toBe(before.ui.activeTool);
+      expect(after.ui.activeCommandDestination).toBe(
+        before.ui.activeCommandDestination,
+      );
+    }
+    expect(backend.intents).toEqual([]);
+
+    // Repeated blocked attempts stay on the same committed UI.
+    const withNotice = runtime.getSnapshot();
+    expect(runtime.setTool("inspect").ui).toBe(withNotice.ui);
+  });
+
+  it("blocked attempts keep the draft and preview generations stable", async () => {
+    const { runtime } = await draftRuntime();
+    runtime.handleTileClick({ x: 1, y: 1 });
+    await flushPromises();
+    const before = runtime.getSnapshot();
+
+    runtime.setTool("road");
+    runtime.setOverlay("coverage");
+    await flushPromises();
+
+    const after = runtime.getSnapshot();
+    expect(after.ui.routeDraft).toBe(before.ui.routeDraft);
+    expect(after.ui.routeDraft?.previewPending).toBe(false);
+    expect(after.ui.roadPreviewGeneration).toBe(
+      before.ui.roadPreviewGeneration,
+    );
+    expect(after.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+    // The notice is visible through the shell even with the dock collapsed.
+    expect(after.shell.routeDraft?.notice).toEqual({ kind: "commandBlocked" });
+  });
+
+  it("a valid draft interaction clears the notice", async () => {
+    const { runtime } = await draftRuntime();
+    runtime.handleTileClick({ x: 1, y: 1 });
+    await flushPromises();
+    runtime.setOverlay("coverage");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+
+    const cleared = runtime.selectRouteWaypoint(null, "replace");
+    expect(cleared.ui.routeDraftNotice).toBeNull();
+  });
+
+  it("allowed Lines close clears the notice and keeps the draft; reopen clears a stale notice", async () => {
+    const { runtime } = await draftRuntime();
+    const draft = runtime.getSnapshot().ui.routeDraft;
+
+    runtime.setTool("road");
+    const closed = runtime.setCommandDestination(null);
+    expect(closed.ui.activeCommandDestination).toBeNull();
+    expect(closed.ui.routeDraft).toBe(draft);
+    expect(closed.ui.routeDraftNotice).toBeNull();
+
+    // Attempt again while closed: the notice still surfaces, and the
+    // idempotent allowed reopen request clears it.
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+    const reopened = runtime.setCommandDestination("lines");
+    expect(reopened.ui.activeCommandDestination).toBe("lines");
+    expect(reopened.ui.routeDraft).toBe(draft);
+    expect(reopened.ui.routeDraftNotice).toBeNull();
+
+    runtime.setOverlay("coverage");
+    // An otherwise-idempotent allowed request (already closed) still clears
+    // the stale notice.
+    const idempotent = runtime.setCommandDestination(null);
+    expect(idempotent.ui.activeCommandDestination).toBeNull();
+    expect(idempotent.ui.routeDraftNotice).toBeNull();
+  });
+
+  it("cancel clears the notice together with the draft", async () => {
+    const { runtime } = await draftRuntime();
+    runtime.setCommandDestination(null);
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+
+    const cancelled = runtime.cancelRouteDraft();
+    expect(cancelled.ui.routeDraft).toBeNull();
+    expect(cancelled.ui.routeDraftNotice).toBeNull();
+  });
+
+  it("missing-route Reload cleanup clears the notice", async () => {
+    const previews = deferredPreviewBackend(snapshotWithBusRoute());
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: previews.backend,
+    });
+    runtime.startRouteEdit("route-001");
+    previews.resolveRoute(0, {
+      ...routePreview(0, ["stop-001", "stop-002"]),
+      rejection: {
+        code: "routeChangedWhileEditing",
+        context: {
+          routeId: "route-001",
+          expectedRevision: 0,
+          actualRevision: 9,
+          affectedRouteIds: ["route-001"],
+        },
+      },
+    });
+    await flushPromises();
+    expect(runtime.getSnapshot().shell.routeDraft?.canReload).toBe(true);
+
+    await runtime.deleteRoute("route-001");
+    runtime.setCommandDestination(null);
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+
+    const reloaded = runtime.reloadRouteDraft();
+    expect(reloaded.shell.routeDraft?.canReload).toBe(false);
+    expect(reloaded.ui.routeDraftNotice).toBeNull();
   });
 });
 
@@ -5061,7 +5227,9 @@ describe("route creation and management", () => {
 
       const beforeSecondEdit = runtime.getSnapshot();
       runtime.startRouteEdit("route-001");
-      expect(runtime.getSnapshot().ui).toBe(beforeSecondEdit.ui);
+      expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+        kind: "commandBlocked",
+      });
       expect(runtime.getSnapshot().state).toBe(beforeSecondEdit.state);
       expect(runtime.getSnapshot().ui.routeDraftHistory.past).toHaveLength(1);
 
@@ -8100,8 +8268,9 @@ describe("route creation and management", () => {
 
       const snapshot = runtime.focusWaitLocation("route-001", "stop-001");
 
-      expect(snapshot.ui).toBe(before.ui);
-      expect(snapshot.ui.routeDraft).not.toBeNull();
+      expect(snapshot.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+      expect(snapshot.state).toBe(before.state);
+      expect(snapshot.ui.routeDraft).toBe(before.ui.routeDraft);
       expect(lastFakeHost()!.cameraForAction).not.toHaveBeenCalled();
       expect(lastFakeHost()!.adjustCamera).not.toHaveBeenCalled();
     });
@@ -8177,7 +8346,10 @@ describe("route creation and management", () => {
 
       runtime.setTool("busRoute");
       const draftUi = runtime.getSnapshot().ui;
-      expect(runtime.openServiceControls("route-001").ui).toBe(draftUi);
+      const blocked = runtime.openServiceControls("route-001");
+      expect(blocked.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+      expect(blocked.ui.routeDraft).toBe(draftUi.routeDraft);
+      expect(blocked.ui.selectedRouteId).toBe(draftUi.selectedRouteId);
 
       runtime.dispose();
       const terminal = runtime.getSnapshot();

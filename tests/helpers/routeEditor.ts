@@ -21,7 +21,8 @@ export function createDraftView(
 ): RouteEditorView {
   return {
     source: "create",
-    title: "New Bus Route",
+    title: "New bus line",
+    name: null,
     color: null,
     mode: "bus",
     pattern: "loop",

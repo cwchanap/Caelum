@@ -31,10 +31,15 @@ export interface RouteDraftHistory {
   future: RouteDraftCheckpoint[];
 }
 
-export type RouteDraftNotice = {
-  kind: "alreadyOnRoute";
-  waypointId: string;
-};
+export type RouteDraftNotice =
+  | {
+      kind: "alreadyOnRoute";
+      waypointId: string;
+    }
+  /** Set by blocked command attempts while a route draft owns the shell;
+   *  cleared by the next valid draft interaction, save/cancel/new draft,
+   *  an allowed Lines close/reopen, or stale-Reload cleanup. */
+  | { kind: "commandBlocked" };
 
 export type CommandDestination = "build" | "lines" | "data" | "city";
 

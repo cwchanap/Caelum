@@ -740,12 +740,15 @@ test("create a metro line on laid track", async ({ page }) => {
   await clickMapTile(canvas, { x: 12, y: 2 });
   await expect(page.getByTestId("route-draft")).toBeVisible();
 
-  // Metro gets the same Rust-quote affordability gate as the first bus.
+  // Metro gets the same Rust-quote affordability gate as the first bus; the
+  // quote must come from the settled preview of the current draft.
   const preSaveBudget = (await runtimeSnapshot(page)).state.budget;
+  await waitForRoutePreview(page, 2);
   const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
     ?.initialFleet;
   expect(quote).not.toBeNull();
   expect(quote!.cost).toBeLessThanOrEqual(preSaveBudget);
+  expect(quote!.vehicles).toBeGreaterThan(0);
   await expect(page.getByTestId("route-after-save-target")).toContainText(
     `Every ${formatClockDuration(quote!.targetHeadwaySeconds)}`,
   );

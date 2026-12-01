@@ -919,6 +919,23 @@ export async function createGameRuntime(
       : { ...nextUi, roadDirectionNotice: null };
   };
 
+  /** One commit for draft-blocked command attempts (shelf clicks and keyboard
+   *  shortcuts alike): only the notice changes — no intent, draft, preview
+   *  generation, tool, destination, or selection. Idempotent so repeated
+   *  attempts keep the same committed UI. */
+  const blockedByDraft = (): RuntimeSnapshot => {
+    if (
+      ui.routeDraft === null ||
+      ui.routeDraftNotice?.kind === "commandBlocked"
+    ) {
+      return commit(state, ui);
+    }
+    return commit(state, {
+      ...ui,
+      routeDraftNotice: { kind: "commandBlocked" },
+    });
+  };
+
   /** Whether the stored rejection is owned by the given open draft — a Save
    *  rejection mirrored into the draft panel, or the stale-revision marker
    *  for the route being edited. Editor-owned feedback retires with its
@@ -1385,6 +1402,7 @@ export async function createGameRuntime(
         ...ui,
         routePreviewError: localStale ? null : ui.routePreviewError,
         routeDraft: clearedDraft,
+        routeDraftNotice: null,
       });
     }
     return openRouteEdit(routeId);
@@ -1708,7 +1726,7 @@ export async function createGameRuntime(
     setTool(tool) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       previewCoordinator.invalidateRoute();
       invalidateRoadPreview();
       const next = nextToolUiState(tool, ui);
@@ -1728,7 +1746,7 @@ export async function createGameRuntime(
     setBuilding(building) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       previewCoordinator.invalidateRoute();
       invalidateRoadPreview();
       return commit(state, nextBuildingUiState(building, ui));
@@ -1736,14 +1754,14 @@ export async function createGameRuntime(
     setArea(area) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       previewCoordinator.invalidateRoute();
       invalidateRoadPreview();
       return commit(state, nextAreaUiState(area, ui));
     },
     setRoadPreset(preset) {
       if (dead) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       return commitWithRoadPreview(
         ui.roadPreset === preset ? ui : { ...ui, roadPreset: preset },
       );
@@ -1755,8 +1773,12 @@ export async function createGameRuntime(
         destination !== null &&
         destination !== "lines"
       ) {
-        return getSnapshot();
+        return blockedByDraft();
       }
+      // Allowed navigation (including Lines close/reopen while drafting and
+      // idempotent requests) retires a stale blocked-command hint.
+      const baseUi =
+        ui.routeDraftNotice === null ? ui : { ...ui, routeDraftNotice: null };
       const nextDestination =
         destination === ui.activeCommandDestination ? null : destination;
       const nextBuildGroup =
@@ -1765,10 +1787,10 @@ export async function createGameRuntime(
         nextDestination === ui.activeCommandDestination &&
         nextBuildGroup === ui.activeBuildGroup
       ) {
-        return commit(state, ui);
+        return commit(state, baseUi);
       }
       return commit(state, {
-        ...ui,
+        ...baseUi,
         activeCommandDestination: nextDestination,
         activeBuildGroup: nextBuildGroup,
       });
@@ -1790,7 +1812,7 @@ export async function createGameRuntime(
     armRoad(preset) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       // Single commit: switch to the road tool (which clears building/area and
       // closes the drawer via nextToolUiState) and set the preset together, so
       // one click fully arms the tool with no intermediate render.
@@ -1804,7 +1826,7 @@ export async function createGameRuntime(
     armRoundabout(size: RoundaboutSize) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       // Roundabouts are fixed click stamps. Switching sizes is one UI commit
       // and invalidates any in-flight road preview so an older footprint can
       // never populate the newly armed stamp.
@@ -1952,7 +1974,7 @@ export async function createGameRuntime(
     },
     setOverlay(overlay) {
       if (dead) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       return commit(
         state,
         overlay === ui.activeOverlay ? ui : { ...ui, activeOverlay: overlay },
@@ -2043,7 +2065,7 @@ export async function createGameRuntime(
     },
     undoLastBuild() {
       if (dead) return Promise.resolve(getSnapshot());
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       return enqueueDispatch({ type: "undoLastBuild" });
     },
     assignRouteToPlatform(nodeId, routeId, platformId) {
@@ -2057,7 +2079,7 @@ export async function createGameRuntime(
     },
     startRouteEdit(routeId) {
       if (dead) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       return openRouteEdit(routeId);
     },
     selectRouteWaypoint(index, interaction) {
@@ -2234,7 +2256,7 @@ export async function createGameRuntime(
     },
     focusWaitLocation(routeId, nodeId) {
       if (dead) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       const route =
         state.transit.routes.find((candidate) => candidate.id === routeId) ??
         state.transit.metroLines.find((candidate) => candidate.id === routeId);
@@ -2266,7 +2288,7 @@ export async function createGameRuntime(
     },
     openServiceControls(routeId) {
       if (dead) return getSnapshot();
-      if (ui.routeDraft !== null) return getSnapshot();
+      if (ui.routeDraft !== null) return blockedByDraft();
       const route =
         state.transit.routes.find((candidate) => candidate.id === routeId) ??
         state.transit.metroLines.find((candidate) => candidate.id === routeId);

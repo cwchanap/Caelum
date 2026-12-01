@@ -43,4 +43,36 @@ describe("CommandPanel", () => {
     });
     expect(screen.getByRole("button", { name: "Close Lines" })).toBeDisabled();
   });
+
+  it("derives the close label from the title unless it is overridden", async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(CommandPanel, {
+      props: {
+        destination: "lines",
+        title: "New bus line",
+        canClose: true,
+        onClose,
+      },
+    });
+
+    // The default names what the × really does for this destination.
+    const close = screen.getByRole("button", { name: "Close New bus line" });
+    await fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // The Lines dock keeps "Close Lines" even while a draft retitles the
+    // header: × collapses without cancelling.
+    await rerender({
+      destination: "lines",
+      title: "New bus line",
+      closeLabel: "Close Lines",
+      canClose: true,
+      onClose,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Close New bus line" }),
+    ).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Close Lines" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

@@ -969,6 +969,10 @@ test("completes a Lines lifecycle while the destination stays pinned", async ({
 
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New Bus" }).click();
+  // The dock header is the only title: the draft retitles it.
+  await expect(
+    page.getByRole("heading", { name: "New bus line" }),
+  ).toBeVisible();
   for (const destination of ["build", "data", "city"] as const) {
     await expect(
       page.getByTestId(`command-destination-${destination}`),
@@ -1069,6 +1073,63 @@ test("completes a Lines lifecycle while the destination stays pinned", async ({
       ),
     )
     .toBe(false);
+});
+
+test("hints blocked shelf commands while a route draft owns the dock", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await createDefaultCity(page);
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await dragMapTiles(page, canvas, { x: 3, y: 4 }, { x: 11, y: 4 });
+  await selectBuildLeaf(page, "transit", "busStop");
+  const stops = [
+    { x: 5, y: 3 },
+    { x: 9, y: 3 },
+  ] as const;
+  for (const stop of stops) await clickMapTile(canvas, stop);
+
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New Bus" }).click();
+  await expect(
+    page.getByRole("heading", { name: "New bus line" }),
+  ).toBeVisible();
+
+  const stageNotice = page.getByTestId("route-draft-blocked-notice");
+  const shelf = page.getByTestId("command-shelf");
+  const shelfHeight = (await shelf.boundingBox())!.height;
+
+  // The live region stays mounted but silent before any blocked attempt.
+  await expect(stageNotice).toHaveText("");
+
+  // × collapses the dock without cancelling; the draft and the nonempty
+  // sr-only gate description survive.
+  await page.getByRole("button", { name: "Close Lines" }).click();
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  const gate = page.getByTestId("route-draft-shelf-gate");
+  await expect(gate).toBeAttached();
+  expect((await gate.textContent())!.trim().length).toBeGreaterThan(0);
+
+  // A real keyboard activation of the aria-disabled Build trigger surfaces
+  // the live notice while the dock is closed, without moving the shelf.
+  const build = page.getByTestId("command-destination-build");
+  await expect(build).toHaveAttribute("aria-disabled", "true");
+  await build.focus();
+  await page.keyboard.press("Enter");
+  await expect(stageNotice).toHaveText(
+    "Save or cancel this line before changing commands",
+  );
+  expect((await shelf.boundingBox())!.height).toBe(shelfHeight);
+
+  // Reopening Lines is allowed and clears the stale notice.
+  await openCommandDestination(page, "lines");
+  await expect(
+    page.getByRole("heading", { name: "New bus line" }),
+  ).toBeVisible();
+  await expect(stageNotice).toHaveText("");
 });
 
 test("shows road previews at the cursor and a dismissible failed commit", async ({
@@ -1379,6 +1440,9 @@ test("keeps RouteEditor labels owned while a line draft is pinned", async ({
 
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New Bus" }).click();
+  await expect(
+    page.getByRole("heading", { name: "New bus line" }),
+  ).toBeVisible();
   for (const stop of stops) await clickMapTile(canvas, stop);
   await expect(page.getByTestId("route-draft")).toBeVisible();
 
