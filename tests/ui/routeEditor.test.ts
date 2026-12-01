@@ -438,6 +438,44 @@ describe("RouteEditorFooter", () => {
     ).toBeDisabled();
   });
 
+  it("keeps the next-stop explanation with the disabled pinned Save", () => {
+    render(RouteEditorFooter, {
+      props: footerProps(
+        createDraftView({
+          canSave: false,
+          previewStatus: "empty",
+          previewMessage:
+            "1 of 2 stops. Add one more stop and the route appears on the map.",
+        }),
+      ),
+    });
+    const save = screen.getByRole("button", {
+      name: "Save & run · $16,000",
+    });
+    expect(save).toBeDisabled();
+    // The actionable explanation lives in the pinned footer and is
+    // associated with the disabled Save it justifies.
+    expect(screen.getByTestId("route-editor-footer-reason")).toHaveTextContent(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+    expect(save.getAttribute("aria-describedby")).toContain(
+      "route-editor-footer-reason",
+    );
+  });
+
+  it("shows no footer reason while the pending Save already says Checking route…", () => {
+    render(RouteEditorFooter, {
+      props: footerProps({
+        ...createDraftView({ canSave: false, previewStatus: "empty" }),
+        previewPending: true,
+      }),
+    });
+    expect(
+      screen.getByRole("button", { name: "Checking route…" }),
+    ).toBeDisabled();
+    expect(screen.queryByTestId("route-editor-footer-reason")).toBeNull();
+  });
+
   it("labels the save by source and shows the low-money Save without fleet", async () => {
     const { rerender } = render(RouteEditorFooter, {
       props: footerProps(editDraftView()),

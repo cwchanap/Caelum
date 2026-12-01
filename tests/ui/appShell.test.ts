@@ -2573,6 +2573,10 @@ describe("App command shell", () => {
         name: "Lines",
       }),
     ).toBeVisible();
+    // The ordinary Lines dock supplies neither draft snippet: no empty
+    // padded footer, no badge.
+    expect(document.querySelector(".command-panel__footer")).toBeNull();
+    expect(screen.queryByTestId("route-draft-badge")).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
     const panel = screen.getByTestId("command-panel");
@@ -2584,6 +2588,17 @@ describe("App command shell", () => {
     // The body keeps only the editor; the old visible gate sentence is gone.
     expect(screen.queryByTestId("route-draft-panel-gate")).toBeNull();
     expect(runtime.setTool).toHaveBeenCalledWith("busRoute");
+
+    // Cancelling returns the dock to the plain Lines list: the snippets go
+    // away with the draft, so the footer disappears entirely.
+    await fireEvent.click(
+      within(within(panel).getByTestId("route-editor-footer")).getByRole(
+        "button",
+        { name: "Cancel" },
+      ),
+    );
+    expect(document.querySelector(".command-panel__footer")).toBeNull();
+    expect(screen.queryByTestId("route-draft-badge")).toBeNull();
   });
 
   it("badges an edited draft with the route's own name chip", () => {
@@ -2657,6 +2672,24 @@ describe("App command shell", () => {
       "lines",
     );
     expect(stageNotice).toHaveTextContent("");
+  });
+
+  it("blocks the window keyboard shortcut with the same notice", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-lines"));
+    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+
+    const stageNotice = screen.getByTestId("route-draft-blocked-notice");
+    expect(stageNotice).toHaveTextContent("");
+
+    // The shelf is collapsed, so this attempt goes through the window
+    // keydown shortcut path, not a shelf click.
+    await fireEvent.keyDown(window, { key: "d" });
+    expect(runtime.setTool).toHaveBeenCalledWith("remove");
+    expect(stageNotice).toHaveTextContent(
+      "Save or cancel this line before changing commands",
+    );
   });
 
   it("renders a fatal shell error without game chrome", async () => {

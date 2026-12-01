@@ -530,6 +530,13 @@ body {
   overflow: visible;
 }
 
+/* The Lines dock gives its sections a slightly narrower gutter: the route
+ * editor's six drafting tools must share one row at 1440×900 (measured:
+ * 311px of controls inside 318px of content width). */
+.lines-section {
+  padding-inline: 12px;
+}
+
 .section-head {
   display: flex;
   align-items: center;
@@ -1044,12 +1051,11 @@ body {
   color: var(--ink);
 }
 
+/* Mockup-faithful flat editor: the dock header owns the draft identity, so
+ * the editor content flows directly on the panel — no nested padded box
+ * eating the width the one-row drafting toolbar needs. */
 .route-editor {
   margin-top: 8px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .route-editor-live-note {
@@ -1182,11 +1188,25 @@ body {
 }
 
 .route-draft-toolbar {
+  gap: 4px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 
+/* The three text tools sit tighter than ordinary buttons so Append,
+ * Replace and Insert after share one row with the three icon tools at
+ * 1440×900 (labels stay ≥13px; icon tools stay ≥26px). Beats the later
+ * `.route-editor button` chrome rule on specificity; icon tools keep
+ * their zero padding. */
+.route-editor .route-draft-toolbar button:not(.route-tool-icon) {
+  padding-inline: 5px;
+}
+
+/* The footer lives outside .route-editor, so name it explicitly in every
+ * chrome rule: without this the pinned Save/Cancel/Reload fall back to
+ * browser-default button styling. */
 .route-editor button,
+.command-panel__footer .route-editor-actions button,
 .route-item-controls .route-edit {
   min-height: 30px;
   padding: 5px 8px;
@@ -1230,12 +1250,14 @@ body {
 }
 
 .route-editor button:hover:not(:disabled),
+.command-panel__footer .route-editor-actions button:hover:not(:disabled),
 .route-item-controls .route-edit:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
-.route-editor button:disabled {
+.route-editor button:disabled,
+.command-panel__footer .route-editor-actions button:disabled {
   cursor: not-allowed;
   border-color: color-mix(in srgb, var(--ink-mid) 20%, transparent);
   border-left-color: var(--ink-mid);
@@ -1421,13 +1443,25 @@ body {
   font-size: 14px;
 }
 
+/* The next-stop explanation for the disabled pinned Save, read out with it
+ * via aria-describedby. */
+.command-panel__footer .route-editor-footer-reason {
+  margin: 6px 0 0;
+  color: var(--ink-mid);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
 /* Draft header badge: the edited route's own colour chip, or the truthful
- * mode badge for an unsaved new draft (never a guessed persistent ID). */
+ * mode badge for an unsaved new draft (never a guessed persistent ID).
+ * Shrinks within the title row; a long saved name ellipsizes instead of
+ * crowding the × control. */
 .route-mode-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   padding: 2px 10px;
   border: 1px solid var(--route-color, var(--accent));
@@ -1442,6 +1476,12 @@ body {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.route-mode-badge-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .route-mode-badge-dot {

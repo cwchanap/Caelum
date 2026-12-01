@@ -1124,6 +1124,18 @@ test("hints blocked shelf commands while a route draft owns the dock", async ({
   );
   expect((await shelf.boundingBox())!.height).toBe(shelfHeight);
 
+  // The window keyboard shortcut (Demolish key) is blocked the same way:
+  // the shortcut path routes to the runtime's draft guard like the shelf
+  // activation above. Reopen first so the notice must come from this path.
+  await openCommandDestination(page, "lines");
+  await expect(stageNotice).toHaveText("");
+  await page.getByRole("button", { name: "Close Lines" }).click();
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  await page.keyboard.press("d");
+  await expect(stageNotice).toHaveText(
+    "Save or cancel this line before changing commands",
+  );
+
   // Reopening Lines is allowed and clears the stale notice.
   await openCommandDestination(page, "lines");
   await expect(

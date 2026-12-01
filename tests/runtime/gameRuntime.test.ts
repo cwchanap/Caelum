@@ -4762,8 +4762,8 @@ describe("route draft blocked-command notice", () => {
 
   it("blocked command attempts commit only the notice without gameplay mutation", async () => {
     const { backend, runtime } = await draftRuntime();
-    const before = runtime.getSnapshot();
 
+    let clearInteraction: "append" | "replace" | "insertAfter" = "replace";
     for (const attempt of [
       async () => runtime.setTool("road"),
       async () => runtime.setBuilding("smallHouse"),
@@ -4779,6 +4779,15 @@ describe("route draft blocked-command notice", () => {
       async () => runtime.focusWaitLocation("route-001", "stop-001"),
       async () => runtime.openServiceControls("route-001"),
     ]) {
+      // A valid generation-stable interaction clears the previous attempt's
+      // notice, so every guard must set the notice itself: a later guard
+      // silently no-oping cannot ride on an earlier one's commit.
+      const cleared = runtime.selectRouteWaypoint(null, clearInteraction);
+      expect(cleared.ui.routeDraftNotice).toBeNull();
+      clearInteraction =
+        clearInteraction === "replace" ? "insertAfter" : "replace";
+      const before = runtime.getSnapshot();
+
       const after = await attempt();
       expect(after.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
       expect(after.state).toBe(before.state);
@@ -4795,19 +4804,31 @@ describe("route draft blocked-command notice", () => {
     expect(runtime.setTool("inspect").ui).toBe(withNotice.ui);
   });
 
-  it("blocked attempts keep the draft and preview generations stable", async () => {
-    const { runtime } = await draftRuntime();
-    runtime.handleTileClick({ x: 1, y: 1 });
-    await flushPromises();
+  it("an in-flight preview response still lands after blocked attempts", async () => {
+    const { runtime } = await draftRuntime(snapshotWithTwoStops());
     const before = runtime.getSnapshot();
 
+    // The waypoint clicks start preview requests; the latest stays in flight
+    // while the blocked attempts commit.
+    runtime.handleTileClick({ x: 14, y: 7 });
+    runtime.handleTileClick({ x: 14, y: 8 });
     runtime.setTool("road");
     runtime.setOverlay("coverage");
+    const blocked = runtime.getSnapshot();
+    expect(blocked.ui.routeDraft?.previewPending).toBe(true);
+    expect(blocked.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+
     await flushPromises();
 
     const after = runtime.getSnapshot();
-    expect(after.ui.routeDraft).toBe(before.ui.routeDraft);
+    // The response landed: the blocked attempts bumped neither the draft's
+    // preview generation (or the answer would have been discarded, leaving
+    // previewPending stuck) nor the road preview generation.
     expect(after.ui.routeDraft?.previewPending).toBe(false);
+    expect(after.ui.routeDraft?.preview).not.toBeNull();
+    expect(after.ui.routeDraft?.generation).toBe(
+      blocked.ui.routeDraft?.generation,
+    );
     expect(after.ui.roadPreviewGeneration).toBe(
       before.ui.roadPreviewGeneration,
     );
@@ -4869,6 +4890,65 @@ describe("route draft blocked-command notice", () => {
     const cancelled = runtime.cancelRouteDraft();
     expect(cancelled.ui.routeDraft).toBeNull();
     expect(cancelled.ui.routeDraftNotice).toBeNull();
+  });
+
+  it("a valid Save that Rust rejects clears the stale blocked notice", async () => {
+    const backend = backendSpy(snapshotWithBusRoute());
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    runtime.setTool("busRoute");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    await runtime.handleTileClick({ x: 14, y: 8 });
+    await flushPromises();
+
+    // A blocked attempt precedes the Save; the Save itself is valid and
+    // admitted to the backend.
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+
+    backend.rejectNextDispatch();
+    const rejected = await runtime.saveRouteDraft();
+    expect(rejected.rejection).toEqual(TEST_REJECTION);
+    expect(rejected.ui.routeDraft).not.toBeNull();
+    // The editor rejection must not share the stage with the stale
+    // pre-save blocked notice.
+    expect(rejected.ui.routeDraftNotice).toBeNull();
+  });
+
+  it("a blocked attempt during an in-flight Save survives the save's rejection commit", async () => {
+    const backend = deferredDispatchBackend(snapshotWithBusRoute());
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    runtime.setTool("busRoute");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    await runtime.handleTileClick({ x: 14, y: 8 });
+    await flushPromises();
+
+    backend.rejectNextDispatch();
+    const inFlight = runtime.saveRouteDraft();
+    // The blocked attempt lands while the save waits in the gameplay queue.
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+    await Promise.resolve(); // let the queued save start and suspend
+
+    await backend.resolveNext();
+    const rejected = await inFlight;
+    expect(rejected.rejection).toEqual(TEST_REJECTION);
+    expect(rejected.ui.routeDraft).not.toBeNull();
+    // The save clears the notice it was admitted with, but never the later
+    // attempt's notice.
+    expect(rejected.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+    expect(rejected.ui.routePreviewError).toEqual(TEST_REJECTION);
   });
 
   it("missing-route Reload cleanup clears the notice", async () => {

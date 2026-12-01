@@ -1050,40 +1050,45 @@
                 />
               </CommandPanel>
             {:else if currentSnapshot.ui.activeCommandDestination === "lines"}
+              {#snippet linesBadge()}
+                <span
+                  class="route-mode-badge"
+                  style:--route-color={currentSnapshot.shell.routeDraft
+                    ?.color ?? "var(--accent)"}
+                  data-testid="route-draft-badge"
+                >
+                  <span class="route-mode-badge-dot" aria-hidden="true"></span>
+                  <span class="route-mode-badge-label"
+                    >{currentSnapshot.shell.routeDraft?.name ??
+                      (currentSnapshot.shell.routeDraft?.mode === "metro"
+                        ? "Metro"
+                        : "Bus")}</span
+                  >
+                </span>
+              {/snippet}
+              {#snippet linesFooter()}
+                {#if currentSnapshot.shell.routeDraft !== null}
+                  <RouteEditorFooter
+                    editor={currentSnapshot.shell.routeDraft}
+                    onSave={handleSaveRouteDraft}
+                    onCancel={handleCancelRouteDraft}
+                    onReload={handleReloadRouteDraft}
+                  />
+                {/if}
+              {/snippet}
               <CommandPanel
                 destination="lines"
                 title={currentSnapshot.shell.routeDraft?.title ?? "Lines"}
                 closeLabel="Close Lines"
                 canClose={true}
                 onClose={() => handleCloseCommandPanel("lines")}
+                badge={currentSnapshot.shell.routeDraft !== null
+                  ? linesBadge
+                  : undefined}
+                footer={currentSnapshot.shell.routeDraft !== null
+                  ? linesFooter
+                  : undefined}
               >
-                {#snippet badge()}
-                  {#if currentSnapshot.shell.routeDraft !== null}
-                    <span
-                      class="route-mode-badge"
-                      style:--route-color={currentSnapshot.shell.routeDraft
-                        .color ?? "var(--accent)"}
-                      data-testid="route-draft-badge"
-                    >
-                      <span class="route-mode-badge-dot" aria-hidden="true"
-                      ></span>
-                      {currentSnapshot.shell.routeDraft.name ??
-                        (currentSnapshot.shell.routeDraft.mode === "metro"
-                          ? "Metro"
-                          : "Bus")}
-                    </span>
-                  {/if}
-                {/snippet}
-                {#snippet footer()}
-                  {#if currentSnapshot.shell.routeDraft !== null}
-                    <RouteEditorFooter
-                      editor={currentSnapshot.shell.routeDraft}
-                      onSave={handleSaveRouteDraft}
-                      onCancel={handleCancelRouteDraft}
-                      onReload={handleReloadRouteDraft}
-                    />
-                  {/if}
-                {/snippet}
                 <LinesPanel
                   activeTool={currentSnapshot.ui.activeTool}
                   selectedBuilding={currentSnapshot.ui.selectedBuilding}

@@ -106,10 +106,14 @@
 
   .command-panel__header h2 {
     margin: 0;
+    min-width: 0;
+    overflow: hidden;
     font-family: var(--font-display, system-ui, sans-serif);
     font-size: 18px;
     font-weight: 600;
     line-height: 1.2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .command-panel__header button {
