@@ -166,7 +166,7 @@ test("selects a displayed vehicle and opens Lines from its path", async ({
     .toBe(true);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -445,7 +445,7 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
     .toBe(true);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }

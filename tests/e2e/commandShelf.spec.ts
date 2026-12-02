@@ -968,7 +968,7 @@ test("completes a Lines lifecycle while the destination stays pinned", async ({
   for (const stop of stops) await clickMapTile(canvas, stop);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   // The dock header is the only title: the draft retitles it.
   await expect(
     page.getByRole("heading", { name: "New bus line" }),
@@ -1093,7 +1093,7 @@ test("hints blocked shelf commands while a route draft owns the dock", async ({
   for (const stop of stops) await clickMapTile(canvas, stop);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   await expect(
     page.getByRole("heading", { name: "New bus line" }),
   ).toBeVisible();
@@ -1451,7 +1451,7 @@ test("keeps RouteEditor labels owned while a line draft is pinned", async ({
   for (const stop of stops) await clickMapTile(canvas, stop);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   await expect(
     page.getByRole("heading", { name: "New bus line" }),
   ).toBeVisible();

@@ -276,6 +276,7 @@ export interface ShellRouteListItem {
   name: string;
   color: string;
   mode: "bus" | "metro";
+  pattern: ServicePattern;
   stopCount: number;
   active: boolean;
   selected: boolean;

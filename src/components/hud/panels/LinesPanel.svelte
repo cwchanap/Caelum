@@ -120,6 +120,14 @@
       : primary[0].toUpperCase() + primary.slice(1);
   }
 
+  function patternLabel(pattern: ServicePattern): string {
+    return pattern === "shuttle" ? "Shuttle" : "Loop";
+  }
+
+  function stopNoun(mode: "bus" | "metro"): string {
+    return mode === "metro" ? "stations" : "stops";
+  }
+
   function vehicleNoun(mode: "bus" | "metro"): string {
     return mode === "metro" ? "train" : "bus";
   }
@@ -138,7 +146,13 @@
     void onRetireServiceVehicle(route.id);
   }
 
+  // jsdom/fireEvent can dispatch clicks at disabled buttons, so the deploy
+  // authorization gates (working-save busy, Rust quote availability and the
+  // Standard budget shortfall) are enforced here as well as on the button.
   function deployFleet(route: ShellRouteListState[number]): void {
+    if (busy) return;
+    if (route.service.estimatedDeploymentCost === null) return;
+    if (route.service.deployShortfallReason !== null) return;
     if (pendingServiceActions[route.id] === true) return;
     onDeployInitialFleet(route.id);
   }
@@ -215,26 +229,28 @@
     </section>
   {:else}
     <section class="panel-section lines-section">
-      <div class="toolbar toolbar--compact" aria-label="Line creation">
+      <div class="lines-create" aria-label="Line creation">
         <button
           type="button"
-          aria-label="New Bus"
+          aria-label="New bus line"
           data-tool="busRoute"
           aria-pressed={selectedBuilding === null && activeTool === "busRoute"}
           class:active={selectedBuilding === null && activeTool === "busRoute"}
           onclick={() => onSetTool("busRoute")}
         >
-          New Bus
+          <span class="lines-create-plus" aria-hidden="true">+</span>New bus
+          line
         </button>
         <button
           type="button"
-          aria-label="New Metro"
+          aria-label="New metro line"
           data-tool="metroLine"
           aria-pressed={selectedBuilding === null && activeTool === "metroLine"}
           class:active={selectedBuilding === null && activeTool === "metroLine"}
           onclick={() => onSetTool("metroLine")}
         >
-          New Metro
+          <span class="lines-create-plus" aria-hidden="true">+</span>New metro
+          line
         </button>
       </div>
 
@@ -246,8 +262,30 @@
         tabindex="-1"
       >
         {#if routes.length === 0}
-          <p class="brief-id">No lines yet</p>
+          <div class="lines-empty" data-testid="lines-empty">
+            <svg
+              class="lines-empty-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 5h4v4H5zM15 15h4v4h-4zM9 7h4a4 4 0 0 1 4 4v4" />
+            </svg>
+            <p class="lines-empty-title">No lines yet</p>
+            <p class="lines-empty-hint">
+              Place two bus stops on a road, then start a bus line and click
+              them in order.
+            </p>
+          </div>
         {:else}
+          <p class="lines-count" data-testid="lines-count">
+            {routes.length}
+            {routes.length === 1 ? "line" : "lines"}
+          </p>
           <ul class="route-list">
             {#each routes as route (route.id)}
               <li
@@ -259,47 +297,62 @@
                 style:--route-color={route.color}
               >
                 <div class="route-item-head">
-                  <button
-                    type="button"
-                    class="route-select"
-                    class:active={route.selected}
-                    aria-label={`Select ${route.name}`}
-                    aria-pressed={route.selected}
-                    onclick={() => {
-                      pendingDeleteId = null;
-                      onSelectRoute(route.id);
-                    }}
+                  <div
+                    class="route-name-chip"
+                    class:route-name-chip--selected={route.selected}
                   >
-                    <span class="route-swatch" aria-hidden="true"></span>
-                    <span class="route-mode"
-                      >{route.mode === "bus" ? "Bus" : "Metro"}</span
-                    >
-                    <span class="route-stops">{route.stopCount} stops</span>
-                  </button>
-                  <div class="route-name-chip">
+                    {#if route.mode === "bus"}
+                      <svg
+                        class="route-mode-icon"
+                        viewBox="0 0 12 12"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M2.5 2.5h7A1 1 0 0 1 10.5 3.5v4a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM3 10.2h1.4M7.6 10.2H9M3.6 5h4.8"
+                        />
+                      </svg>
+                    {:else}
+                      <svg
+                        class="route-mode-icon"
+                        viewBox="0 0 12 12"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 2.5h4A1.5 1.5 0 0 1 9.5 4v4.5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4A1.5 1.5 0 0 1 4 2.5zM4 10.2h.01M7.99 10.2H8M4.2 5.6h3.6"
+                        />
+                      </svg>
+                    {/if}
                     <InlineNameEditor
                       value={route.name}
                       label={`Rename ${route.name}`}
                       disabled={busy}
                       testId={`route-name-${route.id}`}
                       entityId={route.id}
+                      onSelect={() => {
+                        pendingDeleteId = null;
+                        onSelectRoute(route.id);
+                      }}
+                      selected={route.selected}
+                      selectLabel={`Select ${route.name}`}
+                      title={route.name}
                       onCommit={(name) => onRenameRoute(route.id, name)}
                     />
                   </div>
-                </div>
-                <div
-                  class="route-service-status"
-                  data-testid={`route-status-${route.id}`}
-                >
                   <span
-                    class={`route-status route-status--${route.status.primary}`}
+                    class="route-status route-status--pill route-status--{route
+                      .status.primary}"
+                    data-testid={`route-status-${route.id}`}
                   >
                     {statusLabel(route.status.primary)}
                   </span>
-                  {#if route.status.pausedAfterRepair}
-                    <span class="route-status-note">Paused after repair</span>
-                  {/if}
                 </div>
+                <div class="route-meta" data-testid={`route-meta-${route.id}`}>
+                  {patternLabel(route.pattern)} · {route.stopCount}
+                  {stopNoun(route.mode)}
+                </div>
+                {#if route.status.pausedAfterRepair}
+                  <p class="route-status-note">Paused after repair</p>
+                {/if}
                 {#if route.failures.length > 0}
                   <ul class="route-failures">
                     {#each route.failures as failure (failure.legIndex)}
@@ -331,13 +384,12 @@
                   class="route-service"
                   data-testid={`route-service-${route.id}`}
                 >
-                  <div class="route-service-row">
+                  <div class="route-service-row route-service-row--split">
                     <span class="route-service-label">Every</span>
-                    <span class="route-service-value"
+                    <span class="route-service-value route-every-value"
                       >{intervalLabel(route)}</span
                     >
-                  </div>
-                  <div class="route-service-row">
+                    <span class="route-service-flex"></span>
                     <span class="route-service-label">Target</span>
                     <button
                       type="button"
@@ -385,7 +437,7 @@
                       −
                     </button>
                     <span class="route-service-value route-fleet-count"
-                      >{route.service.assignedFleet}</span
+                      >{`${route.service.assignedFleet} ${fleetNoun(route.mode, route.service.assignedFleet)}`}</span
                     >
                     <button
                       type="button"
@@ -401,11 +453,63 @@
                     >
                       +
                     </button>
-                  </div>
-                  <div class="route-service-row">
-                    <span class="route-service-label">Daily cost</span>
-                    <span class="route-service-value">
-                      {formatBudget(route.service.dailyOperatingCost)}
+                    <span class="route-fleet-cost"
+                      >{formatBudget(
+                        route.service.dailyOperatingCost,
+                      )}/day</span
+                    >
+                    <span class="route-item-actions">
+                      <button
+                        type="button"
+                        class="route-toggle route-icon"
+                        data-testid={`route-edit-${route.id}`}
+                        aria-label={`Edit route ${route.name}`}
+                        onclick={() => {
+                          pendingDeleteId = null;
+                          onEditRoute(route.id);
+                        }}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <path
+                            d="M11.3 1.6a1.3 1.3 0 0 1 1.85 0l1.25 1.25a1.3 1.3 0 0 1 0 1.85l-8.4 8.4-3.9 1.05 1.05-3.9z"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="route-toggle route-icon"
+                        data-testid={`route-toggle-${route.id}`}
+                        aria-label={`${route.active ? "Pause" : "Resume"} ${route.name}`}
+                        onclick={() => onToggleRouteActive(route.id)}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          {#if route.active}
+                            <path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z" />
+                          {:else}
+                            <path d="M4.8 3l8.4 5-8.4 5z" />
+                          {/if}
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="route-delete route-icon"
+                        class:route-delete--armed={pendingDeleteId === route.id}
+                        data-testid={`route-delete-${route.id}`}
+                        aria-label={pendingDeleteId === route.id
+                          ? `Confirm delete ${route.name}`
+                          : `Delete route ${route.name}`}
+                        onclick={() => handleDeleteClick(route.id)}
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          aria-hidden="true"
+                          class="route-delete-icon"
+                        >
+                          <path
+                            d="M3 4.5h10M6.4 4.5v-2h3.2v2M4.6 4.5l.8 9.2h5.2l.8-9.2M6.8 7v4M9.2 7v4"
+                          />
+                        </svg>
+                      </button>
                     </span>
                   </div>
                   {#if route.service.assignedFleet === 0}
@@ -447,13 +551,24 @@
                       >
                         {route.service.deployShortfallReason}
                       </p>
+                    {:else if route.status.primary === "noFleet" && route.service.targetHeadwaySeconds !== null && route.service.requiredFleet !== null && route.service.estimatedDeploymentCost === null}
+                      <p
+                        class="route-deploy-shortfall"
+                        data-testid={`route-deploy-shortfall-${route.id}`}
+                      >
+                        No fleet estimate yet. Set a target interval, then
+                        deploy.
+                      </p>
                     {/if}
                     {#if route.status.primary === "noFleet" && route.service.targetHeadwaySeconds !== null && route.service.requiredFleet !== null}
                       <button
                         type="button"
                         class="route-toggle"
                         data-testid={`route-deploy-${route.id}`}
-                        disabled={pendingServiceActions[route.id] === true}
+                        disabled={busy ||
+                          pendingServiceActions[route.id] === true ||
+                          route.service.estimatedDeploymentCost === null ||
+                          route.service.deployShortfallReason !== null}
                         onclick={() => deployFleet(route)}
                       >
                         {route.service.estimatedDeploymentCost === null
@@ -522,75 +637,18 @@
                     </ul>
                   {/if}
                 {/if}
-                <div class="route-item-controls">
-                  <button
-                    type="button"
-                    class="route-toggle route-icon"
-                    data-testid={`route-edit-${route.id}`}
-                    aria-label={`Edit route ${route.name}`}
-                    onclick={() => {
-                      pendingDeleteId = null;
-                      onEditRoute(route.id);
-                    }}
-                  >
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                      <path
-                        d="M11.3 1.6a1.3 1.3 0 0 1 1.85 0l1.25 1.25a1.3 1.3 0 0 1 0 1.85l-8.4 8.4-3.9 1.05 1.05-3.9z"
-                      />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    class="route-toggle route-icon"
-                    data-testid={`route-toggle-${route.id}`}
-                    aria-label={`${route.active ? "Pause" : "Resume"} ${route.name}`}
-                    onclick={() => onToggleRouteActive(route.id)}
-                  >
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                      {#if route.active}
-                        <path d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z" />
-                      {:else}
-                        <path d="M4.8 3l8.4 5-8.4 5z" />
-                      {/if}
-                    </svg>
-                  </button>
-                  <div
-                    class="route-colors"
-                    role="group"
-                    aria-label="Route color"
-                  >
-                    {#each ROUTE_COLOR_PALETTE as color (color)}
-                      <button
-                        type="button"
-                        class="route-color"
-                        class:active={route.color === color}
-                        data-testid={`route-color-${route.id}-${color}`}
-                        style={`--route-color: ${color}`}
-                        aria-label={`Set color ${color}`}
-                        onclick={() => onRecolorRoute(route.id, color)}
-                      ></button>
-                    {/each}
-                  </div>
-                  <button
-                    type="button"
-                    class="route-delete route-icon"
-                    class:route-delete--armed={pendingDeleteId === route.id}
-                    data-testid={`route-delete-${route.id}`}
-                    aria-label={pendingDeleteId === route.id
-                      ? `Confirm delete ${route.name}`
-                      : `Delete route ${route.name}`}
-                    onclick={() => handleDeleteClick(route.id)}
-                  >
-                    <svg
-                      viewBox="0 0 16 16"
-                      aria-hidden="true"
-                      class="route-delete-icon"
-                    >
-                      <path
-                        d="M3 4.5h10M6.4 4.5v-2h3.2v2M4.6 4.5l.8 9.2h5.2l.8-9.2M6.8 7v4M9.2 7v4"
-                      />
-                    </svg>
-                  </button>
+                <div class="route-colors" role="group" aria-label="Route color">
+                  {#each ROUTE_COLOR_PALETTE as color (color)}
+                    <button
+                      type="button"
+                      class="route-color"
+                      class:active={route.color === color}
+                      data-testid={`route-color-${route.id}-${color}`}
+                      style={`--route-color: ${color}`}
+                      aria-label={`Set color ${color}`}
+                      onclick={() => onRecolorRoute(route.id, color)}
+                    ></button>
+                  {/each}
                 </div>
               </li>
             {/each}

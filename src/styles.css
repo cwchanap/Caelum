@@ -575,10 +575,6 @@ body {
   gap: 6px;
 }
 
-.toolbar--compact {
-  grid-template-columns: 1fr;
-}
-
 .build-section {
   padding: 10px 12px;
 }
@@ -1222,8 +1218,7 @@ body {
  * chrome rule: without this the pinned Save/Cancel/Reload fall back to
  * browser-default button styling. */
 .route-editor button,
-.command-panel__footer .route-editor-actions button,
-.route-item-controls .route-edit {
+.command-panel__footer .route-editor-actions button {
   min-height: 30px;
   padding: 5px 8px;
   border: 1px solid var(--line);
@@ -1267,8 +1262,7 @@ body {
 }
 
 .route-editor button:hover:not(:disabled),
-.command-panel__footer .route-editor-actions button:hover:not(:disabled),
-.route-item-controls .route-edit:hover {
+.command-panel__footer .route-editor-actions button:hover:not(:disabled) {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
@@ -1557,18 +1551,28 @@ body {
   gap: 6px;
 }
 
-.route-select {
-  flex: 1;
-  display: flex;
-  align-items: center;
+/* Side-by-side create actions under the dock header (t2-lines-list). */
+.lines-create {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  padding: 4px 6px;
+  margin: 0 0 8px;
+}
+
+.lines-create button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: 0;
-  background: transparent;
+  background: var(--surface-sunk);
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 11px;
+  font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
   transition:
@@ -1576,30 +1580,65 @@ body {
     background 0.12s ease;
 }
 
-.route-select.active {
-  border-color: var(--route-color);
-  background: color-mix(in srgb, var(--route-color) 14%, transparent);
+.lines-create button:hover {
+  border-color: var(--accent);
 }
 
-.route-select:hover {
-  border-color: var(--route-color);
+.lines-create button.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-.route-swatch {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--route-color);
+.lines-create-plus {
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 1;
 }
 
-.route-mode {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.route-stops {
+.lines-count {
+  margin: 0 0 6px;
   color: var(--ink-mid);
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* Empty dock: line icon plus one actionable sentence (D4, inside the dock). */
+.lines-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.lines-empty-icon {
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  color: var(--ink-mid);
+}
+
+.lines-empty-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lines-empty-hint {
+  margin: 0;
+  color: var(--ink-mid);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 /* Shared pencil-activated inline name editor (Lines chip, City header). */
@@ -1646,10 +1685,13 @@ body {
   fill: currentColor;
 }
 
+/* The colored line-name chip: decorative mode icon plus the selectable
+ * name (InlineNameEditor) and its sibling pencil. */
 .route-name-chip {
   display: flex;
   align-items: center;
   gap: 3px;
+  flex: 0 1 auto;
   min-width: 0;
   padding: 2px 4px 2px 7px;
   border: 1px solid color-mix(in srgb, var(--route-color) 45%, var(--line));
@@ -1657,16 +1699,37 @@ body {
   background: color-mix(in srgb, var(--route-color) 10%, transparent);
 }
 
+.route-name-chip--selected {
+  border-color: var(--route-color);
+  background: color-mix(in srgb, var(--route-color) 18%, transparent);
+}
+
+.route-mode-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--route-color);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .route-name-chip .inline-name-value {
   overflow: hidden;
   min-width: 0;
+  border: none;
+  padding: 0;
+  background: transparent;
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .route-name-chip .inline-name-input {
@@ -1726,6 +1789,30 @@ body {
   gap: 8px;
 }
 
+/* One Every/Target row: the observed interval on the left, the bounded
+ * planning-target stepper on the right (t2-lines-list). */
+.route-service-row--split .route-every-value {
+  font-weight: 600;
+}
+
+.route-service-flex {
+  flex: 1;
+}
+
+/* Daily operating cost rides in the fleet row as "$X/day". */
+.route-fleet-cost {
+  color: var(--ink-mid);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.route-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .route-service-label {
   color: var(--ink-mid);
 }
@@ -1746,12 +1833,39 @@ body {
   font-size: 10px;
 }
 
-.route-service-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* Status pill at the card head's right edge; keeps the exact status text
+ * (unit tests and e2e assert it verbatim). */
+.route-status--pill {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+}
+
+.route-status--pill.route-status--running {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.route-status--pill.route-status--paused {
+  background: color-mix(in srgb, var(--ink-mid) 14%, transparent);
+}
+
+.route-status--pill.route-status--broken {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.route-status--pill.route-status--noFleet {
+  color: #8a5e0a;
+  background: color-mix(in srgb, #8a5e0a 14%, transparent);
+}
+
+/* Pattern and stop/station count as one quiet meta line. */
+.route-meta {
+  color: var(--ink-mid);
   font-family: var(--font-body);
   font-size: 10px;
+  letter-spacing: 0.02em;
 }
 
 .route-status {
@@ -1840,14 +1954,6 @@ body {
   grid-column: 1;
 }
 
-.route-item-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.route-edit,
 .route-toggle,
 .route-delete {
   min-height: 26px;

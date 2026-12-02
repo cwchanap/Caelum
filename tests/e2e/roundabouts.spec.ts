@@ -139,7 +139,7 @@ async function createRoundaboutShuttleRoute(
   expect(firstId).toBeDefined();
   expect(secondId).toBeDefined();
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   await clickMapTile(canvas, first);
   await clickMapTile(canvas, second);
   await expect

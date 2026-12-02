@@ -116,7 +116,7 @@ async function createDamageRoute(
 ): Promise<void> {
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of DAMAGE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -217,7 +217,7 @@ test("create, manage, and delete a bus route", async ({ page }) => {
 
   // Draft a route: add three stops, remove the middle one, then finish.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -295,7 +295,7 @@ test("fits the six drafting tools on one unclipped row at 1440×900", async ({
     await clickMapTile(canvas, stop);
   }
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -344,7 +344,7 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   }
   const afterStopsBudget = (await runtimeSnapshot(page)).state.budget;
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of CROSSROADS_ARM_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -433,7 +433,7 @@ test("names the one-way fix when a Crossroads loop loses an end cap", async ({
   await removeMapTile(page, canvas, { x: 0, y: 8 });
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of CROSSROADS_ONE_WAY_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -469,7 +469,7 @@ test("proves route drafting can reach a stop beneath the Lines panel", async ({
   await expectRoadsideStopAnchors(page, stops);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   await expect(page.getByTestId("command-panel")).toBeVisible();
   // Canonical Fit refits into the docked stage as the Lines dock opens, so the
   // stop that sat under the old centred panel stays clickable without an
@@ -524,7 +524,7 @@ test("a route-path click that opens Lines refits canonical Fit and keeps a zoome
   }
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of ROUTE_PATH_DOCK_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -711,7 +711,7 @@ test("undoes and redoes a roadside route draft while preview is pending", async 
   await expectRoadsideStopAnchors(page, DRAFT_ROUTE_STOPS);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of DRAFT_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -795,7 +795,7 @@ test("create a metro line on laid track", async ({ page }) => {
 
   // Connect them with a metro line.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Metro" }).click();
+  await page.getByRole("button", { name: "New metro line" }).click();
   await expect(
     page.getByRole("heading", { name: "New metro line" }),
   ).toBeVisible();
@@ -854,7 +854,7 @@ test("finishing a bus route starts its initial fleet", async ({ page }) => {
 
   // Draft + finish a route over all three stops.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -911,7 +911,7 @@ async function draftTwoStopBusRoute(
   }
   await expectRoadsideStopAnchors(page, DRAFT_ROUTE_STOPS);
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of DRAFT_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -965,7 +965,7 @@ test("operates the route editor with the keyboard", async ({ page }) => {
   }
   await expectRoadsideStopAnchors(page, DRAFT_ROUTE_STOPS);
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of DRAFT_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -999,7 +999,7 @@ test("operates the route editor with the keyboard", async ({ page }) => {
 
   // Draft undo/redo keyboard shortcuts keep working on a fresh draft.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of DRAFT_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -1083,15 +1083,23 @@ test("warns before save when the fleet is unaffordable and recovers without flee
     saved.routes.find((route) => route.id === "route-001")?.vehicleIds ?? [],
   ).toEqual([]);
 
-  // An ordinary (non-save-path) shortage on a later manual Deploy surfaces
-  // the plain rejection toast; the save-path fallback has its own test below.
+  // A balance that cannot cover the Rust quote gates the manual Deploy on
+  // the card itself: the button disables with the shortfall reason, and a
+  // click must not dispatch. Rust stays the race authority behind the gate.
   await debugSetBudget(page, 0);
-  await page.getByTestId("route-deploy-route-001").click();
-  await expect(page.getByTestId("action-feedback")).toContainText(
-    /Needs .+; only \$0 is available\./,
-  );
+  const gatedDeploy = page.getByTestId("route-deploy-route-001");
+  await expect(gatedDeploy).toBeDisabled();
+  await expect(
+    page.getByTestId("route-deploy-shortfall-route-001"),
+  ).toContainText(/Needs .+; only \$0 is available\./);
+  await gatedDeploy.click({ force: true });
+  await expect(
+    (await readRuntimeTransit(page)).routes.find(
+      (route) => route.id === "route-001",
+    )?.vehicleIds ?? [],
+  ).toEqual([]);
 
-  // Replenish the budget and deploy the fleet through the Lines card.
+  // Replenishing the budget re-enables Deploy, which then actually deploys.
   await debugSetBudget(page, 200_000);
   await page.getByTestId("route-deploy-route-001").click();
   await expect
@@ -1229,7 +1237,7 @@ test("starts a bus service and recovers fleet after a route edit", async ({
 
   // Save & run starts a bus service over all three stops.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -1325,7 +1333,7 @@ test("starts a bus service and recovers fleet after a route edit", async ({
   ).toHaveText(formatClockDuration(postDeployNominal));
   await expect(
     service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(String(deployedFleet));
+  ).toHaveText(new RegExp(`^${deployedFleet} bus(es)?$`));
   await expect(
     service
       .getByText("Recommended")
@@ -1502,7 +1510,7 @@ test("tunes a Save & run bus service from its line summary", async ({
 
   // Save & run starts the bus service with its default target headway.
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -1651,15 +1659,16 @@ test("tunes a Save & run bus service from its line summary", async ({
   ).toHaveText(formatClockDuration(postAddNominal));
   await expect(
     service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(String(postAddRoute.vehicleIds.length));
+  ).toHaveText(new RegExp(`^${postAddRoute.vehicleIds.length} bus(es)?$`));
   await expect(
     service
       .getByText("Recommended")
       .locator("xpath=following-sibling::span[1]"),
   ).toHaveText(new RegExp(`^${retargetedRequired} bus(?:es)?$`));
-  await expect(
-    service.getByText("Daily cost").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(formatBudget(postAddMetrics.dailyOperatingCost));
+  // The compact fleet row carries the daily cost as "$X/day".
+  await expect(service.locator(".route-fleet-cost")).toHaveText(
+    `${formatBudget(postAddMetrics.dailyOperatingCost)}/day`,
+  );
 
   // No sim time has elapsed, so Rust reports no waiters: the wait rows stay
   // absent rather than fabricating a benchmark number.
@@ -1729,7 +1738,7 @@ test("turns between paired roads and edits the committed route", async ({
   }
   await expectRoadsideStopAnchors(page, [...TURN_ROUTE_STOPS, EXTRA_TURN_STOP]);
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of TURN_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }
@@ -1800,7 +1809,7 @@ test("rebuilds an exact-anchor missing station and repairs its routes", async ({
   await clickMapTile(canvas, first);
   await clickMapTile(canvas, second);
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Metro" }).click();
+  await page.getByRole("button", { name: "New metro line" }).click();
   await clickMapTile(canvas, first);
   await clickMapTile(canvas, second);
   await openCommandDestination(page, "lines");
@@ -1854,7 +1863,7 @@ test("starts a Metro service with Save & run and tunes its target headway", asyn
   // Fund and start the Metro service from its new route draft.
   await debugSetBudget(page, 500_000);
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Metro" }).click();
+  await page.getByRole("button", { name: "New metro line" }).click();
   await clickMapTile(canvas, { x: 8, y: 2 });
   await clickMapTile(canvas, { x: 12, y: 2 });
   await expect(page.getByTestId("route-draft")).toBeVisible();
@@ -1921,7 +1930,7 @@ test("starts a Metro service with Save & run and tunes its target headway", asyn
   expect(vehicleIds.length).toBeGreaterThan(0);
   await expect(
     service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(String(vehicleIds.length));
+  ).toHaveText(new RegExp(`^${vehicleIds.length} train(s)?$`));
   await expect(
     service
       .getByText("Recommended")
@@ -1966,7 +1975,7 @@ test("navigates from a selected stop to its serving line and back", async ({
   await expectRoadsideStopAnchors(page, SIMPLE_ROUTE_STOPS);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   for (const stop of SIMPLE_ROUTE_STOPS) {
     await clickMapTile(canvas, stop);
   }

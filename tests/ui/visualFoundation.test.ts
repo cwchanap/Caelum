@@ -148,7 +148,7 @@ describe("sunny diorama visual foundation", () => {
     const stripe = blockFor(".route-save--deferred");
     expect(stripe).toMatch(/box-shadow:\s*inset[^;]*var\(--warning\)/);
     const chrome = styles.match(
-      /\.route-editor button,\s*\.command-panel__footer \.route-editor-actions button,\s*\.route-item-controls \.route-edit\s*{([^}]*)}/,
+      /\.route-editor button,\s*\.command-panel__footer \.route-editor-actions button\s*{([^}]*)}/,
     );
     expect(chrome?.[1]).toBeDefined();
     expect(chrome?.[1]).not.toContain("box-shadow");

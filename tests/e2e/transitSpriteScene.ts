@@ -650,7 +650,7 @@ export async function expectTransitSpriteScene(
   await expectRoadsideStopAnchors(page, stops);
 
   await openCommandDestination(page, "lines");
-  await page.getByRole("button", { name: "New Bus" }).click();
+  await page.getByRole("button", { name: "New bus line" }).click();
   const [beforeHandle] = await sampleTilePixels(page, [
     { tile: stops[0], dx: 0, dy: 0 },
   ]);
@@ -685,7 +685,7 @@ export async function expectTransitSpriteScene(
     .toBe("#2e9e5b");
   await expectRoadsideStopAnchors(page, stops, "#2e9e5b");
 
-  await page.getByRole("button", { name: "New Metro" }).click();
+  await page.getByRole("button", { name: "New metro line" }).click();
   for (const station of stations) await clickMapTile(canvas, station);
   await expect(page.getByTestId("route-draft")).toBeVisible();
   await page.getByRole("button", { name: /^Save & run/ }).click();

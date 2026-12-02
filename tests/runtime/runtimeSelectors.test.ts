@@ -1323,6 +1323,7 @@ describe("route selectors", () => {
         name: "Bus 1",
         color: "#e04f39",
         mode: "bus",
+        pattern: "loop",
         stopCount: 2,
         active: true,
         selected: true,
@@ -1341,6 +1342,7 @@ describe("route selectors", () => {
         name: "Metro 1",
         color: "#2867b2",
         mode: "metro",
+        pattern: "loop",
         stopCount: 2,
         active: true,
         selected: false,
@@ -2784,5 +2786,37 @@ describe("selectShellState vacant zone", () => {
     const inspector = selectShellState(state, inspectAt("12,8")).inspector;
 
     expect(inspector?.kind).toBe("building");
+  });
+});
+
+describe("selectShellState route list", () => {
+  function listUi(selectedId: string | null = null) {
+    return { ...createUiState(), selectedRouteId: selectedId };
+  }
+
+  it("projects the domain route pattern onto each Lines card", () => {
+    let state = createTestGameState();
+    state = addTestBusRoute(state, []);
+    state = addTestMetroLine(state, []);
+    state = {
+      ...state,
+      transit: {
+        ...state.transit,
+        metroLines: state.transit.metroLines.map((line) => ({
+          ...line,
+          pattern: "shuttle" as const,
+        })),
+      },
+    };
+
+    const shell = selectShellState(state, listUi());
+
+    expect(shell.routes).toHaveLength(2);
+    expect(shell.routes.find((route) => route.mode === "bus")?.pattern).toBe(
+      "loop",
+    );
+    expect(shell.routes.find((route) => route.mode === "metro")?.pattern).toBe(
+      "shuttle",
+    );
   });
 });

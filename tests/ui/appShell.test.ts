@@ -1796,7 +1796,7 @@ describe("App command shell", () => {
     render(App, { props: { runtime } });
 
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await tick();
 
@@ -2111,8 +2111,11 @@ describe("App command shell", () => {
     state = addTestBusStop(state, { x: 7, y: 7 }, "busTerminal");
     const stopId = state.transit.stops[0].id;
     state = addTestBusRoute(state, [stopId]);
+    // The budget covers the Rust quote so the Deploy gate stays open; the
+    // unaffordable case has its own Lines-card test.
     state = {
       ...state,
+      budget: 200_000,
       transit: {
         ...state.transit,
         routes: state.transit.routes.map((route) => ({
@@ -2297,8 +2300,10 @@ describe("App command shell", () => {
     state = addTestBusStop(state, { x: 7, y: 7 }, "busTerminal");
     const stopId = state.transit.stops[0].id;
     state = addTestBusRoute(state, [stopId]);
+    // Affordable quote: the latch, not the budget gate, must hold Deploy.
     state = {
       ...state,
+      budget: 200_000,
       transit: {
         ...state.transit,
         routes: state.transit.routes.map((route) => ({
@@ -2447,8 +2452,10 @@ describe("App command shell", () => {
     state = addTestMetroStation(state, { x: 7, y: 2 });
     state = addTestMetroStation(state, { x: 15, y: 2 });
     state = addTestMetroLine(state, ["station-001", "station-002"]);
+    // Fund the Rust quote so the budget gate stays open on this path.
     state = {
       ...state,
+      budget: 300_000,
       transit: {
         ...state.transit,
         metroLines: state.transit.metroLines.map((line) => ({
@@ -2578,7 +2585,7 @@ describe("App command shell", () => {
     expect(document.querySelector(".command-panel__footer")).toBeNull();
     expect(screen.queryByTestId("route-draft-badge")).toBeNull();
 
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
     const panel = screen.getByTestId("command-panel");
     expect(
       within(panel).getByRole("heading", { name: "New bus line" }),
@@ -2644,7 +2651,7 @@ describe("App command shell", () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
 
     const stageNotice = screen.getByTestId("route-draft-blocked-notice");
     expect(stageNotice).toHaveTextContent("");
@@ -2678,7 +2685,7 @@ describe("App command shell", () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
 
     const stageNotice = screen.getByTestId("route-draft-blocked-notice");
     expect(stageNotice).toHaveTextContent("");
@@ -2848,7 +2855,7 @@ describe("App command shell", () => {
       ),
     ).toHaveTextContent("Harbour City");
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
     expect(runtime.setTool).toHaveBeenCalledWith("busRoute");
     expect(screen.getByTestId("command-panel")).toHaveAttribute(
       "data-command-panel",
@@ -3020,7 +3027,7 @@ describe("App command shell", () => {
     render(App, { props: { runtime } });
 
     await fireEvent.click(screen.getByTestId("command-destination-lines"));
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
 
     await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     expect(runtime.undoRouteDraft).toHaveBeenCalledTimes(1);

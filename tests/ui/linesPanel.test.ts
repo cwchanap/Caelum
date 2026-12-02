@@ -49,6 +49,7 @@ function routeFixtures(): ShellRouteListState {
       name: "Harbour Bus",
       color: ROUTE_COLOR_PALETTE[0],
       mode: "bus",
+      pattern: "loop",
       stopCount: 3,
       active: true,
       selected: false,
@@ -67,6 +68,7 @@ function routeFixtures(): ShellRouteListState {
       name: "North Metro",
       color: ROUTE_COLOR_PALETTE[1],
       mode: "metro",
+      pattern: "shuttle",
       stopCount: 5,
       active: false,
       selected: false,
@@ -130,20 +132,33 @@ describe("LinesPanel line workspace", () => {
     const props = panelProps();
     render(LinesPanel, { props });
 
-    expect(screen.getByRole("button", { name: "New Bus" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "New Metro" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "New bus line" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "New metro line" }),
+    ).toBeVisible();
+    expect(screen.getByTestId("lines-count")).toHaveTextContent("2 lines");
     expect(screen.getByTestId("route-name-route-bus-001")).toHaveTextContent(
       "Harbour Bus",
     );
-    expect(screen.getByText("Bus")).toBeVisible();
-    expect(screen.getByText("3 stops")).toBeVisible();
-    expect(screen.getByText("Running")).toBeVisible();
+    expect(screen.getAllByText("Harbour Bus")).toHaveLength(1);
+    // The mode icon is decorative inside the chip; pattern and stop count
+    // read as one meta line under the card head.
+    expect(document.querySelectorAll(".route-mode-icon")).toHaveLength(2);
+    expect(screen.getByTestId("route-meta-route-bus-001")).toHaveTextContent(
+      "Loop · 3 stops",
+    );
+    expect(screen.getByTestId("route-status-route-bus-001")).toHaveTextContent(
+      "Running",
+    );
     expect(screen.getByTestId("route-name-line-metro-001")).toHaveTextContent(
       "North Metro",
     );
-    expect(screen.getByText("Metro")).toBeVisible();
-    expect(screen.getByText("5 stops")).toBeVisible();
-    expect(screen.getByText("Broken")).toBeVisible();
+    expect(screen.getByTestId("route-meta-line-metro-001")).toHaveTextContent(
+      "Shuttle · 5 stations",
+    );
+    expect(screen.getByTestId("route-status-line-metro-001")).toHaveTextContent(
+      "Broken",
+    );
     expect(screen.getByText("Paused after repair")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Pause Harbour Bus" }),
@@ -163,26 +178,86 @@ describe("LinesPanel line workspace", () => {
       screen.getAllByRole("button", { name: /Delete route/ }),
     ).toHaveLength(2);
 
-    await fireEvent.click(screen.getByRole("button", { name: "New Bus" }));
+    await fireEvent.click(screen.getByRole("button", { name: "New bus line" }));
     expect(props.onSetTool).toHaveBeenCalledWith("busRoute");
-    await fireEvent.click(screen.getByRole("button", { name: "New Metro" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New metro line" }),
+    );
     expect(props.onSetTool).toHaveBeenCalledWith("metroLine");
   });
 
-  it("selects a route from the primary row without opening the editor", async () => {
+  it("shows the line icon and one actionable sentence before any line exists", () => {
+    render(LinesPanel, { props: panelProps({ routes: [] }) });
+
+    expect(screen.queryByTestId("lines-count")).toBeNull();
+    const empty = screen.getByTestId("lines-empty");
+    expect(empty.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("No lines yet")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Place two bus stops on a road, then start a bus line and click them in order.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps the select button and rename pencil as distinct sibling controls on the chip", () => {
+    render(LinesPanel, { props: panelProps() });
+
+    const select = screen.getByRole("button", { name: "Select Harbour Bus" });
+    const pencil = screen.getByRole("button", { name: "Rename Harbour Bus" });
+    expect(select.tagName).toBe("BUTTON");
+    expect(pencil.tagName).toBe("BUTTON");
+    expect(select.parentElement).toBe(pencil.parentElement);
+    expect(pencil.contains(select)).toBe(false);
+    expect(select.contains(pencil)).toBe(false);
+  });
+
+  it("carries the full name on the chip's title and selection state for a long line name", () => {
+    const longName =
+      "Harbour Loop with a very long descriptive line name for overflow";
+    const routes = routeFixtures();
+    routes[0] = { ...routes[0], name: longName, selected: true };
+    render(LinesPanel, { props: panelProps({ routes }) });
+
+    const select = screen.getByRole("button", { name: `Select ${longName}` });
+    expect(select).toHaveAttribute("title", longName);
+    expect(select).toHaveAttribute("aria-pressed", "true");
+    expect(select).toHaveTextContent(longName);
+    const chip = select.closest(".route-name-chip");
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveClass("route-name-chip--selected");
+  });
+
+  it("selects a route from the name chip without opening the editor", async () => {
     const routes = routeFixtures();
     routes[0].selected = true;
     const props = panelProps({ routes });
     render(LinesPanel, { props });
 
     const select = screen.getByRole("button", { name: "Select Harbour Bus" });
-    expect(select).toHaveClass("active");
+    expect(select.closest(".route-name-chip")).toHaveClass(
+      "route-name-chip--selected",
+    );
     expect(select).toHaveAttribute("aria-pressed", "true");
 
     await fireEvent.click(select);
     expect(props.onSelectRoute).toHaveBeenCalledTimes(1);
     expect(props.onSelectRoute).toHaveBeenCalledWith("route-bus-001");
     expect(props.onEditRoute).not.toHaveBeenCalled();
+  });
+
+  it("clears an armed delete when the line's name chip is selected", async () => {
+    const props = panelProps();
+    render(LinesPanel, { props });
+    const del = screen.getByTestId("route-delete-route-bus-001");
+
+    await fireEvent.click(del);
+    expect(del).toHaveClass("route-delete--armed");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Select Harbour Bus" }),
+    );
+    expect(del).not.toHaveClass("route-delete--armed");
+    expect(props.onDeleteRoute).not.toHaveBeenCalled();
   });
 
   it("offers an explicit Edit route action that launches route editing", async () => {
@@ -252,8 +327,10 @@ describe("LinesPanel line workspace", () => {
     expect(
       within(card).getByTestId("route-headway-route-bus-001"),
     ).toHaveTextContent("7 h 12 min");
-    expect(serviceValue(service, "Fleet")).toBe("2");
-    expect(serviceValue(service, "Daily cost")).toBe("$800");
+    expect(serviceValue(service, "Fleet")).toBe("2 buses");
+    expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(
+      "$800/day",
+    );
 
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
     expect(scrollIntoView.mock.instances[0]).toBe(card);
@@ -392,8 +469,10 @@ describe("LinesPanel line workspace", () => {
     const card = screen.getByTestId("route-item-route-bus-001");
     expect(card).toHaveClass("route-item--selected");
     const service = within(card).getByTestId("route-service-route-bus-001");
-    expect(serviceValue(service, "Fleet")).toBe("0");
-    expect(serviceValue(service, "Daily cost")).toBe("$400");
+    expect(serviceValue(service, "Fleet")).toBe("0 buses");
+    expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(
+      "$400/day",
+    );
     // The undeployed card never implies live departures: the interval row
     // reads as not-yet-service even when a planning target exists.
     expect(serviceValue(service, "Every")).toBe("No service yet");
@@ -401,14 +480,15 @@ describe("LinesPanel line workspace", () => {
     expect(serviceValue(service, "Recommended")).toBe("3 buses");
     expect(serviceValue(service, "Est. deploy cost")).toBe("$150,000");
     expect(serviceValue(service, "Est. daily cost")).toBe("$1,200");
-    expect(
-      within(service).getByRole("button", {
-        name: "Deploy fleet · est. $150,000",
-      }),
-    ).toBeVisible();
+    const deploy = within(service).getByRole("button", {
+      name: "Deploy fleet · est. $150,000",
+    });
+    expect(deploy).toBeVisible();
+    // An affordable quote keeps the manual deploy dispatchable.
+    expect(deploy).toBeEnabled();
   });
 
-  it("states the deploy shortfall statically on a selected no-fleet card and keeps Deploy dispatchable", async () => {
+  it("disables an unaffordable Deploy with the shortfall reason and quote", async () => {
     const routes = routeFixtures();
     routes[0] = {
       ...routes[0],
@@ -429,7 +509,6 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const card = screen.getByTestId("route-item-route-bus-001");
-    expect(card).toHaveClass("route-item--selected");
     const reason = within(card).getByTestId(
       "route-deploy-shortfall-route-bus-001",
     );
@@ -437,15 +516,87 @@ describe("LinesPanel line workspace", () => {
     expect(reason).toHaveTextContent(
       "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
     );
-    // The manual Deploy affordance stays clickable; authorizing against the
-    // live budget is the runtime's rejection toast job, not the card's.
+    // The gated Deploy carries the authoritative Rust quote and cannot
+    // dispatch while the Standard budget cannot cover it.
+    const deploy = within(card).getByRole("button", {
+      name: "Deploy fleet · est. $150,000",
+    });
+    expect(deploy).toBeDisabled();
+    await fireEvent.click(deploy);
+    expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
+  });
+
+  it("keeps Deploy dispatchable in Creative when only the budget gate would block it", async () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 1,
+          estimatedDeploymentCost: 150_000,
+        }),
+        // Creative never receives a shortfall line from the selector.
+        deployShortfallReason: null,
+      },
+    };
+    const props = panelProps({ routes });
+    render(LinesPanel, { props });
+
+    expect(
+      screen.queryByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toBeNull();
     await fireEvent.click(
-      within(card).getByRole("button", {
-        name: "Deploy fleet · est. $150,000",
-      }),
+      screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
     );
-    expect(props.onDeployInitialFleet).toHaveBeenCalledTimes(1);
     expect(props.onDeployInitialFleet).toHaveBeenCalledWith("route-bus-001");
+  });
+
+  it("disables Deploy with a reason while the fleet estimate is unavailable", () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 3,
+          estimatedDeploymentCost: null,
+        }),
+        deployShortfallReason: null,
+      },
+    };
+    render(LinesPanel, { props: panelProps({ routes }) });
+
+    const deploy = screen.getByTestId("route-deploy-route-bus-001");
+    expect(deploy).toBeDisabled();
+    expect(deploy).toHaveTextContent("Deploy fleet");
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent(/target interval/i);
+  });
+
+  it("holds Deploy while persistence is busy", () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 1,
+          estimatedDeploymentCost: 150_000,
+        }),
+        deployShortfallReason: null,
+      },
+    };
+    render(LinesPanel, { props: panelProps({ routes, busy: true }) });
+
+    expect(screen.getByTestId("route-deploy-route-bus-001")).toBeDisabled();
   });
 
   it("renders no deploy shortfall when the budget covers the estimate", () => {
@@ -557,8 +708,8 @@ describe("LinesPanel line workspace", () => {
     expect(screen.queryByTestId("route-draft-panel-gate")).toBeNull();
     expect(screen.queryByText(/before changing commands/i)).toBeNull();
     expect(screen.getByTestId("route-draft")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "New Bus" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "New Metro" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New bus line" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New metro line" })).toBeNull();
     expect(screen.queryByTestId("lines-list")).toBeNull();
     expect(screen.queryByText("Harbour Bus")).toBeNull();
   });
@@ -571,6 +722,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -601,8 +753,10 @@ describe("LinesPanel line workspace", () => {
     expect(service).toHaveTextContent("Est. daily cost");
     expect(service).toHaveTextContent("$1,200");
     // Zero-fleet setup still reports the actual fleet and daily cost.
-    expect(serviceValue(service, "Fleet")).toBe("0");
-    expect(serviceValue(service, "Daily cost")).toBe("$0");
+    expect(serviceValue(service, "Fleet")).toBe("0 buses");
+    expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(
+      "$0/day",
+    );
     // The off-ladder persisted target renders its converted duration and
     // steps to the nearest presets; Rust validates and authorizes each set.
     const targetValue = screen.getByTestId("route-headway-route-bus-001");
@@ -644,6 +798,7 @@ describe("LinesPanel line workspace", () => {
           name: "North Metro",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "metro",
+          pattern: "shuttle",
           stopCount: 5,
           active: true,
           selected: false,
@@ -701,6 +856,7 @@ describe("LinesPanel line workspace", () => {
           name: "Paused Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: false,
           selected: false,
@@ -723,6 +879,7 @@ describe("LinesPanel line workspace", () => {
           name: "Broken Bus",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -763,6 +920,7 @@ describe("LinesPanel line workspace", () => {
           name: "Paused Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: false,
           selected: false,
@@ -785,6 +943,7 @@ describe("LinesPanel line workspace", () => {
           name: "Broken Bus",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -811,8 +970,9 @@ describe("LinesPanel line workspace", () => {
       "route-bus-broken-deployed",
     ]) {
       const service = screen.getByTestId(`route-service-${routeId}`);
-      expect(service).toHaveTextContent("Daily cost");
-      expect(service).toHaveTextContent("$0");
+      expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(
+        "$0/day",
+      );
       expect(service).not.toHaveTextContent("Est. daily cost");
     }
   });
@@ -825,6 +985,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -865,6 +1026,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 4,
           active: true,
           selected: false,
@@ -888,6 +1050,7 @@ describe("LinesPanel line workspace", () => {
           name: "North Metro",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "metro",
+          pattern: "shuttle",
           stopCount: 5,
           active: false,
           selected: false,
@@ -911,9 +1074,11 @@ describe("LinesPanel line workspace", () => {
 
     const service = screen.getByTestId("route-service-route-bus-002");
     expect(serviceValue(service, "Every")).toBe("6 h 58 min");
-    expect(serviceValue(service, "Fleet")).toBe("2");
+    expect(serviceValue(service, "Fleet")).toBe("2 buses");
     expect(serviceValue(service, "Recommended")).toBe("3 buses");
-    expect(serviceValue(service, "Daily cost")).toBe("$800");
+    expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(
+      "$800/day",
+    );
     expect(service.textContent).not.toContain("required");
     expect(service.textContent).not.toContain("Est. daily cost");
 
@@ -939,9 +1104,11 @@ describe("LinesPanel line workspace", () => {
     const metroService = screen.getByTestId("route-service-line-metro-001");
     // A broken card never implies live departures even with a metric.
     expect(serviceValue(metroService, "Every")).toBe("—");
-    expect(serviceValue(metroService, "Fleet")).toBe("2");
+    expect(serviceValue(metroService, "Fleet")).toBe("2 trains");
     expect(serviceValue(metroService, "Recommended")).toBe("2 trains");
-    expect(serviceValue(metroService, "Daily cost")).toBe("$0");
+    expect(metroService.querySelector(".route-fleet-cost")).toHaveTextContent(
+      "$0/day",
+    );
     expect(screen.queryByTestId("route-health-route-bus-002")).toBeNull();
     expect(screen.queryByTestId("route-health-line-metro-001")).toBeNull();
   });
@@ -954,6 +1121,7 @@ describe("LinesPanel line workspace", () => {
           name: "Paused Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: false,
           selected: false,
@@ -983,6 +1151,71 @@ describe("LinesPanel line workspace", () => {
     ).toBeNull();
   });
 
+  it("never implies live departures on paused or broken cards even when a nominal interval is projected", () => {
+    const props = panelProps({
+      routes: [
+        {
+          id: "route-bus-paused-nominal",
+          name: "Paused Bus",
+          color: ROUTE_COLOR_PALETTE[0],
+          mode: "bus",
+          pattern: "loop",
+          stopCount: 3,
+          active: false,
+          selected: false,
+          status: { primary: "paused", pausedAfterRepair: false },
+          service: {
+            deployShortfallReason: null,
+            targetHeadwaySeconds: 360,
+            ...createTestServiceMetrics({
+              roundTripSeconds: 900,
+              assignedFleet: 2,
+              nominalHeadwaySeconds: 300,
+            }),
+          },
+          waitLocations: [],
+          failures: [],
+        },
+        {
+          id: "route-bus-broken-nominal",
+          name: "Broken Bus",
+          color: ROUTE_COLOR_PALETTE[1],
+          mode: "bus",
+          pattern: "loop",
+          stopCount: 3,
+          active: true,
+          selected: false,
+          status: { primary: "broken", pausedAfterRepair: false },
+          service: {
+            deployShortfallReason: null,
+            targetHeadwaySeconds: 360,
+            ...createTestServiceMetrics({
+              roundTripSeconds: 900,
+              assignedFleet: 2,
+              nominalHeadwaySeconds: 300,
+            }),
+          },
+          waitLocations: [],
+          failures: [],
+        },
+      ],
+    });
+    render(LinesPanel, { props });
+
+    expect(
+      serviceValue(
+        screen.getByTestId("route-service-route-bus-paused-nominal"),
+        "Every",
+      ),
+    ).toBe("Paused");
+    expect(
+      serviceValue(
+        screen.getByTestId("route-service-route-bus-broken-nominal"),
+        "Every",
+      ),
+    ).toBe("—");
+  });
+
   it("renders a zero-second wait as zero and hides the warning at zero risk count", () => {
     const props = panelProps({
       routes: [
@@ -991,6 +1224,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1026,6 +1260,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1049,7 +1284,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-above-rec");
-    expect(serviceValue(service, "Fleet")).toBe("4");
+    expect(serviceValue(service, "Fleet")).toBe("4 buses");
     expect(serviceValue(service, "Recommended")).toBe("3 buses");
     expect(serviceValue(service, "Longest wait")).toBeNull();
     expect(
@@ -1065,6 +1300,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1100,7 +1336,7 @@ describe("LinesPanel line workspace", () => {
       name: "Add bus on Harbour Bus · $12,500",
     });
     expect(add).toBeVisible();
-    expect(serviceValue(service, "Fleet")).toBe("1");
+    expect(serviceValue(service, "Fleet")).toBe("1 bus");
 
     await fireEvent.click(add);
     expect(props.onAddServiceVehicle).toHaveBeenCalledTimes(1);
@@ -1115,6 +1351,7 @@ describe("LinesPanel line workspace", () => {
           name: "North Metro",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "metro",
+          pattern: "shuttle",
           stopCount: 4,
           active: true,
           selected: false,
@@ -1157,6 +1394,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1182,7 +1420,7 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props });
 
     const service = screen.getByTestId("route-service-route-bus-below-rec");
-    expect(serviceValue(service, "Fleet")).toBe("2");
+    expect(serviceValue(service, "Fleet")).toBe("2 buses");
     expect(serviceValue(service, "Recommended")).toBe("4 buses");
     expect(
       screen.getByRole("button", {
@@ -1217,6 +1455,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1253,6 +1492,7 @@ describe("LinesPanel line workspace", () => {
         name: "Route A",
         color: ROUTE_COLOR_PALETTE[0],
         mode: "bus" as const,
+        pattern: "loop" as const,
         stopCount: 3,
         active: true,
         selected: false,
@@ -1277,6 +1517,7 @@ describe("LinesPanel line workspace", () => {
         name: "Route B",
         color: ROUTE_COLOR_PALETTE[1],
         mode: "bus" as const,
+        pattern: "loop" as const,
         stopCount: 3,
         active: true,
         selected: false,
@@ -1355,6 +1596,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1398,6 +1640,7 @@ describe("LinesPanel line workspace", () => {
           name: "North Metro",
           color: ROUTE_COLOR_PALETTE[1],
           mode: "metro",
+          pattern: "shuttle",
           stopCount: 4,
           active: true,
           selected: false,
@@ -1435,6 +1678,7 @@ describe("LinesPanel line workspace", () => {
           name: "Harbour Bus",
           color: ROUTE_COLOR_PALETTE[0],
           mode: "bus",
+          pattern: "loop",
           stopCount: 3,
           active: true,
           selected: false,
@@ -1468,7 +1712,7 @@ describe("LinesPanel line workspace", () => {
     // A disabled stepper button cannot dispatch its service action.
     await fireEvent.click(add);
     expect(props.onAddServiceVehicle).not.toHaveBeenCalled();
-    expect(serviceValue(service, "Fleet")).toBe("2");
+    expect(serviceValue(service, "Fleet")).toBe("2 buses");
   });
 
   it("focuses the Lines list without scrolling after a draft is canceled", async () => {
@@ -1501,6 +1745,7 @@ describe("LinesPanel wait locations", () => {
       name: `Route ${id}`,
       color: ROUTE_COLOR_PALETTE[0],
       mode: "bus",
+      pattern: "loop",
       stopCount: 2,
       active: true,
       selected: false,
