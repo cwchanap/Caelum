@@ -36,6 +36,15 @@
 
   const hasSelection = $derived(editor.selectedIndex !== null);
 
+  // The r3 mockup's dashed next-stop row: rail furniture under an
+  // incomplete draft (0/1 waypoints), gone once the draft is complete.
+  const nextStopPrompt = $derived.by(() => {
+    const noun = editor.mode === "metro" ? "station" : "stop";
+    return editor.waypoints.length === 0
+      ? `Click a ${noun} to draw the line`
+      : `Click a second ${noun} to draw the line`;
+  });
+
   // Matches the Lines card's fleet wording: mode-aware singular/plural.
   const fleetNoun = (mode: TransitMode, count: number): string => {
     if (mode === "metro") return count === 1 ? "train" : "trains";
@@ -84,50 +93,56 @@
     </label>
   </fieldset>
 
-  {#if editor.waypoints.length === 0}
-    <p class="route-editor-empty">Select stops or stations on the map.</p>
-  {:else}
-    <ol class="route-waypoints" style:--route-color={color}>
-      {#each editor.waypoints as waypoint (waypoint.index)}
-        <li class:active={waypoint.selected}>
+  <ol class="route-waypoints" style:--route-color={color}>
+    {#each editor.waypoints as waypoint (waypoint.index)}
+      <li class:active={waypoint.selected}>
+        <button
+          type="button"
+          class="route-waypoint-row"
+          class:active={waypoint.selected}
+          class:missing={waypoint.status === "missing"}
+          data-testid={`route-waypoint-${waypoint.index}`}
+          aria-pressed={waypoint.selected}
+          onclick={() => onSelectWaypoint(waypoint.index, editor.interaction)}
+        >
+          <span class="route-waypoint-number">{waypoint.index + 1}</span>
+          <span>{waypoint.label}</span>
+        </button>
+        <span class="route-waypoint-actions">
           <button
             type="button"
-            class="route-waypoint-row"
-            class:active={waypoint.selected}
-            class:missing={waypoint.status === "missing"}
-            data-testid={`route-waypoint-${waypoint.index}`}
-            aria-pressed={waypoint.selected}
-            onclick={() => onSelectWaypoint(waypoint.index, editor.interaction)}
+            aria-label={`Move up ${waypoint.label}`}
+            data-testid={`route-waypoint-move-up-${waypoint.index}`}
+            disabled={waypoint.index === 0}
+            onclick={() => rowMove(waypoint.index, -1)}>↑</button
           >
-            <span class="route-waypoint-number">{waypoint.index + 1}</span>
-            <span>{waypoint.label}</span>
-          </button>
-          <span class="route-waypoint-actions">
-            <button
-              type="button"
-              aria-label={`Move up ${waypoint.label}`}
-              data-testid={`route-waypoint-move-up-${waypoint.index}`}
-              disabled={waypoint.index === 0}
-              onclick={() => rowMove(waypoint.index, -1)}>↑</button
-            >
-            <button
-              type="button"
-              aria-label={`Move down ${waypoint.label}`}
-              data-testid={`route-waypoint-move-down-${waypoint.index}`}
-              disabled={waypoint.index === editor.waypoints.length - 1}
-              onclick={() => rowMove(waypoint.index, 1)}>↓</button
-            >
-            <button
-              type="button"
-              aria-label={`Remove ${waypoint.label}`}
-              data-testid={`route-waypoint-remove-${waypoint.index}`}
-              onclick={() => rowRemove(waypoint.index)}>✕</button
-            >
-          </span>
-        </li>
-      {/each}
-    </ol>
-  {/if}
+          <button
+            type="button"
+            aria-label={`Move down ${waypoint.label}`}
+            data-testid={`route-waypoint-move-down-${waypoint.index}`}
+            disabled={waypoint.index === editor.waypoints.length - 1}
+            onclick={() => rowMove(waypoint.index, 1)}>↓</button
+          >
+          <button
+            type="button"
+            aria-label={`Remove ${waypoint.label}`}
+            data-testid={`route-waypoint-remove-${waypoint.index}`}
+            onclick={() => rowRemove(waypoint.index)}>✕</button
+          >
+        </span>
+      </li>
+    {/each}
+    {#if editor.waypoints.length < 2}
+      <li
+        class="route-waypoint-placeholder"
+        data-testid="route-waypoint-placeholder"
+        aria-hidden="true"
+      >
+        <span class="route-waypoint-placeholder-dot">+</span>
+        <span>{nextStopPrompt}</span>
+      </li>
+    {/if}
+  </ol>
 
   <div
     class="route-draft-toolbar"

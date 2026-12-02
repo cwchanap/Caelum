@@ -1062,7 +1062,6 @@ body {
   font-size: 13px;
 }
 
-.route-editor-empty,
 .route-preview {
   margin: 4px 0 0;
   color: var(--ink-mid);
@@ -1310,6 +1309,31 @@ body {
   color: var(--danger);
 }
 
+/* Next-stop prompt under an incomplete draft (r3 mockup): one dashed
+ * placeholder dot on the shared rail line. Rail furniture, not a control —
+ * the row is aria-hidden and holds no interactive element. */
+.route-waypoints .route-waypoint-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 0;
+  color: var(--ink-mid);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+.route-waypoint-placeholder-dot {
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px dashed var(--ink-mid);
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+}
+
 /* Per-row move/remove micro-buttons sit beside the selectable row. */
 .route-waypoint-actions {
   position: relative;
@@ -1453,9 +1477,23 @@ body {
   margin-top: 0;
 }
 
-.command-panel__footer .route-save {
+/* The primary Save & run is the dock mockup's tall filled button. The
+ * selector must outrank the chrome rule above (0,2,1) or its min-height,
+ * font-size and border/background never apply; :not(:disabled) keeps the
+ * truthful gray disabled styling (0,3,1) authoritative. */
+.command-panel__footer .route-editor-actions button.route-save:not(:disabled) {
   min-height: 44px;
+  padding: 8px 12px;
+  border-color: var(--accent);
+  background: var(--accent-deep);
+  color: var(--surface-raised);
   font-size: 14px;
+}
+
+.command-panel__footer
+  .route-editor-actions
+  button.route-save:hover:not(:disabled) {
+  border-color: var(--accent-warm);
 }
 
 /* The next-stop explanation for the disabled pinned Save, read out with it
@@ -1528,7 +1566,7 @@ body {
   --route-color: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--line);
@@ -1783,6 +1821,24 @@ body {
 .route-fleet-count {
   min-width: 2ch;
   text-align: center;
+
+  /* The readout never reflows inside the stepper: "0 buses" wrapping to
+   * two lines spilled into the + button at narrow widths. */
+  white-space: nowrap;
+}
+
+/* The fleet ± buttons never separate from their count (F4): the stepper
+ * is one unshrinkable group; on a too-narrow row the daily cost or the
+ * action group wraps below it instead. */
+.route-service-row--fleet {
+  flex-wrap: wrap;
+}
+
+.route-fleet-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .route-service {
@@ -1790,7 +1846,7 @@ body {
   flex-direction: column;
   gap: 2px;
   margin-top: 2px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-body);
@@ -1912,9 +1968,10 @@ body {
   background: color-mix(in srgb, #8a5e0a 14%, transparent);
 }
 
-/* Pattern and stop/station count as one quiet meta line in the card head. */
+/* Pattern and stop/station count as one quiet meta line under the card
+ * head's chip (t2-lines-list): keeping it out of the chip row lets the
+ * name keep its width instead of collapsing to an ellipsis at 1280. */
 .route-meta {
-  flex: none;
   color: var(--ink-mid);
   font-family: var(--font-body);
   font-size: 13px;

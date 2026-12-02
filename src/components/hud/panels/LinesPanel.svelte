@@ -371,13 +371,6 @@
                     />
                   </div>
                   <span
-                    class="route-meta"
-                    data-testid={`route-meta-${route.id}`}
-                  >
-                    {patternLabel(route.pattern)} · {route.stopCount}
-                    {stopNoun(route.mode)}
-                  </span>
-                  <span
                     class="route-status route-status--pill route-status--{route
                       .status.primary}"
                     data-testid={`route-status-${route.id}`}
@@ -404,6 +397,10 @@
                     ></span>
                   </button>
                 </div>
+                <span class="route-meta" data-testid={`route-meta-${route.id}`}>
+                  {patternLabel(route.pattern)} · {route.stopCount}
+                  {stopNoun(route.mode)}
+                </span>
                 {#if route.status.pausedAfterRepair}
                   <p class="route-status-note">Paused after repair</p>
                 {/if}
@@ -480,39 +477,41 @@
                       +
                     </button>
                   </div>
-                  <div class="route-service-row">
+                  <div class="route-service-row route-service-row--fleet">
                     <span class="route-service-label">Fleet</span>
-                    <button
-                      type="button"
-                      class="route-step-btn"
-                      data-testid={`route-retire-vehicle-${route.id}`}
-                      disabled={busy ||
-                        !route.service.canRetireVehicle ||
-                        pendingServiceActions[route.id] === true}
-                      aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name} · no refund`}
-                      title={`Retire ${vehicleNoun(route.mode)} · no refund`}
-                      onclick={() => retireVehicle(route)}
-                    >
-                      −
-                    </button>
-                    <span class="route-service-value route-fleet-count"
-                      >{`${route.service.assignedFleet} ${fleetNoun(route.mode, route.service.assignedFleet)}`}</span
-                    >
-                    <button
-                      type="button"
-                      class="route-step-btn"
-                      data-testid={`route-add-vehicle-${route.id}`}
-                      disabled={busy ||
-                        route.service.nextVehicleCost === null ||
-                        pendingServiceActions[route.id] === true}
-                      aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCost === null ? "" : ` · ${formatBudget(route.service.nextVehicleCost)}`}`}
-                      title={route.service.nextVehicleCost === null
-                        ? `Add ${vehicleNoun(route.mode)}`
-                        : `Add ${vehicleNoun(route.mode)} · ${formatBudget(route.service.nextVehicleCost)}`}
-                      onclick={() => addVehicle(route)}
-                    >
-                      +
-                    </button>
+                    <span class="route-fleet-stepper">
+                      <button
+                        type="button"
+                        class="route-step-btn"
+                        data-testid={`route-retire-vehicle-${route.id}`}
+                        disabled={busy ||
+                          !route.service.canRetireVehicle ||
+                          pendingServiceActions[route.id] === true}
+                        aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name} · no refund`}
+                        title={`Retire ${vehicleNoun(route.mode)} · no refund`}
+                        onclick={() => retireVehicle(route)}
+                      >
+                        −
+                      </button>
+                      <span class="route-service-value route-fleet-count"
+                        >{`${route.service.assignedFleet} ${fleetNoun(route.mode, route.service.assignedFleet)}`}</span
+                      >
+                      <button
+                        type="button"
+                        class="route-step-btn"
+                        data-testid={`route-add-vehicle-${route.id}`}
+                        disabled={busy ||
+                          route.service.nextVehicleCost === null ||
+                          pendingServiceActions[route.id] === true}
+                        aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCost === null ? "" : ` · ${formatBudget(route.service.nextVehicleCost)}`}`}
+                        title={route.service.nextVehicleCost === null
+                          ? `Add ${vehicleNoun(route.mode)}`
+                          : `Add ${vehicleNoun(route.mode)} · ${formatBudget(route.service.nextVehicleCost)}`}
+                        onclick={() => addVehicle(route)}
+                      >
+                        +
+                      </button>
+                    </span>
                     <span class="route-fleet-cost"
                       >{formatBudget(
                         route.service.dailyOperatingCost,

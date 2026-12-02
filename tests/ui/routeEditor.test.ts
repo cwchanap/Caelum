@@ -329,6 +329,67 @@ describe("RouteEditor", () => {
     expect(screen.getByTestId("route-waypoint-1")).toHaveClass("missing");
   });
 
+  it("shows a non-interactive next-stop placeholder row while the draft is incomplete", async () => {
+    const loneStop = [
+      {
+        id: "stop-001",
+        index: 0,
+        label: "Stop A",
+        status: "present" as const,
+        selected: true,
+      },
+    ];
+    const { rerender } = render(RouteEditor, {
+      props: editorProps(
+        createDraftView({ waypoints: loneStop, selectedIndex: 0 }),
+      ),
+    });
+
+    // The r3 mockup's dashed next-stop row: rail furniture, not a control.
+    const placeholder = screen.getByTestId("route-waypoint-placeholder");
+    expect(placeholder).toHaveTextContent(
+      "Click a second stop to draw the line",
+    );
+    expect(within(placeholder).queryByRole("button")).toBeNull();
+    expect(placeholder.hasAttribute("tabindex")).toBe(false);
+
+    // It leaves once the draft is complete.
+    await rerender(editorProps(createDraftView()));
+    expect(screen.queryByTestId("route-waypoint-placeholder")).toBeNull();
+  });
+
+  it("carries first-stop and station wording in the placeholder row", async () => {
+    const { rerender } = render(RouteEditor, {
+      props: editorProps(
+        createDraftView({ mode: "metro", waypoints: [], selectedIndex: null }),
+      ),
+    });
+    expect(screen.getByTestId("route-waypoint-placeholder")).toHaveTextContent(
+      "Click a station to draw the line",
+    );
+
+    await rerender(
+      editorProps(
+        createDraftView({
+          mode: "metro",
+          waypoints: [
+            {
+              id: "station-001",
+              index: 0,
+              label: "North Station",
+              status: "present" as const,
+              selected: true,
+            },
+          ],
+          selectedIndex: 0,
+        }),
+      ),
+    );
+    expect(screen.getByTestId("route-waypoint-placeholder")).toHaveTextContent(
+      "Click a second station to draw the line",
+    );
+  });
+
   it("paints the waypoint rail in the edited route colour and stays neutral for a new draft", async () => {
     const onSelectWaypoint = vi.fn();
     const color = ROUTE_COLOR_PALETTE[0];
@@ -455,6 +516,44 @@ describe("RouteEditorFooter", () => {
     expect(save).toBeDisabled();
     // The actionable explanation lives in the pinned footer and is
     // associated with the disabled Save it justifies.
+    expect(screen.getByTestId("route-editor-footer-reason")).toHaveTextContent(
+      "1 of 2 stops. Add one more stop and the route appears on the map.",
+    );
+    expect(save.getAttribute("aria-describedby")).toContain(
+      "route-editor-footer-reason",
+    );
+  });
+
+  it("keeps the disabled Save reason stable while an incomplete preview is pending", () => {
+    render(RouteEditorFooter, {
+      props: footerProps(
+        createDraftView({
+          waypoints: [
+            {
+              id: "stop-001",
+              index: 0,
+              label: "Stop A",
+              status: "present" as const,
+              selected: true,
+            },
+          ],
+          selectedIndex: 0,
+          canSave: false,
+          previewStatus: "empty",
+          previewMessage:
+            "1 of 2 stops. Add one more stop and the route appears on the map.",
+          previewPending: true,
+        }),
+      ),
+    });
+    // D1 reserves "Checking route…" for complete drafts; an incomplete
+    // draft keeps its priced label and the next-stop explanation even
+    // while the preview request is in flight.
+    const save = screen.getByRole("button", { name: "Save & run · $16,000" });
+    expect(save).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Checking route…" }),
+    ).toBeNull();
     expect(screen.getByTestId("route-editor-footer-reason")).toHaveTextContent(
       "1 of 2 stops. Add one more stop and the route appears on the map.",
     );
