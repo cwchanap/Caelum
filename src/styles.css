@@ -1188,34 +1188,33 @@ body {
 }
 
 .route-draft-toolbar {
-  gap: 2px;
+  gap: 1px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
 
 /* The three text tools sit tighter than ordinary buttons so Append,
  * Replace and Insert after share one row with the three icon tools at
- * 1440×900 (labels stay ≥13px; icon tools stay ≥26px). Beats the later
- * `.route-editor button` chrome rule on specificity; icon tools keep
- * their zero padding. The 26px floor holds in every draft state. */
+ * 1440×900 (labels stay ≥13px; boxes stay ≥26px). They never shrink: a
+ * shrinkable nowrap label would spill outside its button instead of
+ * wrapping, so flex-shrink: 0 keeps every label at its full text width
+ * at any viewport — below the target the row itself wraps. Beats the
+ * later `.route-editor button` chrome rule on specificity; icon tools
+ * keep their zero padding. The 26px floor holds in every draft state. */
 .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
   min-width: 26px;
-  padding-inline: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding-inline: 2px;
 }
 
-/* One drafting row is a guarantee at the 1440×900 target: there the dock
- * holds its maximum width and the six controls fit the body width minus
- * the ~10px thin scrollbar with margin, so the row never relies on
- * shrinking (no clipping path — a label is never overflow: hidden).
- * Below the target the row wraps again. */
+/* One drafting row is a guarantee at the 1440×900 target: there the six
+ * unshrinkable controls fit the body width minus the thin scrollbar
+ * with measured margin, so the row never wraps. Below the target the
+ * row wraps again. */
 @media (min-width: 1440px) {
   .route-draft-toolbar {
     flex-wrap: nowrap;
-  }
-
-  .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
-    flex: 0 1 auto;
-    white-space: nowrap;
   }
 }
 
