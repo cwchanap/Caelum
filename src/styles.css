@@ -1736,13 +1736,20 @@ body {
   flex: 1;
 }
 
+/* 26px control floor (D4 acceptance); scoped to the Lines chip so the
+ * CityPanel/CityList pencil keeps its compact size. */
+.route-name-chip .inline-name-pencil {
+  width: 26px;
+  height: 26px;
+}
+
 .route-step-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  min-width: 20px;
-  height: 20px;
+  min-width: 26px;
+  height: 26px;
   padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: 0;

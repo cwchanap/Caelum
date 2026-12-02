@@ -599,6 +599,106 @@ describe("LinesPanel line workspace", () => {
     expect(screen.getByTestId("route-deploy-route-bus-001")).toBeDisabled();
   });
 
+  it("disables every card mutation while persistence is busy and forced clicks send nothing", async () => {
+    const routes = routeFixtures();
+    // The bus card carries every control's own gate passed (in-bounds target,
+    // priced top-up, full deploy quote), so any disabled state below is the
+    // busy gate, not the control's own rule.
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        deployShortfallReason: null,
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 3,
+          estimatedDeploymentCost: 150_000,
+          nextVehicleCost: 50_000,
+        }),
+        roundTripSeconds: null,
+      },
+    };
+    // The metro card carries the retire gate passed (fleet + Rust permission).
+    routes[1] = {
+      ...routes[1],
+      active: true,
+      status: { primary: "running", pausedAfterRepair: false },
+      service: {
+        deployShortfallReason: null,
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          assignedFleet: 2,
+          requiredFleet: 2,
+          nominalHeadwaySeconds: 300,
+          nextVehicleCost: 50_000,
+          canRetireVehicle: true,
+        }),
+        roundTripSeconds: null,
+      },
+    };
+    const props = panelProps({ routes, busy: true });
+    render(LinesPanel, { props });
+
+    // Non-mutating controls stay usable while the save drains.
+    expect(
+      screen.getByRole("button", { name: "Select Harbour Bus" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Edit route Harbour Bus" }),
+    ).toBeEnabled();
+
+    const mutationTestIds = [
+      "route-headway-decrease-route-bus-001",
+      "route-headway-increase-route-bus-001",
+      "route-add-vehicle-route-bus-001",
+      "route-toggle-route-bus-001",
+      "route-delete-route-bus-001",
+      `route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`,
+      "route-deploy-route-bus-001",
+      "route-retire-vehicle-line-metro-001",
+    ];
+    for (const testId of mutationTestIds) {
+      expect(screen.getByTestId(testId), testId).toBeDisabled();
+      // jsdom/fireEvent can dispatch clicks at disabled buttons, so each
+      // handler must also refuse to fire.
+      await fireEvent.click(screen.getByTestId(testId));
+    }
+    expect(props.onSetServiceTargetHeadway).not.toHaveBeenCalled();
+    expect(props.onAddServiceVehicle).not.toHaveBeenCalled();
+    expect(props.onToggleRouteActive).not.toHaveBeenCalled();
+    expect(props.onDeleteRoute).not.toHaveBeenCalled();
+    expect(props.onRecolorRoute).not.toHaveBeenCalled();
+    expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
+    expect(props.onRetireServiceVehicle).not.toHaveBeenCalled();
+  });
+
+  it("offers a disabled Deploy with a reason when a noFleet card has no target yet", async () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        deployShortfallReason: null,
+        targetHeadwaySeconds: null,
+        ...createTestServiceMetrics(),
+        roundTripSeconds: null,
+      },
+    };
+    const props = panelProps({ routes });
+    render(LinesPanel, { props });
+
+    const deploy = screen.getByTestId("route-deploy-route-bus-001");
+    expect(deploy).toBeDisabled();
+    expect(deploy).toHaveTextContent("Deploy fleet");
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent(/target interval/i);
+    await fireEvent.click(deploy);
+    expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
+  });
+
   it("renders no deploy shortfall when the budget covers the estimate", () => {
     const routes = routeFixtures();
     routes[0] = {
