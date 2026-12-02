@@ -1052,6 +1052,12 @@ export async function createGameRuntime(
     if (activeRouteSaveTokens.has(tokenKey)) {
       return getSnapshot();
     }
+    // The serialized queue drops a dead runtime's save without running it,
+    // so the admission side effects (token + notice clear) must not fire
+    // either: a Save after disposal must not mutate the terminal snapshot.
+    if (dead) {
+      return getSnapshot();
+    }
     activeRouteSaveTokens.add(tokenKey);
     // The Save was admitted, so the brief's clear-on-save fires here: the
     // notice visible at click time is cleared immediately, never lingering

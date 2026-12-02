@@ -4934,6 +4934,33 @@ describe("route draft blocked-command notice", () => {
     expect(rejected.ui.routePreviewError).toEqual(TEST_REJECTION);
   });
 
+  it("a Save after disposal leaves the terminal snapshot untouched", async () => {
+    const backend = deferredDispatchBackend(snapshotWithBusRoute());
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    runtime.setTool("busRoute");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    await runtime.handleTileClick({ x: 14, y: 8 });
+    await flushPromises();
+
+    // A saveable draft with a visible blocked notice: the exact state whose
+    // admission must never mutate a dead runtime's terminal snapshot.
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
+      kind: "commandBlocked",
+    });
+
+    runtime.dispose();
+    const terminal = runtime.getSnapshot();
+    const saved = await runtime.saveRouteDraft();
+    expect(saved.ui).toBe(terminal.ui);
+    expect(saved.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+    expect(backend.intents).toEqual([]);
+  });
+
   it("missing-route Reload cleanup clears the notice", async () => {
     const previews = deferredPreviewBackend(snapshotWithBusRoute());
     const runtime = await createGameRuntime({

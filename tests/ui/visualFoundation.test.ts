@@ -154,6 +154,30 @@ describe("sunny diorama visual foundation", () => {
     expect(chrome?.[1]).not.toContain("box-shadow");
   });
 
+  it("keeps draft failure labels at the 13px floor and the toolbar clip-free", () => {
+    // Failed-leg labels, repair guidance and the Focus control share the
+    // .route-failure block with the editor's other draft-state labels; they
+    // must meet the same 13px floor.
+    for (const selector of [".route-failure", ".route-failure-focus"]) {
+      expect(blockFor(selector)).toMatch(/font-size:\s*13px/);
+    }
+    // The ≥1440px one-row guarantee comes from real width, never from
+    // clipping: no toolbar button rule may declare overflow: hidden, the
+    // text tools keep a ≥26px width floor, and the icon tools cannot
+    // shrink below their target.
+    expect(styles).not.toMatch(
+      /\.route-draft-toolbar[^{]*{[^}]*overflow:\s*hidden/,
+    );
+    expect(
+      blockFor(
+        ".route-editor .route-draft-toolbar button:not(.route-tool-icon)",
+      ),
+    ).toMatch(/min-width:\s*2[6-9]px/);
+    expect(blockFor(".route-editor .route-tool-icon")).toMatch(
+      /flex-shrink:\s*0/,
+    );
+  });
+
   it("keeps zone status and guidance colors at AA contrast on the inspector card", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";

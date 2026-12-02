@@ -1188,7 +1188,7 @@ body {
 }
 
 .route-draft-toolbar {
-  gap: 4px;
+  gap: 2px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -1197,16 +1197,17 @@ body {
  * Replace and Insert after share one row with the three icon tools at
  * 1440×900 (labels stay ≥13px; icon tools stay ≥26px). Beats the later
  * `.route-editor button` chrome rule on specificity; icon tools keep
- * their zero padding. */
+ * their zero padding. The 26px floor holds in every draft state. */
 .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
+  min-width: 26px;
   padding-inline: 3px;
 }
 
-/* One drafting row is a guarantee at the 1440×900 target, not spare
- * pixels: there the dock holds its maximum width and the body's styled
- * thin scrollbar costs ~10px instead of a classic 15px gutter, so the
- * three text tools shrink into their padding instead of wrapping. Below
- * the target the row wraps again. */
+/* One drafting row is a guarantee at the 1440×900 target: there the dock
+ * holds its maximum width and the six controls fit the body width minus
+ * the ~10px thin scrollbar with margin, so the row never relies on
+ * shrinking (no clipping path — a label is never overflow: hidden).
+ * Below the target the row wraps again. */
 @media (min-width: 1440px) {
   .route-draft-toolbar {
     flex-wrap: nowrap;
@@ -1214,8 +1215,6 @@ body {
 
   .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
     flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
     white-space: nowrap;
   }
 }
@@ -1248,6 +1247,7 @@ body {
   display: inline-grid;
   min-width: 28px;
   min-height: 28px;
+  flex-shrink: 0;
   place-items: center;
   padding: 0;
 }
@@ -1816,7 +1816,7 @@ body {
   border-left: 2px dotted var(--danger);
   background: color-mix(in srgb, var(--danger) 6%, transparent);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .route-failure-detail {
@@ -1832,7 +1832,7 @@ body {
   background: transparent;
   color: var(--danger);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
