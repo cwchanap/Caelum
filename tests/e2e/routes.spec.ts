@@ -1336,9 +1336,9 @@ test("starts a bus service and recovers fleet after a route edit", async ({
   await expect(
     service.getByText("Every").locator("xpath=following-sibling::span[1]"),
   ).toHaveText(formatClockDuration(postDeployNominal));
-  await expect(
-    service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(new RegExp(`^${deployedFleet} bus(es)?$`));
+  await expect(service.locator(".route-fleet-count")).toHaveText(
+    new RegExp(`^${deployedFleet} bus(es)?$`),
+  );
   await expect(
     service
       .getByText("Recommended")
@@ -1662,9 +1662,9 @@ test("tunes a Save & run bus service from its line summary", async ({
   await expect(
     service.getByText("Every").locator("xpath=following-sibling::span[1]"),
   ).toHaveText(formatClockDuration(postAddNominal));
-  await expect(
-    service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(new RegExp(`^${postAddRoute.vehicleIds.length} bus(es)?$`));
+  await expect(service.locator(".route-fleet-count")).toHaveText(
+    new RegExp(`^${postAddRoute.vehicleIds.length} bus(es)?$`),
+  );
   await expect(
     service
       .getByText("Recommended")
@@ -1933,9 +1933,9 @@ test("starts a Metro service with Save & run and tunes its target headway", asyn
   }
   const vehicleIds = updatedLine?.vehicleIds ?? [];
   expect(vehicleIds.length).toBeGreaterThan(0);
-  await expect(
-    service.getByText("Fleet").locator("xpath=following-sibling::span[1]"),
-  ).toHaveText(new RegExp(`^${vehicleIds.length} train(s)?$`));
+  await expect(service.locator(".route-fleet-count")).toHaveText(
+    new RegExp(`^${vehicleIds.length} train(s)?$`),
+  );
   await expect(
     service
       .getByText("Recommended")
@@ -2851,6 +2851,44 @@ test("keeps overflowing Lines content scrolling internally at 1280×720", async 
       (element) => element.scrollHeight > element.clientHeight,
     ),
   ).toBe(true);
+
+  // The fleet readout and its ± stepper stay one group at this width: the
+  // count never spills into a button, and both stepper controls hold the
+  // 26×26 floor on every card.
+  const fleetLayout = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-testid^='route-service-']")].map(
+      (service) => {
+        const box = (element: Element | null) => {
+          if (!element) throw new Error("fleet stepper element missing");
+          const rect = element.getBoundingClientRect();
+          return {
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            height: rect.height,
+          };
+        };
+        return {
+          retire: box(
+            service.querySelector("[data-testid^='route-retire-vehicle-']"),
+          ),
+          count: box(service.querySelector(".route-fleet-count")),
+          add: box(
+            service.querySelector("[data-testid^='route-add-vehicle-']"),
+          ),
+        };
+      },
+    ),
+  );
+  expect(fleetLayout).toHaveLength(4);
+  for (const { retire, count, add } of fleetLayout) {
+    expect(retire.right).toBeLessThanOrEqual(count.left + 0.5);
+    expect(count.right).toBeLessThanOrEqual(add.left + 0.5);
+    for (const button of [retire, add]) {
+      expect(Math.round(button.width)).toBeGreaterThanOrEqual(26);
+      expect(Math.round(button.height)).toBeGreaterThanOrEqual(26);
+    }
+  }
 
   // Scrolling the list brings the last card — and its working stepper —
   // into view inside the dock, and the control stays operable.

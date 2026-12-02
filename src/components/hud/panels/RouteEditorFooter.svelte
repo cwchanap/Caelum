@@ -13,6 +13,12 @@
     onCancel: () => void;
     onReload: () => void;
   } = $props();
+
+  // D1: "Checking route…" is reserved for complete drafts. An incomplete
+  // draft keeps its stable label and next-stop explanation while pending.
+  const checking = $derived(
+    editor.previewPending && editor.waypoints.length >= 2,
+  );
 </script>
 
 <div class="route-editor-actions" data-testid="route-editor-footer">
@@ -22,11 +28,11 @@
     class:route-save--deferred={editor.source === "create" &&
       editor.initialFleet?.shortfall}
     disabled={editor.previewPending || !editor.canSave}
-    aria-describedby={editor.previewPending || editor.canSave
+    aria-describedby={checking || editor.canSave
       ? undefined
       : "route-editor-footer-reason"}
     onclick={onSave}
-    >{editor.previewPending
+    >{checking
       ? "Checking route…"
       : editor.source === "edit"
         ? "Save route"
@@ -42,7 +48,7 @@
       >Reload saved route</button
     >
   {/if}
-  {#if !editor.previewPending && !editor.canSave && editor.previewMessage !== null}
+  {#if !checking && !editor.canSave && editor.previewMessage !== null}
     <p
       class="route-editor-footer-reason"
       data-testid="route-editor-footer-reason"
