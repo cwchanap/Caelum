@@ -142,7 +142,7 @@ describe("LinesPanel line workspace", () => {
     );
     expect(screen.getAllByText("Harbour Bus")).toHaveLength(1);
     // The mode icon is decorative inside the chip; pattern and stop count
-    // read as one meta line under the card head.
+    // read as one compact meta line in the card head.
     expect(document.querySelectorAll(".route-mode-icon")).toHaveLength(2);
     expect(screen.getByTestId("route-meta-route-bus-001")).toHaveTextContent(
       "Loop · 3 stops",
@@ -166,9 +166,25 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.getByRole("button", { name: "Resume North Metro" }),
     ).toBeVisible();
-    expect(screen.getAllByRole("group", { name: "Route color" })).toHaveLength(
-      2,
+    // Each card's palette sits behind its own closed disclosure; one card's
+    // palette is open at a time, so each toggle exposes exactly one group.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Recolor Harbour Bus" }),
     );
+    expect(screen.getAllByRole("group", { name: "Route color" })).toHaveLength(
+      1,
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Recolor North Metro" }),
+    );
+    expect(screen.getAllByRole("group", { name: "Route color" })).toHaveLength(
+      1,
+    );
+    expect(
+      screen.queryByTestId(
+        `route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`,
+      ),
+    ).toBeNull();
     expect(
       screen.getByRole("button", {
         name: "Focus North Station to Harbour Station",
@@ -481,7 +497,7 @@ describe("LinesPanel line workspace", () => {
     expect(serviceValue(service, "Est. deploy cost")).toBe("$150,000");
     expect(serviceValue(service, "Est. daily cost")).toBe("$1,200");
     const deploy = within(service).getByRole("button", {
-      name: "Deploy fleet · est. $150,000",
+      name: "Deploy fleet",
     });
     expect(deploy).toBeVisible();
     // An affordable quote keeps the manual deploy dispatchable.
@@ -513,14 +529,21 @@ describe("LinesPanel line workspace", () => {
       "route-deploy-shortfall-route-bus-001",
     );
     expect(reason).toBeVisible();
-    expect(reason).toHaveTextContent(
+    // One compact actionable line carrying the quote; the full Rust
+    // shortfall sentence stays reachable as the accessible title.
+    expect(reason).toHaveTextContent("Replenish budget — needs $150,000.");
+    expect(reason).toHaveAttribute(
+      "title",
       "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
     );
-    // The gated Deploy carries the authoritative Rust quote and cannot
-    // dispatch while the Standard budget cannot cover it.
-    const deploy = within(card).getByRole("button", {
-      name: "Deploy fleet · est. $150,000",
-    });
+    // The gated Deploy cannot dispatch while the Standard budget cannot
+    // cover the Rust quote; the compact warning is its accessible
+    // description target and the full sentence rides on the warning's title.
+    const deploy = within(card).getByRole("button", { name: "Deploy fleet" });
+    expect(deploy).toHaveAttribute(
+      "aria-describedby",
+      "route-deploy-shortfall-route-bus-001",
+    );
     expect(deploy).toBeDisabled();
     await fireEvent.click(deploy);
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
@@ -548,9 +571,7 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.queryByTestId("route-deploy-shortfall-route-bus-001"),
     ).toBeNull();
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Deploy fleet" }));
     expect(props.onDeployInitialFleet).toHaveBeenCalledWith("route-bus-001");
   });
 
@@ -641,13 +662,20 @@ describe("LinesPanel line workspace", () => {
     const props = panelProps({ routes, busy: true });
     render(LinesPanel, { props });
 
-    // Non-mutating controls stay usable while the save drains.
+    // Non-mutating controls stay usable while the save drains: the Select
+    // chip, the local editor and the palette disclosure (opening it mutates
+    // nothing).
     expect(
       screen.getByRole("button", { name: "Select Harbour Bus" }),
     ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Edit route Harbour Bus" }),
     ).toBeEnabled();
+    const recolorToggle = screen.getByRole("button", {
+      name: "Recolor Harbour Bus",
+    });
+    expect(recolorToggle).toBeEnabled();
+    await fireEvent.click(recolorToggle);
 
     const mutationTestIds = [
       "route-headway-decrease-route-bus-001",
@@ -674,6 +702,55 @@ describe("LinesPanel line workspace", () => {
     expect(props.onRetireServiceVehicle).not.toHaveBeenCalled();
   });
 
+  it("keeps the palette behind a closed Recolor disclosure that opens and closes", async () => {
+    render(LinesPanel, { props: panelProps() });
+
+    // Closed by default: no swatch controls anywhere on the card.
+    expect(
+      screen.queryByTestId(
+        `route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`,
+      ),
+    ).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "Recolor Harbour Bus" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute(
+      "aria-controls",
+      "route-palette-route-bus-001",
+    );
+    await fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByTestId(`route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`),
+    ).toBeVisible();
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByTestId(
+        `route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`,
+      ),
+    ).toBeNull();
+  });
+
+  it("commits a palette recolor from the opened disclosure", async () => {
+    const props = panelProps();
+    render(LinesPanel, { props });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Recolor Harbour Bus" }),
+    );
+    await fireEvent.click(
+      screen.getByTestId(`route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`),
+    );
+
+    expect(props.onRecolorRoute).toHaveBeenCalledWith(
+      "route-bus-001",
+      ROUTE_COLOR_PALETTE[1],
+    );
+  });
+
   it("offers a disabled Deploy with a reason when a noFleet card has no target yet", async () => {
     const routes = routeFixtures();
     routes[0] = {
@@ -694,7 +771,7 @@ describe("LinesPanel line workspace", () => {
     expect(deploy).toHaveTextContent("Deploy fleet");
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
-    ).toHaveTextContent(/target interval/i);
+    ).toHaveTextContent("No estimate yet. Set a target interval.");
     await fireEvent.click(deploy);
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
   });
@@ -865,9 +942,7 @@ describe("LinesPanel line workspace", () => {
     const increase = screen.getByTestId("route-headway-increase-route-bus-001");
     expect(decrease).toBeEnabled();
     expect(increase).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Deploy fleet" })).toBeVisible();
 
     await fireEvent.click(decrease);
     expect(props.onSetServiceTargetHeadway).toHaveBeenCalledTimes(1);
@@ -883,9 +958,7 @@ describe("LinesPanel line workspace", () => {
       600,
     );
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Deploy fleet" }));
     expect(props.onDeployInitialFleet).toHaveBeenCalledTimes(1);
     expect(props.onDeployInitialFleet).toHaveBeenCalledWith("route-bus-001");
   });
@@ -926,11 +999,7 @@ describe("LinesPanel line workspace", () => {
     expect(service).toHaveTextContent("Recommended");
     expect(service).toHaveTextContent("2 trains");
     expect(service).toHaveTextContent("Est. deploy cost");
-    expect(
-      screen.getByRole("button", {
-        name: "Deploy fleet · est. $240,000",
-      }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Deploy fleet" })).toBeVisible();
 
     // The on-ladder 300 sim s target (5 game hours) steps down to 200.
     await fireEvent.click(
@@ -940,11 +1009,7 @@ describe("LinesPanel line workspace", () => {
       "line-metro-setup",
       200,
     );
-    await fireEvent.click(
-      screen.getByRole("button", {
-        name: "Deploy fleet · est. $240,000",
-      }),
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Deploy fleet" }));
     expect(props.onDeployInitialFleet).toHaveBeenCalledWith("line-metro-setup");
   });
 
@@ -1676,9 +1741,7 @@ describe("LinesPanel line workspace", () => {
     // One in-flight command holds both actions on that line: Deploy cannot
     // submit against a stale quote and the target cannot be stepped while
     // the pending command authorizes.
-    const deploy = screen.getByRole("button", {
-      name: "Deploy fleet · est. $150,000",
-    });
+    const deploy = screen.getByRole("button", { name: "Deploy fleet" });
     expect(deploy).toBeDisabled();
     await fireEvent.click(deploy);
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();

@@ -2147,9 +2147,7 @@ describe("App command shell", () => {
       "route-001",
       600,
     );
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Deploy fleet · est. $150,000" }),
-    );
+    await fireEvent.click(screen.getByRole("button", { name: "Deploy fleet" }));
     expect(runtime.deployInitialFleet).toHaveBeenCalledWith("route-001");
   });
 
@@ -2324,7 +2322,7 @@ describe("App command shell", () => {
     const increase = screen.getByTestId("route-headway-increase-route-001");
     const decrease = screen.getByTestId("route-headway-decrease-route-001");
     const deploy = screen.getByRole("button", {
-      name: "Deploy fleet · est. $150,000",
+      name: "Deploy fleet",
     });
 
     // A pending target change must hold Deploy: no dispatch against a
@@ -2481,7 +2479,7 @@ describe("App command shell", () => {
     );
     expect(
       screen.getByRole("button", {
-        name: "Deploy fleet · est. $240,000",
+        name: "Deploy fleet",
       }),
     ).toBeVisible();
 
@@ -2495,7 +2493,7 @@ describe("App command shell", () => {
     );
     await fireEvent.click(
       screen.getByRole("button", {
-        name: "Deploy fleet · est. $240,000",
+        name: "Deploy fleet",
       }),
     );
     expect(runtime.deployInitialFleet).toHaveBeenCalledWith("metro-001");

@@ -1061,13 +1061,21 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByTestId("action-feedback")).toHaveCount(0);
   await expect(page.getByText("Saved without fleet")).toHaveCount(0);
 
-  // The selected no-fleet card states the shortfall statically — same
-  // needs/available phrasing the rejection toast uses. The dock is back on
-  // the plain list, so the outer command panel is the only title owner: the
-  // inner Lines heading was removed with the draft-aware dock header.
+  // The selected no-fleet card states the shortfall compactly — one
+  // actionable line carrying the quote, with the full needs/available
+  // sentence (the rejection toast's phrasing) on its title. The dock is
+  // back on the plain list, so the outer command panel is the only title
+  // owner: the inner Lines heading was removed with the draft-aware dock
+  // header.
   const shortfallLine = page.getByTestId("route-deploy-shortfall-route-001");
   await expect(shortfallLine).toBeVisible();
-  await expect(shortfallLine).toContainText(`Needs ${formatBudget(quote)}`);
+  await expect(shortfallLine).toContainText(`needs ${formatBudget(quote)}`);
+  await expect(shortfallLine).toHaveAttribute(
+    "title",
+    new RegExp(
+      `Needs ${formatBudget(quote).replace("$", "\\$")}; only .+ available\\.`,
+    ),
+  );
   const linesHeading = page
     .getByTestId("command-panel")
     .getByRole("heading", { name: "Lines" });
@@ -1089,9 +1097,12 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await debugSetBudget(page, 0);
   const gatedDeploy = page.getByTestId("route-deploy-route-001");
   await expect(gatedDeploy).toBeDisabled();
-  await expect(
-    page.getByTestId("route-deploy-shortfall-route-001"),
-  ).toContainText(/Needs .+; only \$0 is available\./);
+  const gatedShortfall = page.getByTestId("route-deploy-shortfall-route-001");
+  await expect(gatedShortfall).toContainText(`needs ${formatBudget(quote)}`);
+  await expect(gatedShortfall).toHaveAttribute(
+    "title",
+    new RegExp(`Needs .+; only \\$0 is available\\.`),
+  );
   await gatedDeploy.click({ force: true });
   await expect(
     (await readRuntimeTransit(page)).routes.find(
