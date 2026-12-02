@@ -140,6 +140,20 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
+  it("keeps the deferred-save warning stripe on a property the chrome shorthand cannot reset", () => {
+    // The footer button chrome declares the `border` shorthand and
+    // outranks .route-save--deferred, so border-left stripes silently
+    // disappear; the stripe must be a property that shorthand does not
+    // reset, and the chrome rule must not declare that property.
+    const stripe = blockFor(".route-save--deferred");
+    expect(stripe).toMatch(/box-shadow:\s*inset[^;]*var\(--warning\)/);
+    const chrome = styles.match(
+      /\.route-editor button,\s*\.command-panel__footer \.route-editor-actions button,\s*\.route-item-controls \.route-edit\s*{([^}]*)}/,
+    );
+    expect(chrome?.[1]).toBeDefined();
+    expect(chrome?.[1]).not.toContain("box-shadow");
+  });
+
   it("keeps zone status and guidance colors at AA contrast on the inspector card", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
