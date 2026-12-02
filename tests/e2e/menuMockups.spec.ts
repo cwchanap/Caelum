@@ -1,118 +1,11 @@
 import { expect, test } from "@playwright/test";
 import {
+  assertCompositionFits,
   createDefaultCity,
   decodePng,
   openCommandDestination,
   type DecodedPng,
 } from "./helpers";
-
-interface RequiredControl {
-  /** CSS selector matching the required controls. */
-  selector: string;
-  /** Exact matched-element count when the composition fixes it. */
-  count?: number;
-}
-
-/** The reference compositions must fit their viewport without clipping:
- *  no document overflow, and every required control's box inside the
- *  viewport and inside every clipping (overflow) ancestor. Radio counts
- *  alone do not prove visibility — each element is measured. */
-async function assertCompositionFits(
-  page: import("@playwright/test").Page,
-  controls: RequiredControl[],
-): Promise<void> {
-  const overflow = await page.evaluate(() => {
-    const root = document.documentElement;
-    return {
-      horizontal: root.scrollWidth > root.clientWidth,
-      vertical: root.scrollHeight > root.clientHeight,
-    };
-  });
-  expect(overflow.horizontal).toBe(false);
-  expect(overflow.vertical).toBe(false);
-
-  const viewport = page.viewportSize();
-  expect(viewport).not.toBeNull();
-  const results = await page.evaluate(
-    ({ size, selectors }) => {
-      const clippingAncestor = (element: Element): string | null => {
-        const box = element.getBoundingClientRect();
-        for (
-          let node = element.parentElement;
-          node !== null;
-          node = node.parentElement
-        ) {
-          const style = window.getComputedStyle(node);
-          const clipsX = ["hidden", "clip", "auto", "scroll"].includes(
-            style.overflowX,
-          );
-          const clipsY = ["hidden", "clip", "auto", "scroll"].includes(
-            style.overflowY,
-          );
-          if (!clipsX && !clipsY) continue;
-          const clipBox = node.getBoundingClientRect();
-          if (
-            box.left < clipBox.left - 1 ||
-            box.right > clipBox.right + 1 ||
-            box.top < clipBox.top - 1 ||
-            box.bottom > clipBox.bottom + 1
-          ) {
-            const label =
-              typeof node.className === "string" && node.className.length > 0
-                ? node.className.split(" ")[0]
-                : node.id || node.tagName.toLowerCase();
-            return `${node.tagName.toLowerCase()}.${label}`;
-          }
-        }
-        return null;
-      };
-      return selectors.map((selector) => {
-        const elements = [...document.querySelectorAll(selector)];
-        let clipped: string | null = null;
-        let outsideViewport = 0;
-        let zeroSized = 0;
-        for (const element of elements) {
-          const box = element.getBoundingClientRect();
-          if (box.width <= 0 || box.height <= 0) {
-            zeroSized += 1;
-            continue;
-          }
-          if (
-            box.left < 0 ||
-            box.top < 0 ||
-            box.right > size.width ||
-            box.bottom > size.height
-          ) {
-            outsideViewport += 1;
-          }
-          clipped ??= clippingAncestor(element);
-        }
-        return {
-          selector,
-          matched: elements.length,
-          clipped,
-          outsideViewport,
-          zeroSized,
-        };
-      });
-    },
-    { size: viewport!, selectors: controls.map((control) => control.selector) },
-  );
-  for (const [index, control] of controls.entries()) {
-    const result = results[index]!;
-    const expected = control.count ?? 1;
-    expect(result.matched, `${control.selector} matched`).toBe(expected);
-    expect(result.zeroSized, `${control.selector} zero-sized controls`).toBe(0);
-    expect(
-      result.outsideViewport,
-      `${control.selector} outside the ${viewport!.width}x${viewport!.height} viewport`,
-    ).toBe(0);
-    expect(
-      result.clipped,
-      `${control.selector} clipped by a container`,
-    ).toBeNull();
-  }
-}
 
 const VIEWPORTS = [
   { width: 1024, height: 768 },

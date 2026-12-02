@@ -4,6 +4,7 @@ import { formatClockDuration } from "../../src/format";
 import { tileSize } from "../../src/render/boardTransform";
 import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
+  assertCompositionFits,
   selectBuildLeaf,
   clickMapTile,
   createDefaultCity,
@@ -2140,4 +2141,771 @@ test("reroutes when possible, then preserves a dotted last-valid leg until repai
       .getByText("Every")
       .locator("xpath=following-sibling::span[1]"),
   ).toHaveText(formatClockDuration(restoredNominal));
+});
+
+// Land stops beside the default Crossroads' built-in west arm: y=7 serves
+// the westbound lane (y=8), y=10 the eastbound lane (y=9). x=14/15 are the
+// one-way vertical lanes, so no stop is placed there. This shared fixture
+// feeds the CP5 composition tests: running cards, a no-fleet warning card
+// and long multi-waypoint drafts, all without building any road.
+const ARM_FIXTURE_STOPS = [
+  { x: 4, y: 7 },
+  { x: 5, y: 7 },
+  { x: 6, y: 7 },
+  { x: 7, y: 7 },
+  { x: 8, y: 7 },
+  { x: 9, y: 7 },
+  { x: 10, y: 7 },
+  { x: 11, y: 7 },
+  { x: 12, y: 7 },
+  { x: 4, y: 10 },
+  { x: 6, y: 10 },
+  { x: 8, y: 10 },
+  { x: 10, y: 10 },
+  { x: 12, y: 10 },
+  { x: 16, y: 10 },
+  { x: 18, y: 10 },
+] as const;
+
+async function placeArmFixtureStops(
+  page: import("@playwright/test").Page,
+): Promise<void> {
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await selectBuildLeaf(page, "transit", "busStop");
+  for (const stop of ARM_FIXTURE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+}
+
+async function waitForRouteCount(
+  page: import("@playwright/test").Page,
+  count: number,
+): Promise<void> {
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.transit.routes.length)
+    .toBe(count);
+}
+
+/** Save a two-stop Loop with its quoted fleet from a fresh bus draft. */
+async function saveRunningLoop(
+  page: import("@playwright/test").Page,
+  stops: readonly (readonly [number, number])[],
+  expectedRouteCount: number,
+): Promise<void> {
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  for (const [x, y] of stops) await clickMapTile(canvas, { x, y });
+  await openCommandDestination(page, "lines");
+  await page.getByRole("radio", { name: "Loop" }).check();
+  await waitForRoutePreview(page, stops.length);
+  await page.getByRole("button", { name: /^Save & run/ }).click();
+  await waitForRouteCount(page, expectedRouteCount);
+}
+
+/** Save a two-stop Loop without fleet by undercutting the Rust quote first,
+ *  leaving a noFleet card whose affordability warning stays visible while
+ *  the budget remains below the deployment estimate. */
+async function saveNoFleetLoop(
+  page: import("@playwright/test").Page,
+  stops: readonly (readonly [number, number])[],
+  expectedRouteCount: number,
+): Promise<number> {
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  for (const [x, y] of stops) await clickMapTile(canvas, { x, y });
+  await openCommandDestination(page, "lines");
+  await page.getByRole("radio", { name: "Loop" }).check();
+  await waitForRoutePreview(page, stops.length);
+  const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
+    ?.initialFleet?.cost;
+  if (quote === undefined || quote <= 0) {
+    throw new Error("Rust did not quote an initial fleet for the draft");
+  }
+  await debugSetBudget(page, quote - 1);
+  await page.getByRole("button", { name: "Save without fleet" }).click();
+  await waitForRouteCount(page, expectedRouteCount);
+  return quote;
+}
+
+const everyValue = (page: import("@playwright/test").Page, routeId: string) =>
+  page
+    .getByTestId(`route-service-${routeId}`)
+    .getByText("Every")
+    .locator("xpath=following-sibling::span[1]");
+
+/** Scroll a selector into view and measure it atomically in the page, so
+ *  per-tick DOM rebuilds cannot race a cross-process locator re-query. */
+async function measuredBox(
+  page: import("@playwright/test").Page,
+  selector: string,
+): Promise<{ top: number; bottom: number }> {
+  let box: { top: number; bottom: number } | null = null;
+  await expect
+    .poll(async () => {
+      box = await page.evaluate((query) => {
+        const element = document.querySelector(query);
+        if (!(element instanceof HTMLElement)) return null;
+        element.scrollIntoView({ block: "nearest" });
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      }, selector);
+      return box;
+    })
+    .not.toBeNull();
+  return box!;
+}
+
+test("guides a one-stop draft to a priced run and guards blocked commands", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Draft Guards");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+  await selectBuildLeaf(page, "transit", "busStop");
+  for (const stop of CROSSROADS_ARM_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  const notice = page.getByTestId("route-draft-blocked-notice");
+  await expect(notice).toHaveText("");
+
+  // First stop: neutral progress guidance, Save disabled with the same
+  // explanation in the pinned footer.
+  await clickMapTile(canvas, CROSSROADS_ARM_STOPS[0]);
+  const neutralGuidance =
+    "1 of 2 stops. Add one more stop and the route appears on the map.";
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    neutralGuidance,
+  );
+  const save = page.locator("button.route-save");
+  await expect(save).toBeDisabled();
+  await expect(page.getByTestId("route-editor-footer-reason")).toHaveText(
+    neutralGuidance,
+  );
+
+  // Undo removes the lone waypoint; redo restores it.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    "Add at least two waypoints.",
+  );
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    neutralGuidance,
+  );
+
+  // Second stop: connected preview enables the priced Save & run.
+  await clickMapTile(canvas, CROSSROADS_ARM_STOPS[1]);
+  await waitForRoutePreview(page, 2);
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    "Connected",
+  );
+  const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
+    ?.initialFleet?.cost;
+  expect(quote).toBeGreaterThan(0);
+  await expect(save).toBeEnabled();
+  await expect(save).toHaveText(`Save & run · ${formatBudget(quote!)}`);
+
+  // A blocked command attempt with the dock open shows the live notice
+  // without changing the draft.
+  const build = page.getByTestId("command-destination-build");
+  await expect(build).toHaveAttribute("aria-disabled", "true");
+  await build.focus();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveText(
+    "Save or cancel this line before changing commands",
+  );
+  expect((await runtimeSnapshot(page)).ui.routeDraft?.waypointIds.length).toBe(
+    2,
+  );
+
+  // Close Lines collapses the dock but keeps the draft; the blocked attempt
+  // still surfaces while closed.
+  await page.getByRole("button", { name: "Close Lines" }).click();
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  expect((await runtimeSnapshot(page)).ui.routeDraft).not.toBeNull();
+  await build.focus();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveText(
+    "Save or cancel this line before changing commands",
+  );
+
+  // Reopening Lines restores the same draft and clears the stale notice.
+  await openCommandDestination(page, "lines");
+  await expect(
+    page.getByRole("heading", { name: "New bus line" }),
+  ).toBeVisible();
+  await expect(notice).toHaveText("");
+  await expect(page.getByTestId("route-waypoint-0")).toBeVisible();
+  await expect(page.getByTestId("route-waypoint-1")).toBeVisible();
+
+  // The preserved draft still saves and runs.
+  await waitForRoutePreview(page, 2);
+  await expect(save).toBeEnabled();
+  await save.click();
+  await waitForRouteCount(page, 1);
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.routeDraft)
+    .toBeNull();
+
+  // Cancel from a fresh draft clears it without saving or mutating the map.
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  await clickMapTile(canvas, CROSSROADS_ARM_STOPS[0]);
+  await expect(page.getByTestId("route-waypoint-0")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("route-draft")).toHaveCount(0);
+  expect((await runtimeSnapshot(page)).ui.routeDraft).toBeNull();
+  await waitForRouteCount(page, 1);
+  const retainedStops = (
+    await runtimeSnapshot(page)
+  ).state.transit.stops.filter(
+    (stop) =>
+      stop.status === "present" &&
+      CROSSROADS_ARM_STOPS.some(
+        (fixture) =>
+          fixture.x === stop.position.x && fixture.y === stop.position.y,
+      ),
+  );
+  expect(retainedStops).toHaveLength(2);
+});
+
+test("steps a bus target to 1 h, persists it through save/reload, and shows the Rust nominal", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Target Persistence");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+  await selectBuildLeaf(page, "transit", "busStop");
+  for (const stop of CROSSROADS_ARM_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  for (const stop of CROSSROADS_ARM_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await openCommandDestination(page, "lines");
+  await page.getByRole("radio", { name: "Loop" }).check();
+  await waitForRoutePreview(page, 2);
+  await page.getByRole("button", { name: /^Save & run/ }).click();
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-name-route-001")).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await readRuntimeTransit(page)).routes.find(
+          (route) => route.id === "route-001",
+        )?.vehicleIds.length ?? 0,
+    )
+    .toBeGreaterThan(0);
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "Running",
+  );
+
+  const route001 = async () => {
+    const route = (await runtimeSnapshot(page)).state.transit.routes.find(
+      (candidate) => candidate.id === "route-001",
+    );
+    if (route === undefined) throw new Error("route-001 is missing");
+    return route;
+  };
+  const targetSeconds = async () => (await route001()).targetHeadwaySeconds;
+
+  // The default target is 2 h; stepping down once lands on 90 game minutes.
+  expect(await targetSeconds()).toBe(100);
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("2 h");
+  await page.getByTestId("route-headway-decrease-route-001").click();
+  await expect.poll(targetSeconds).toBe(75);
+
+  // Retarget to 1 h (50 sim seconds) and verify no fleet was purchased for
+  // it: the deployed count and the budget are untouched by retargeting.
+  const settled = await route001();
+  const deployedFleet = settled.vehicleIds.length;
+  const settledBudget = (await runtimeSnapshot(page)).state.budget;
+  expect(deployedFleet).toBeGreaterThan(0);
+  await page.getByTestId("route-headway-decrease-route-001").click();
+  await expect.poll(targetSeconds).toBe(50);
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("1 h");
+  expect((await route001()).vehicleIds.length).toBe(deployedFleet);
+  expect((await runtimeSnapshot(page)).state.budget).toBe(settledBudget);
+
+  // Mismatched target/nominal case: the fleet cannot meet the shortened
+  // target, so Every must show the formatted Rust nominal — not the target.
+  const nominalAtTarget = (await route001()).serviceMetrics
+    ?.nominalHeadwaySeconds;
+  if (nominalAtTarget === null || nominalAtTarget === undefined) {
+    throw new Error("Rust nominal headway is missing after retargeting");
+  }
+  expect(nominalAtTarget).not.toBe(50);
+  await expect(everyValue(page, "route-001")).toHaveText(
+    formatClockDuration(nominalAtTarget),
+  );
+
+  // Ladder floor: 30 game minutes is the last entry; the stepper disables
+  // instead of offering a raw input.
+  await page.getByTestId("route-headway-decrease-route-001").click();
+  await expect.poll(targetSeconds).toBe(25);
+  await expect(
+    page.getByTestId("route-headway-decrease-route-001"),
+  ).toBeDisabled();
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText(
+    "30 min",
+  );
+  await page.getByTestId("route-headway-increase-route-001").click();
+  await expect.poll(targetSeconds).toBe(50);
+
+  // Ladder ceiling: 12 game hours disables the increase stepper.
+  for (const step of [75, 100, 150, 200, 300, 600]) {
+    await page.getByTestId("route-headway-increase-route-001").click();
+    await expect.poll(targetSeconds).toBe(step);
+  }
+  await expect(
+    page.getByTestId("route-headway-increase-route-001"),
+  ).toBeDisabled();
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("12 h");
+  for (const step of [300, 200, 150, 100, 75, 50]) {
+    await page.getByTestId("route-headway-decrease-route-001").click();
+    await expect.poll(targetSeconds).toBe(step);
+  }
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("1 h");
+
+  // No free-form target input exists anywhere on the Lines panel.
+  await expect(page.getByTestId("panel-lines").locator("input")).toHaveCount(0);
+
+  // Paused cards map the interval explicitly instead of implying service.
+  await page.getByTestId("route-toggle-route-001").click();
+  await expect(page.getByTestId("route-status-route-001")).toHaveText("Paused");
+  await expect(everyValue(page, "route-001")).toHaveText("Paused");
+  await page.getByTestId("route-toggle-route-001").click();
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "Running",
+  );
+
+  // Save through the real IndexedDB store, reload, and confirm the 1 h
+  // target and the Rust nominal interval survive the roundtrip.
+  await openCommandDestination(page, "city");
+  await page
+    .getByTestId("panel-city")
+    .getByRole("button", { name: "Save Now" })
+    .click();
+  await expect(page.getByTestId("topbar-save-status")).toHaveAttribute(
+    "data-dirty",
+    "false",
+  );
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Continue Target Persistence" })
+    .click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Target Persistence",
+  );
+  await expect
+    .poll(async () => (await route001()).targetHeadwaySeconds)
+    .toBe(50);
+  await expect
+    .poll(async () => (await route001()).serviceMetrics?.nominalHeadwaySeconds)
+    .toEqual(nominalAtTarget);
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("1 h");
+  await expect(everyValue(page, "route-001")).toHaveText(
+    formatClockDuration(nominalAtTarget),
+  );
+});
+
+test("keeps an incomplete metro draft neutral and names a real disconnected leg", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Metro Drafts");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+
+  // Two separate, mutually unreachable track segments, each with stations
+  // at both ends.
+  await selectBuildLeaf(page, "transit", "track");
+  await dragMapTiles(page, canvas, { x: 8, y: 2 }, { x: 10, y: 2 });
+  await dragMapTiles(page, canvas, { x: 8, y: 6 }, { x: 10, y: 6 });
+  await selectBuildLeaf(page, "transit", "metroStation");
+  for (const station of [
+    { x: 8, y: 2 },
+    { x: 10, y: 2 },
+    { x: 8, y: 6 },
+    { x: 10, y: 6 },
+  ]) {
+    await clickMapTile(canvas, station);
+  }
+
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New metro line" }).click();
+  const save = page.locator("button.route-save");
+
+  // One station: neutral progress guidance, Save disabled with the same
+  // explanation in the pinned footer.
+  await clickMapTile(canvas, { x: 8, y: 2 });
+  const neutralGuidance =
+    "1 of 2 stations. Add one more station and the route appears on the map.";
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    neutralGuidance,
+  );
+  await expect(save).toBeDisabled();
+  await expect(page.getByTestId("route-editor-footer-reason")).toHaveText(
+    neutralGuidance,
+  );
+
+  // A second station on the other, unconnected segment is a real
+  // disconnected leg: the preview names it as a failure instead of neutral
+  // progress, and Save stays disabled.
+  await clickMapTile(canvas, { x: 8, y: 6 });
+  await waitForRoutePreview(page, 2);
+  await expect(page.getByTestId("route-preview-status")).toHaveText(
+    /cannot connect/,
+  );
+  await expect(page.getByTestId("route-preview-failures")).toBeVisible();
+  await expect(page.locator(".route-failure")).not.toHaveCount(0);
+  await expect(save).toBeDisabled();
+
+  // Cancel clears the failed draft without touching the map.
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("route-draft")).toHaveCount(0);
+  expect((await runtimeSnapshot(page)).ui.routeDraft).toBeNull();
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.transit.metroLines)
+    .toHaveLength(0);
+  const retainedStations = (
+    await runtimeSnapshot(page)
+  ).state.transit.stations.filter((station) => station.status === "present");
+  expect(retainedStations).toHaveLength(4);
+});
+
+test("keeps three mixed cards and the pinned draft footer inside the dock at 1440×900", async ({
+  page,
+}) => {
+  // Three saves plus a 16-waypoint draft exceed the 30s default.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createDefaultCity(page, "Dock Composition");
+  await placeArmFixtureStops(page);
+
+  // Two ordinary running cards and one no-fleet warning card.
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[0].x, ARM_FIXTURE_STOPS[0].y],
+      [ARM_FIXTURE_STOPS[9].x, ARM_FIXTURE_STOPS[9].y],
+    ],
+    1,
+  );
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[3].x, ARM_FIXTURE_STOPS[3].y],
+      [ARM_FIXTURE_STOPS[11].x, ARM_FIXTURE_STOPS[11].y],
+    ],
+    2,
+  );
+  await saveNoFleetLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[7].x, ARM_FIXTURE_STOPS[7].y],
+      [ARM_FIXTURE_STOPS[13].x, ARM_FIXTURE_STOPS[13].y],
+    ],
+    3,
+  );
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "Running",
+    { timeout: 15_000 },
+  );
+  await expect(page.getByTestId("route-status-route-002")).toHaveText(
+    "Running",
+    { timeout: 15_000 },
+  );
+  await expect(page.getByTestId("route-status-route-003")).toHaveText(
+    "No fleet",
+  );
+  await expect(page.getByTestId("route-deploy-route-003")).toBeDisabled();
+  await expect(
+    page.getByTestId("route-deploy-shortfall-route-003"),
+  ).toContainText(/only .+ is available/);
+  // The noFleet card never invents an interval.
+  await expect(everyValue(page, "route-003")).toHaveText("No service yet");
+
+  // Three ordinary mixed cards fit the dock body without list scrolling.
+  const dock = page.getByTestId("workspace-dock");
+  const dockBox = (await dock.boundingBox())!;
+  const panel = page.getByTestId("command-panel");
+  const listBody = panel.locator(".command-panel__body");
+  const listFit = await listBody.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(listFit.scrollHeight).toBeLessThanOrEqual(listFit.clientHeight + 1);
+  await assertCompositionFits(page, [
+    { selector: "[data-testid='lines-list']", count: 1 },
+    { selector: "[data-testid^='route-item-']", count: 3 },
+    { selector: "button[data-testid^='route-name-']", count: 3 },
+    { selector: "[data-testid^='route-status-']", count: 3 },
+    { selector: "[data-testid^='route-service-']", count: 3 },
+    { selector: "[data-testid^='route-headway-decrease-']", count: 3 },
+    { selector: "[data-testid^='route-headway-increase-']", count: 3 },
+    { selector: "[data-testid^='route-deploy-shortfall-']", count: 1 },
+  ]);
+  // Card floors: name chips 13px text, steppers 26×26, cards inside the dock.
+  const cardFloors = await page.evaluate(() => {
+    const nameFonts = [
+      ...document.querySelectorAll("button[data-testid^='route-name-']"),
+    ].map((element) =>
+      Number.parseFloat(window.getComputedStyle(element).fontSize),
+    );
+    const stepperBoxes = [
+      ...document.querySelectorAll(
+        "[data-testid^='route-headway-decrease-'],[data-testid^='route-headway-increase-']",
+      ),
+    ].map((element) => {
+      const box = element.getBoundingClientRect();
+      return { width: box.width, height: box.height };
+    });
+    const cardBoxes = [
+      ...document.querySelectorAll("[data-testid^='route-item-']"),
+    ].map((element) => element.getBoundingClientRect());
+    return { nameFonts, stepperBoxes, cardBoxes };
+  });
+  expect(Math.min(...cardFloors.nameFonts)).toBeGreaterThanOrEqual(13);
+  for (const box of cardFloors.stepperBoxes) {
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(26);
+  }
+  for (const box of cardFloors.cardBoxes) {
+    expect(box.top).toBeGreaterThanOrEqual(dockBox.y);
+    expect(box.bottom).toBeLessThanOrEqual(dockBox.y + dockBox.height);
+  }
+
+  // Draft composition at the same size: a connected two-stop draft keeps
+  // every required control visible, unclipped and on the size floors.
+  await page.getByRole("button", { name: "New bus line" }).click();
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await clickMapTile(canvas, ARM_FIXTURE_STOPS[1]);
+  await clickMapTile(canvas, ARM_FIXTURE_STOPS[10]);
+  await waitForRoutePreview(page, 2);
+  await assertCompositionFits(page, [
+    { selector: "[data-testid='route-draft']", count: 1 },
+    { selector: "[data-testid='route-waypoint-0']", count: 1 },
+    { selector: "[data-testid='route-waypoint-1']", count: 1 },
+    { selector: "[data-testid^='route-waypoint-move-up-']", count: 2 },
+    { selector: "[data-testid^='route-waypoint-move-down-']", count: 2 },
+    { selector: "[data-testid^='route-waypoint-remove-']", count: 2 },
+    { selector: ".route-draft-toolbar button", count: 6 },
+    { selector: "[data-testid='route-preview-status']", count: 1 },
+    { selector: "[data-testid='route-after-save']", count: 1 },
+    { selector: "[data-testid='route-editor-footer']", count: 1 },
+  ]);
+  const draftFloors = await page.evaluate(() => {
+    const textSelectors = [
+      "button[data-testid^='route-waypoint-']",
+      "button[data-testid^='route-name-']",
+    ];
+    const fonts = textSelectors.flatMap((selector) =>
+      [...document.querySelectorAll(selector)].map((element) =>
+        Number.parseFloat(window.getComputedStyle(element).fontSize),
+      ),
+    );
+    const boxes = [
+      ...document.querySelectorAll(
+        "[data-testid^='route-waypoint-move-up-'],[data-testid^='route-waypoint-move-down-'],[data-testid^='route-waypoint-remove-'],.route-draft-toolbar button",
+      ),
+    ].map((element) => {
+      const box = element.getBoundingClientRect();
+      return { width: box.width, height: box.height };
+    });
+    return { fonts, boxes };
+  });
+  expect(Math.min(...draftFloors.fonts)).toBeGreaterThanOrEqual(13);
+  for (const box of draftFloors.boxes) {
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(26);
+  }
+  // All six drafting tools share one row (CP3's rule, re-checked in
+  // composition).
+  const toolTops = await page
+    .getByRole("group", { name: "Route drafting tools" })
+    .getByRole("button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+    );
+  expect(toolTops).toHaveLength(6);
+  expect(new Set(toolTops).size).toBe(1);
+
+  // The Save/Cancel footer lives outside the scroll body and stays pinned
+  // at the dock bottom while a long draft scrolls inside the body.
+  const footer = page.getByTestId("route-editor-footer");
+  const body = panel.locator(".command-panel__body");
+  const footerWrapper = panel.locator(".command-panel__footer");
+  expect(
+    await footer.evaluate(
+      (element) => element.closest(".command-panel__body") === null,
+    ),
+  ).toBe(true);
+  const panelBox = (await panel.boundingBox())!;
+  const footerBefore = (await footerWrapper.boundingBox())!;
+  // The 1px panel border may sit between the wrapper and the border-box edge.
+  expect(
+    panelBox.y + panelBox.height - (footerBefore.y + footerBefore.height),
+  ).toBeLessThanOrEqual(2);
+  for (const [index, stop] of ARM_FIXTURE_STOPS.entries()) {
+    if (index === 1 || index === 10) continue; // already in the draft
+    await clickMapTile(canvas, stop);
+  }
+  await waitForRoutePreview(page, ARM_FIXTURE_STOPS.length);
+  const bodyFit = await body.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(bodyFit.scrollHeight).toBeGreaterThan(bodyFit.clientHeight);
+  await body.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+    0,
+  );
+  const footerAfter = (await footerWrapper.boundingBox())!;
+  expect(Math.abs(footerAfter.y - footerBefore.y)).toBeLessThanOrEqual(1);
+  const lastWaypointInDock = await measuredBox(
+    page,
+    `[data-testid='route-waypoint-${ARM_FIXTURE_STOPS.length - 1}']`,
+  );
+  expect(lastWaypointInDock.top).toBeGreaterThanOrEqual(dockBox.y);
+  expect(lastWaypointInDock.bottom).toBeLessThanOrEqual(
+    dockBox.y + dockBox.height,
+  );
+});
+
+test("keeps overflowing Lines content scrolling internally at 1280×720", async ({
+  page,
+}) => {
+  // Four saves plus a 16-waypoint draft exceed the 30s default.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await createDefaultCity(page, "Dock Scroll");
+  await placeArmFixtureStops(page);
+
+  // Three running cards plus a no-fleet warning card overflow the dock body
+  // at this height; the list must scroll internally, never the document.
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[0].x, ARM_FIXTURE_STOPS[0].y],
+      [ARM_FIXTURE_STOPS[9].x, ARM_FIXTURE_STOPS[9].y],
+    ],
+    1,
+  );
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[3].x, ARM_FIXTURE_STOPS[3].y],
+      [ARM_FIXTURE_STOPS[11].x, ARM_FIXTURE_STOPS[11].y],
+    ],
+    2,
+  );
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[6].x, ARM_FIXTURE_STOPS[6].y],
+      [ARM_FIXTURE_STOPS[12].x, ARM_FIXTURE_STOPS[12].y],
+    ],
+    3,
+  );
+  await saveNoFleetLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[7].x, ARM_FIXTURE_STOPS[7].y],
+      [ARM_FIXTURE_STOPS[13].x, ARM_FIXTURE_STOPS[13].y],
+    ],
+    4,
+  );
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-status-route-004")).toHaveText(
+    "No fleet",
+  );
+
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return {
+      horizontal: root.scrollWidth > root.clientWidth,
+      vertical: root.scrollHeight > root.clientHeight,
+    };
+  });
+  expect(overflow.horizontal).toBe(false);
+  expect(overflow.vertical).toBe(false);
+  const dock = page.getByTestId("workspace-dock");
+  const dockBox = (await dock.boundingBox())!;
+  // The dock body is the internal scroller (the cityLibraryOverflow rule):
+  // overflowing card content scrolls there, never the document.
+  const listBody = page
+    .getByTestId("command-panel")
+    .locator(".command-panel__body");
+  expect(
+    await listBody.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    ),
+  ).toBe(true);
+
+  // Scrolling the list brings the last card — and its working stepper —
+  // into view inside the dock, and the control stays operable.
+  const lastCardBox = await measuredBox(
+    page,
+    "[data-testid='route-item-route-004']",
+  );
+  expect(lastCardBox.top).toBeGreaterThanOrEqual(dockBox.y);
+  expect(lastCardBox.bottom).toBeLessThanOrEqual(dockBox.y + dockBox.height);
+  await page.getByTestId("route-headway-decrease-route-004").click();
+  await expect(page.getByTestId("route-headway-route-004")).toHaveText(
+    "1 h 30 min",
+  );
+
+  // The draft footer is reachable at this size too, and a long draft scrolls
+  // inside the body while the footer stays pinned at the dock bottom.
+  await page.getByRole("button", { name: "New bus line" }).click();
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  for (const stop of ARM_FIXTURE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await waitForRoutePreview(page, ARM_FIXTURE_STOPS.length);
+  const panel = page.getByTestId("command-panel");
+  const body = panel.locator(".command-panel__body");
+  const bodyFit = await body.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(bodyFit.scrollHeight).toBeGreaterThan(bodyFit.clientHeight);
+  const footerSelector = "[data-testid='route-editor-footer']";
+  const footerBox = await measuredBox(page, footerSelector);
+  expect(footerBox.bottom).toBeLessThanOrEqual(720);
+  await body.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const footerAfterScroll = await measuredBox(page, footerSelector);
+  expect(Math.abs(footerAfterScroll.top - footerBox.top)).toBeLessThanOrEqual(
+    1,
+  );
+  const lastWaypointBox = await measuredBox(
+    page,
+    `[data-testid='route-waypoint-${ARM_FIXTURE_STOPS.length - 1}']`,
+  );
+  expect(lastWaypointBox.top).toBeGreaterThanOrEqual(dockBox.y);
+  expect(lastWaypointBox.bottom).toBeLessThanOrEqual(
+    dockBox.y + dockBox.height,
+  );
+  // The reached control is exercisable: removing the last waypoint works.
+  await page
+    .getByTestId(`route-waypoint-remove-${ARM_FIXTURE_STOPS.length - 1}`)
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await runtimeSnapshot(page)).ui.routeDraft?.waypointIds.length ?? -1,
+    )
+    .toBe(ARM_FIXTURE_STOPS.length - 1);
 });
