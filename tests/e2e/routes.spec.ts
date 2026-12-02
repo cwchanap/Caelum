@@ -993,6 +993,16 @@ test("warns before save when the fleet is unaffordable and recovers without flee
     page.getByRole("button", { name: "Save without fleet" }),
   ).toBeVisible();
 
+  // The warning stripe must actually render: the dock's button chrome
+  // declares the `border` shorthand, which resets border-left and
+  // outranks the deferred class — the stripe rides on an inset warning
+  // box-shadow instead. (--warning is #a86f0e.)
+  const stripe = await page
+    .getByRole("button", { name: "Save without fleet" })
+    .evaluate((button) => getComputedStyle(button).boxShadow);
+  expect(stripe).toContain("inset");
+  expect(stripe).toContain("168, 111, 14");
+
   await page.getByRole("button", { name: "Save without fleet" }).click();
 
   // The line exists, is selected, and has no fleet — without a redundant

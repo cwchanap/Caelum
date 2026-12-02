@@ -1079,7 +1079,7 @@ body {
   border: 0;
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .route-pattern legend {
@@ -1199,7 +1199,25 @@ body {
  * `.route-editor button` chrome rule on specificity; icon tools keep
  * their zero padding. */
 .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
-  padding-inline: 5px;
+  padding-inline: 3px;
+}
+
+/* One drafting row is a guarantee at the 1440×900 target, not spare
+ * pixels: there the dock holds its maximum width and the body's styled
+ * thin scrollbar costs ~10px instead of a classic 15px gutter, so the
+ * three text tools shrink into their padding instead of wrapping. Below
+ * the target the row wraps again. */
+@media (min-width: 1440px) {
+  .route-draft-toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .route-editor .route-draft-toolbar button:not(.route-tool-icon) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
 }
 
 /* The footer lives outside .route-editor, so name it explicitly in every
@@ -1376,7 +1394,7 @@ body {
   margin: 10px 0 0;
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -1400,14 +1418,14 @@ body {
 .route-after-save dt {
   color: var(--ink-mid);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .route-after-save dd {
   margin: 0;
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -1415,18 +1433,21 @@ body {
   margin: 6px 0 0;
   color: var(--danger);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .route-after-save-qualifier {
   margin: 4px 0 0;
   color: var(--ink-mid);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
 }
 
+/* The deferred-save warning stripe rides on box-shadow: the chrome rules
+ * declare the `border` shorthand (which resets border-left) and outrank
+ * this single class, so a border-left stripe silently disappears. */
 .route-save--deferred {
-  border-left: 2px solid var(--warning);
+  box-shadow: inset 2px 0 0 var(--warning);
 }
 
 /* The Save/Cancel/Reload bar is the Lines dock's pinned footer, outside the
@@ -1473,7 +1494,7 @@ body {
   );
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1497,7 +1518,7 @@ body {
   padding: 0;
   color: var(--warning);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .route-list {
@@ -2018,11 +2039,28 @@ body {
   overflow: hidden;
 }
 
+/* Styled dock scrollbar: a thin ink-consistent bar, so a classic 15px
+ * gutter can never appear inside the narrow dock and eat the width the
+ * one-row drafting toolbar needs. */
 .command-panel__body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.command-panel__body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.command-panel__body::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+}
+
+.command-panel__body::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .action-feedback-slot {

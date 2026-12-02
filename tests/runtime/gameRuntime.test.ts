@@ -4892,8 +4892,8 @@ describe("route draft blocked-command notice", () => {
     expect(cancelled.ui.routeDraftNotice).toBeNull();
   });
 
-  it("a valid Save that Rust rejects clears the stale blocked notice", async () => {
-    const backend = backendSpy(snapshotWithBusRoute());
+  it("a deferred Save clears its admitted notice; a during-flight attempt survives rejection", async () => {
+    const backend = deferredDispatchBackend(snapshotWithBusRoute());
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -4912,42 +4912,25 @@ describe("route draft blocked-command notice", () => {
     });
 
     backend.rejectNextDispatch();
-    const rejected = await runtime.saveRouteDraft();
-    expect(rejected.rejection).toEqual(TEST_REJECTION);
-    expect(rejected.ui.routeDraft).not.toBeNull();
-    // The editor rejection must not share the stage with the stale
-    // pre-save blocked notice.
-    expect(rejected.ui.routeDraftNotice).toBeNull();
-  });
-
-  it("a blocked attempt during an in-flight Save survives the save's rejection commit", async () => {
-    const backend = deferredDispatchBackend(snapshotWithBusRoute());
-    const runtime = await createGameRuntime({
-      createHost: createFakeGameHost,
-      hoverPreviewDebounceMs: 0,
-      backend,
-    });
-    runtime.setTool("busRoute");
-    await runtime.handleTileClick({ x: 14, y: 7 });
-    await runtime.handleTileClick({ x: 14, y: 8 });
-    await flushPromises();
-
-    backend.rejectNextDispatch();
     const inFlight = runtime.saveRouteDraft();
-    // The blocked attempt lands while the save waits in the gameplay queue.
+    // Admission itself clears the notice the Save was admitted with — it
+    // never lingers until the rejection commit.
+    expect(runtime.getSnapshot().ui.routeDraftNotice).toBeNull();
+
+    // A second blocked attempt lands during the same deferred Save and
+    // commits a fresh notice object.
     runtime.setTool("road");
-    expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
-      kind: "commandBlocked",
-    });
+    const duringFlight = runtime.getSnapshot().ui.routeDraftNotice;
+    expect(duringFlight).toEqual({ kind: "commandBlocked" });
     await Promise.resolve(); // let the queued save start and suspend
 
     await backend.resolveNext();
     const rejected = await inFlight;
     expect(rejected.rejection).toEqual(TEST_REJECTION);
     expect(rejected.ui.routeDraft).not.toBeNull();
-    // The save clears the notice it was admitted with, but never the later
-    // attempt's notice.
-    expect(rejected.ui.routeDraftNotice).toEqual({ kind: "commandBlocked" });
+    // The save's rejection never touches the during-flight attempt's
+    // notice — only admission cleared the earlier one.
+    expect(rejected.ui.routeDraftNotice).toBe(duringFlight);
     expect(rejected.ui.routePreviewError).toEqual(TEST_REJECTION);
   });
 
