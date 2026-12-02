@@ -1520,16 +1520,16 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 
 .route-item {
   --route-color: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   background: var(--surface-raised);
 }
@@ -1548,7 +1548,7 @@ body {
 .route-item-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 /* Side-by-side create actions under the dock header (t2-lines-list). */
@@ -1556,7 +1556,7 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 
 .lines-create button {
@@ -1564,7 +1564,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 26px;
   padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: 0;
@@ -1596,7 +1596,7 @@ body {
 }
 
 .lines-count {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   color: var(--ink-mid);
   font-family: var(--font-body);
   font-size: 9px;
@@ -1693,7 +1693,7 @@ body {
   gap: 3px;
   flex: 0 1 auto;
   min-width: 0;
-  padding: 2px 4px 2px 7px;
+  padding: 0 4px 0 7px;
   border: 1px solid color-mix(in srgb, var(--route-color) 45%, var(--line));
   border-radius: 4px;
   background: color-mix(in srgb, var(--route-color) 10%, transparent);
@@ -1781,9 +1781,9 @@ body {
 .route-service {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 8px;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-body);
@@ -1793,7 +1793,42 @@ body {
 .route-service-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+/* The manual deploy rides the estimate row; the quoted cost is the row's
+   value, so the button needs no duplicated price in its label. */
+.route-deploy {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Disclosure toggle for the card's color palette (closed by default):
+ * a 26×26 existing-style icon button showing the current color. */
+.route-recolor {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+
+.route-recolor:hover {
+  border-color: var(--accent);
+}
+
+.route-recolor-dot {
+  width: 12px;
+  height: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  border-radius: 2px;
 }
 
 /* One Every/Target row: the observed interval on the left, the bounded
@@ -1867,8 +1902,9 @@ body {
   background: color-mix(in srgb, #8a5e0a 14%, transparent);
 }
 
-/* Pattern and stop/station count as one quiet meta line. */
+/* Pattern and stop/station count as one quiet meta line in the card head. */
 .route-meta {
+  flex: none;
   color: var(--ink-mid);
   font-family: var(--font-body);
   font-size: 10px;
@@ -2019,8 +2055,8 @@ body {
 }
 
 .route-color {
-  width: 16px;
-  height: 16px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: 2px;

@@ -677,6 +677,7 @@ export async function expectTransitSpriteScene(
     .poll(async () => (await runtimeSnapshot(page)).ui.selectedRouteId)
     .toBe(route.id);
   await expectRoadsideStopAnchors(page, stops, route.color);
+  await page.getByTestId(`route-recolor-${route.id}`).click();
   await page.getByTestId(`route-color-${route.id}-#2e9e5b`).click();
   await expect
     .poll(
@@ -696,6 +697,7 @@ export async function expectTransitSpriteScene(
   });
   if ((await selectMetro.getAttribute("aria-pressed")) !== "true")
     await selectMetro.click();
+  await page.getByTestId(`route-recolor-${metro.id}`).click();
   await page.getByTestId(`route-color-${metro.id}-#2e9e5b`).click();
   await expect
     .poll(

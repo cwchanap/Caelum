@@ -84,6 +84,9 @@
   }: Props = $props();
 
   let pendingDeleteId = $state<string | null>(null);
+  // Which card's color palette is disclosed, if any. Closed by default —
+  // the recolor toggle is the only always-visible palette affordance.
+  let recolorOpenId = $state<string | null>(null);
   let listRegion: HTMLElement | null = $state(null);
   let previousDraftActive = $state<boolean | null>(null);
   let previousSelectedRouteId: string | null = null;
@@ -353,16 +356,38 @@
                     />
                   </div>
                   <span
+                    class="route-meta"
+                    data-testid={`route-meta-${route.id}`}
+                  >
+                    {patternLabel(route.pattern)} · {route.stopCount}
+                    {stopNoun(route.mode)}
+                  </span>
+                  <span
                     class="route-status route-status--pill route-status--{route
                       .status.primary}"
                     data-testid={`route-status-${route.id}`}
                   >
                     {statusLabel(route.status.primary)}
                   </span>
-                </div>
-                <div class="route-meta" data-testid={`route-meta-${route.id}`}>
-                  {patternLabel(route.pattern)} · {route.stopCount}
-                  {stopNoun(route.mode)}
+                  <button
+                    type="button"
+                    class="route-recolor"
+                    data-testid={`route-recolor-${route.id}`}
+                    aria-label={`Recolor ${route.name}`}
+                    title={`Recolor ${route.name}`}
+                    aria-expanded={recolorOpenId === route.id}
+                    aria-controls={`route-palette-${route.id}`}
+                    onclick={() => {
+                      recolorOpenId =
+                        recolorOpenId === route.id ? null : route.id;
+                    }}
+                  >
+                    <span
+                      class="route-recolor-dot"
+                      style:background={route.color}
+                      aria-hidden="true"
+                    ></span>
+                  </button>
                 </div>
                 {#if route.status.pausedAfterRepair}
                   <p class="route-status-note">Paused after repair</p>
@@ -555,6 +580,21 @@
                               route.service.estimatedDeploymentCost,
                             )}</span
                       >
+                      {#if route.status.primary === "noFleet"}
+                        <button
+                          type="button"
+                          class="route-toggle route-deploy"
+                          data-testid={`route-deploy-${route.id}`}
+                          aria-describedby={`route-deploy-shortfall-${route.id}`}
+                          disabled={busy ||
+                            pendingServiceActions[route.id] === true ||
+                            route.service.estimatedDeploymentCost === null ||
+                            route.service.deployShortfallReason !== null}
+                          onclick={() => deployFleet(route)}
+                        >
+                          Deploy fleet
+                        </button>
+                      {/if}
                     </div>
                     {#if route.service.estimatedDailyOperatingCost !== null}
                       <div class="route-service-row">
@@ -570,33 +610,23 @@
                       {#if route.service.deployShortfallReason !== null}
                         <p
                           class="route-deploy-shortfall"
+                          id={`route-deploy-shortfall-${route.id}`}
                           data-testid={`route-deploy-shortfall-${route.id}`}
+                          title={route.service.deployShortfallReason}
                         >
-                          {route.service.deployShortfallReason}
+                          {route.service.estimatedDeploymentCost === null
+                            ? "Replenish budget to deploy."
+                            : `Replenish budget — needs ${formatBudget(route.service.estimatedDeploymentCost)}.`}
                         </p>
                       {:else if route.service.estimatedDeploymentCost === null}
                         <p
                           class="route-deploy-shortfall"
+                          id={`route-deploy-shortfall-${route.id}`}
                           data-testid={`route-deploy-shortfall-${route.id}`}
                         >
-                          No fleet estimate yet. Set a target interval, then
-                          deploy.
+                          No estimate yet. Set a target interval.
                         </p>
                       {/if}
-                      <button
-                        type="button"
-                        class="route-toggle"
-                        data-testid={`route-deploy-${route.id}`}
-                        disabled={busy ||
-                          pendingServiceActions[route.id] === true ||
-                          route.service.estimatedDeploymentCost === null ||
-                          route.service.deployShortfallReason !== null}
-                        onclick={() => deployFleet(route)}
-                      >
-                        {route.service.estimatedDeploymentCost === null
-                          ? "Deploy fleet"
-                          : `Deploy fleet · est. ${formatBudget(route.service.estimatedDeploymentCost)}`}
-                      </button>
                     {/if}
                   {:else}
                     <div class="route-service-row">
@@ -659,20 +689,27 @@
                     </ul>
                   {/if}
                 {/if}
-                <div class="route-colors" role="group" aria-label="Route color">
-                  {#each ROUTE_COLOR_PALETTE as color (color)}
-                    <button
-                      type="button"
-                      class="route-color"
-                      class:active={route.color === color}
-                      data-testid={`route-color-${route.id}-${color}`}
-                      style={`--route-color: ${color}`}
-                      aria-label={`Set color ${color}`}
-                      disabled={busy}
-                      onclick={() => recolorRoute(route.id, color)}
-                    ></button>
-                  {/each}
-                </div>
+                {#if recolorOpenId === route.id}
+                  <div
+                    class="route-colors"
+                    role="group"
+                    aria-label="Route color"
+                    id={`route-palette-${route.id}`}
+                  >
+                    {#each ROUTE_COLOR_PALETTE as color (color)}
+                      <button
+                        type="button"
+                        class="route-color"
+                        class:active={route.color === color}
+                        data-testid={`route-color-${route.id}-${color}`}
+                        style={`--route-color: ${color}`}
+                        aria-label={`Set color ${color}`}
+                        disabled={busy}
+                        onclick={() => recolorRoute(route.id, color)}
+                      ></button>
+                    {/each}
+                  </div>
+                {/if}
               </li>
             {/each}
           </ul>

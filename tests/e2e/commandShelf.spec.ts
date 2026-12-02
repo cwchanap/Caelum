@@ -1014,6 +1014,7 @@ test("completes a Lines lifecycle while the destination stays pinned", async ({
   await page.getByTestId(`route-name-${routeId}`).fill("Harbour Shuttle");
   await page.keyboard.press("Enter");
   const differentColor = created!.color === "#2867b2" ? "#2e9e5b" : "#2867b2";
+  await page.getByTestId(`route-recolor-${routeId}`).click();
   await page.getByTestId(`route-color-${routeId}-${differentColor}`).click();
   await page.getByTestId(`route-toggle-${routeId}`).click();
   await expect
