@@ -89,6 +89,7 @@
   let previousSelectedRouteId: string | null = null;
 
   function handleDeleteClick(routeId: string): void {
+    if (busy) return;
     if (pendingDeleteId === routeId) {
       pendingDeleteId = null;
       onDeleteRoute(routeId);
@@ -97,10 +98,11 @@
     }
   }
 
-  // One ladder step per click; Rust validates and authorizes the integer
-  // seconds. The per-line pending latch (via App's runServiceAction) keeps
-  // rapid clicks from stacking stale steps.
+  // jsdom/fireEvent can dispatch clicks at disabled buttons, so every card
+  // mutation re-enforces the working-save busy gate here (the runtime
+  // rejects gameplay intents while busy), plus its own authorization rule.
   function stepTarget(routeId: string, direction: -1 | 1): void {
+    if (busy) return;
     const route = routes.find((candidate) => candidate.id === routeId);
     if (route === undefined) return;
     if (pendingServiceActions[routeId] === true) return;
@@ -135,12 +137,14 @@
   // jsdom/fireEvent can dispatch clicks at disabled buttons, so the Rust
   // authorization gates are enforced here as well as in the runtime latch.
   function addVehicle(route: ShellRouteListState[number]): void {
+    if (busy) return;
     if (route.service.nextVehicleCost === null) return;
     if (pendingServiceActions[route.id] === true) return;
     void onAddServiceVehicle(route.id);
   }
 
   function retireVehicle(route: ShellRouteListState[number]): void {
+    if (busy) return;
     if (!route.service.canRetireVehicle) return;
     if (pendingServiceActions[route.id] === true) return;
     void onRetireServiceVehicle(route.id);
@@ -155,6 +159,16 @@
     if (route.service.deployShortfallReason !== null) return;
     if (pendingServiceActions[route.id] === true) return;
     onDeployInitialFleet(route.id);
+  }
+
+  function toggleActive(route: ShellRouteListState[number]): void {
+    if (busy) return;
+    onToggleRouteActive(route.id);
+  }
+
+  function recolorRoute(routeId: string, color: string): void {
+    if (busy) return;
+    onRecolorRoute(routeId, color);
   }
 
   function fleetNoun(mode: "bus" | "metro", count: number): string {
@@ -395,9 +409,11 @@
                       type="button"
                       class="route-step-btn"
                       data-testid={`route-headway-decrease-${route.id}`}
-                      disabled={previousHeadwaySeconds(
-                        route.service.targetHeadwaySeconds,
-                      ) === null || pendingServiceActions[route.id] === true}
+                      disabled={busy ||
+                        previousHeadwaySeconds(
+                          route.service.targetHeadwaySeconds,
+                        ) === null ||
+                        pendingServiceActions[route.id] === true}
                       aria-label={`Step target interval down for ${route.name}`}
                       onclick={() => stepTarget(route.id, -1)}
                     >
@@ -413,9 +429,11 @@
                       type="button"
                       class="route-step-btn"
                       data-testid={`route-headway-increase-${route.id}`}
-                      disabled={nextHeadwaySeconds(
-                        route.service.targetHeadwaySeconds,
-                      ) === null || pendingServiceActions[route.id] === true}
+                      disabled={busy ||
+                        nextHeadwaySeconds(
+                          route.service.targetHeadwaySeconds,
+                        ) === null ||
+                        pendingServiceActions[route.id] === true}
                       aria-label={`Step target interval up for ${route.name}`}
                       onclick={() => stepTarget(route.id, 1)}
                     >
@@ -428,7 +446,8 @@
                       type="button"
                       class="route-step-btn"
                       data-testid={`route-retire-vehicle-${route.id}`}
-                      disabled={!route.service.canRetireVehicle ||
+                      disabled={busy ||
+                        !route.service.canRetireVehicle ||
                         pendingServiceActions[route.id] === true}
                       aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name} · no refund`}
                       title={`Retire ${vehicleNoun(route.mode)} · no refund`}
@@ -443,7 +462,8 @@
                       type="button"
                       class="route-step-btn"
                       data-testid={`route-add-vehicle-${route.id}`}
-                      disabled={route.service.nextVehicleCost === null ||
+                      disabled={busy ||
+                        route.service.nextVehicleCost === null ||
                         pendingServiceActions[route.id] === true}
                       aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCost === null ? "" : ` · ${formatBudget(route.service.nextVehicleCost)}`}`}
                       title={route.service.nextVehicleCost === null
@@ -480,7 +500,8 @@
                         class="route-toggle route-icon"
                         data-testid={`route-toggle-${route.id}`}
                         aria-label={`${route.active ? "Pause" : "Resume"} ${route.name}`}
-                        onclick={() => onToggleRouteActive(route.id)}
+                        disabled={busy}
+                        onclick={() => toggleActive(route)}
                       >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                           {#if route.active}
@@ -498,6 +519,7 @@
                         aria-label={pendingDeleteId === route.id
                           ? `Confirm delete ${route.name}`
                           : `Delete route ${route.name}`}
+                        disabled={busy}
                         onclick={() => handleDeleteClick(route.id)}
                       >
                         <svg
@@ -544,23 +566,23 @@
                         </span>
                       </div>
                     {/if}
-                    {#if route.service.deployShortfallReason !== null}
-                      <p
-                        class="route-deploy-shortfall"
-                        data-testid={`route-deploy-shortfall-${route.id}`}
-                      >
-                        {route.service.deployShortfallReason}
-                      </p>
-                    {:else if route.status.primary === "noFleet" && route.service.targetHeadwaySeconds !== null && route.service.requiredFleet !== null && route.service.estimatedDeploymentCost === null}
-                      <p
-                        class="route-deploy-shortfall"
-                        data-testid={`route-deploy-shortfall-${route.id}`}
-                      >
-                        No fleet estimate yet. Set a target interval, then
-                        deploy.
-                      </p>
-                    {/if}
-                    {#if route.status.primary === "noFleet" && route.service.targetHeadwaySeconds !== null && route.service.requiredFleet !== null}
+                    {#if route.status.primary === "noFleet"}
+                      {#if route.service.deployShortfallReason !== null}
+                        <p
+                          class="route-deploy-shortfall"
+                          data-testid={`route-deploy-shortfall-${route.id}`}
+                        >
+                          {route.service.deployShortfallReason}
+                        </p>
+                      {:else if route.service.estimatedDeploymentCost === null}
+                        <p
+                          class="route-deploy-shortfall"
+                          data-testid={`route-deploy-shortfall-${route.id}`}
+                        >
+                          No fleet estimate yet. Set a target interval, then
+                          deploy.
+                        </p>
+                      {/if}
                       <button
                         type="button"
                         class="route-toggle"
@@ -646,7 +668,8 @@
                       data-testid={`route-color-${route.id}-${color}`}
                       style={`--route-color: ${color}`}
                       aria-label={`Set color ${color}`}
-                      onclick={() => onRecolorRoute(route.id, color)}
+                      disabled={busy}
+                      onclick={() => recolorRoute(route.id, color)}
                     ></button>
                   {/each}
                 </div>
