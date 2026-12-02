@@ -113,6 +113,7 @@ function panelProps(
     routeDraft: RouteEditorView | null;
     routes: ShellRouteListState;
     busy: boolean;
+    pendingServiceActions: Record<string, boolean>;
   }> = {},
 ) {
   return {
@@ -529,16 +530,16 @@ describe("LinesPanel line workspace", () => {
       "route-deploy-shortfall-route-bus-001",
     );
     expect(reason).toBeVisible();
-    // One compact actionable line carrying the quote; the full Rust
-    // shortfall sentence stays reachable as the accessible title.
-    expect(reason).toHaveTextContent("Replenish budget — needs $150,000.");
-    expect(reason).toHaveAttribute(
-      "title",
+    // The visible note IS the accessible description: the full actionable
+    // sentence with both amounts (needs and available) is rendered text, not
+    // a hover-only title.
+    expect(reason).toHaveTextContent(
       "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
     );
+    expect(reason).not.toHaveAttribute("title");
     // The gated Deploy cannot dispatch while the Standard budget cannot
-    // cover the Rust quote; the compact warning is its accessible
-    // description target and the full sentence rides on the warning's title.
+    // cover the Rust quote; the visible sentence is its accessible
+    // description target.
     const deploy = within(card).getByRole("button", { name: "Deploy fleet" });
     expect(deploy).toHaveAttribute(
       "aria-describedby",
@@ -568,9 +569,12 @@ describe("LinesPanel line workspace", () => {
     const props = panelProps({ routes });
     render(LinesPanel, { props });
 
+    // The note paragraph always renders so the Deploy button's
+    // aria-describedby target exists in every state; affordable and
+    // unblocked it truthfully reads as ready.
     expect(
-      screen.queryByTestId("route-deploy-shortfall-route-bus-001"),
-    ).toBeNull();
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent("Ready to deploy.");
     await fireEvent.click(screen.getByRole("button", { name: "Deploy fleet" }));
     expect(props.onDeployInitialFleet).toHaveBeenCalledWith("route-bus-001");
   });
@@ -618,6 +622,40 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props: panelProps({ routes, busy: true }) });
 
     expect(screen.getByTestId("route-deploy-route-bus-001")).toBeDisabled();
+    // A quoted, affordable Deploy held by the save states its own reason.
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent("Saving…");
+  });
+
+  it("disables Deploy with a reason while the route's service action is pending", async () => {
+    const routes = routeFixtures();
+    routes[0] = {
+      ...routes[0],
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          requiredFleet: 1,
+          estimatedDeploymentCost: 150_000,
+        }),
+        deployShortfallReason: null,
+      },
+    };
+    const props = panelProps({
+      routes,
+      pendingServiceActions: { "route-bus-001": true },
+    });
+    render(LinesPanel, { props });
+
+    const deploy = screen.getByTestId("route-deploy-route-bus-001");
+    expect(deploy).toBeDisabled();
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent("Working…");
+    await fireEvent.click(deploy);
+    expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
   });
 
   it("disables every card mutation while persistence is busy and forced clicks send nothing", async () => {
@@ -700,6 +738,15 @@ describe("LinesPanel line workspace", () => {
     expect(props.onRecolorRoute).not.toHaveBeenCalled();
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
     expect(props.onRetireServiceVehicle).not.toHaveBeenCalled();
+    // The delete handler refused the forced click: confirmation did not arm
+    // (a single unguarded click would only arm it).
+    expect(screen.getByTestId("route-delete-route-bus-001")).toHaveAttribute(
+      "aria-label",
+      "Delete route Harbour Bus",
+    );
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent("Saving…");
   });
 
   it("keeps the palette behind a closed Recolor disclosure that opens and closes", async () => {
@@ -776,7 +823,7 @@ describe("LinesPanel line workspace", () => {
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
   });
 
-  it("renders no deploy shortfall when the budget covers the estimate", () => {
+  it("shows a ready deploy note when the budget covers the estimate", () => {
     const routes = routeFixtures();
     routes[0] = {
       ...routes[0],
@@ -794,9 +841,11 @@ describe("LinesPanel line workspace", () => {
     };
     render(LinesPanel, { props: panelProps({ routes }) });
 
+    // No shortfall text — the always-rendered note truthfully reads as
+    // ready so the gated Deploy always has its describedby target.
     expect(
-      screen.queryByTestId("route-deploy-shortfall-route-bus-001"),
-    ).toBeNull();
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveTextContent("Ready to deploy.");
   });
 
   it("keeps the dock body free of a duplicate Lines heading while drafting", () => {

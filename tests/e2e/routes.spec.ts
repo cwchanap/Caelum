@@ -1061,31 +1061,27 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByTestId("action-feedback")).toHaveCount(0);
   await expect(page.getByText("Saved without fleet")).toHaveCount(0);
 
-  // The selected no-fleet card states the shortfall compactly — one
-  // actionable line carrying the quote, with the full needs/available
-  // sentence (the rejection toast's phrasing) on its title. The dock is
-  // back on the plain list, so the outer command panel is the only title
+  // The selected no-fleet card states the shortfall as the visible
+  // actionable sentence — needs and available amounts together, which is
+  // exactly what the disabled Deploy's aria-describedby reads out. The dock
+  // is back on the plain list, so the outer command panel is the only title
   // owner: the inner Lines heading was removed with the draft-aware dock
   // header.
   const shortfallLine = page.getByTestId("route-deploy-shortfall-route-001");
   await expect(shortfallLine).toBeVisible();
-  await expect(shortfallLine).toContainText(`needs ${formatBudget(quote)}`);
-  await expect(shortfallLine).toHaveAttribute(
-    "title",
-    new RegExp(
-      `Needs ${formatBudget(quote).replace("$", "\\$")}; only .+ available\\.`,
-    ),
-  );
+  await expect(shortfallLine).toContainText(`Needs ${formatBudget(quote)}`);
+  await expect(shortfallLine).toContainText(/only .+ is available/);
   const linesHeading = page
     .getByTestId("command-panel")
     .getByRole("heading", { name: "Lines" });
   await expect(linesHeading).toHaveText("Lines");
 
-  // Replenishing the budget clears the static reason on the card itself.
+  // Replenishing the budget clears the shortfall on the card itself; the
+  // always-rendered deploy note truthfully flips to its ready state.
   await debugSetBudget(page, 200_000);
-  await expect(
-    page.getByTestId("route-deploy-shortfall-route-001"),
-  ).toHaveCount(0);
+  await expect(page.getByTestId("route-deploy-shortfall-route-001")).toHaveText(
+    "Ready to deploy.",
+  );
   const saved = await readRuntimeTransit(page);
   expect(
     saved.routes.find((route) => route.id === "route-001")?.vehicleIds ?? [],
@@ -1098,11 +1094,8 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   const gatedDeploy = page.getByTestId("route-deploy-route-001");
   await expect(gatedDeploy).toBeDisabled();
   const gatedShortfall = page.getByTestId("route-deploy-shortfall-route-001");
-  await expect(gatedShortfall).toContainText(`needs ${formatBudget(quote)}`);
-  await expect(gatedShortfall).toHaveAttribute(
-    "title",
-    new RegExp(`Needs .+; only \\$0 is available\\.`),
-  );
+  await expect(gatedShortfall).toContainText(`Needs ${formatBudget(quote)}`);
+  await expect(gatedShortfall).toContainText("only $0 is available");
   await gatedDeploy.click({ force: true });
   await expect(
     (await readRuntimeTransit(page)).routes.find(

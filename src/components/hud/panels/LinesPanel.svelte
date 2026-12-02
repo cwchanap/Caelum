@@ -169,6 +169,21 @@
     onToggleRouteActive(route.id);
   }
 
+  // The Deploy button's always-rendered description: the visible text must
+  // be truthful in every state, because aria-describedby reads this
+  // paragraph (a hover-only title is not an accessible description).
+  function deployNote(route: ShellRouteListState[number]): string {
+    if (route.service.deployShortfallReason !== null) {
+      return route.service.deployShortfallReason;
+    }
+    if (route.service.estimatedDeploymentCost === null) {
+      return "No estimate yet. Set a target interval.";
+    }
+    if (busy) return "Saving…";
+    if (pendingServiceActions[route.id] === true) return "Working…";
+    return "Ready to deploy.";
+  }
+
   function recolorRoute(routeId: string, color: string): void {
     if (busy) return;
     onRecolorRoute(routeId, color);
@@ -607,26 +622,15 @@
                       </div>
                     {/if}
                     {#if route.status.primary === "noFleet"}
-                      {#if route.service.deployShortfallReason !== null}
-                        <p
-                          class="route-deploy-shortfall"
-                          id={`route-deploy-shortfall-${route.id}`}
-                          data-testid={`route-deploy-shortfall-${route.id}`}
-                          title={route.service.deployShortfallReason}
-                        >
-                          {route.service.estimatedDeploymentCost === null
-                            ? "Replenish budget to deploy."
-                            : `Replenish budget — needs ${formatBudget(route.service.estimatedDeploymentCost)}.`}
-                        </p>
-                      {:else if route.service.estimatedDeploymentCost === null}
-                        <p
-                          class="route-deploy-shortfall"
-                          id={`route-deploy-shortfall-${route.id}`}
-                          data-testid={`route-deploy-shortfall-${route.id}`}
-                        >
-                          No estimate yet. Set a target interval.
-                        </p>
-                      {/if}
+                      <!-- Always rendered so the Deploy button's
+                           aria-describedby target exists in every state. -->
+                      <p
+                        class="route-deploy-shortfall"
+                        id={`route-deploy-shortfall-${route.id}`}
+                        data-testid={`route-deploy-shortfall-${route.id}`}
+                      >
+                        {deployNote(route)}
+                      </p>
                     {/if}
                   {:else}
                     <div class="route-service-row">

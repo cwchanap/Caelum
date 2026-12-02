@@ -534,6 +534,7 @@ body {
  * editor's six drafting tools must share one row at 1440×900 (measured:
  * 311px of controls inside 318px of content width). */
 .lines-section {
+  padding-top: 6px;
   padding-inline: 12px;
 }
 
@@ -1520,16 +1521,16 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .route-item {
   --route-color: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
   background: var(--surface-raised);
 }
@@ -1548,7 +1549,7 @@ body {
 .route-item-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 /* Side-by-side create actions under the dock header (t2-lines-list). */
@@ -1556,7 +1557,7 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  margin: 0 0 4px;
+  margin: 0 0 2px;
 }
 
 .lines-create button {
@@ -1571,7 +1572,7 @@ body {
   background: var(--surface-sunk);
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -1591,15 +1592,15 @@ body {
 
 .lines-create-plus {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
 }
 
 .lines-count {
-  margin: 0 0 4px;
+  margin: 0 0 2px;
   color: var(--ink-mid);
   font-family: var(--font-body);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -1715,15 +1716,18 @@ body {
   stroke-linejoin: round;
 }
 
+/* 13px text / 26px control floors (D4), scoped to the Lines chip so the
+ * CityPanel/CityList editor keeps its compact size. */
 .route-name-chip .inline-name-value {
   overflow: hidden;
   min-width: 0;
+  min-height: 26px;
   border: none;
   padding: 0;
   background: transparent;
   color: var(--ink);
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-align: left;
@@ -1734,6 +1738,8 @@ body {
 
 .route-name-chip .inline-name-input {
   flex: 1;
+  min-height: 26px;
+  font-size: 13px;
 }
 
 /* 26px control floor (D4 acceptance); scoped to the Lines chip so the
@@ -1756,7 +1762,7 @@ body {
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -1781,13 +1787,14 @@ body {
 .route-service {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 6px 8px;
+  gap: 2px;
+  margin-top: 2px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
+  line-height: 1.3;
 }
 
 .route-service-row {
@@ -1867,22 +1874,24 @@ body {
 .route-deploy-shortfall {
   margin: 0;
 
-  /* Darker than --warning: this 10px line must hold 4.5:1 on both card
+  /* Darker than --warning: this 13px note must hold 4.5:1 on both card
      surfaces (--surface-raised card, --surface service box); --warning
      manages only 4.17:1 / 3.93:1 there. */
   color: #8a5e0a;
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
+  line-height: 1.3;
 }
 
-/* Status pill at the card head's right edge; keeps the exact status text
- * (unit tests and e2e assert it verbatim). */
+/* Title-case pill at the card head's right edge (t2-lines-list); keeps the
+ * exact status text (unit tests and e2e assert it verbatim). Uppercase was
+ * dropped: its extra width starves the name chip inside the narrow head. */
 .route-status--pill {
   flex: none;
   margin-left: auto;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 13px;
 }
 
 .route-status--pill.route-status--running {
@@ -1907,14 +1916,13 @@ body {
   flex: none;
   color: var(--ink-mid);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
   letter-spacing: 0.02em;
 }
 
 .route-status {
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .route-status--running {
@@ -1944,13 +1952,14 @@ body {
 }
 
 .route-wait-location {
+  min-height: 26px;
   padding: 3px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   background: var(--surface-raised);
   color: var(--ink-mid);
   font-family: var(--font-body);
-  font-size: 10px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   text-align: left;
 }
@@ -2006,7 +2015,7 @@ body {
   background: var(--surface);
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0;
   cursor: pointer;
