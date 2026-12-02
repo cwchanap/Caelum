@@ -281,6 +281,53 @@ test("create, manage, and delete a bus route", async ({ page }) => {
   await expect(page.getByTestId("route-name-route-001")).toHaveCount(0);
 });
 
+test("fits the six drafting tools on one unclipped row at 1440×900", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createDefaultCity(page);
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await dragMapTiles(page, canvas, { x: 3, y: 4 }, { x: 11, y: 4 });
+  await selectBuildLeaf(page, "transit", "busStop");
+  for (const stop of SIMPLE_ROUTE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New Bus" }).click();
+  for (const stop of SIMPLE_ROUTE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await expect(page.getByTestId("route-draft")).toBeVisible();
+
+  // Dock composition at the target size (CP5 reuses this shape): all six
+  // tools share one row, no label spills its button, and every control
+  // keeps the 26×26px floor.
+  const tools = page
+    .getByRole("group", { name: "Route drafting tools" })
+    .getByRole("button");
+  await expect(tools).toHaveCount(6);
+  const toolBoxes = await tools.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const box = button.getBoundingClientRect();
+      return {
+        top: Math.round(box.top),
+        width: box.width,
+        height: box.height,
+        clientWidth: button.clientWidth,
+        scrollWidth: button.scrollWidth,
+      };
+    }),
+  );
+  expect(new Set(toolBoxes.map((tool) => tool.top)).size).toBe(1);
+  for (const tool of toolBoxes) {
+    expect(tool.width).toBeGreaterThanOrEqual(26);
+    expect(tool.height).toBeGreaterThanOrEqual(26);
+    expect(tool.scrollWidth).toBeLessThanOrEqual(tool.clientWidth + 1);
+  }
+});
+
 test("runs a first Crossroads loop on the built-in arm caps", async ({
   page,
 }, testInfo) => {

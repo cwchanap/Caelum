@@ -4946,8 +4946,11 @@ describe("route draft blocked-command notice", () => {
     await runtime.handleTileClick({ x: 14, y: 8 });
     await flushPromises();
 
-    // A saveable draft with a visible blocked notice: the exact state whose
-    // admission must never mutate a dead runtime's terminal snapshot.
+    // A saveable draft with a visible blocked notice: the exact state a
+    // post-disposal Save must leave untouched. The public dead guard
+    // returns the terminal snapshot without admitting the save, so the
+    // admission side effects (token + notice clear) never fire after
+    // disposal, and no intent reaches the backend.
     runtime.setTool("road");
     expect(runtime.getSnapshot().ui.routeDraftNotice).toEqual({
       kind: "commandBlocked",

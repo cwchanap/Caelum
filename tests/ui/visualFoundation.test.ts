@@ -154,25 +154,28 @@ describe("sunny diorama visual foundation", () => {
     expect(chrome?.[1]).not.toContain("box-shadow");
   });
 
-  it("keeps draft failure labels at the 13px floor and the toolbar clip-free", () => {
+  it("keeps draft failure labels at the 13px floor and toolbar labels unshrinkable", () => {
     // Failed-leg labels, repair guidance and the Focus control share the
     // .route-failure block with the editor's other draft-state labels; they
     // must meet the same 13px floor.
     for (const selector of [".route-failure", ".route-failure-focus"]) {
       expect(blockFor(selector)).toMatch(/font-size:\s*13px/);
     }
-    // The ≥1440px one-row guarantee comes from real width, never from
-    // clipping: no toolbar button rule may declare overflow: hidden, the
-    // text tools keep a ≥26px width floor, and the icon tools cannot
-    // shrink below their target.
+    // No toolbar rule may clip: a shrinkable nowrap label would spill
+    // outside its button instead of wrapping, so every tool keeps its full
+    // label width (text tools cannot shrink and never wrap it; icon tools
+    // cannot shrink) behind a ≥26px width floor. Whether the six controls
+    // actually share one row inside the 1440×900 dock is asserted in the
+    // real browser (routes.spec.ts composition test).
     expect(styles).not.toMatch(
       /\.route-draft-toolbar[^{]*{[^}]*overflow:\s*hidden/,
     );
-    expect(
-      blockFor(
-        ".route-editor .route-draft-toolbar button:not(.route-tool-icon)",
-      ),
-    ).toMatch(/min-width:\s*2[6-9]px/);
+    const textTools = blockFor(
+      ".route-editor .route-draft-toolbar button:not(.route-tool-icon)",
+    );
+    expect(textTools).toMatch(/min-width:\s*2[6-9]px/);
+    expect(textTools).toMatch(/flex-shrink:\s*0/);
+    expect(textTools).toMatch(/white-space:\s*nowrap/);
     expect(blockFor(".route-editor .route-tool-icon")).toMatch(
       /flex-shrink:\s*0/,
     );
