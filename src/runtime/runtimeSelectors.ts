@@ -857,6 +857,7 @@ function selectRouteRow(
     name: route.name,
     color: route.color,
     mode,
+    pattern: route.pattern,
     stopCount:
       "stopIds" in route ? route.stopIds.length : route.stationIds.length,
     active: route.active,

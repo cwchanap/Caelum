@@ -18,6 +18,10 @@ function renderEditor(
     disabled: boolean;
     testId: string;
     entityId: string;
+    title: string;
+    onSelect: () => void;
+    selected: boolean;
+    selectLabel: string;
   }> = {},
 ) {
   const onCommit = vi.fn();
@@ -384,5 +388,99 @@ describe("InlineNameEditor", () => {
     // nothing — there is no deferred path to land.
     unmount();
     expect(onCommit).not.toHaveBeenCalled();
+  });
+});
+
+describe("InlineNameEditor selectable value", () => {
+  function selectProps() {
+    const onSelect = vi.fn();
+    const rendered = renderEditor({
+      onSelect,
+      selected: false,
+      selectLabel: "Select Harbour Bus",
+      title: "Harbour Bus",
+    });
+    return { onSelect, ...rendered };
+  }
+
+  it("renders the non-editing value as a select button next to a separate pencil", () => {
+    const { onSelect } = selectProps();
+
+    const select = screen.getByRole("button", {
+      name: "Select Harbour Bus",
+    });
+    expect(select.tagName).toBe("BUTTON");
+    expect(select).toHaveAttribute("type", "button");
+    expect(select).toHaveAttribute("aria-pressed", "false");
+    expect(select).toHaveAttribute("title", "Harbour Bus");
+    expect(select).toHaveTextContent("Harbour Bus");
+    expect(select).toHaveAttribute("data-testid", "route-name-route-bus-001");
+
+    // The rename pencil stays a sibling control, never a wrapper.
+    const pencil = screen.getByRole("button", {
+      name: "Rename Harbour Bus",
+    });
+    expect(select.parentElement).toBe(pencil.parentElement);
+    expect(pencil.contains(select)).toBe(false);
+    expect(select.contains(pencil)).toBe(false);
+
+    void onSelect;
+  });
+
+  it("reports the pressed state for the selected line", () => {
+    renderEditor({
+      onSelect: () => {},
+      selected: true,
+      selectLabel: "Select Harbour Bus",
+      title: "Harbour Bus",
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Select Harbour Bus" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("dispatches the selection callback on click without opening the editor", async () => {
+    const { onSelect } = selectProps();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Select Harbour Bus" }),
+    );
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("replaces both the select button and the pencil with the input while editing", async () => {
+    const { onCommit } = selectProps();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Bus" }),
+    );
+    const input = screen.getByRole("textbox", { name: "Rename Harbour Bus" });
+    expect(input).toHaveValue("Harbour Bus");
+    expect(
+      screen.queryByRole("button", { name: "Select Harbour Bus" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Rename Harbour Bus" }),
+    ).toBeNull();
+
+    await fireEvent.input(input, { target: { value: "Harbour Express" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledWith("Harbour Express");
+    expect(
+      screen.getByRole("button", { name: "Select Harbour Bus" }),
+    ).toBeVisible();
+  });
+
+  it("keeps the plain value span when no selection callback is supplied", () => {
+    renderEditor();
+
+    const display = screen.getByTestId("route-name-route-bus-001");
+    expect(display.tagName).toBe("SPAN");
+    expect(
+      screen.queryByRole("button", { name: "Select Harbour Bus" }),
+    ).toBeNull();
   });
 });

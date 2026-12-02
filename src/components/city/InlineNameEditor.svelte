@@ -8,6 +8,15 @@
      *  swaps while the editor is open, the open draft belongs to the old one
      *  and is discarded rather than applied to the replacement. */
     entityId?: string;
+    /** When supplied, the non-editing value renders as a select button
+     *  (Lines name chips); without it the value stays a plain span. */
+    onSelect?: () => void;
+    /** Select-button pressed state; only meaningful with onSelect. */
+    selected?: boolean;
+    /** Select-button accessible name; only meaningful with onSelect. */
+    selectLabel?: string;
+    /** Hover title carrying the full untruncated name. */
+    title?: string;
     onCommit: (value: string) => void | boolean | Promise<boolean>;
   }
 
@@ -17,6 +26,10 @@
     disabled = false,
     testId,
     entityId,
+    onSelect,
+    selected = false,
+    selectLabel,
+    title,
     onCommit,
   }: Props = $props();
 
@@ -135,7 +148,24 @@
     onblur={commit}
   />
 {:else}
-  <span class="inline-name-value" dir="auto" data-testid={testId}>{value}</span>
+  {#if onSelect !== undefined}
+    <button
+      type="button"
+      class="inline-name-value"
+      dir="auto"
+      data-testid={testId}
+      aria-pressed={selected}
+      aria-label={selectLabel}
+      {title}
+      onclick={onSelect}
+    >
+      {value}
+    </button>
+  {:else}
+    <span class="inline-name-value" dir="auto" data-testid={testId}
+      >{value}</span
+    >
+  {/if}
   <button
     bind:this={pencilElement}
     type="button"

@@ -136,7 +136,9 @@ async function createLine(
     await settleLayout(page);
   }
   await page
-    .getByRole("button", { name: mode === "bus" ? "New Bus" : "New Metro" })
+    .getByRole("button", {
+      name: mode === "bus" ? "New bus line" : "New metro line",
+    })
     .click();
   for (const point of points) {
     await clickMapTile(canvas, point);
