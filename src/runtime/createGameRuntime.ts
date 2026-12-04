@@ -869,7 +869,7 @@ export async function createGameRuntime(
   const commitRouteDraft = (routeDraft: RouteDraft): RuntimeSnapshot => {
     if (workingSave.isBusy()) return getSnapshot();
     if (routeDraft === ui.routeDraft) {
-      return commit(state, ui);
+      return clearRouteDraftCommandBlocked();
     }
     const previewRelevantChanged = hasPreviewRelevantChange(
       ui.routeDraft,
@@ -936,6 +936,13 @@ export async function createGameRuntime(
       routeDraftCommandBlocked: true,
     });
   };
+
+  /** An idempotent click inside the draft still acknowledges the
+   *  blocked-command hint. */
+  const clearRouteDraftCommandBlocked = (): RuntimeSnapshot =>
+    ui.routeDraftCommandBlocked
+      ? commit(state, { ...ui, routeDraftCommandBlocked: false })
+      : commit(state, ui);
 
   /** Whether the stored rejection is owned by the given open draft — a Save
    *  rejection mirrored into the draft panel, or the stale-revision marker
@@ -2032,7 +2039,7 @@ export async function createGameRuntime(
             ui.routeDraft.interaction,
           );
           return routeDraft === ui.routeDraft
-            ? commit(state, ui)
+            ? clearRouteDraftCommandBlocked()
             : commitRouteDraft(routeDraft);
         }
       }
@@ -2126,7 +2133,7 @@ export async function createGameRuntime(
             code: "invalidRouteDraftInteraction",
             context: { operation: "selectWaypoint", waypointIndex: index },
           })
-        : commit(state, ui);
+        : clearRouteDraftCommandBlocked();
     },
     removeRouteWaypoint() {
       if (dead) return getSnapshot();

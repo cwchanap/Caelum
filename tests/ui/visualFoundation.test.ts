@@ -125,15 +125,18 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
-  it("keeps the deploy shortfall line at AA contrast on its card surfaces", () => {
+  it("keeps warning deploy notes amber at AA contrast and neutral notes muted", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
-    const color = blockFor(".route-deploy-shortfall").match(
+    expect(blockFor(".route-deploy-shortfall")).toContain(
+      "color: var(--ink-mid)",
+    );
+    const color = blockFor(".route-deploy-shortfall--warning").match(
       /color:\s*(#[0-9a-f]{6})/,
     )?.[1];
     expect(color).toBeDefined();
-    // The line renders inside .route-service (--surface) on the route card
-    // (--surface-raised); the shared --warning token fails AA at 10px there.
+    // Warning notes render inside .route-service (--surface) on the route card
+    // (--surface-raised); the shared --warning token fails AA at 13px there.
     for (const surface of [token("--surface-raised"), token("--surface")]) {
       expect(surface).not.toBe("");
       expect(wcagContrast(color ?? "", surface)).toBeGreaterThanOrEqual(4.5);
@@ -152,6 +155,22 @@ describe("sunny diorama visual foundation", () => {
     );
     expect(chrome?.[1]).toBeDefined();
     expect(chrome?.[1]).not.toContain("box-shadow");
+  });
+
+  it("keeps the pinned Save button dimensions stable in both enabled and disabled states", () => {
+    const save = blockFor(
+      ".command-panel__footer .route-editor-actions button.route-save",
+    );
+    expect(save).toMatch(/min-height:\s*44px/);
+    expect(save).toMatch(/padding:\s*8px 12px/);
+    expect(save).toMatch(/font-size:\s*14px/);
+  });
+
+  it("keeps the draft placeholder dot above the waypoint rail", () => {
+    const dot = blockFor(".route-waypoint-placeholder-dot");
+    expect(dot).toContain("position: relative");
+    expect(dot).toContain("z-index: 1");
+    expect(dot).toContain("background: var(--surface)");
   });
 
   it("keeps draft failure labels at the 13px floor and toolbar labels unshrinkable", () => {
