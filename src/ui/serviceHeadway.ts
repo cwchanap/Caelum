@@ -16,19 +16,20 @@ export const HEADWAY_LADDER_SECONDS = [
 export const DEFAULT_TARGET_HEADWAY_SECONDS = 100;
 
 /** Next higher ladder target in sim seconds, or null at/above the top
- *  preset. A null current target returns the default for the first explicit
- *  set. */
+ *  preset. A null current target uses the default as its baseline, so the
+ *  first click still steps in the requested direction. */
 export function nextHeadwaySeconds(current: number | null): number | null {
-  if (current === null) return DEFAULT_TARGET_HEADWAY_SECONDS;
-  return HEADWAY_LADDER_SECONDS.find((step) => step > current) ?? null;
+  const baseline = current ?? DEFAULT_TARGET_HEADWAY_SECONDS;
+  return HEADWAY_LADDER_SECONDS.find((step) => step > baseline) ?? null;
 }
 
 /** Previous lower ladder target in sim seconds, or null at/below the floor
- *  preset. A null current target returns the default for the first explicit
- *  set. */
+ *  preset. A null current target uses the default as its baseline, so the
+ *  first click still steps in the requested direction. */
 export function previousHeadwaySeconds(current: number | null): number | null {
-  if (current === null) return DEFAULT_TARGET_HEADWAY_SECONDS;
+  const baseline = current ?? DEFAULT_TARGET_HEADWAY_SECONDS;
   return (
-    [...HEADWAY_LADDER_SECONDS].reverse().find((step) => step < current) ?? null
+    [...HEADWAY_LADDER_SECONDS].reverse().find((step) => step < baseline) ??
+    null
   );
 }

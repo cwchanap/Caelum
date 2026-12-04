@@ -37,8 +37,9 @@ accumulate each newly authored paid tile in input order. Scenario-authored
 Rust results. TypeScript never derives or enforces authoritative cost policy:
 new-route previews carry a nullable, read-only `initialFleet` — one Rust-quoted
 summary holding the fleet count the shared fleet helper computes from the live
-flow-aware service cycle, the 600-second default target headway, the nominal
-purchase price, and the estimated daily operating cost from the shared Rust
+flow-aware service cycle, the 100-second default target headway (player-set
+targets have a 25-second floor), the nominal purchase price, and the estimated
+daily operating cost from the shared Rust
 operating-cost helper — while road-mutation previews still surface Rust's
 `RejectionCode::InsufficientBudget` for construction-budget failures. The
 quote is a point-in-time estimate: deployment itself is an atomic Rust

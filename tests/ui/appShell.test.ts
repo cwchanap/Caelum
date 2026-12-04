@@ -168,7 +168,7 @@ function createRuntimeHarness(
         destination !== null &&
         destination !== "lines"
       ) {
-        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        ui = { ...ui, routeDraftCommandBlocked: true };
         return publish();
       }
       ui = {
@@ -180,6 +180,7 @@ function createRuntimeHarness(
             ? ui.activeBuildGroup
             : null,
         routeDraftNotice: null,
+        routeDraftCommandBlocked: false,
       };
       return publish();
     }),
@@ -189,7 +190,7 @@ function createRuntimeHarness(
     }),
     setTool: vi.fn((tool) => {
       if (ui.routeDraft !== null) {
-        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        ui = { ...ui, routeDraftCommandBlocked: true };
         return publish();
       }
       ui = {
@@ -224,7 +225,7 @@ function createRuntimeHarness(
     rotateBuilding: vi.fn(() => publish()),
     setOverlay: vi.fn((overlay) => {
       if (ui.routeDraft !== null) {
-        ui = { ...ui, routeDraftNotice: { kind: "commandBlocked" } };
+        ui = { ...ui, routeDraftCommandBlocked: true };
         return publish();
       }
       ui = { ...ui, activeOverlay: overlay };
@@ -256,6 +257,7 @@ function createRuntimeHarness(
         activeCommandDestination: "lines",
         routeDraft: null,
         routeDraftNotice: null,
+        routeDraftCommandBlocked: false,
       };
       return publish();
     }),
@@ -2640,6 +2642,7 @@ describe("App command shell", () => {
     ).toBeVisible();
     const badge = screen.getByTestId("route-draft-badge");
     expect(badge).toHaveTextContent("Bus 1");
+    expect(badge).toHaveAttribute("title", "Bus 1");
     expect(badge.getAttribute("style")).toContain(
       state.transit.routes[0].color,
     );

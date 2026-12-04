@@ -31,15 +31,10 @@ export interface RouteDraftHistory {
   future: RouteDraftCheckpoint[];
 }
 
-export type RouteDraftNotice =
-  | {
-      kind: "alreadyOnRoute";
-      waypointId: string;
-    }
-  /** Set by blocked command attempts while a route draft owns the shell;
-   *  cleared by the next valid draft interaction, save/cancel/new draft,
-   *  an allowed Lines close/reopen, or stale-Reload cleanup. */
-  | { kind: "commandBlocked" };
+export type RouteDraftNotice = {
+  kind: "alreadyOnRoute";
+  waypointId: string;
+};
 
 export type CommandDestination = "build" | "lines" | "data" | "city";
 
@@ -96,6 +91,11 @@ export interface UiState {
   routeDraft: RouteDraft | null;
   routeDraftHistory: RouteDraftHistory;
   routeDraftNotice: RouteDraftNotice | null;
+  /** Set by blocked command attempts while a route draft owns the shell;
+   *  cleared by the next valid draft interaction, save/cancel/new draft,
+   *  an allowed Lines close/reopen, or stale-Reload cleanup. Independent
+   *  from the editor's duplicate-waypoint notice. */
+  routeDraftCommandBlocked: boolean;
   routePreviewError: RouteDraftError | null;
   /** Recoverable host failure for the current route preview request. */
   routePreviewHostError: string | null;
@@ -159,6 +159,7 @@ export function createUiState(): UiState {
     routeDraft: null,
     routeDraftHistory: { past: [], future: [] },
     routeDraftNotice: null,
+    routeDraftCommandBlocked: false,
     routePreviewError: null,
     routePreviewHostError: null,
     roadPreviewGeneration: 0,

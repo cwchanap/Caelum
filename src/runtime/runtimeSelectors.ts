@@ -721,6 +721,7 @@ export function selectRouteEditorView(
     canUndo: ui.routeDraftHistory.past.length > 0,
     canRedo: ui.routeDraftHistory.future.length > 0,
     notice: ui.routeDraftNotice,
+    commandBlocked: ui.routeDraftCommandBlocked,
     initialFleet: selectInitialFleetView(state, draft),
   };
 }

@@ -214,6 +214,7 @@
   <p
     class={`route-preview route-preview--${editor.previewStatus}`}
     data-testid="route-preview-status"
+    id="route-preview-status"
     aria-live="polite"
   >
     {editor.previewMessage ?? editor.previewStatus}

@@ -30,7 +30,7 @@
     disabled={editor.previewPending || !editor.canSave}
     aria-describedby={checking || editor.canSave
       ? undefined
-      : "route-editor-footer-reason"}
+      : "route-preview-status"}
     onclick={onSave}
     >{checking
       ? "Checking route…"
@@ -47,14 +47,5 @@
     <button type="button" class="route-reload" onclick={onReload}
       >Reload saved route</button
     >
-  {/if}
-  {#if !checking && !editor.canSave && editor.previewMessage !== null}
-    <p
-      class="route-editor-footer-reason"
-      data-testid="route-editor-footer-reason"
-      id="route-editor-footer-reason"
-    >
-      {editor.previewMessage}
-    </p>
   {/if}
 </div>

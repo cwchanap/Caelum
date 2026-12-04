@@ -1,9 +1,27 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_TARGET_HEADWAY_SECONDS,
   HEADWAY_LADDER_SECONDS,
   nextHeadwaySeconds,
   previousHeadwaySeconds,
 } from "../../src/ui/serviceHeadway";
+
+function readSource(path: string): string {
+  return readFileSync(new URL(path, import.meta.url), "utf8");
+}
+
+const serviceControlSource = readSource(
+  "../../crates/caelum-core/src/service_control.rs",
+);
+
+function coreU32Constant(name: string): number {
+  const match = serviceControlSource.match(
+    new RegExp(`pub const ${name}: u32 = ([\\d_]+);`),
+  );
+  if (match === null) throw new Error(`missing ${name} in service_control.rs`);
+  return Number(match[1].replaceAll("_", ""));
+}
 
 describe("serviceHeadway ladder", () => {
   it("converts the eight clock-minute steps to exact sim seconds", () => {
@@ -11,6 +29,15 @@ describe("serviceHeadway ladder", () => {
     expect([...HEADWAY_LADDER_SECONDS]).toEqual([
       25, 50, 75, 100, 150, 200, 300, 600,
     ]);
+  });
+
+  it("keeps the TypeScript floor and default in sync with Rust", () => {
+    expect(HEADWAY_LADDER_SECONDS[0]).toBe(
+      coreU32Constant("MIN_HEADWAY_SECONDS"),
+    );
+    expect(DEFAULT_TARGET_HEADWAY_SECONDS).toBe(
+      coreU32Constant("DEFAULT_TARGET_HEADWAY_SECONDS"),
+    );
   });
 });
 
@@ -32,8 +59,8 @@ describe("serviceHeadway.nextHeadwaySeconds", () => {
     expect(nextHeadwaySeconds(600)).toBe(null);
   });
 
-  it("uses the default target on the first explicit set from null", () => {
-    expect(nextHeadwaySeconds(null)).toBe(100);
+  it("steps up from the default target when the current target is null", () => {
+    expect(nextHeadwaySeconds(null)).toBe(150);
   });
 });
 
@@ -54,7 +81,7 @@ describe("serviceHeadway.previousHeadwaySeconds", () => {
     expect(previousHeadwaySeconds(25)).toBe(null);
   });
 
-  it("uses the default target on the first explicit set from null", () => {
-    expect(previousHeadwaySeconds(null)).toBe(100);
+  it("steps down from the default target when the current target is null", () => {
+    expect(previousHeadwaySeconds(null)).toBe(75);
   });
 });

@@ -16,6 +16,10 @@ describe("CommandPanel", () => {
 
     const region = screen.getByRole("region", { name: "Build" });
     expect(region).toHaveAttribute("id", "command-panel-build");
+    expect(screen.getByRole("heading", { name: "Build" })).toHaveAttribute(
+      "title",
+      "Build",
+    );
     await tick();
     expect(region).toHaveFocus();
   });

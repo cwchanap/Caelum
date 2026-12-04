@@ -548,6 +548,21 @@ describe("LinesPanel line workspace", () => {
     expect(deploy).toBeDisabled();
     await fireEvent.click(deploy);
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
+
+    await fireEvent.click(
+      screen.getByTestId("route-headway-decrease-route-bus-001"),
+    );
+    expect(props.onSetServiceTargetHeadway).toHaveBeenCalledWith(
+      "route-bus-001",
+      300,
+    );
+    await fireEvent.click(
+      screen.getByTestId("route-headway-increase-route-bus-001"),
+    );
+    expect(props.onSetServiceTargetHeadway).toHaveBeenLastCalledWith(
+      "route-bus-001",
+      600,
+    );
   });
 
   it("keeps Deploy dispatchable in Creative when only the budget gate would block it", async () => {
@@ -622,10 +637,10 @@ describe("LinesPanel line workspace", () => {
     render(LinesPanel, { props: panelProps({ routes, busy: true }) });
 
     expect(screen.getByTestId("route-deploy-route-bus-001")).toBeDisabled();
-    // A quoted, affordable Deploy held by the save states its own reason.
+    // A quoted, affordable Deploy held by persistence states a truthful generic reason.
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
-    ).toHaveTextContent("Saving…");
+    ).toHaveTextContent("Another city action is already in progress.");
   });
 
   it("disables Deploy with a reason while the route's service action is pending", async () => {
@@ -746,7 +761,7 @@ describe("LinesPanel line workspace", () => {
     );
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
-    ).toHaveTextContent("Saving…");
+    ).toHaveTextContent("Another city action is already in progress.");
   });
 
   it("keeps the palette behind a closed Recolor disclosure that opens and closes", async () => {
@@ -796,6 +811,14 @@ describe("LinesPanel line workspace", () => {
       "route-bus-001",
       ROUTE_COLOR_PALETTE[1],
     );
+    expect(
+      screen.getByRole("button", { name: "Recolor Harbour Bus" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByTestId(
+        `route-color-route-bus-001-${ROUTE_COLOR_PALETTE[1]}`,
+      ),
+    ).toBeNull();
   });
 
   it("offers a disabled Deploy with a reason when a noFleet card has no target yet", async () => {
