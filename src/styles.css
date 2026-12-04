@@ -1496,15 +1496,6 @@ body {
   border-color: var(--accent-warm);
 }
 
-/* The next-stop explanation for the disabled pinned Save, read out with it
- * via aria-describedby. */
-.command-panel__footer .route-editor-footer-reason {
-  margin: 6px 0 0;
-  color: var(--ink-mid);
-  font-family: var(--font-body);
-  font-size: 13px;
-}
-
 /* Draft header badge: the edited route's own colour chip, or the truthful
  * mode badge for an unsaved new draft (never a guessed persistent ID).
  * Shrinks within the title row; a long saved name ellipsizes instead of

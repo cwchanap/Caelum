@@ -196,6 +196,7 @@ export interface RouteEditorView {
   canUndo: boolean;
   canRedo: boolean;
   notice: RouteDraftNotice | null;
+  commandBlocked: boolean;
   initialFleet: RouteEditorInitialFleetView | null;
 }
 

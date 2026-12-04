@@ -1012,7 +1012,7 @@
             aria-live="polite"
             data-testid="route-draft-blocked-notice"
           >
-            {#if snapshot.shell.routeDraft?.notice?.kind === "commandBlocked"}
+            {#if snapshot.shell.routeDraft?.commandBlocked === true}
               <span class="card route-draft-blocked"
                 >Save or cancel this line before changing commands</span
               >
@@ -1055,6 +1055,10 @@
                   class="route-mode-badge"
                   style:--route-color={currentSnapshot.shell.routeDraft
                     ?.color ?? "var(--accent)"}
+                  title={currentSnapshot.shell.routeDraft?.name ??
+                    (currentSnapshot.shell.routeDraft?.mode === "metro"
+                      ? "Metro"
+                      : "Bus")}
                   data-testid="route-draft-badge"
                 >
                   <span class="route-mode-badge-dot" aria-hidden="true"></span>

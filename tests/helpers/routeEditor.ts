@@ -53,6 +53,7 @@ export function createDraftView(
     canUndo: false,
     canRedo: false,
     notice: null,
+    commandBlocked: false,
     failures: [],
     initialFleet: FLEET_QUOTE,
     ...overrides,

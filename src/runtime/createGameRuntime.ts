@@ -184,6 +184,7 @@ function nextToolUiState(activeTool: Tool, current = createUiState()): UiState {
         : null,
     routeDraftHistory: emptyRouteDraftHistory(),
     routeDraftNotice: null,
+    routeDraftCommandBlocked: false,
     routePreviewError:
       activeTool === "busRoute" || activeTool === "metroLine"
         ? current.routePreviewError
@@ -218,6 +219,7 @@ function nextAreaUiState(area: AreaKind, current = createUiState()): UiState {
     routeDraft: null,
     routeDraftHistory: emptyRouteDraftHistory(),
     routeDraftNotice: null,
+    routeDraftCommandBlocked: false,
     routePreviewError: null,
     routePreviewHostError: null,
     roadMutationPreview: null,
@@ -248,6 +250,7 @@ function nextBuildingUiState(
     routeDraft: null,
     routeDraftHistory: emptyRouteDraftHistory(),
     routeDraftNotice: null,
+    routeDraftCommandBlocked: false,
     routePreviewError: null,
     routePreviewHostError: null,
     roadMutationPreview: null,
@@ -898,6 +901,7 @@ export async function createGameRuntime(
       routeDraft,
       routeDraftHistory,
       routeDraftNotice: null,
+      routeDraftCommandBlocked: false,
       routePreviewError,
       routePreviewHostError,
     });
@@ -924,15 +928,12 @@ export async function createGameRuntime(
    *  generation, tool, destination, or selection. Idempotent so repeated
    *  attempts keep the same committed UI. */
   const blockedByDraft = (): RuntimeSnapshot => {
-    if (
-      ui.routeDraft === null ||
-      ui.routeDraftNotice?.kind === "commandBlocked"
-    ) {
+    if (ui.routeDraft === null || ui.routeDraftCommandBlocked) {
       return commit(state, ui);
     }
     return commit(state, {
       ...ui,
-      routeDraftNotice: { kind: "commandBlocked" },
+      routeDraftCommandBlocked: true,
     });
   };
 
@@ -1012,6 +1013,7 @@ export async function createGameRuntime(
           routeDraft,
           routeDraftHistory: emptyRouteDraftHistory(),
           routeDraftNotice: null,
+          routeDraftCommandBlocked: false,
           routePreviewError: null,
           routePreviewHostError: null,
           selectedRouteId: routeId,
@@ -1058,7 +1060,13 @@ export async function createGameRuntime(
     // until the save's commit. A blocked attempt made while this save is in
     // flight commits a fresh notice that the save's commits never touch.
     const admittedUi =
-      ui.routeDraftNotice === null ? ui : { ...ui, routeDraftNotice: null };
+      ui.routeDraftNotice === null && !ui.routeDraftCommandBlocked
+        ? ui
+        : {
+            ...ui,
+            routeDraftNotice: null,
+            routeDraftCommandBlocked: false,
+          };
     if (admittedUi !== ui) {
       commit(state, admittedUi);
     }
@@ -1214,6 +1222,7 @@ export async function createGameRuntime(
               routeDraft: null,
               routeDraftHistory: emptyRouteDraftHistory(),
               routeDraftNotice: null,
+              routeDraftCommandBlocked: false,
               routePreviewError: null,
               routePreviewHostError: null,
               // An accepted current create selects its new line even when no
@@ -1304,7 +1313,8 @@ export async function createGameRuntime(
       cancelledUi === ui &&
       ui.routeDraftHistory.past.length === 0 &&
       ui.routeDraftHistory.future.length === 0 &&
-      ui.routeDraftNotice === null
+      ui.routeDraftNotice === null &&
+      !ui.routeDraftCommandBlocked
     ) {
       return commit(state, ui);
     }
@@ -1320,6 +1330,7 @@ export async function createGameRuntime(
       activeCommandDestination: "lines",
       routeDraftHistory: emptyRouteDraftHistory(),
       routeDraftNotice: null,
+      routeDraftCommandBlocked: false,
     });
   };
 
@@ -1339,6 +1350,7 @@ export async function createGameRuntime(
         future: [...ui.routeDraftHistory.future, checkpointRouteDraft(draft)],
       },
       routeDraftNotice: null,
+      routeDraftCommandBlocked: false,
       routePreviewError: null,
       routePreviewHostError: null,
     };
@@ -1365,6 +1377,7 @@ export async function createGameRuntime(
         future: ui.routeDraftHistory.future.slice(0, -1),
       },
       routeDraftNotice: null,
+      routeDraftCommandBlocked: false,
       routePreviewError: null,
       routePreviewHostError: null,
     };
@@ -1412,6 +1425,7 @@ export async function createGameRuntime(
         routePreviewError: localStale ? null : ui.routePreviewError,
         routeDraft: clearedDraft,
         routeDraftNotice: null,
+        routeDraftCommandBlocked: false,
       });
     }
     return openRouteEdit(routeId);
@@ -1785,9 +1799,15 @@ export async function createGameRuntime(
         return blockedByDraft();
       }
       // Allowed navigation (including Lines close/reopen while drafting and
-      // idempotent requests) retires a stale blocked-command hint.
+      // idempotent requests) retires transient draft notices.
       const baseUi =
-        ui.routeDraftNotice === null ? ui : { ...ui, routeDraftNotice: null };
+        ui.routeDraftNotice === null && !ui.routeDraftCommandBlocked
+          ? ui
+          : {
+              ...ui,
+              routeDraftNotice: null,
+              routeDraftCommandBlocked: false,
+            };
       const nextDestination =
         destination === ui.activeCommandDestination ? null : destination;
       const nextBuildGroup =

@@ -92,9 +92,9 @@ export function rejectionMessage(rejection: GameplayRejection): string {
     case "invalidHeadway":
       return "Target interval must be at least 30 min (game clock).";
     case "headwayNotSet":
-      return "Set a target headway before deploying buses.";
+      return "Set a target interval before deploying a fleet.";
     case "fleetAlreadyAssigned":
-      return "This route already has a bus fleet.";
+      return "This route already has a fleet.";
     case "vehiclesOccupied":
       return "Every removable vehicle on this line has riders.";
     case "nothingToUndo":

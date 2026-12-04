@@ -2273,8 +2273,8 @@ test("guides a one-stop draft to a priced run and guards blocked commands", asyn
   const notice = page.getByTestId("route-draft-blocked-notice");
   await expect(notice).toHaveText("");
 
-  // First stop: neutral progress guidance, Save disabled with the same
-  // explanation in the pinned footer.
+  // First stop: neutral progress guidance; the disabled Save references
+  // that single explanation instead of repeating it in the footer.
   await clickMapTile(canvas, CROSSROADS_ARM_STOPS[0]);
   const neutralGuidance =
     "1 of 2 stops. Add one more stop and the route appears on the map.";
@@ -2283,9 +2283,11 @@ test("guides a one-stop draft to a priced run and guards blocked commands", asyn
   );
   const save = page.locator("button.route-save");
   await expect(save).toBeDisabled();
-  await expect(page.getByTestId("route-editor-footer-reason")).toHaveText(
-    neutralGuidance,
+  await expect(save).toHaveAttribute(
+    "aria-describedby",
+    "route-preview-status",
   );
+  await expect(page.getByText(neutralGuidance)).toHaveCount(1);
 
   // Undo removes the lone waypoint; redo restores it.
   await page.getByRole("button", { name: "Undo" }).click();
@@ -2542,8 +2544,8 @@ test("keeps an incomplete metro draft neutral and names a real disconnected leg"
   await page.getByRole("button", { name: "New metro line" }).click();
   const save = page.locator("button.route-save");
 
-  // One station: neutral progress guidance, Save disabled with the same
-  // explanation in the pinned footer.
+  // One station: neutral progress guidance; the disabled Save references
+  // that single explanation instead of repeating it in the footer.
   await clickMapTile(canvas, { x: 8, y: 2 });
   const neutralGuidance =
     "1 of 2 stations. Add one more station and the route appears on the map.";
@@ -2551,9 +2553,11 @@ test("keeps an incomplete metro draft neutral and names a real disconnected leg"
     neutralGuidance,
   );
   await expect(save).toBeDisabled();
-  await expect(page.getByTestId("route-editor-footer-reason")).toHaveText(
-    neutralGuidance,
+  await expect(save).toHaveAttribute(
+    "aria-describedby",
+    "route-preview-status",
   );
+  await expect(page.getByText(neutralGuidance)).toHaveCount(1);
 
   // A second station on the other, unconnected segment is a real
   // disconnected leg: the preview names it as a failure instead of neutral

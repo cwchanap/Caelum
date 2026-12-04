@@ -47,7 +47,7 @@
 >
   <header class="command-panel__header">
     <div class="command-panel__title-row">
-      <h2 id={`command-panel-title-${destination}`}>{title}</h2>
+      <h2 id={`command-panel-title-${destination}`} {title}>{title}</h2>
       {#if badge}{@render badge()}{/if}
     </div>
     <button

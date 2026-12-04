@@ -275,6 +275,7 @@ describe("RouteEditor", () => {
       ),
     });
     const status = screen.getByTestId("route-preview-status");
+    expect(status).toHaveAttribute("id", "route-preview-status");
     expect(status).toHaveClass("route-preview--empty");
     expect(status).not.toHaveClass("route-preview--rejected");
     expect(status).toHaveTextContent(
@@ -499,7 +500,7 @@ describe("RouteEditorFooter", () => {
     ).toBeDisabled();
   });
 
-  it("keeps the next-stop explanation with the disabled pinned Save", () => {
+  it("points the disabled pinned Save at the single next-stop explanation", () => {
     render(RouteEditorFooter, {
       props: footerProps(
         createDraftView({
@@ -514,13 +515,11 @@ describe("RouteEditorFooter", () => {
       name: "Save & run · $16,000",
     });
     expect(save).toBeDisabled();
-    // The actionable explanation lives in the pinned footer and is
-    // associated with the disabled Save it justifies.
-    expect(screen.getByTestId("route-editor-footer-reason")).toHaveTextContent(
-      "1 of 2 stops. Add one more stop and the route appears on the map.",
-    );
+    // The explanation is rendered once by the editor body; the disabled Save
+    // references that node rather than repeating the sentence in the footer.
+    expect(screen.queryByTestId("route-editor-footer-reason")).toBeNull();
     expect(save.getAttribute("aria-describedby")).toContain(
-      "route-editor-footer-reason",
+      "route-preview-status",
     );
   });
 
@@ -554,11 +553,9 @@ describe("RouteEditorFooter", () => {
     expect(
       screen.queryByRole("button", { name: "Checking route…" }),
     ).toBeNull();
-    expect(screen.getByTestId("route-editor-footer-reason")).toHaveTextContent(
-      "1 of 2 stops. Add one more stop and the route appears on the map.",
-    );
+    expect(screen.queryByTestId("route-editor-footer-reason")).toBeNull();
     expect(save.getAttribute("aria-describedby")).toContain(
-      "route-editor-footer-reason",
+      "route-preview-status",
     );
   });
 

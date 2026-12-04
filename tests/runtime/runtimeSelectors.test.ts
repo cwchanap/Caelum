@@ -2274,11 +2274,11 @@ describe("action feedback selector", () => {
     ],
     [
       { code: "headwayNotSet" as const, context: {} },
-      "Set a target headway before deploying buses.",
+      "Set a target interval before deploying a fleet.",
     ],
     [
       { code: "fleetAlreadyAssigned" as const, context: {} },
-      "This route already has a bus fleet.",
+      "This route already has a fleet.",
     ],
     [
       { code: "vehiclesOccupied" as const, context: {} },

@@ -179,13 +179,14 @@
     if (route.service.estimatedDeploymentCost === null) {
       return "No estimate yet. Set a target interval.";
     }
-    if (busy) return "Saving…";
+    if (busy) return "Another city action is already in progress.";
     if (pendingServiceActions[route.id] === true) return "Working…";
     return "Ready to deploy.";
   }
 
   function recolorRoute(routeId: string, color: string): void {
     if (busy) return;
+    recolorOpenId = null;
     onRecolorRoute(routeId, color);
   }
 
