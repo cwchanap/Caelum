@@ -169,6 +169,17 @@
     onToggleRouteActive(route.id);
   }
 
+  function createLine(tool: RouteTool): void {
+    if (busy) return;
+    onSetTool(tool);
+  }
+
+  function editRoute(routeId: string): void {
+    if (busy) return;
+    pendingDeleteId = null;
+    onEditRoute(routeId);
+  }
+
   // The Deploy button's always-rendered description: the visible text must
   // be truthful in every state, because aria-describedby reads this
   // paragraph (a hover-only title is not an accessible description).
@@ -269,7 +280,8 @@
           data-tool="busRoute"
           aria-pressed={selectedBuilding === null && activeTool === "busRoute"}
           class:active={selectedBuilding === null && activeTool === "busRoute"}
-          onclick={() => onSetTool("busRoute")}
+          disabled={busy}
+          onclick={() => createLine("busRoute")}
         >
           <span class="lines-create-plus" aria-hidden="true">+</span>New bus
           line
@@ -280,7 +292,8 @@
           data-tool="metroLine"
           aria-pressed={selectedBuilding === null && activeTool === "metroLine"}
           class:active={selectedBuilding === null && activeTool === "metroLine"}
-          onclick={() => onSetTool("metroLine")}
+          disabled={busy}
+          onclick={() => createLine("metroLine")}
         >
           <span class="lines-create-plus" aria-hidden="true">+</span>New metro
           line
@@ -524,10 +537,8 @@
                         class="route-toggle route-icon"
                         data-testid={`route-edit-${route.id}`}
                         aria-label={`Edit route ${route.name}`}
-                        onclick={() => {
-                          pendingDeleteId = null;
-                          onEditRoute(route.id);
-                        }}
+                        disabled={busy}
+                        onclick={() => editRoute(route.id)}
                       >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                           <path
@@ -626,6 +637,9 @@
                            aria-describedby target exists in every state. -->
                       <p
                         class="route-deploy-shortfall"
+                        class:route-deploy-shortfall--warning={route.service
+                          .deployShortfallReason !== null ||
+                          route.service.estimatedDeploymentCost === null}
                         id={`route-deploy-shortfall-${route.id}`}
                         data-testid={`route-deploy-shortfall-${route.id}`}
                       >

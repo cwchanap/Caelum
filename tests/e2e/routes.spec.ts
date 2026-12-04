@@ -335,8 +335,6 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   await createDefaultCity(page, "Crossroads First Line");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await expect(canvas).toBeVisible();
-  const startingBudget = (await runtimeSnapshot(page)).state.budget;
-
   // No road is built: the default arm lanes and their new x=0 cap are the
   // whole fixture. The stops sit on opposite sides of the west arm.
   await selectBuildLeaf(page, "transit", "busStop");
@@ -395,10 +393,6 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.budget)
     .toBe(afterStopsBudget - quote!.cost);
-  // Recorded observations for the HPA-981 default-target choice.
-  console.log(
-    `[crossroads-first-loop] starting=${startingBudget} afterStops=${afterStopsBudget} quote=${quote!.cost} fleet=${quote!.vehicles} defaultTargetSeconds=${quote!.targetHeadwaySeconds} label=${formatClockDuration(quote!.targetHeadwaySeconds)}`,
-  );
 
   // The deployed buses actually operate: resuming changes their itinerary
   // progress over the arm and its cap.
@@ -832,9 +826,6 @@ test("create a metro line on laid track", async ({ page }) => {
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.budget)
     .toBe(preSaveBudget - quote!.cost);
-  console.log(
-    `[metro-first-line] preSave=${preSaveBudget} quote=${quote!.cost} fleet=${quote!.vehicles} defaultTargetSeconds=${quote!.targetHeadwaySeconds} label=${formatClockDuration(quote!.targetHeadwaySeconds)}`,
-  );
 });
 
 test("finishing a bus route starts its initial fleet", async ({ page }) => {
@@ -2691,9 +2682,18 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
   // every required control visible, unclipped and on the size floors.
   await page.getByRole("button", { name: "New bus line" }).click();
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  const save = page.locator("button.route-save");
+  const disabledSaveHeight = await save.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
   await clickMapTile(canvas, ARM_FIXTURE_STOPS[1]);
   await clickMapTile(canvas, ARM_FIXTURE_STOPS[10]);
   await waitForRoutePreview(page, 2);
+  await expect(save).toBeEnabled();
+  const enabledSaveHeight = await save.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
+  expect(enabledSaveHeight).toBe(disabledSaveHeight);
   await assertCompositionFits(page, [
     { selector: "[data-testid='route-draft']", count: 1 },
     { selector: "[data-testid='route-waypoint-0']", count: 1 },
@@ -2707,14 +2707,8 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
     { selector: "[data-testid='route-editor-footer']", count: 1 },
   ]);
   const draftFloors = await page.evaluate(() => {
-    const textSelectors = [
-      "button[data-testid^='route-waypoint-']",
-      "button[data-testid^='route-name-']",
-    ];
-    const fonts = textSelectors.flatMap((selector) =>
-      [...document.querySelectorAll(selector)].map((element) =>
-        Number.parseFloat(window.getComputedStyle(element).fontSize),
-      ),
+    const fonts = [...document.querySelectorAll(".route-waypoint-row")].map(
+      (element) => Number.parseFloat(window.getComputedStyle(element).fontSize),
     );
     const boxes = [
       ...document.querySelectorAll(

@@ -536,6 +536,7 @@ describe("LinesPanel line workspace", () => {
     expect(reason).toHaveTextContent(
       "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
     );
+    expect(reason).toHaveClass("route-deploy-shortfall--warning");
     expect(reason).not.toHaveAttribute("title");
     // The gated Deploy cannot dispatch while the Standard budget cannot
     // cover the Rust quote; the visible sentence is its accessible
@@ -617,6 +618,9 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
     ).toHaveTextContent(/target interval/i);
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toHaveClass("route-deploy-shortfall--warning");
   });
 
   it("holds Deploy while persistence is busy", () => {
@@ -641,6 +645,9 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
     ).toHaveTextContent("Another city action is already in progress.");
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).not.toHaveClass("route-deploy-shortfall--warning");
   });
 
   it("disables Deploy with a reason while the route's service action is pending", async () => {
@@ -669,6 +676,9 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
     ).toHaveTextContent("Working…");
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).not.toHaveClass("route-deploy-shortfall--warning");
     await fireEvent.click(deploy);
     expect(props.onDeployInitialFleet).not.toHaveBeenCalled();
   });
@@ -715,15 +725,20 @@ describe("LinesPanel line workspace", () => {
     const props = panelProps({ routes, busy: true });
     render(LinesPanel, { props });
 
+    for (const name of ["New bus line", "New metro line"]) {
+      const create = screen.getByRole("button", { name });
+      expect(create).toBeDisabled();
+      await fireEvent.click(create);
+    }
+
     // Non-mutating controls stay usable while the save drains: the Select
-    // chip, the local editor and the palette disclosure (opening it mutates
-    // nothing).
+    // chip and the palette disclosure (opening it mutates nothing).
     expect(
       screen.getByRole("button", { name: "Select Harbour Bus" }),
     ).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Edit route Harbour Bus" }),
-    ).toBeEnabled();
+    const edit = screen.getByRole("button", { name: "Edit route Harbour Bus" });
+    expect(edit).toBeDisabled();
+    await fireEvent.click(edit);
     const recolorToggle = screen.getByRole("button", {
       name: "Recolor Harbour Bus",
     });
@@ -746,6 +761,8 @@ describe("LinesPanel line workspace", () => {
       // handler must also refuse to fire.
       await fireEvent.click(screen.getByTestId(testId));
     }
+    expect(props.onSetTool).not.toHaveBeenCalled();
+    expect(props.onEditRoute).not.toHaveBeenCalled();
     expect(props.onSetServiceTargetHeadway).not.toHaveBeenCalled();
     expect(props.onAddServiceVehicle).not.toHaveBeenCalled();
     expect(props.onToggleRouteActive).not.toHaveBeenCalled();
@@ -869,6 +886,9 @@ describe("LinesPanel line workspace", () => {
     expect(
       screen.getByTestId("route-deploy-shortfall-route-bus-001"),
     ).toHaveTextContent("Ready to deploy.");
+    expect(
+      screen.getByTestId("route-deploy-shortfall-route-bus-001"),
+    ).not.toHaveClass("route-deploy-shortfall--warning");
   });
 
   it("keeps the dock body free of a duplicate Lines heading while drafting", () => {

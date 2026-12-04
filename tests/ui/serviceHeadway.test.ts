@@ -59,8 +59,8 @@ describe("serviceHeadway.nextHeadwaySeconds", () => {
     expect(nextHeadwaySeconds(600)).toBe(null);
   });
 
-  it("steps up from the default target when the current target is null", () => {
-    expect(nextHeadwaySeconds(null)).toBe(150);
+  it("uses the default target on the first explicit set from null", () => {
+    expect(nextHeadwaySeconds(null)).toBe(100);
   });
 });
 
@@ -81,7 +81,7 @@ describe("serviceHeadway.previousHeadwaySeconds", () => {
     expect(previousHeadwaySeconds(25)).toBe(null);
   });
 
-  it("steps down from the default target when the current target is null", () => {
-    expect(previousHeadwaySeconds(null)).toBe(75);
+  it("uses the default target on the first explicit set from null", () => {
+    expect(previousHeadwaySeconds(null)).toBe(100);
   });
 });

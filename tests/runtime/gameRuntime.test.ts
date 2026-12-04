@@ -4849,6 +4849,39 @@ describe("route draft blocked-command notice", () => {
     expect(cleared.ui.routeDraftCommandBlocked).toBe(false);
   });
 
+  it("idempotent draft toolbar commands clear the blocked notice", async () => {
+    const { runtime } = await draftRuntime();
+
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftCommandBlocked).toBe(true);
+    expect(runtime.setRoutePattern("loop").ui.routeDraftCommandBlocked).toBe(
+      false,
+    );
+
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftCommandBlocked).toBe(true);
+    expect(
+      runtime.selectRouteWaypoint(null, "append").ui.routeDraftCommandBlocked,
+    ).toBe(false);
+  });
+
+  it("clicking an already-selected edit draft handle clears the blocked notice", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(snapshotWithBusRoute()),
+    });
+    runtime.startRouteEdit("route-001");
+    runtime.selectRouteWaypoint(1, "append");
+
+    runtime.setTool("road");
+    expect(runtime.getSnapshot().ui.routeDraftCommandBlocked).toBe(true);
+    await runtime.handleTileClick({ x: 14, y: 8 });
+
+    expect(runtime.getSnapshot().ui.routeDraftCommandBlocked).toBe(false);
+    expect(runtime.getSnapshot().ui.routeDraft?.selectedIndex).toBe(1);
+  });
+
   it("keeps a duplicate-waypoint notice when a command is blocked", async () => {
     const { runtime } = await draftRuntime(snapshotWithTwoStops());
     runtime.handleTileClick({ x: 14, y: 7 });
