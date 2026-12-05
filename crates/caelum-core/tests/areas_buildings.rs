@@ -50,7 +50,7 @@ fn housing_requires_residential_area_and_creates_deterministic_sims() {
     assert!(!rejected.applied);
     assert_eq!(
         rejected.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::InvalidBuildingPlacement)
+        Some(&RejectionCode::BuildingRequiresMatchingZone)
     );
 
     engine.dispatch(GameIntent::PaintAreaRectangle {
@@ -545,7 +545,7 @@ fn creative_building_construction_preserves_budget_and_standard_is_budget_first(
     assert_eq!(invalid_standard.snapshot(), invalid_standard_before);
     assert_eq!(
         invalid_creative_result.rejection.unwrap().code,
-        RejectionCode::InvalidBuildingPlacement
+        RejectionCode::BuildingRequiresMatchingZone
     );
     assert_eq!(invalid_creative.snapshot(), invalid_creative_before);
 }

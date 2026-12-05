@@ -149,6 +149,7 @@ export type RejectionCode =
   | "structureNotFound"
   | "invalidPlatform"
   | "invalidBuildingPlacement"
+  | "buildingRequiresMatchingZone"
   | "blockedFootprint"
   | "unsafeRoundaboutPortMapping"
   | "invalidHeadway"

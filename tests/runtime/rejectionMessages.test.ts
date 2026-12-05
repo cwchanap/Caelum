@@ -42,6 +42,17 @@ describe("rejectionMessage", () => {
     );
   });
 
+  it("maps a zone mismatch to the zoning guidance", () => {
+    const rejection = {
+      code: "buildingRequiresMatchingZone",
+      context: gameplayRejectionContext(),
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "Buildings need zoned land. Paint a matching zone here first.",
+    );
+  });
+
   it("maps stopMustBeBesideRoad to the on-road stop guidance", () => {
     const rejection = {
       code: "stopMustBeBesideRoad",

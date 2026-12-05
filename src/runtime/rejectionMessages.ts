@@ -87,6 +87,8 @@ export function rejectionMessage(rejection: GameplayRejection): string {
       return "That platform cannot serve this route.";
     case "invalidBuildingPlacement":
       return "That building cannot be placed on this footprint.";
+    case "buildingRequiresMatchingZone":
+      return "Buildings need zoned land. Paint a matching zone here first.";
     case "blockedFootprint":
       return "The full footprint must contain only empty or replaceable road tiles.";
     case "invalidHeadway":

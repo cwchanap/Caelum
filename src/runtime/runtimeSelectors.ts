@@ -937,6 +937,7 @@ function selectActionFeedback(
   rejection: GameplayRejection | null,
   roadHostError: string | null,
   roadDirectionNotice: UiState["roadDirectionNotice"],
+  trackTapNotice: UiState["trackTapNotice"],
 ): ShellActionFeedback | null {
   if (rejection !== null) {
     return {
@@ -961,6 +962,17 @@ function selectActionFeedback(
       details: brokenRouteNames.map(
         (name) => `${name} became broken after this direction change.`,
       ),
+      dismissible: true,
+      announce: true,
+    };
+  }
+  if (trackTapNotice !== null) {
+    return {
+      source: "trackTap",
+      tone: "info",
+      message:
+        "Track needs at least two tiles. Drag across empty land or an ordinary road; avoid buildings and protected junctions.",
+      details: [],
       dismissible: true,
       announce: true,
     };
@@ -1056,6 +1068,7 @@ export function selectShellState(
           rejection,
           ui.roadMutationPreviewError,
           ui.roadDirectionNotice,
+          ui.trackTapNotice,
         ),
   };
 }
