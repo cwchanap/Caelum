@@ -133,12 +133,13 @@ function withStops(
 }
 
 describe("buildOverlayRanges shape", () => {
-  it("exposes exactly the three dynamic triangle ranges (no text)", () => {
+  it("exposes four dynamic triangle ranges including the pre-sprite patch", () => {
     const ranges = buildOverlayRanges(createTestGameState(), createUiState());
     expect(Object.keys(ranges).sort()).toEqual([
       "overVehicles",
       "routeDraft",
       "underRoutes",
+      "underSprites",
     ]);
     for (const vertices of Object.values(ranges)) {
       expect(vertices).toBeInstanceOf(Float32Array);
@@ -947,14 +948,22 @@ describe("buildOverlayRanges placement and mutation previews", () => {
         rejection: null,
       },
     };
-    const { underRoutes } = buildOverlayRanges(state, ui);
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
 
     // The live east cap is replaced by candidate asphalt that reaches the
-    // seam, so the join reads open on both sides.
-    expect(hasVertexNear(underRoutes, colors.road, 192, 163.2)).toBe(true);
-    expect(hasVertexNear(underRoutes, colors.road, 192, 188.8)).toBe(true);
+    // seam, so the join reads open on both sides. The opaque patch lives in
+    // the pre-sprite range; no opaque asphalt remains after sprites.
+    expect(hasVertexNear(underSprites, colors.road, 192, 163.2)).toBe(true);
+    expect(hasVertexNear(underSprites, colors.road, 192, 188.8)).toBe(true);
+    // The lane interior at the seam is asphalt too (no bar, no cap).
+    expect(hasVertexNear(underSprites, colors.road, 192, 166.4)).toBe(true);
+    expect(hasVertexNear(underSprites, colors.road, 192, 185.6)).toBe(true);
+    expect(verticesOfColor(underRoutes, colors.road)).toHaveLength(0);
     // The endpoint stays neutral: outline only, no green fill.
     expect(hasVertexNear(underRoutes, colors.roadCurb, 162, 161)).toBe(true);
+    // The outline is clipped at the newly open east port: no bar crosses the
+    // repaired lane.
+    expect(hasVertexNear(underRoutes, colors.roadCurb, 189, 176)).toBe(false);
     expect(
       verticesOfColor(underRoutes, colors.previewValid).every(
         ([vx]) => vx < 160 || vx >= 192,
@@ -1030,7 +1039,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       ].every((vertex) => !inReusedTile(vertex));
     };
 
-    const { underRoutes } = buildOverlayRanges(
+    const { underSprites, underRoutes } = buildOverlayRanges(
       state,
       ui([
         { x: 6, y: 5 },
@@ -1040,8 +1049,10 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     // The reused junction tile keeps its neutral outline and no green.
     expect(hasVertexNear(underRoutes, colors.roadCurb, 194, 161)).toBe(true);
     expect(noGreenOnReusedTile(underRoutes)).toBe(true);
-    // Its candidate structure silhouette reaches the new south seam.
-    expect(hasVertexNear(underRoutes, colors.road, 195.2, 192)).toBe(true);
+    // Its candidate structure silhouette reaches the new south seam in the
+    // pre-sprite patch; no opaque asphalt remains after sprites.
+    expect(hasVertexNear(underSprites, colors.road, 195.2, 192)).toBe(true);
+    expect(verticesOfColor(underRoutes, colors.road)).toHaveLength(0);
     // The new tile is green.
     expect(hasVertexNear(underRoutes, colors.previewValid, 195.2, 192)).toBe(
       true,
@@ -1054,6 +1065,116 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       true,
     );
     expect(noGreenOnReusedTile(fallback.underRoutes)).toBe(true);
+    expect(hasVertexNear(fallback.underSprites, colors.road, 195.2, 192)).toBe(
+      true,
+    );
+  });
+
+  it("patches a live automatic T that becomes a cross in the preview", () => {
+    let state = withRoads(createTestGameState(), [
+      { x: 5, y: 5 },
+      { x: 6, y: 5 },
+      { x: 7, y: 5 },
+      { x: 6, y: 6 },
+    ]);
+    // Live east/west/south automatic T at (6,5); the preview adds the north
+    // arm, which Rust allows (road.rs turns the live T into a cross).
+    state = {
+      ...state,
+      map: {
+        ...state.map,
+        tiles: state.map.tiles.map((tile) =>
+          tile.x === 6 && tile.y === 5
+            ? { ...tile, roadStructureId: "jx-live" }
+            : tile,
+        ),
+        roadStructures: [
+          ...state.map.roadStructures,
+          {
+            kind: "automaticJunction" as const,
+            id: "jx-live",
+            footprint: [{ x: 6, y: 5 }],
+            ports: [
+              { id: "lw", point: { x: 6, y: 5 }, edge: "west" as const },
+              { id: "le", point: { x: 6, y: 5 }, edge: "east" as const },
+              { id: "ls", point: { x: 6, y: 5 }, edge: "south" as const },
+            ],
+          },
+        ],
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 6, y: 5 },
+            { x: 6, y: 4 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 6, y: 4 },
+          { x: 6, y: 5 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 6, y: 5 },
+            oneWay: null,
+            roadConnections: [
+              "north" as const,
+              "east" as const,
+              "south" as const,
+              "west" as const,
+            ],
+            roadStructureId: "jx-cross",
+          },
+          {
+            point: { x: 6, y: 4 },
+            oneWay: null,
+            roadConnections: ["south" as const],
+          },
+        ],
+        generatedStructures: [
+          {
+            kind: "automaticJunction" as const,
+            id: "jx-cross",
+            footprint: [{ x: 6, y: 5 }],
+            ports: [
+              { id: "nw", point: { x: 6, y: 5 }, edge: "west" as const },
+              { id: "ne", point: { x: 6, y: 5 }, edge: "east" as const },
+              { id: "ns", point: { x: 6, y: 5 }, edge: "south" as const },
+              { id: "nn", point: { x: 6, y: 5 }, edge: "north" as const },
+            ],
+          },
+        ],
+        cost: 100,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
+
+    // Candidate asphalt reaches the new north seam on the reused junction.
+    expect(hasVertexNear(underSprites, colors.road, 195.2, 160)).toBe(true);
+    expect(hasVertexNear(underSprites, colors.road, 220.8, 160)).toBe(true);
+    // No green on the reused junction tile; the new north tile is green.
+    expect(
+      verticesOfColor(underRoutes, colors.previewValid).every(
+        ([vx, vy]) => vx < 192 || vx >= 224 || vy <= 160 || vy >= 192,
+      ),
+    ).toBe(true);
+    expect(hasVertexNear(underRoutes, colors.previewValid, 195.2, 160)).toBe(
+      true,
+    );
+    // All four candidate ports are open, so the outline has no sides.
+    expect(verticesOfColor(underRoutes, colors.roadCurb)).toHaveLength(0);
   });
 
   it("lets the hover highlight through while an idle held preview is stale", () => {
