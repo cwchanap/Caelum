@@ -38,6 +38,11 @@ export type RouteDraftNotice = {
 
 export type CommandDestination = "build" | "lines" | "data" | "city";
 
+/** Marker for a Track tap: a fresh object per tap so the feedback lifetime
+ *  can tell a new notice from the one already on screen. Track is drag-only
+ *  in the UI, so this is local guidance rather than a wire rejection. */
+export type TrackTapNotice = Record<string, never>;
+
 /** The last resolved road-mutation preview, kept on screen until its
  *  replacement lands. `mutation` records which request produced it so a
  *  generation-mismatched answer can prove it still describes the pointer's
@@ -108,6 +113,8 @@ export interface UiState {
     direction: RoadDirection | null;
     brokenRouteNames: string[];
   } | null;
+  /** Local Track tap guidance; null when absent. */
+  trackTapNotice: TrackTapNotice | null;
   selectedRouteId: string | null;
   routeFailureFocus: { routeId: string; legIndex: number } | null;
   activeCommandDestination: CommandDestination | null;
@@ -167,6 +174,7 @@ export function createUiState(): UiState {
     roadMutationPreviewError: null,
     roadMutationPreviewPending: false,
     roadDirectionNotice: null,
+    trackTapNotice: null,
     selectedRouteId: null,
     routeFailureFocus: null,
     activeCommandDestination: null,

@@ -8966,6 +8966,208 @@ describe("runtime road drag", () => {
   });
 });
 
+describe("runtime track tap feedback", () => {
+  it("replaces earlier feedback without a dispatch and clears on a valid drag", async () => {
+    const backend = backendSpy();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    backend.rejectNextDispatch();
+    await runtime.setSpeed(2);
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+    const dispatched = backend.intents.length;
+
+    runtime.setTool("track");
+    const tap = await runtime.handleTileClick({ x: 5, y: 5 });
+    expect(backend.intents).toHaveLength(dispatched);
+    expect(tap.rejection).toBeNull();
+    expect(tap.shell.actionFeedback).toEqual({
+      source: "trackTap",
+      tone: "info",
+      message:
+        "Track needs at least two tiles. Drag across empty land or an ordinary road; avoid buildings and protected junctions.",
+      details: [],
+      dismissible: true,
+      announce: true,
+    });
+
+    // A touch-style jitter inside one tile is the same tap, not a dispatch.
+    runtime.startDrag({ x: 5, y: 5 });
+    runtime.setDragCurrent({ x: 5, y: 5 });
+    await runtime.commitDrag();
+    expect(backend.intents).toHaveLength(dispatched);
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe("trackTap");
+
+    runtime.startDrag({ x: 5, y: 5 });
+    runtime.setDragCurrent({ x: 7, y: 5 });
+    const dragged = await runtime.commitDrag();
+    expect(backend.intents).toContainEqual({
+      type: "layTrackLine",
+      points: [
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
+        { x: 7, y: 5 },
+      ],
+    });
+    expect(dragged.ui.trackTapNotice).toBeNull();
+    expect(dragged.shell.actionFeedback).toBeNull();
+  });
+});
+
+describe("gameplay feedback lifetime", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("expires visible feedback after four seconds while paused and gives deferred feedback its full interval", async () => {
+    const backend = backendSpy();
+    const rejectionRuntime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    const rejectionListener = vi.fn();
+    rejectionRuntime.subscribe(rejectionListener);
+
+    backend.rejectNextDispatch();
+    await rejectionRuntime.setSpeed(2);
+    expect(rejectionRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+
+    // A tick and a hover re-derive the shell with the same underlying
+    // rejection; neither may restart or extend the interval.
+    await rejectionRuntime.tick(1);
+    rejectionRuntime.setHoverTile({ x: 5, y: 5 });
+    rejectionListener.mockClear();
+    vi.advanceTimersByTime(3_999);
+    expect(rejectionRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+
+    vi.advanceTimersByTime(1);
+    expect(rejectionRuntime.getSnapshot().shell.actionFeedback).toBeNull();
+    // The paused runtime delivered the cleared snapshot itself: one publish,
+    // no input or tick needed for subscribers to observe it.
+    expect(rejectionListener).toHaveBeenCalledTimes(1);
+    expect(
+      rejectionListener.mock.calls.at(-1)?.[0].shell.actionFeedback,
+    ).toBeNull();
+
+    // Deferred behind an open draft: the interval starts only once Cancel
+    // surfaces it, so it still receives all four seconds.
+    const deferred = deferredDispatchBackend();
+    const draftRuntime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: deferred,
+    });
+    deferred.rejectNextDispatchWith({
+      code: "blockedTile",
+      context: { affectedRouteIds: [] },
+    });
+    const dispatch = draftRuntime.setSpeed(2);
+    await flushPromises();
+    draftRuntime.setTool("busRoute");
+    expect(draftRuntime.getSnapshot().ui.routeDraft).not.toBeNull();
+    await deferred.resolveNext();
+    await dispatch;
+    await flushPromises();
+
+    const hidden = draftRuntime.getSnapshot();
+    expect(hidden.rejection).not.toBeNull();
+    expect(hidden.shell.actionFeedback).toBeNull();
+    vi.advanceTimersByTime(5_000);
+    expect(draftRuntime.getSnapshot().rejection).not.toBeNull();
+
+    draftRuntime.cancelRouteDraft();
+    expect(draftRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+    vi.advanceTimersByTime(3_999);
+    expect(draftRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+    vi.advanceTimersByTime(1);
+    expect(draftRuntime.getSnapshot().shell.actionFeedback).toBeNull();
+  });
+
+  it("never lets an old timer clear replacement feedback, explicit dismissal, or teardown", async () => {
+    const backend = deferredDispatchBackend();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    const listener = vi.fn();
+    runtime.subscribe(listener);
+
+    const rejectAs = async (rejection: GameplayRejection): Promise<void> => {
+      backend.rejectNextDispatchWith(rejection);
+      const dispatch = runtime.setSpeed(2);
+      await flushPromises();
+      await backend.resolveNext();
+      await dispatch;
+      await flushPromises();
+    };
+
+    await rejectAs({ code: "blockedTile", context: { affectedRouteIds: [] } });
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "rejection",
+    );
+
+    vi.advanceTimersByTime(2_000);
+    await rejectAs({
+      code: "buildingRequiresMatchingZone",
+      context: { affectedRouteIds: [] },
+    });
+    const zoneCopy =
+      "Buildings need zoned land. Paint a matching zone here first.";
+    expect(runtime.getSnapshot().shell.actionFeedback?.message).toBe(zoneCopy);
+
+    // The first rejection's deadline passes without clearing the replacement.
+    vi.advanceTimersByTime(2_000);
+    expect(runtime.getSnapshot().shell.actionFeedback?.message).toBe(zoneCopy);
+
+    // The replacement clears on its own deadline.
+    vi.advanceTimersByTime(1_999);
+    expect(runtime.getSnapshot().shell.actionFeedback?.message).toBe(zoneCopy);
+    vi.advanceTimersByTime(1);
+    expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
+
+    // Explicit dismissal cancels the pending expiry.
+    await rejectAs({ code: "blockedTile", context: { affectedRouteIds: [] } });
+    vi.advanceTimersByTime(1_000);
+    const beforeDismiss = listener.mock.calls.length;
+    runtime.dismissRejection();
+    expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
+    const afterDismiss = listener.mock.calls.length;
+    // Clearing only the out-of-UI rejection must still publish once.
+    expect(afterDismiss).toBe(beforeDismiss + 1);
+    vi.advanceTimersByTime(4_000);
+    expect(listener.mock.calls.length).toBe(afterDismiss);
+    expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
+
+    // Teardown cancels the pending expiry instead of leaving a live timer.
+    await rejectAs({ code: "blockedTile", context: { affectedRouteIds: [] } });
+    vi.advanceTimersByTime(1_000);
+    runtime.stop();
+    const afterStop = listener.mock.calls.length;
+    vi.advanceTimersByTime(4_000);
+    expect(listener.mock.calls.length).toBe(afterStop);
+    expect(runtime.getSnapshot().rejection?.code).toBe("blockedTile");
+  });
+});
+
 describe("runtime area drag", () => {
   function areaAt(runtime: RuntimeController, x: number, y: number) {
     return runtime

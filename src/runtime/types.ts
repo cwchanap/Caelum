@@ -257,7 +257,7 @@ export interface RoadMutationPreviewView {
 }
 
 export interface ShellActionFeedback {
-  source: "rejection" | "roadHostError" | "roadDirection";
+  source: "rejection" | "roadHostError" | "roadDirection" | "trackTap";
   tone: "error" | "warning" | "info";
   message: string;
   details: string[];

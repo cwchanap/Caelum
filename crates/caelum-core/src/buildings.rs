@@ -136,7 +136,7 @@ pub fn can_place_building(
         if let Some(allowed_area) = definition.allowed_area {
             if tile.area.as_deref() != Some(allowed_area) {
                 return Err(placement_rejection(
-                    RejectionCode::InvalidBuildingPlacement,
+                    RejectionCode::BuildingRequiresMatchingZone,
                     *point,
                     &occupied_tiles,
                 ));
