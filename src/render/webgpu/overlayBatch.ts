@@ -1,5 +1,6 @@
 import type {
   BuildingType,
+  GameMap,
   GameState,
   Heading,
   Point,
@@ -455,60 +456,70 @@ const CARDINAL_OFFSETS: ReadonlyArray<{ heading: Heading; offset: Point }> = [
   { heading: "west", offset: { x: -1, y: 0 } },
 ];
 
-/** Candidate structure and ownership lookups for preview silhouettes: the
- *  held response's authored tiles and generated structures, not inferred
- *  contact. */
-function previewStructures(
-  state: GameState,
-  preview: RoadMutationPreviewView,
-): {
-  byId: ReadonlyMap<string, RoadStructure>;
-  idByPoint: ReadonlyMap<string, string>;
+interface LiveRoadLookup {
+  tilesByKey: ReadonlyMap<string, Tile>;
+  structuresById: ReadonlyMap<string, RoadStructure>;
+  structureIdsByPoint: ReadonlyMap<string, string>;
   carriagewayByPoint: ReadonlySet<string>;
-} {
-  const byId = new Map(
-    state.map.roadStructures.map((structure) => [structure.id, structure]),
-  );
-  for (const structure of preview.generatedStructures) {
-    byId.set(structure.id, structure);
-  }
-  const idByPoint = new Map<string, string>();
+}
+
+/** Whole-board road lookup, built once per map object. Frame-only presentation
+ *  updates keep the same GameMap (the runtime's tiles array is shared), so a
+ *  held preview does not rescan every tile on each frame. */
+const liveRoadLookupCache = new WeakMap<GameMap, LiveRoadLookup>();
+
+function liveRoadLookupFor(map: GameMap): LiveRoadLookup {
+  const cached = liveRoadLookupCache.get(map);
+  if (cached !== undefined) return cached;
+  const tilesByKey = new Map<string, Tile>();
+  const structuresById = new Map<string, RoadStructure>();
+  const structureIdsByPoint = new Map<string, string>();
   const carriagewayByPoint = new Set<string>();
-  for (const tile of state.map.tiles) {
+  for (const structure of map.roadStructures) {
+    structuresById.set(structure.id, structure);
+  }
+  for (const tile of map.tiles) {
     const key = `${tile.x},${tile.y}`;
+    tilesByKey.set(key, tile);
     if (tile.roadStructureId !== undefined) {
-      idByPoint.set(key, tile.roadStructureId);
+      structureIdsByPoint.set(key, tile.roadStructureId);
     }
     if (tile.kind === "road") {
       carriagewayByPoint.add(key);
     }
   }
-  for (const tile of preview.authoredTiles) {
-    const key = `${tile.point.x},${tile.point.y}`;
-    if (tile.roadStructureId == null) {
-      idByPoint.delete(key);
-    } else {
-      idByPoint.set(key, tile.roadStructureId);
-    }
-  }
+  const lookup = {
+    tilesByKey,
+    structuresById,
+    structureIdsByPoint,
+    carriagewayByPoint,
+  };
+  liveRoadLookupCache.set(map, lookup);
+  return lookup;
+}
+
+/** Candidate overrides layered over the cached live lookup. Authored tiles and
+ *  generated structures are small, so an accepted held preview does not copy
+ *  whole-board maps each frame. */
+interface PreviewRoadLookup {
+  byId: ReadonlyMap<string, RoadStructure>;
+  structureIdAt: (key: string) => string | undefined;
+  isCarriageway: (key: string) => boolean;
+}
+
+function previewRoadLookup(
+  preview: RoadMutationPreviewView,
+  live: LiveRoadLookup,
+): PreviewRoadLookup {
+  const byId = new Map(live.structuresById);
   for (const structure of preview.generatedStructures) {
-    for (const point of structure.footprint) {
-      const key = `${point.x},${point.y}`;
-      idByPoint.set(key, structure.id);
-      // A standard roundabout's protected center is footprint-owned but not
-      // carriageway; every other generated structure tile is a road.
-      const island =
-        structure.kind === "roundabout" &&
-        structure.size === "standard3x3" &&
-        point.x === structure.origin.x + 1 &&
-        point.y === structure.origin.y + 1;
-      if (!island) {
-        carriagewayByPoint.add(key);
-      }
-    }
+    byId.set(structure.id, structure);
   }
+  const structureIdOverrides = new Map<string, string | null>();
+  const carriagewayOverrides = new Map<string, boolean>();
   for (const tile of preview.authoredTiles) {
     const key = `${tile.point.x},${tile.point.y}`;
+    structureIdOverrides.set(key, tile.roadStructureId ?? null);
     const structure =
       tile.roadStructureId == null ? undefined : byId.get(tile.roadStructureId);
     const island =
@@ -516,16 +527,38 @@ function previewStructures(
       structure.size === "standard3x3" &&
       tile.point.x === structure.origin.x + 1 &&
       tile.point.y === structure.origin.y + 1;
-    if (!island) {
-      carriagewayByPoint.add(key);
+    carriagewayOverrides.set(key, !island);
+  }
+  for (const structure of preview.generatedStructures) {
+    for (const point of structure.footprint) {
+      const key = `${point.x},${point.y}`;
+      structureIdOverrides.set(key, structure.id);
+      // A standard roundabout's protected center is footprint-owned but not
+      // carriageway; every other generated structure tile is a road.
+      const island =
+        structure.kind === "roundabout" &&
+        structure.size === "standard3x3" &&
+        point.x === structure.origin.x + 1 &&
+        point.y === structure.origin.y + 1;
+      carriagewayOverrides.set(key, !island);
     }
   }
-  return { byId, idByPoint, carriagewayByPoint };
+  return {
+    byId,
+    structureIdAt: (key) => {
+      const override = structureIdOverrides.get(key);
+      return override !== undefined
+        ? (override ?? undefined)
+        : live.structureIdsByPoint.get(key);
+    },
+    isCarriageway: (key) =>
+      carriagewayOverrides.get(key) ?? live.carriagewayByPoint.has(key),
+  };
 }
 
 function previewOpenHeadings(
   tile: AuthoredRoadTilePreview,
-  structures: ReturnType<typeof previewStructures>,
+  structures: PreviewRoadLookup,
 ): { open: Heading[]; corners: Set<RoadCorner>; mode: RoadSilhouetteMode } {
   if (tile.roadStructureId == null) {
     return { open: tile.roadConnections, corners: new Set(), mode: "ordinary" };
@@ -542,15 +575,15 @@ function previewOpenHeadings(
   }
   for (const { heading, offset } of CARDINAL_OFFSETS) {
     const key = `${tile.point.x + offset.x},${tile.point.y + offset.y}`;
-    if (structures.idByPoint.get(key) === tile.roadStructureId) {
+    if (structures.structureIdAt(key) === tile.roadStructureId) {
       open.add(heading);
-      if (structures.carriagewayByPoint.has(key)) {
+      if (structures.isCarriageway(key)) {
         internal.add(heading);
       }
     }
   }
   const corners = roadCornerFills(tile.point, internal, (point) =>
-    structures.carriagewayByPoint.has(`${point.x},${point.y}`),
+    structures.isCarriageway(`${point.x},${point.y}`),
   );
   return { open: [...open], corners, mode: "structure" };
 }
@@ -561,7 +594,7 @@ function structureOpenHeadings(
   structure: Extract<RoadStructure, { kind: "automaticJunction" }>,
   point: Point,
   footprint: ReadonlySet<string>,
-  carriagewayByPoint: ReadonlySet<string>,
+  isCarriageway?: (key: string) => boolean,
 ): { open: Heading[]; corners: Set<RoadCorner> } {
   const open = new Set<Heading>();
   const internal = new Set<Heading>();
@@ -576,9 +609,12 @@ function structureOpenHeadings(
       internal.add(heading);
     }
   }
-  const corners = roadCornerFills(point, internal, (candidate) =>
-    carriagewayByPoint.has(`${candidate.x},${candidate.y}`),
-  );
+  const corners = roadCornerFills(point, internal, (candidate) => {
+    const key = `${candidate.x},${candidate.y}`;
+    return isCarriageway === undefined
+      ? footprint.has(key)
+      : isCarriageway(key);
+  });
   return { open: [...open], corners };
 }
 
@@ -668,19 +704,22 @@ function drawRoadMutationPreview(
       .flatMap((warning) => warning.context.footprint ?? [])
       .map((point) => `${point.x},${point.y}`),
   );
-  const liveTiles = new Map(
-    state.map.tiles.map((tile) => [`${tile.x},${tile.y}`, tile]),
-  );
-  const liveStructures = new Map(
-    state.map.roadStructures.map((structure) => [structure.id, structure]),
-  );
-  const authoredByKey = new Map(
-    preview.authoredTiles.map((tile) => [
-      `${tile.point.x},${tile.point.y}`,
-      tile,
-    ]),
-  );
-  const structures = previewStructures(state, preview);
+  // Road-only indexes are needed solely for an accepted held road-laying
+  // preview; a rejected, Track, roundabout, cycle or removal preview must not
+  // rescan the whole board. The live lookup is cached per GameMap, so even an
+  // accepted preview held across frames reuses it.
+  const roadLookup = neutralScope ? liveRoadLookupFor(state.map) : null;
+  const authoredByKey =
+    roadLookup === null
+      ? null
+      : new Map(
+          preview.authoredTiles.map((tile) => [
+            `${tile.point.x},${tile.point.y}`,
+            tile,
+          ]),
+        );
+  const structures =
+    roadLookup === null ? null : previewRoadLookup(preview, roadLookup);
   const neutralKeys = new Set<string>();
   const handled = new Set([...changed, ...skipped]);
 
@@ -688,61 +727,77 @@ function drawRoadMutationPreview(
     const key = `${point.x},${point.y}`;
     const warned = warningTiles.has(key);
     const isNew = changed.has(key) && !skipped.has(key);
-    const existingRoad =
-      skipped.has(key) || liveTiles.get(key)?.kind === "road";
-    if (neutralScope && !warned && existingRoad) {
-      neutralKeys.add(key);
-      const authored = authoredByKey.get(key);
-      const liveTile = liveTiles.get(key);
-      const candidate =
-        authored !== undefined
-          ? previewOpenHeadings(authored, structures)
-          : null;
-      const live =
-        liveTile !== undefined
-          ? liveOpenHeadings(liveTile, liveStructures, liveTiles)
-          : null;
-      // A changed endpoint's live closed cap must not sit beside the new
-      // green arm: paint its candidate silhouette up to the seam. The patch
-      // goes into the pre-sprite range so crossing track art stays visible,
-      // and the neutral outline skips the open ports.
-      if (
-        authored !== undefined &&
-        liveTile !== undefined &&
-        candidate !== null &&
-        live !== null &&
-        changed.has(key) &&
-        patchableReuse(
-          liveTile,
-          authored.roadStructureId,
-          liveStructures,
-          structures.byId,
-        )
-      ) {
-        drawRoadReusePatch(patch, point, live.open, candidate.open, {
-          liveMode: live.mode,
-          candidateMode: candidate.mode,
-          liveCornerFills: live.corners,
-          candidateCornerFills: candidate.corners,
-        });
+    if (
+      neutralScope &&
+      !warned &&
+      roadLookup !== null &&
+      structures !== null &&
+      authoredByKey !== null
+    ) {
+      const liveTile = roadLookup.tilesByKey.get(key);
+      if (skipped.has(key) || liveTile?.kind === "road") {
+        neutralKeys.add(key);
+        const authored = authoredByKey.get(key);
+        const candidate =
+          authored !== undefined
+            ? previewOpenHeadings(authored, structures)
+            : null;
+        const live =
+          liveTile !== undefined
+            ? liveOpenHeadings(
+                liveTile,
+                roadLookup.structuresById,
+                roadLookup.tilesByKey,
+              )
+            : null;
+        // A changed endpoint's live closed cap must not sit beside the new
+        // green arm: paint its candidate silhouette up to the seam. The patch
+        // goes into the pre-sprite range so crossing track art stays visible,
+        // and the neutral outline skips the open ports.
+        if (
+          authored !== undefined &&
+          liveTile !== undefined &&
+          candidate !== null &&
+          live !== null &&
+          changed.has(key) &&
+          patchableReuse(
+            liveTile,
+            authored.roadStructureId,
+            roadLookup.structuresById,
+            structures.byId,
+          )
+        ) {
+          drawRoadReusePatch(patch, point, live.open, candidate.open, {
+            liveMode: live.mode,
+            candidateMode: candidate.mode,
+            liveCornerFills: live.corners,
+            candidateCornerFills: candidate.corners,
+          });
+        }
+        // Roundabout stamps are existing construction: only the new port
+        // opening is patched, with no reuse outline over the stamp.
+        const liveRoundabout =
+          liveTile?.roadStructureId != null &&
+          roadLookup.structuresById.get(liveTile.roadStructureId)?.kind ===
+            "roundabout";
+        if (!liveRoundabout) {
+          strokeReuseOutline(
+            g,
+            point,
+            candidate?.open ?? live?.open ?? [],
+            PREVIEW_REUSE_STROKE,
+          );
+        }
+        continue;
       }
-      // Roundabout stamps are existing construction: only the new port
-      // opening is patched, with no reuse outline over the stamp.
-      const liveRoundabout =
-        liveTile?.roadStructureId != null &&
-        liveStructures.get(liveTile.roadStructureId)?.kind === "roundabout";
-      if (!liveRoundabout) {
-        strokeReuseOutline(
-          g,
-          point,
-          candidate?.open ?? live?.open ?? [],
-          PREVIEW_REUSE_STROKE,
-        );
-      }
-      continue;
     }
     const valid = previewAccepted && isNew && !removal && !warned;
-    if (neutralScope && valid) {
+    if (
+      neutralScope &&
+      valid &&
+      structures !== null &&
+      authoredByKey !== null
+    ) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
         const { open, corners, mode } = previewOpenHeadings(
@@ -789,21 +844,31 @@ function drawRoadMutationPreview(
       // neutral/new/warning precedence; never repaint reused asphalt green.
       if (handled.has(key)) continue;
       const warned = warningTiles.has(key);
-      const liveTile = liveTiles.get(key);
-      if (neutralScope && !warned && liveTile?.kind === "road") {
+      const liveTile = roadLookup?.tilesByKey.get(key);
+      if (
+        neutralScope &&
+        !warned &&
+        liveTile?.kind === "road" &&
+        roadLookup !== null &&
+        structures !== null
+      ) {
         neutralKeys.add(key);
         const candidate = structureOpenHeadings(
           structure,
           point,
           footprint,
-          structures.carriagewayByPoint,
+          structures.isCarriageway,
         );
-        const live = liveOpenHeadings(liveTile, liveStructures, liveTiles);
+        const live = liveOpenHeadings(
+          liveTile,
+          roadLookup.structuresById,
+          roadLookup.tilesByKey,
+        );
         if (
           patchableReuse(
             liveTile,
             structure.id,
-            liveStructures,
+            roadLookup.structuresById,
             structures.byId,
           )
         ) {
@@ -822,7 +887,9 @@ function drawRoadMutationPreview(
         structure,
         point,
         footprint,
-        structures.carriagewayByPoint,
+        neutralScope && structures !== null
+          ? structures.isCarriageway
+          : undefined,
       );
       drawRoadSilhouette(
         g,
