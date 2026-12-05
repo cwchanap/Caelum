@@ -384,7 +384,11 @@ fn author_lane_tiles(
         }
         if existing.kind == "road" {
             if let Some(axis) = stroke_axis {
-                match classify_road_contact(&candidate.map, *point, axis, direction) {
+                // Classify the authored facts, not earlier forward-pass
+                // endpoint links: a reused tile may already have gained a
+                // lateral edge whose perpendicular heading would otherwise
+                // turn it into a crossing merge and clear its arrow.
+                match classify_road_contact(&original.map, *point, axis, direction) {
                     // Built road is kept as-is: no merge, no arrow rewrite, no
                     // charge, and not a newly authored sequence point.
                     RoadContact::CompatibleReuse => continue,

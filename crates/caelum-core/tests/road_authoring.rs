@@ -481,6 +481,54 @@ fn isolated_road_is_reused_and_joined_to_the_new_stroke() {
 }
 
 #[test]
+fn reverse_lane_reuse_is_classified_before_forward_endpoint_links() {
+    let mut request = caelum_core::canonical_default_request();
+    request.template_id = "blankGrid".to_string();
+    let mut state =
+        caelum_core::create_sandbox_snapshot(request).expect("blank grid fixture should build");
+    // A westbound tile left isolated in the reverse row.
+    state = apply_road_mutation(
+        &state,
+        &RoadMutation::LayRoadLine {
+            points: vec![point(11, 4), point(10, 4), point(9, 4)],
+            preset: RoadPreset::OneWay,
+        },
+    )
+    .expect("fixture one-way should apply")
+    .snapshot;
+    state = apply_road_mutation(
+        &state,
+        &RoadMutation::RemoveAtTiles {
+            points: vec![point(9, 4), point(11, 4)],
+        },
+    )
+    .expect("fixture removal should apply")
+    .snapshot;
+    let isolated = tile(&state, point(10, 4));
+    assert_eq!(isolated.one_way, Some(Heading::West));
+    assert!(isolated.road_connections.is_empty());
+
+    let result = apply_road_mutation(
+        &state,
+        &RoadMutation::LayRoadLine {
+            // Forward lane at y=5 builds beside the isolated reverse-row tile.
+            points: (6..=14).map(|x| point(x, 5)).collect(),
+            preset: RoadPreset::DualBidirectional,
+        },
+    )
+    .expect("dual stroke should apply");
+
+    // The forward endpoint link must not turn the reusable reverse tile into a
+    // perpendicular contact that clears its arrow during reverse authoring.
+    assert_eq!(
+        tile(&result.snapshot, point(10, 4)).one_way,
+        Some(Heading::West),
+    );
+    assert_eq!(result.cost, ROAD_COST * 17);
+    assert!(result.blocked_tiles.is_empty());
+}
+
+#[test]
 fn collinear_opposite_one_way_lane_blocks_before_authoring() {
     let mut engine = one_way_engine((3..=8).map(|x| point(x, 5)).collect());
     let before = engine.snapshot();
