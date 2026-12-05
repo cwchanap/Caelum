@@ -599,10 +599,16 @@ export function createGameHostWithRenderer(
       vertices: transformVertices(vertices),
       shapeTriangleCounts: shapeTriangleCountsOf(vertices),
     });
+    // The opaque reused-road patch is a ground-level solid: draw it before
+    // structural sprites so held-preview repairs cannot erase track art.
+    const solids = [solidBatch("structural", scene.vertices)];
+    if (overlays.underSprites.length > 0) {
+      solids.push(solidBatch("dynamic", overlays.underSprites));
+    }
     return {
       frame: {
         // Structural sprites, committed routes, markers, draft, vehicles, handles.
-        solids: [solidBatch("structural", scene.vertices)],
+        solids,
         sprites: {
           instances: transformSpriteInstances(scene.sprites, 0),
         },

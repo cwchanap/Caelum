@@ -1041,7 +1041,7 @@ function drawRoadKerbs(
 
 /** Authored openings for a committed tile; structure tiles open at their
  *  captured ports and across same-structure internal edges, never by contact. */
-function tileOpenHeadings(
+export function tileOpenHeadings(
   tile: Tile,
   structureById: ReadonlyMap<string, RoadStructure>,
   tileByKey: ReadonlyMap<string, Tile>,

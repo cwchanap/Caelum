@@ -4,6 +4,7 @@ import type {
   Heading,
   Point,
   RoadStructure,
+  Tile,
 } from "../../domain/types";
 import { ROAD_DIRECTION_OFFSET } from "../../domain/types";
 import type { AuthoredRoadTilePreview } from "../../runtime/backend/types";
@@ -34,6 +35,7 @@ import {
   directionArrow,
   drawRoadReusePatch,
   drawRoadSilhouette,
+  tileOpenHeadings,
   type RoadSilhouetteMode,
 } from "./mapBatch";
 import { draftLegVertices } from "./transitBatch";
@@ -105,6 +107,33 @@ function strokeTile(g: SolidGeometry, point: Point, color: Rgb): void {
     2,
     color,
   );
+}
+
+/** Neutral reuse outline with the sides facing an open port clipped out, so
+ *  it never draws a kerb-coloured bar across a repaired lane. */
+function strokeReuseOutline(
+  g: SolidGeometry,
+  point: Point,
+  openHeadings: Iterable<Heading>,
+  color: Rgb,
+): void {
+  const open = new Set(openHeadings);
+  const x0 = point.x * tileSize + previewStrokeInset;
+  const y0 = point.y * tileSize + previewStrokeInset;
+  const x1 = point.x * tileSize + tileSize - previewStrokeInset;
+  const y1 = point.y * tileSize + tileSize - previewStrokeInset;
+  if (!open.has("north")) {
+    g.thickLine({ x: x0, y: y0 }, { x: x1, y: y0 }, 2, color);
+  }
+  if (!open.has("east")) {
+    g.thickLine({ x: x1, y: y0 }, { x: x1, y: y1 }, 2, color);
+  }
+  if (!open.has("south")) {
+    g.thickLine({ x: x1, y: y1 }, { x: x0, y: y1 }, 2, color);
+  }
+  if (!open.has("west")) {
+    g.thickLine({ x: x0, y: y1 }, { x: x0, y: y0 }, 2, color);
+  }
 }
 
 function isInMap(state: GameState, point: Point): boolean {
@@ -508,8 +537,37 @@ function structureOpenHeadings(
   return [...open];
 }
 
+function liveOpenHeadings(
+  liveTile: Tile,
+  liveStructures: ReadonlyMap<string, RoadStructure>,
+  liveTiles: ReadonlyMap<string, Tile>,
+): { open: Heading[]; mode: RoadSilhouetteMode } {
+  const openings = tileOpenHeadings(liveTile, liveStructures, liveTiles);
+  return { open: [...openings.open], mode: openings.mode };
+}
+
+/** Roundabouts keep their template; all other reused road tiles (including
+ *  existing automatic junctions) may show their candidate silhouette. */
+function patchableReuse(
+  liveTile: Tile,
+  candidateStructureId: string | null | undefined,
+  liveStructures: ReadonlyMap<string, RoadStructure>,
+  candidateStructures: ReadonlyMap<string, RoadStructure>,
+): boolean {
+  if (liveTile.roadStructureId != null) {
+    const live = liveStructures.get(liveTile.roadStructureId);
+    if (live?.kind === "roundabout") return false;
+  }
+  if (candidateStructureId != null) {
+    const candidate = candidateStructures.get(candidateStructureId);
+    if (candidate?.kind === "roundabout") return false;
+  }
+  return true;
+}
+
 function drawRoadMutationPreview(
   g: SolidGeometry,
+  patch: SolidGeometry,
   state: GameState,
   ui: UiState,
   removal: boolean,
@@ -553,6 +611,9 @@ function drawRoadMutationPreview(
   const liveTiles = new Map(
     state.map.tiles.map((tile) => [`${tile.x},${tile.y}`, tile]),
   );
+  const liveStructures = new Map(
+    state.map.roadStructures.map((structure) => [structure.id, structure]),
+  );
   const authoredByKey = new Map(
     preview.authoredTiles.map((tile) => [
       `${tile.point.x},${tile.point.y}`,
@@ -573,21 +634,42 @@ function drawRoadMutationPreview(
       neutralKeys.add(key);
       const authored = authoredByKey.get(key);
       const liveTile = liveTiles.get(key);
+      const candidate =
+        authored !== undefined
+          ? previewOpenHeadings(authored, structures)
+          : null;
+      const live =
+        liveTile !== undefined
+          ? liveOpenHeadings(liveTile, liveStructures, liveTiles)
+          : null;
       // A changed endpoint's live closed cap must not sit beside the new
-      // green arm: paint its candidate silhouette up to the seam, but only
-      // outside the live asphalt so centreline/arrow art survives.
+      // green arm: paint its candidate silhouette up to the seam. The patch
+      // goes into the pre-sprite range so crossing track art stays visible,
+      // and the neutral outline skips the open ports.
       if (
         authored !== undefined &&
         liveTile !== undefined &&
+        candidate !== null &&
+        live !== null &&
         changed.has(key) &&
-        liveTile.roadStructureId == null
+        patchableReuse(
+          liveTile,
+          authored.roadStructureId,
+          liveStructures,
+          structures.byId,
+        )
       ) {
-        const candidate = previewOpenHeadings(authored, structures);
-        drawRoadReusePatch(g, point, liveTile.roadConnections, candidate.open, {
+        drawRoadReusePatch(patch, point, live.open, candidate.open, {
+          liveMode: live.mode,
           candidateMode: candidate.mode,
         });
       }
-      strokeTile(g, point, PREVIEW_REUSE_STROKE);
+      strokeReuseOutline(
+        g,
+        point,
+        candidate?.open ?? live?.open ?? [],
+        PREVIEW_REUSE_STROKE,
+      );
       continue;
     }
     const valid = previewAccepted && isNew && !removal && !warned;
@@ -630,16 +712,26 @@ function drawRoadMutationPreview(
       const liveTile = liveTiles.get(key);
       if (neutralScope && !warned && liveTile?.kind === "road") {
         neutralKeys.add(key);
-        if (liveTile.roadStructureId == null) {
-          drawRoadReusePatch(
-            g,
-            point,
-            liveTile.roadConnections,
-            structureOpenHeadings(structure, point, footprint),
-            { candidateMode: "structure" },
-          );
+        const candidateOpen = structureOpenHeadings(
+          structure,
+          point,
+          footprint,
+        );
+        const live = liveOpenHeadings(liveTile, liveStructures, liveTiles);
+        if (
+          patchableReuse(
+            liveTile,
+            structure.id,
+            liveStructures,
+            structures.byId,
+          )
+        ) {
+          drawRoadReusePatch(patch, point, live.open, candidateOpen, {
+            liveMode: live.mode,
+            candidateMode: "structure",
+          });
         }
-        strokeTile(g, point, PREVIEW_REUSE_STROKE);
+        strokeReuseOutline(g, point, candidateOpen, PREVIEW_REUSE_STROKE);
         continue;
       }
       const valid = previewAccepted && !removal && !warned;
@@ -665,6 +757,7 @@ function drawRoadMutationPreview(
 
 function drawDragPreview(
   g: SolidGeometry,
+  patch: SolidGeometry,
   state: GameState,
   ui: UiState,
   gesture: DragGesture,
@@ -687,7 +780,7 @@ function drawDragPreview(
   // agree. Held accepted geometry stays only while its request still
   // describes a prefix of the gesture.
   if (!staleHeldRoadPreview(state, ui)) {
-    drawRoadMutationPreview(g, state, ui, gesture.tool === "remove");
+    drawRoadMutationPreview(g, patch, state, ui, gesture.tool === "remove");
   }
 }
 
@@ -819,8 +912,9 @@ function drawOverVehicles(
 }
 
 /**
- * Tessellates the three dynamic overlay ranges in painter order:
- * `underRoutes` (data overlays, broken-route markers, previews),
+ * Tessellates the dynamic overlay ranges in painter order: `underSprites`
+ * (opaque reused-road patches, drawn before structural sprites so track art
+ * survives), `underRoutes` (data overlays, broken-route markers, previews),
  * `routeDraft` (draft stroke), and `overVehicles` (route-handle
  * circles/crosses). Map-local text stays DOM-side; no text geometry here.
  */
@@ -828,11 +922,13 @@ export function buildOverlayRanges(
   state: GameState,
   ui: UiState,
 ): {
+  underSprites: Float32Array<ArrayBuffer>;
   underRoutes: Float32Array<ArrayBuffer>;
   routeDraft: Float32Array<ArrayBuffer>;
   overVehicles: Float32Array<ArrayBuffer>;
 } {
   const g = new SolidGeometry();
+  const patch = new SolidGeometry();
 
   drawDataOverlays(g, state, ui);
   drawBrokenRouteMarkers(g, state, ui);
@@ -841,7 +937,7 @@ export function buildOverlayRanges(
 
   let previewsRendered = false;
   if (ui.drag !== null) {
-    drawDragPreview(g, state, ui, ui.drag);
+    drawDragPreview(g, patch, state, ui, ui.drag);
     previewsRendered = true;
   } else if (
     ui.activeTool === "road" ||
@@ -853,7 +949,7 @@ export function buildOverlayRanges(
     // pending, so draw nothing of the old verdict and let the current tile's
     // hover highlight through instead of suppressing it.
     if (!staleHeldRoadPreview(state, ui)) {
-      drawRoadMutationPreview(g, state, ui, ui.activeTool === "remove");
+      drawRoadMutationPreview(g, patch, state, ui, ui.activeTool === "remove");
       previewsRendered = ui.roadMutationPreview !== null;
     }
   }
@@ -869,6 +965,7 @@ export function buildOverlayRanges(
   }
 
   return {
+    underSprites: patch.toFloat32Array(),
     underRoutes: g.toFloat32Array(),
     routeDraft: draftLegVertices(state, ui),
     overVehicles: drawOverVehicles(state, ui),
