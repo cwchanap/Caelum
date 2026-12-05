@@ -502,7 +502,7 @@ function liveRoadLookupFor(map: GameMap): LiveRoadLookup {
  *  generated structures are small, so an accepted held preview does not copy
  *  whole-board maps each frame. */
 interface PreviewRoadLookup {
-  byId: ReadonlyMap<string, RoadStructure>;
+  structureById: (id: string) => RoadStructure | undefined;
   structureIdAt: (key: string) => string | undefined;
   isCarriageway: (key: string) => boolean;
 }
@@ -511,17 +511,23 @@ function previewRoadLookup(
   preview: RoadMutationPreviewView,
   live: LiveRoadLookup,
 ): PreviewRoadLookup {
-  const byId = new Map(live.structuresById);
+  // Only generated structures are overridden; live structures fall back to
+  // the cached live index by id instead of copying it per frame.
+  const generatedById = new Map<string, RoadStructure>();
   for (const structure of preview.generatedStructures) {
-    byId.set(structure.id, structure);
+    generatedById.set(structure.id, structure);
   }
+  const structureById = (id: string) =>
+    generatedById.get(id) ?? live.structuresById.get(id);
   const structureIdOverrides = new Map<string, string | null>();
   const carriagewayOverrides = new Map<string, boolean>();
   for (const tile of preview.authoredTiles) {
     const key = `${tile.point.x},${tile.point.y}`;
     structureIdOverrides.set(key, tile.roadStructureId ?? null);
     const structure =
-      tile.roadStructureId == null ? undefined : byId.get(tile.roadStructureId);
+      tile.roadStructureId == null
+        ? undefined
+        : structureById(tile.roadStructureId);
     const island =
       structure?.kind === "roundabout" &&
       structure.size === "standard3x3" &&
@@ -544,7 +550,7 @@ function previewRoadLookup(
     }
   }
   return {
-    byId,
+    structureById,
     structureIdAt: (key) => {
       const override = structureIdOverrides.get(key);
       return override !== undefined
@@ -563,7 +569,7 @@ function previewOpenHeadings(
   if (tile.roadStructureId == null) {
     return { open: tile.roadConnections, corners: new Set(), mode: "ordinary" };
   }
-  const structure = structures.byId.get(tile.roadStructureId);
+  const structure = structures.structureById(tile.roadStructureId);
   const open = new Set<Heading>();
   const internal = new Set<Heading>();
   if (structure !== undefined) {
@@ -643,7 +649,7 @@ function patchableReuse(
   liveTile: Tile,
   candidateStructureId: string | null | undefined,
   liveStructures: ReadonlyMap<string, RoadStructure>,
-  candidateStructures: ReadonlyMap<string, RoadStructure>,
+  candidateStructureById: (id: string) => RoadStructure | undefined,
 ): boolean {
   const live =
     liveTile.roadStructureId != null
@@ -651,7 +657,7 @@ function patchableReuse(
       : undefined;
   const candidate =
     candidateStructureId != null
-      ? candidateStructures.get(candidateStructureId)
+      ? candidateStructureById(candidateStructureId)
       : undefined;
   if (live?.kind === "roundabout") {
     return candidate?.kind === "roundabout" && candidate.id === live.id;
@@ -764,7 +770,7 @@ function drawRoadMutationPreview(
             liveTile,
             authored.roadStructureId,
             roadLookup.structuresById,
-            structures.byId,
+            structures.structureById,
           )
         ) {
           drawRoadReusePatch(patch, point, live.open, candidate.open, {
@@ -869,7 +875,7 @@ function drawRoadMutationPreview(
             liveTile,
             structure.id,
             roadLookup.structuresById,
-            structures.byId,
+            structures.structureById,
           )
         ) {
           drawRoadReusePatch(patch, point, live.open, candidate.open, {

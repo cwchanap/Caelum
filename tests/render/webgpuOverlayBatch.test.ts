@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   GameState,
   RouteLegPath,
@@ -1305,6 +1305,19 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
     buildOverlayRanges(accepted.state, acceptedUi);
     expect(accepted.count(), "held frame reuses the live lookup").toBe(first);
+
+    // The candidate lookup must fall back to the cached live structure index,
+    // not copy it: a per-frame clone would iterate the whole structure map.
+    const structureIterator = vi.spyOn(Map.prototype, Symbol.iterator);
+    try {
+      buildOverlayRanges(accepted.state, acceptedUi);
+      expect(
+        structureIterator,
+        "no live structure index copy",
+      ).not.toHaveBeenCalled();
+    } finally {
+      structureIterator.mockRestore();
+    }
   });
 
   it("lets the hover highlight through while an idle held preview is stale", () => {
