@@ -1,11 +1,13 @@
 import type {
   BuildingType,
   GameState,
+  Heading,
   Point,
   RoadStructure,
 } from "../../domain/types";
 import { ROAD_DIRECTION_OFFSET } from "../../domain/types";
 import type { AuthoredRoadTilePreview } from "../../runtime/backend/types";
+import type { RoadMutationPreviewView } from "../../runtime/types";
 import {
   buildRoadMutationPreview,
   parseSelectedPoint,
@@ -28,7 +30,11 @@ import type { DragGesture, UiState } from "../../ui/uiState";
 import { tileSize } from "../boardTransform";
 import { colors } from "../colors";
 import { failedLegMarkerPoint } from "../mapTextOverlay";
-import { directionArrow } from "./mapBatch";
+import {
+  directionArrow,
+  drawRoadSilhouette,
+  type RoadSilhouetteMode,
+} from "./mapBatch";
 import { draftLegVertices } from "./transitBatch";
 import { SolidGeometry, parseColor, withAlpha } from "./primitives";
 import {
@@ -50,6 +56,7 @@ const PREVIEW_VALID = parseColor(colors.previewValid);
 const PREVIEW_INVALID = parseColor(colors.previewInvalid);
 const PREVIEW_VALID_STROKE = parseColor(colors.previewValidStroke);
 const PREVIEW_INVALID_STROKE = parseColor(colors.previewInvalidStroke);
+const PREVIEW_REUSE_STROKE = parseColor(colors.roadCurb);
 const ONE_WAY_ARROW = parseColor(colors.oneWayArrow);
 const COVERAGE = parseColor(colors.coverage);
 const DEMAND = parseColor(colors.demand);
@@ -409,6 +416,76 @@ function drawAuthoredRoadConnections(
   }
 }
 
+const CARDINAL_OFFSETS: ReadonlyArray<{ heading: Heading; offset: Point }> = [
+  { heading: "north", offset: { x: 0, y: -1 } },
+  { heading: "east", offset: { x: 1, y: 0 } },
+  { heading: "south", offset: { x: 0, y: 1 } },
+  { heading: "west", offset: { x: -1, y: 0 } },
+];
+
+/** Candidate structure and ownership lookups for preview silhouettes: the
+ *  held response's authored tiles and generated structures, not inferred
+ *  contact. */
+function previewStructures(
+  state: GameState,
+  preview: RoadMutationPreviewView,
+): {
+  byId: ReadonlyMap<string, RoadStructure>;
+  idByPoint: ReadonlyMap<string, string>;
+} {
+  const byId = new Map(
+    state.map.roadStructures.map((structure) => [structure.id, structure]),
+  );
+  for (const structure of preview.generatedStructures) {
+    byId.set(structure.id, structure);
+  }
+  const idByPoint = new Map<string, string>();
+  for (const tile of state.map.tiles) {
+    if (tile.roadStructureId !== undefined) {
+      idByPoint.set(`${tile.x},${tile.y}`, tile.roadStructureId);
+    }
+  }
+  for (const tile of preview.authoredTiles) {
+    const key = `${tile.point.x},${tile.point.y}`;
+    if (tile.roadStructureId == null) {
+      idByPoint.delete(key);
+    } else {
+      idByPoint.set(key, tile.roadStructureId);
+    }
+  }
+  for (const structure of preview.generatedStructures) {
+    for (const point of structure.footprint) {
+      idByPoint.set(`${point.x},${point.y}`, structure.id);
+    }
+  }
+  return { byId, idByPoint };
+}
+
+function previewOpenHeadings(
+  tile: AuthoredRoadTilePreview,
+  structures: ReturnType<typeof previewStructures>,
+): { open: Heading[]; mode: RoadSilhouetteMode } {
+  if (tile.roadStructureId == null) {
+    return { open: tile.roadConnections, mode: "ordinary" };
+  }
+  const structure = structures.byId.get(tile.roadStructureId);
+  const open = new Set<Heading>();
+  if (structure !== undefined) {
+    for (const port of structure.ports) {
+      if (port.point.x === tile.point.x && port.point.y === tile.point.y) {
+        open.add(port.edge);
+      }
+    }
+  }
+  for (const { heading, offset } of CARDINAL_OFFSETS) {
+    const key = `${tile.point.x + offset.x},${tile.point.y + offset.y}`;
+    if (structures.idByPoint.get(key) === tile.roadStructureId) {
+      open.add(heading);
+    }
+  }
+  return { open: [...open], mode: "structure" };
+}
+
 function drawRoadMutationPreview(
   g: SolidGeometry,
   state: GameState,
@@ -433,12 +510,61 @@ function drawRoadMutationPreview(
       structure.footprint.map((point) => `${point.x},${point.y}`),
     ),
   );
+  const generatedFootprint = new Set(
+    preview.generatedStructures.flatMap((structure) =>
+      structure.footprint.map((point) => `${point.x},${point.y}`),
+    ),
+  );
   const previewAccepted = preview.rejection === null;
+  const mutationType = ui.roadMutationPreview?.mutation?.type;
+  // Neutral reuse is scoped to the held road-laying answer: other tools keep
+  // their existing valid/invalid tile highlight.
+  const neutralScope =
+    previewAccepted &&
+    !removal &&
+    (mutationType === "layRoad" || mutationType === "layRoadLine");
+  const warningTiles = new Set(
+    preview.warnings
+      .filter(
+        (warning) =>
+          warning.code === "tilesBlocked" ||
+          warning.code === "tilesUnaffordable",
+      )
+      .flatMap((warning) => warning.context.footprint ?? [])
+      .map((point) => `${point.x},${point.y}`),
+  );
+  const liveTiles = new Map(
+    state.map.tiles.map((tile) => [`${tile.x},${tile.y}`, tile]),
+  );
+  const authoredByKey = new Map(
+    preview.authoredTiles.map((tile) => [
+      `${tile.point.x},${tile.point.y}`,
+      tile,
+    ]),
+  );
+  const structures = previewStructures(state, preview);
+  const neutralKeys = new Set<string>();
 
   for (const point of [...preview.changedTiles, ...preview.skippedTiles]) {
     const key = `${point.x},${point.y}`;
-    const valid =
-      previewAccepted && changed.has(key) && !skipped.has(key) && !removal;
+    const warned = warningTiles.has(key);
+    const isNew = changed.has(key) && !skipped.has(key);
+    const existingRoad =
+      skipped.has(key) || liveTiles.get(key)?.kind === "road";
+    if (neutralScope && !warned && existingRoad) {
+      neutralKeys.add(key);
+      strokeTile(g, point, PREVIEW_REUSE_STROKE);
+      continue;
+    }
+    const valid = previewAccepted && isNew && !removal && !warned;
+    if (neutralScope && valid && !generatedFootprint.has(key)) {
+      const authored = authoredByKey.get(key);
+      if (authored !== undefined) {
+        const { open, mode } = previewOpenHeadings(authored, structures);
+        drawRoadSilhouette(g, point, open, PREVIEW_VALID, { mode });
+        continue;
+      }
+    }
     fillTile(g, point, valid ? PREVIEW_VALID : PREVIEW_INVALID);
     if (!roundaboutFootprint.has(key)) {
       strokeTile(
@@ -468,6 +594,7 @@ function drawRoadMutationPreview(
     }
   }
   for (const tile of preview.authoredTiles) {
+    if (neutralKeys.has(`${tile.point.x},${tile.point.y}`)) continue;
     drawAuthoredRoadConnections(g, tile);
   }
   for (const tile of preview.authoredTiles) {

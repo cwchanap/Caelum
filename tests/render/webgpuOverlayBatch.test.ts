@@ -70,6 +70,15 @@ function alphaAt(
   return row![5];
 }
 
+function verticesOfColor(data: Float32Array, css: string): number[][] {
+  const expected = Array.from(parseColor(css));
+  return rowsOf(data).filter((row) =>
+    [0, 1, 2].every(
+      (index) => Math.abs(row[index + 2]! - expected[index]!) < EPSILON,
+    ),
+  );
+}
+
 function presentStop(id: string, position: { x: number; y: number }) {
   return {
     id,
@@ -743,6 +752,155 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
     // One-way arrow on the authored tile (shaft spans cx ± tileSize/4).
     expect(hasVertexNear(underRoutes, colors.oneWayArrow, 88, 81)).toBe(true);
+  });
+
+  it("marks existing road reuse neutral and keeps warning footprints invalid", () => {
+    const state = withRoads(createTestGameState(), [
+      { x: 4, y: 5 },
+      { x: 5, y: 5 },
+    ]);
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 4, y: 5 },
+            { x: 5, y: 5 },
+            { x: 6, y: 5 },
+          ],
+          preset: "twoWay" as const,
+        },
+        // (5,5) is an existing reused tile whose reciprocal edge changes;
+        // (6,5) is new asphalt.
+        changedTiles: [
+          { x: 5, y: 5 },
+          { x: 6, y: 5 },
+        ],
+        skippedTiles: [{ x: 4, y: 5 }],
+        authoredTiles: [
+          {
+            point: { x: 5, y: 5 },
+            oneWay: null,
+            roadConnections: ["east" as const, "west" as const],
+          },
+          {
+            point: { x: 6, y: 5 },
+            oneWay: null,
+            roadConnections: ["west" as const],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes } = buildOverlayRanges(state, ui);
+
+    // New asphalt gets the capped silhouette highlight, not a full square.
+    expect(hasVertexNear(underRoutes, colors.previewValid, 192, 163.2)).toBe(
+      true,
+    );
+    expect(hasVertexNear(underRoutes, colors.previewValid, 192, 160)).toBe(
+      false,
+    );
+    // Reused and reciprocally-changed existing tiles stay neutral: a neutral
+    // outline but no green fill.
+    expect(hasVertexNear(underRoutes, colors.roadCurb, 130, 161)).toBe(true);
+    expect(hasVertexNear(underRoutes, colors.roadCurb, 162, 161)).toBe(true);
+    expect(
+      verticesOfColor(underRoutes, colors.previewValid).every(
+        ([vx]) => vx < 128 || vx >= 192,
+      ),
+    ).toBe(true);
+    // Reused tiles keep no green authored stub.
+    expect(
+      hasVertexNear(underRoutes, colors.previewValidStroke, 176, 174),
+    ).toBe(false);
+
+    // A warning footprint overrides neutrality and tints red.
+    const warned = buildOverlayRanges(state, {
+      ...ui,
+      roadMutationPreview: {
+        ...ui.roadMutationPreview,
+        warnings: [
+          {
+            code: "tilesBlocked" as const,
+            context: { footprint: [{ x: 6, y: 5 }] },
+          },
+        ],
+      },
+    }).underRoutes;
+    expect(hasVertexNear(warned, colors.previewInvalid, 192, 160)).toBe(true);
+    expect(hasVertexNear(warned, colors.roadCurb, 130, 161)).toBe(true);
+  });
+
+  it("keeps direction-cycle and track-on-road highlights valid", () => {
+    const state = withRoads(createTestGameState(), [
+      { x: 4, y: 5 },
+      { x: 5, y: 5 },
+    ]);
+    const authoredTiles = [
+      {
+        point: { x: 5, y: 5 },
+        oneWay: null,
+        roadConnections: ["east" as const, "west" as const],
+      },
+    ];
+    const cycleUi = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "cycleRoadDirection" as const,
+          point: { x: 5, y: 5 },
+        },
+        changedTiles: [{ x: 5, y: 5 }],
+        skippedTiles: [],
+        authoredTiles,
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes: cycle } = buildOverlayRanges(state, cycleUi);
+    expect(hasVertexNear(cycle, colors.previewValid, 160, 160)).toBe(true);
+
+    const trackUi = {
+      ...createUiState(),
+      activeTool: "track" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layTrackLine" as const,
+          points: [
+            { x: 4, y: 5 },
+            { x: 5, y: 5 },
+          ],
+        },
+        changedTiles: [{ x: 5, y: 5 }],
+        skippedTiles: [],
+        // Rust track previews carry no authored road rows.
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 500,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes: track } = buildOverlayRanges(state, trackUi);
+    expect(hasVertexNear(track, colors.previewValid, 160, 160)).toBe(true);
   });
 
   it("lets the hover highlight through while an idle held preview is stale", () => {
