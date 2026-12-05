@@ -37,7 +37,8 @@ export type LegFailureReason =
   | "noLegalEntryHeading"
   | "noLegalExitHeading"
   | "noLegalTurnaround"
-  | "oneWayNoReturn";
+  | "oneWayNoReturn"
+  | "roadCut";
 export type BuildingType =
   | "busStop"
   | "busTerminal"

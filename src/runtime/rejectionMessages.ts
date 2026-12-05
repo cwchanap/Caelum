@@ -118,6 +118,9 @@ export function routeFailureGuidance(
   reason: RouteFailureRow["reason"],
   context: { isLoopClosing: boolean; legKind: RouteLegKind },
 ): string {
+  if (reason === "roadCut") {
+    return "The road is cut. A road tile is missing on this leg. Drag a road across the gap to reconnect it.";
+  }
   if (reason === "oneWayNoReturn") {
     return "One-way roads block this leg. Add a turnaround, a roundabout or a two-way road.";
   }

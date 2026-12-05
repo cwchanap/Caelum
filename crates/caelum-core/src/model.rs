@@ -175,6 +175,7 @@ pub enum LegFailureReason {
     NoLegalExitHeading,
     NoLegalTurnaround,
     OneWayNoReturn,
+    RoadCut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
