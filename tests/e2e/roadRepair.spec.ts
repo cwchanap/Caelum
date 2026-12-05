@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import {
   clickMapTile,
   createDefaultCity,
@@ -55,15 +55,29 @@ function maxChannelDelta(
   );
 }
 
-async function roadTiles(page: import("@playwright/test").Page) {
+async function roadTiles(page: Page) {
   const snapshot = await runtimeSnapshot(page);
   return snapshot.state.map.tiles.filter((tile) => tile.kind === "road");
 }
 
+/** Keep the acceptance frames in the Playwright report artifact (CI uploads
+ *  `playwright-report/` and `test-results/`); nothing is committed. */
+async function attachScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  await testInfo.attach(name, {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+}
+
 test("repairs a cut bus loop over both surviving ends at the missing-tile price", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await createDefaultCity(page, "Road Repair", "blankGrid");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await expect(canvas).toHaveAttribute("data-renderer", "webgpu");
@@ -182,6 +196,7 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
   await expect
     .poll(async () => (await runtimeSnapshot(page)).ui.routeFailureFocus)
     .toEqual({ routeId: line.id, legIndex: cutLegIndex });
+  await attachScreenshot(page, testInfo, "cut-card");
 
   // Baseline pixels before pointing at the gap; the pointer off the board
   // keeps hover and previews out of the comparison.
@@ -232,12 +247,13 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
       warnings: ["routeWillReroute"],
       impacts: ["rerouted"],
     });
-  // The cursor badge quotes the same authoritative one-tile price.
+  // The cursor badge quotes the same authoritative one-tile price (an exact
+  // currency token, so a $1000 quote cannot satisfy it).
   await expect(
     page
       .getByTestId("map-text-overlay")
       .locator('.map-text-item[data-kind="cursorBadge"]'),
-  ).toContainText("$100");
+  ).toHaveText(/\$100(?!\d)/);
 
   const held = await sampleTilePixels(page, REPAIR_PROBES);
   const gapBaseline = baseline[0] ?? null;
@@ -260,6 +276,7 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
       `reuse ${index} baseline=${JSON.stringify(before)} held=${JSON.stringify(during)}`,
     ).toBeLessThanOrEqual(8);
   }
+  await attachScreenshot(page, testInfo, "repair-preview");
 
   const budgetBefore = (await runtimeSnapshot(page)).state.budget;
   await page.mouse.up();
@@ -313,4 +330,5 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
     "Running",
   );
   await expect(page.locator(".route-repair-guidance")).toHaveCount(0);
+  await attachScreenshot(page, testInfo, "repaired-running");
 });

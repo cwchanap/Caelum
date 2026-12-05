@@ -76,6 +76,9 @@ export default defineConfig({
   testDir: "tests/e2e",
   timeout: 30_000,
   retries: 2,
+  // The CI workflow uploads `playwright-report/` as the PR artifact; the HTML
+  // report also carries `testInfo.attach()` acceptance screenshots.
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
     trace: "on-first-retry",
     baseURL: "http://127.0.0.1:5281",
