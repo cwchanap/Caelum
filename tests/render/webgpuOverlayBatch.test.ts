@@ -1385,6 +1385,11 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       roadPreviewGeneration: 1,
       roadMutationPreview: {
         generation: 1,
+        mutation: {
+          type: "placeRoundabout" as const,
+          origin: { x: 4, y: 4 },
+          size: "standard3x3" as const,
+        },
         // (4,4) is both a changed tile and footprint tile: it is filled once
         // via the changed pass and skipped in the structure fill.
         changedTiles: [{ x: 4, y: 4 }],
@@ -1447,6 +1452,11 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       roadPreviewGeneration: 1,
       roadMutationPreview: {
         generation: 1,
+        mutation: {
+          type: "placeRoundabout" as const,
+          origin: { x: 4, y: 4 },
+          size: "compact2x2" as const,
+        },
         changedTiles: [],
         skippedTiles: [],
         authoredTiles: [],
@@ -1489,6 +1499,132 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     ).toBe(false);
   });
 
+  it("patches an existing roundabout approach port without tinting the stamp", () => {
+    // Mirrors crates/caelum-core/tests/roundabouts.rs's approach fixture:
+    // an existing compact roundabout, then a road line attaches at its north
+    // port. Rust reports the roundabout in generatedStructures because its
+    // ports changed; the preview must patch the port opening only.
+    const footprint = [
+      { x: 5, y: 5 },
+      { x: 6, y: 5 },
+      { x: 5, y: 6 },
+      { x: 6, y: 6 },
+    ];
+    let state = withRoads(createTestGameState(), footprint);
+    state = {
+      ...state,
+      map: {
+        ...state.map,
+        tiles: state.map.tiles.map((tile) =>
+          footprint.some((point) => point.x === tile.x && point.y === tile.y)
+            ? { ...tile, roadStructureId: "roundabout-1" }
+            : tile,
+        ),
+        roadStructures: [
+          ...state.map.roadStructures,
+          {
+            kind: "roundabout" as const,
+            id: "roundabout-1",
+            origin: { x: 5, y: 5 },
+            size: "compact2x2" as const,
+            footprint,
+            ports: [],
+          },
+        ],
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 5, y: 2 },
+            { x: 5, y: 3 },
+            { x: 5, y: 4 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 5, y: 2 },
+          { x: 5, y: 3 },
+          { x: 5, y: 4 },
+          { x: 5, y: 5 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 5, y: 2 },
+            oneWay: null,
+            roadConnections: ["south" as const],
+          },
+          {
+            point: { x: 5, y: 3 },
+            oneWay: null,
+            roadConnections: ["north" as const, "south" as const],
+          },
+          {
+            point: { x: 5, y: 4 },
+            oneWay: null,
+            roadConnections: ["north" as const, "south" as const],
+          },
+          {
+            point: { x: 5, y: 5 },
+            oneWay: null,
+            roadConnections: ["north" as const],
+            roadStructureId: "roundabout-1",
+          },
+        ],
+        generatedStructures: [
+          {
+            kind: "roundabout" as const,
+            id: "roundabout-1",
+            origin: { x: 5, y: 5 },
+            size: "compact2x2" as const,
+            footprint,
+            ports: [
+              {
+                id: "p-north",
+                point: { x: 5, y: 5 },
+                edge: "north" as const,
+              },
+            ],
+          },
+        ],
+        cost: 300,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
+
+    // The new port opens to the approach seam with opaque asphalt ...
+    expect(hasVertexNear(underSprites, colors.road, 163.2, 160)).toBe(true);
+    expect(hasVertexNear(underSprites, colors.road, 188.8, 160)).toBe(true);
+    expect(coversPoint(underSprites, colors.road, { x: 176, y: 162 })).toBe(
+      true,
+    );
+    // ... while the existing roundabout stamp stays untouched: no green
+    // footprint tint and no full placement outline.
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 176, y: 176 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 208, y: 208 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValidStroke, { x: 224, y: 176 }),
+    ).toBe(false);
+    // The new approach tiles are still green.
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 176, y: 144 }),
+    ).toBe(true);
+  });
+
   it("tints generated structures invalid when the preview is rejected", () => {
     const state = createTestGameState();
     const ui = {
@@ -1497,6 +1633,11 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       roadPreviewGeneration: 1,
       roadMutationPreview: {
         generation: 1,
+        mutation: {
+          type: "placeRoundabout" as const,
+          origin: { x: 4, y: 4 },
+          size: "standard3x3" as const,
+        },
         changedTiles: [],
         skippedTiles: [],
         authoredTiles: [],

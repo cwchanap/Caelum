@@ -494,12 +494,13 @@ function previewStructures(
 function previewOpenHeadings(
   tile: AuthoredRoadTilePreview,
   structures: ReturnType<typeof previewStructures>,
-): { open: Heading[]; mode: RoadSilhouetteMode } {
+): { open: Heading[]; internal: Heading[]; mode: RoadSilhouetteMode } {
   if (tile.roadStructureId == null) {
-    return { open: tile.roadConnections, mode: "ordinary" };
+    return { open: tile.roadConnections, internal: [], mode: "ordinary" };
   }
   const structure = structures.byId.get(tile.roadStructureId);
   const open = new Set<Heading>();
+  const internal = new Set<Heading>();
   if (structure !== undefined) {
     for (const port of structure.ports) {
       if (port.point.x === tile.point.x && port.point.y === tile.point.y) {
@@ -511,9 +512,10 @@ function previewOpenHeadings(
     const key = `${tile.point.x + offset.x},${tile.point.y + offset.y}`;
     if (structures.idByPoint.get(key) === tile.roadStructureId) {
       open.add(heading);
+      internal.add(heading);
     }
   }
-  return { open: [...open], mode: "structure" };
+  return { open: [...open], internal: [...internal], mode: "structure" };
 }
 
 /** Openings of one generated automatic-junction footprint tile: captured
@@ -522,8 +524,9 @@ function structureOpenHeadings(
   structure: Extract<RoadStructure, { kind: "automaticJunction" }>,
   point: Point,
   footprint: ReadonlySet<string>,
-): Heading[] {
+): { open: Heading[]; internal: Heading[] } {
   const open = new Set<Heading>();
+  const internal = new Set<Heading>();
   for (const port of structure.ports) {
     if (port.point.x === point.x && port.point.y === point.y) {
       open.add(port.edge);
@@ -532,36 +535,47 @@ function structureOpenHeadings(
   for (const { heading, offset } of CARDINAL_OFFSETS) {
     if (footprint.has(`${point.x + offset.x},${point.y + offset.y}`)) {
       open.add(heading);
+      internal.add(heading);
     }
   }
-  return [...open];
+  return { open: [...open], internal: [...internal] };
 }
 
 function liveOpenHeadings(
   liveTile: Tile,
   liveStructures: ReadonlyMap<string, RoadStructure>,
   liveTiles: ReadonlyMap<string, Tile>,
-): { open: Heading[]; mode: RoadSilhouetteMode } {
+): { open: Heading[]; internal: Heading[]; mode: RoadSilhouetteMode } {
   const openings = tileOpenHeadings(liveTile, liveStructures, liveTiles);
-  return { open: [...openings.open], mode: openings.mode };
+  return {
+    open: [...openings.open],
+    internal: [...openings.internal],
+    mode: openings.mode,
+  };
 }
 
-/** Roundabouts keep their template; all other reused road tiles (including
- *  existing automatic junctions) may show their candidate silhouette. */
+/** Roundabouts keep their template. An approach preview may patch the newly
+ *  opened port on the same existing roundabout; placeRoundabout does not go
+ *  through this reuse path. All other reused tiles, including automatic
+ *  junctions, may show their candidate silhouette. */
 function patchableReuse(
   liveTile: Tile,
   candidateStructureId: string | null | undefined,
   liveStructures: ReadonlyMap<string, RoadStructure>,
   candidateStructures: ReadonlyMap<string, RoadStructure>,
 ): boolean {
-  if (liveTile.roadStructureId != null) {
-    const live = liveStructures.get(liveTile.roadStructureId);
-    if (live?.kind === "roundabout") return false;
+  const live =
+    liveTile.roadStructureId != null
+      ? liveStructures.get(liveTile.roadStructureId)
+      : undefined;
+  const candidate =
+    candidateStructureId != null
+      ? candidateStructures.get(candidateStructureId)
+      : undefined;
+  if (live?.kind === "roundabout") {
+    return candidate?.kind === "roundabout" && candidate.id === live.id;
   }
-  if (candidateStructureId != null) {
-    const candidate = candidateStructures.get(candidateStructureId);
-    if (candidate?.kind === "roundabout") return false;
-  }
+  if (candidate?.kind === "roundabout") return false;
   return true;
 }
 
@@ -592,6 +606,7 @@ function drawRoadMutationPreview(
   );
   const previewAccepted = preview.rejection === null;
   const mutationType = ui.roadMutationPreview?.mutation?.type;
+  const isRoundaboutPlacement = mutationType === "placeRoundabout";
   // Neutral reuse is scoped to the held road-laying answer: other tools keep
   // their existing valid/invalid tile highlight.
   const neutralScope =
@@ -662,22 +677,37 @@ function drawRoadMutationPreview(
         drawRoadReusePatch(patch, point, live.open, candidate.open, {
           liveMode: live.mode,
           candidateMode: candidate.mode,
+          liveInternalHeadings: live.internal,
+          candidateInternalHeadings: candidate.internal,
         });
       }
-      strokeReuseOutline(
-        g,
-        point,
-        candidate?.open ?? live?.open ?? [],
-        PREVIEW_REUSE_STROKE,
-      );
+      // Roundabout stamps are existing construction: only the new port
+      // opening is patched, with no reuse outline over the stamp.
+      const liveRoundabout =
+        liveTile?.roadStructureId != null &&
+        liveStructures.get(liveTile.roadStructureId)?.kind === "roundabout";
+      if (!liveRoundabout) {
+        strokeReuseOutline(
+          g,
+          point,
+          candidate?.open ?? live?.open ?? [],
+          PREVIEW_REUSE_STROKE,
+        );
+      }
       continue;
     }
     const valid = previewAccepted && isNew && !removal && !warned;
     if (neutralScope && valid) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
-        const { open, mode } = previewOpenHeadings(authored, structures);
-        drawRoadSilhouette(g, point, open, PREVIEW_VALID, { mode });
+        const { open, internal, mode } = previewOpenHeadings(
+          authored,
+          structures,
+        );
+        drawRoadSilhouette(g, point, open, PREVIEW_VALID, {
+          mode,
+          internalHeadings: internal,
+        });
         continue;
       }
     }
@@ -692,12 +722,17 @@ function drawRoadMutationPreview(
   }
   for (const structure of preview.generatedStructures) {
     if (structure.kind === "roundabout") {
-      drawRoundaboutPreviewStructure(
-        g,
-        structure,
-        previewAccepted && !removal,
-        changed,
-      );
+      // A road approach that attaches to an existing roundabout returns that
+      // stamp in generatedStructures; never tint or outline the existing
+      // construction. Only the main reuse pass patches its new port opening.
+      if (isRoundaboutPlacement) {
+        drawRoundaboutPreviewStructure(
+          g,
+          structure,
+          previewAccepted && !removal,
+          changed,
+        );
+      }
       continue;
     }
     const footprint = new Set(
@@ -712,11 +747,7 @@ function drawRoadMutationPreview(
       const liveTile = liveTiles.get(key);
       if (neutralScope && !warned && liveTile?.kind === "road") {
         neutralKeys.add(key);
-        const candidateOpen = structureOpenHeadings(
-          structure,
-          point,
-          footprint,
-        );
+        const candidate = structureOpenHeadings(structure, point, footprint);
         const live = liveOpenHeadings(liveTile, liveStructures, liveTiles);
         if (
           patchableReuse(
@@ -726,21 +757,24 @@ function drawRoadMutationPreview(
             structures.byId,
           )
         ) {
-          drawRoadReusePatch(patch, point, live.open, candidateOpen, {
+          drawRoadReusePatch(patch, point, live.open, candidate.open, {
             liveMode: live.mode,
             candidateMode: "structure",
+            liveInternalHeadings: live.internal,
+            candidateInternalHeadings: candidate.internal,
           });
         }
-        strokeReuseOutline(g, point, candidateOpen, PREVIEW_REUSE_STROKE);
+        strokeReuseOutline(g, point, candidate.open, PREVIEW_REUSE_STROKE);
         continue;
       }
       const valid = previewAccepted && !removal && !warned;
+      const candidate = structureOpenHeadings(structure, point, footprint);
       drawRoadSilhouette(
         g,
         point,
-        structureOpenHeadings(structure, point, footprint),
+        candidate.open,
         valid ? PREVIEW_VALID : PREVIEW_INVALID,
-        { mode: "structure" },
+        { mode: "structure", internalHeadings: candidate.internal },
       );
     }
   }
