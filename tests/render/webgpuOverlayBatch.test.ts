@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   GameState,
   RouteLegPath,
+  Tile,
   TransitPath,
   WaitingLocationView,
 } from "../../src/domain/types";
@@ -77,6 +78,37 @@ function verticesOfColor(data: Float32Array, css: string): number[][] {
       (index) => Math.abs(row[index + 2]! - expected[index]!) < EPSILON,
     ),
   );
+}
+
+/** Counts whole-board `state.map.tiles` scans made by one overlay build. */
+function withCountedTiles(state: GameState): {
+  state: GameState;
+  count: () => number;
+} {
+  let count = 0;
+  const tiles = new Proxy(state.map.tiles, {
+    get(target, property, receiver) {
+      if (property === Symbol.iterator) {
+        return function* () {
+          count += 1;
+          yield* target;
+        };
+      }
+      if (property === "map") {
+        return (
+          callback: (tile: Tile, index: number, array: Tile[]) => unknown,
+        ) => {
+          count += 1;
+          return target.map(callback);
+        };
+      }
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  return {
+    state: { ...state, map: { ...state.map, tiles } },
+    count: () => count,
+  };
 }
 
 function presentStop(id: string, position: { x: number; y: number }) {
@@ -1190,6 +1222,89 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
     // All four candidate ports are open, so the outline has no sides.
     expect(verticesOfColor(underRoutes, colors.roadCurb)).toHaveLength(0);
+  });
+
+  it("skips whole-board road lookups for non-road hovers and reuses the live one", () => {
+    const state = withRoads(createTestGameState(), [{ x: 5, y: 5 }]);
+    const roadPreview = {
+      generation: 1,
+      mutation: {
+        type: "layRoadLine" as const,
+        points: [
+          { x: 5, y: 5 },
+          { x: 6, y: 5 },
+        ],
+        preset: "twoWay" as const,
+      },
+      changedTiles: [
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
+      ],
+      skippedTiles: [],
+      authoredTiles: [
+        {
+          point: { x: 5, y: 5 },
+          oneWay: null,
+          roadConnections: ["east" as const, "west" as const],
+        },
+        {
+          point: { x: 6, y: 5 },
+          oneWay: null,
+          roadConnections: ["west" as const],
+        },
+      ],
+      generatedStructures: [],
+      cost: 200,
+      routeImpacts: [],
+      warnings: [],
+      rejection: null,
+    };
+    const acceptedUi = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: roadPreview,
+    };
+    const trackUi = {
+      ...createUiState(),
+      activeTool: "track" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        ...roadPreview,
+        mutation: {
+          type: "layTrackLine" as const,
+          points: [
+            { x: 5, y: 5 },
+            { x: 6, y: 5 },
+          ],
+        },
+        authoredTiles: [],
+      },
+    };
+    const rejectedUi = {
+      ...acceptedUi,
+      roadMutationPreview: {
+        ...roadPreview,
+        rejection: { code: "blockedTile" as const, context: {} },
+      },
+    };
+
+    const track = withCountedTiles(state);
+    buildOverlayRanges(track.state, trackUi);
+    expect(track.count(), "track hover").toBe(0);
+
+    const rejected = withCountedTiles(state);
+    buildOverlayRanges(rejected.state, rejectedUi);
+    expect(rejected.count(), "rejected road preview").toBe(0);
+
+    const accepted = withCountedTiles(state);
+    buildOverlayRanges(accepted.state, acceptedUi);
+    const first = accepted.count();
+    expect(first, "accepted road laying scans the board once").toBeGreaterThan(
+      0,
+    );
+    buildOverlayRanges(accepted.state, acceptedUi);
+    expect(accepted.count(), "held frame reuses the live lookup").toBe(first);
   });
 
   it("lets the hover highlight through while an idle held preview is stale", () => {
