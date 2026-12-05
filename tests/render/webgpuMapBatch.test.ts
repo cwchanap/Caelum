@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { GameState, Point, RoadStructure } from "../../src/domain/types";
+import type {
+  GameState,
+  Heading,
+  Point,
+  RoadStructure,
+} from "../../src/domain/types";
 import {
   GRID_FAINT_ALPHA,
   GRID_FAINT_TILE_PX,
@@ -34,6 +39,7 @@ import {
 } from "../../src/render/webgpu/primitives";
 import { colors } from "../../src/render/colors";
 import { fitScale, tileSize } from "../../src/render/boardTransform";
+import { coversPoint } from "../helpers/vertexCoverage";
 import {
   addTestBusStop,
   addTestMetroStation,
@@ -693,6 +699,65 @@ describe("buildMapBatch road layer", () => {
     expect(hasVertexNear(batch, colors.roadCurb, 197.2, 188.8)).toBe(true);
     expect(hasVertexNear(batch, colors.roadCurb, 218.8, 186.8)).toBe(true);
   });
+
+  it("solidifies the center of a real 2x2 dual-carriageway junction", () => {
+    // Mirrors crates/caelum-core/tests/road_authoring.rs's dual crossing:
+    // a 2x2 footprint with eight exterior ports (two per outer side) and
+    // four internal joins meeting at the block center.
+    const footprint = [
+      { x: 14, y: 8 },
+      { x: 15, y: 8 },
+      { x: 14, y: 9 },
+      { x: 15, y: 9 },
+    ];
+    const portDefs: Array<{ point: Point; edge: Heading }> = [
+      { point: { x: 14, y: 8 }, edge: "north" },
+      { point: { x: 15, y: 8 }, edge: "north" },
+      { point: { x: 14, y: 9 }, edge: "south" },
+      { point: { x: 15, y: 9 }, edge: "south" },
+      { point: { x: 14, y: 8 }, edge: "west" },
+      { point: { x: 14, y: 9 }, edge: "west" },
+      { point: { x: 15, y: 8 }, edge: "east" },
+      { point: { x: 15, y: 9 }, edge: "east" },
+    ];
+    const structure: RoadStructure = {
+      kind: "automaticJunction",
+      id: "junction-2x2",
+      footprint,
+      ports: portDefs.map((port, index) => ({
+        id: `port-${index}`,
+        point: port.point,
+        edge: port.edge,
+      })),
+    };
+    const state = withJunction(
+      withRoads(createTestGameState(), footprint),
+      structure,
+    );
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Each tile's internal-internal corner is filled, so the four inner
+    // corners and the block center (480,288) are asphalt with no kerb rim.
+    for (const [x, y] of [
+      [479, 287],
+      [481, 287],
+      [479, 289],
+      [481, 289],
+      [480, 288],
+    ]) {
+      expect(coversPoint(batch, colors.road, { x, y }), `road ${x},${y}`).toBe(
+        true,
+      );
+      expect(
+        coversPoint(batch, colors.roadCurb, { x, y }),
+        `kerb ${x},${y}`,
+      ).toBe(false);
+    }
+    // External ports keep the 80% arm: the outer NW block corner is grass
+    // while the north approach lane is asphalt.
+    expect(coversPoint(batch, colors.road, { x: 449, y: 257 })).toBe(false);
+    expect(coversPoint(batch, colors.road, { x: 460, y: 258 })).toBe(true);
+  });
 });
 
 describe("buildMapBatch road scale", () => {
@@ -824,7 +889,10 @@ describe("buildMapBatch roundabout layer", () => {
         { id: "port-west", point: { x: 6, y: 7 }, edge: "west" },
       ],
     };
-    const state = withJunction(createTestGameState(), structure);
+    const state = withJunction(
+      withRoads(createTestGameState(), structure.footprint),
+      structure,
+    );
     const batch = buildMapBatch(state).vertices;
 
     // Compact circulation orbits the 2x2 center (224,224) at radius
@@ -847,6 +915,25 @@ describe("buildMapBatch roundabout layer", () => {
 
     // Compact roundabouts own no protected island.
     expect(verticesOfColor(batch, colors.roundaboutIsland)).toHaveLength(0);
+    // Internal joins between the four ring tiles leave no grass hole at the
+    // block center (224,224); the stamp itself stays asphalt.
+    const coverage = buildMapBatch(state, "hidden").vertices;
+    for (const [x, y] of [
+      [223, 223],
+      [225, 223],
+      [223, 225],
+      [225, 225],
+      [224, 224],
+    ]) {
+      expect(
+        coversPoint(coverage, colors.road, { x, y }),
+        `roundabout center road ${x},${y}`,
+      ).toBe(true);
+      expect(
+        coversPoint(coverage, colors.roadCurb, { x, y }),
+        `roundabout center kerb ${x},${y}`,
+      ).toBe(false);
+    }
   });
 });
 

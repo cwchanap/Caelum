@@ -336,6 +336,8 @@ interface RoadStrip {
   roundedStart: boolean;
   roundedEnd: boolean;
   open: ReadonlySet<Heading>;
+  /** Same-structure joins: flush corners, no interior kerbs. */
+  internal: ReadonlySet<Heading>;
 }
 
 interface RoadSilhouette {
@@ -347,11 +349,56 @@ interface RoadSilhouette {
   strips: RoadStrip[];
 }
 
+/** Fills the 3.2px corner notch where two adjacent structure headings are
+ *  internal joins, so adjacent tiles meet in solid asphalt instead of a
+ *  grass hole ringed by kerbs. External ports keep their 80% arms. */
+function internalCornerFills(
+  x0: number,
+  y0: number,
+  side: number,
+  internal: ReadonlySet<Heading>,
+): Rect[] {
+  const left = x0 + side;
+  const top = y0 + side;
+  const right = x0 + tileSize - side;
+  const bottom = y0 + tileSize - side;
+  const fills: Rect[] = [];
+  const push = (
+    rectLeft: number,
+    rectTop: number,
+    rectRight: number,
+    rectBottom: number,
+  ): void => {
+    if (rectRight > rectLeft && rectBottom > rectTop) {
+      fills.push({
+        left: rectLeft,
+        top: rectTop,
+        right: rectRight,
+        bottom: rectBottom,
+      });
+    }
+  };
+  if (internal.has("east") && internal.has("north")) {
+    push(right, y0, x0 + tileSize, top);
+  }
+  if (internal.has("east") && internal.has("south")) {
+    push(right, bottom, x0 + tileSize, y0 + tileSize);
+  }
+  if (internal.has("west") && internal.has("north")) {
+    push(x0, y0, left, top);
+  }
+  if (internal.has("west") && internal.has("south")) {
+    push(x0, bottom, left, y0 + tileSize);
+  }
+  return fills;
+}
+
 function buildRoadSilhouette(
   point: Point,
   openHeadings: ReadonlySet<Heading>,
   mode: RoadSilhouetteMode,
   inset: number,
+  internalHeadings: ReadonlySet<Heading> = new Set(),
 ): RoadSilhouette {
   const x0 = point.x * tileSize;
   const y0 = point.y * tileSize;
@@ -414,6 +461,7 @@ function buildRoadSilhouette(
       roundedStart: !bothAxes && !openNorth && mode === "ordinary",
       roundedEnd: !bothAxes && !openSouth && mode === "ordinary",
       open: openHeadings,
+      internal: internalHeadings,
     });
   }
   if (horizontal) {
@@ -427,6 +475,7 @@ function buildRoadSilhouette(
       roundedStart: !bothAxes && !openWest && mode === "ordinary",
       roundedEnd: !bothAxes && !openEast && mode === "ordinary",
       open: openHeadings,
+      internal: internalHeadings,
     });
   }
 
@@ -464,8 +513,12 @@ function buildRoadSilhouette(
   const horizontalStrip = strips.find(
     (strip) => strip.orientation === "horizontal",
   )!;
+  const rects = unionRect(verticalStrip, horizontalStrip);
+  if (internalHeadings.size > 0) {
+    rects.push(...internalCornerFills(x0, y0, side, internalHeadings));
+  }
   return {
-    rects: unionRect(verticalStrip, horizontalStrip),
+    rects,
     roundedBox: null,
     strips,
   };
@@ -622,13 +675,18 @@ export function drawRoadSilhouette(
   point: Point,
   openHeadings: Iterable<Heading>,
   color: Rgba,
-  options: { mode?: RoadSilhouetteMode; inset?: number } = {},
+  options: {
+    mode?: RoadSilhouetteMode;
+    inset?: number;
+    internalHeadings?: Iterable<Heading>;
+  } = {},
 ): void {
   const silhouette = buildRoadSilhouette(
     point,
     new Set(openHeadings),
     options.mode ?? "ordinary",
     options.inset ?? 0,
+    new Set(options.internalHeadings ?? []),
   );
   if (silhouette.roundedBox !== null) {
     drawRoundedBox(g, silhouette.roundedBox, color);
@@ -749,21 +807,27 @@ export function drawRoadReusePatch(
   options: {
     liveMode?: RoadSilhouetteMode;
     candidateMode?: RoadSilhouetteMode;
+    liveInternalHeadings?: Iterable<Heading>;
+    candidateInternalHeadings?: Iterable<Heading>;
   } = {},
 ): void {
   const candidateOpen = new Set(candidateOpenHeadings);
   const liveOpen = new Set(liveOpenHeadings);
+  const candidateInternal = new Set(options.candidateInternalHeadings ?? []);
+  const liveInternal = new Set(options.liveInternalHeadings ?? []);
   const candidate = buildRoadSilhouette(
     point,
     candidateOpen,
     options.candidateMode ?? "ordinary",
     0,
+    candidateInternal,
   );
   const liveInner = buildRoadSilhouette(
     point,
     liveOpen,
     options.liveMode ?? "ordinary",
     CURB_WIDTH,
+    liveInternal,
   );
   for (const rect of subtractRects(
     silhouetteCells(candidate),
@@ -777,7 +841,13 @@ export function drawRoadReusePatch(
       ROAD_FILL,
     );
   }
-  drawRoadKerbs(g, point, candidateOpen, options.candidateMode ?? "ordinary");
+  drawRoadKerbs(
+    g,
+    point,
+    candidateOpen,
+    options.candidateMode ?? "ordinary",
+    candidateInternal,
+  );
 }
 
 function drawRoundedEndKerb(
@@ -868,7 +938,7 @@ function drawStripKerbs(
   strip: RoadStrip,
   other: RoadStrip | undefined,
 ): void {
-  const { left, top, right, bottom, radius, open } = strip;
+  const { left, top, right, bottom, radius, open, internal } = strip;
   const line = (from: Point, to: Point): void => {
     g.thickLine(from, to, CURB_WIDTH, CURB);
   };
@@ -876,6 +946,8 @@ function drawStripKerbs(
     start: number,
     end: number,
     cover: { start: number; end: number } | null,
+    skipStart: boolean,
+    skipEnd: boolean,
   ): Array<{ start: number; end: number }> => {
     if (!(end > start)) return [];
     if (cover === null || cover.end <= start || cover.start >= end) {
@@ -884,10 +956,10 @@ function drawStripKerbs(
     const segments: Array<{ start: number; end: number }> = [];
     // Extend into the other strip by one kerb width so concave corners stay
     // covered where the two side bands meet.
-    if (cover.start > start) {
+    if (cover.start > start && !skipStart) {
       segments.push({ start, end: Math.min(end, cover.start + CURB_WIDTH) });
     }
-    if (cover.end < end) {
+    if (cover.end < end && !skipEnd) {
       segments.push({ start: Math.max(start, cover.end - CURB_WIDTH), end });
     }
     return segments.filter((segment) => segment.end > segment.start);
@@ -903,10 +975,22 @@ function drawStripKerbs(
       other !== undefined && right > other.left && right < other.right
         ? { start: other.top, end: other.bottom }
         : null;
-    for (const segment of sideSegments(start, end, westCover)) {
+    for (const segment of sideSegments(
+      start,
+      end,
+      westCover,
+      internal.has("west") && internal.has("north"),
+      internal.has("west") && internal.has("south"),
+    )) {
       line({ x: left + 1, y: segment.start }, { x: left + 1, y: segment.end });
     }
-    for (const segment of sideSegments(start, end, eastCover)) {
+    for (const segment of sideSegments(
+      start,
+      end,
+      eastCover,
+      internal.has("east") && internal.has("north"),
+      internal.has("east") && internal.has("south"),
+    )) {
       line(
         { x: right - 1, y: segment.start },
         { x: right - 1, y: segment.end },
@@ -932,10 +1016,22 @@ function drawStripKerbs(
     other !== undefined && bottom > other.top && bottom < other.bottom
       ? { start: other.left, end: other.right }
       : null;
-  for (const segment of sideSegments(start, end, northCover)) {
+  for (const segment of sideSegments(
+    start,
+    end,
+    northCover,
+    internal.has("north") && internal.has("west"),
+    internal.has("north") && internal.has("east"),
+  )) {
     line({ x: segment.start, y: top + 1 }, { x: segment.end, y: top + 1 });
   }
-  for (const segment of sideSegments(start, end, southCover)) {
+  for (const segment of sideSegments(
+    start,
+    end,
+    southCover,
+    internal.has("south") && internal.has("west"),
+    internal.has("south") && internal.has("east"),
+  )) {
     line(
       { x: segment.start, y: bottom - 1 },
       { x: segment.end, y: bottom - 1 },
@@ -1027,8 +1123,15 @@ function drawRoadKerbs(
   point: Point,
   openHeadings: ReadonlySet<Heading>,
   mode: RoadSilhouetteMode,
+  internalHeadings: ReadonlySet<Heading> = new Set(),
 ): void {
-  const silhouette = buildRoadSilhouette(point, openHeadings, mode, 0);
+  const silhouette = buildRoadSilhouette(
+    point,
+    openHeadings,
+    mode,
+    0,
+    internalHeadings,
+  );
   if (silhouette.strips.length === 0 && silhouette.roundedBox !== null) {
     drawRoundedBoxKerbs(g, silhouette.roundedBox);
     return;
@@ -1045,15 +1148,24 @@ export function tileOpenHeadings(
   tile: Tile,
   structureById: ReadonlyMap<string, RoadStructure>,
   tileByKey: ReadonlyMap<string, Tile>,
-): { open: ReadonlySet<Heading>; mode: RoadSilhouetteMode } {
+): {
+  open: ReadonlySet<Heading>;
+  internal: ReadonlySet<Heading>;
+  mode: RoadSilhouetteMode;
+} {
   const structure =
     tile.roadStructureId === undefined
       ? undefined
       : structureById.get(tile.roadStructureId);
   if (structure === undefined) {
-    return { open: new Set(tile.roadConnections), mode: "ordinary" };
+    return {
+      open: new Set(tile.roadConnections),
+      internal: new Set(),
+      mode: "ordinary",
+    };
   }
   const open = new Set<Heading>();
+  const internal = new Set<Heading>();
   for (const port of structure.ports) {
     if (port.point.x === tile.x && port.point.y === tile.y) {
       open.add(port.edge);
@@ -1063,9 +1175,10 @@ export function tileOpenHeadings(
     const neighbor = tileByKey.get(`${tile.x + offset.x},${tile.y + offset.y}`);
     if (neighbor?.roadStructureId === tile.roadStructureId) {
       open.add(heading);
+      internal.add(heading);
     }
   }
-  return { open, mode: "structure" };
+  return { open, internal, mode: "structure" };
 }
 
 /** Counterclockwise circulation arcs and the protected-island dot derived
@@ -1379,22 +1492,31 @@ export function buildMapBatch(
   const roadTiles: Array<{
     tile: Tile;
     open: ReadonlySet<Heading>;
+    internal: ReadonlySet<Heading>;
     mode: RoadSilhouetteMode;
   }> = [];
   for (const tile of state.map.tiles) {
     const color = tileFillColor(state.map, tile, islandKeys, tileOwners);
     fillTileRect(g, tile, color);
     if (tile.kind === "road") {
-      const { open, mode } = tileOpenHeadings(tile, structureById, tileByKey);
-      roadTiles.push({ tile, open, mode });
+      const { open, internal, mode } = tileOpenHeadings(
+        tile,
+        structureById,
+        tileByKey,
+      );
+      roadTiles.push({ tile, open, internal, mode });
     }
   }
   // Emit every opaque asphalt silhouette consecutively so Canvas2D fills
   // connected roads in one path instead of leaving AA seams across the run.
   // The asphalt is inset by the curb width; the kerb pass below paints the
   // remaining band inside the same silhouette.
-  for (const { tile, open, mode } of roadTiles) {
-    drawRoadSilhouette(g, tile, open, ROAD_FILL, { mode, inset: CURB_WIDTH });
+  for (const { tile, open, internal, mode } of roadTiles) {
+    drawRoadSilhouette(g, tile, open, ROAD_FILL, {
+      mode,
+      inset: CURB_WIDTH,
+      internalHeadings: internal,
+    });
   }
 
   if (gridMode !== "hidden") {
@@ -1454,8 +1576,8 @@ export function buildMapBatch(
   const structureKinds = new Map(
     state.map.roadStructures.map((structure) => [structure.id, structure.kind]),
   );
-  for (const { tile, open, mode } of roadTiles) {
-    drawRoadKerbs(g, tile, open, mode);
+  for (const { tile, open, internal, mode } of roadTiles) {
+    drawRoadKerbs(g, tile, open, mode, internal);
   }
   for (const tile of state.map.tiles) {
     if (tile.kind !== "road") continue;
