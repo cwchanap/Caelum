@@ -1799,7 +1799,7 @@ fn deleting_future_leg_line_clears_ghost_passenger_from_current_vehicle() {
 }
 
 #[test]
-fn lay_road_line_one_way_rejects_idempotent_existing_road_contact_atomically() {
+fn lay_road_line_one_way_idempotent_existing_road_is_a_no_op() {
     let mut engine = GameEngine::new();
     let first = engine.dispatch(GameIntent::LayRoadLine {
         points: vec![(1, 1).into(), (2, 1).into(), (3, 1).into()],
@@ -1817,7 +1817,8 @@ fn lay_road_line_one_way_rejects_idempotent_existing_road_contact_atomically() {
     assert_eq!(engine.snapshot(), before);
     assert_eq!(
         result.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::BlockedTile),
+        Some(&RejectionCode::InvalidRoadStroke),
+        "all-built compatible reuse keeps the existing no-valid-tiles feedback"
     );
     assert_eq!(engine.snapshot().budget, before.budget);
 }

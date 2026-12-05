@@ -1,5 +1,10 @@
 use caelum_core::model::{Point, ServicePattern, TransitMode, TransitPath};
-use caelum_core::{GameEngine, GameIntent, GameplayUpdateResult, RejectionCode, RoadPreset};
+use caelum_core::road::RoadMutation;
+use caelum_core::transit::ROAD_COST;
+use caelum_core::{
+    GameEngine, GameIntent, GameplayUpdateResult, RejectionCode, RoadMutationPreviewRequest,
+    RoadPreset,
+};
 
 const GROWTH_INTERVAL_SECONDS: f64 = 300.0;
 const UNDO_WINDOW_SECONDS: f64 = 50.0;
@@ -119,6 +124,65 @@ fn undo_refunds_only_the_actual_partial_stroke_charge() {
         .tiles
         .iter()
         .all(|tile| tile.kind != "road" && tile.road_connections.is_empty()));
+}
+
+#[test]
+fn repair_stroke_preview_matches_commit_and_undo_refunds_only_the_missing_tile() {
+    let mut engine = blank_engine();
+    engine.set_budget_for_test(1_000);
+    lay_road_line(&mut engine, horizontal(5, 4, 11));
+    assert_eq!(engine.snapshot().budget, 200, "eight tiles at 100 each");
+    apply(
+        &mut engine,
+        GameIntent::RemoveAtTiles {
+            points: vec![point(8, 5)],
+        },
+    );
+    let broken_map = engine.snapshot().map.clone();
+    let points = horizontal(5, 4, 11);
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::TwoWay,
+        },
+        generation: 11,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(preview.cost, ROAD_COST, "only the missing tile is charged");
+    assert!(preview.changed_tiles.contains(&point(8, 5)));
+    assert!(preview.skipped_tiles.contains(&point(4, 5)));
+    assert!(preview.warnings.is_empty());
+
+    let before_repair = engine.snapshot();
+    lay_road_line(&mut engine, points);
+    let after_repair = engine.snapshot();
+    assert_eq!(after_repair.budget, before_repair.budget - preview.cost);
+    assert_eq!(
+        after_repair.map.tile(point(8, 5)).unwrap().one_way,
+        None,
+        "the filled gap is ordinary two-way road, like a single-click repair"
+    );
+
+    // Preview/commit parity: the same changed reciprocal neighbors.
+    let mut changed: Vec<_> = after_repair
+        .map
+        .tiles
+        .iter()
+        .filter_map(|tile| {
+            let position = point(tile.x, tile.y);
+            (broken_map.tile(position) != Some(tile)).then_some(position)
+        })
+        .collect();
+    changed.sort_by_key(|point| (point.y, point.x));
+    let mut previewed = preview.changed_tiles.clone();
+    previewed.sort_by_key(|point| (point.y, point.x));
+    assert_eq!(previewed, changed);
+
+    let result = undo(&mut engine);
+    assert!(result.applied, "undo applies: {result:?}");
+    assert_eq!(engine.snapshot().budget, before_repair.budget);
+    assert_eq!(engine.snapshot().map, broken_map);
 }
 
 #[test]
