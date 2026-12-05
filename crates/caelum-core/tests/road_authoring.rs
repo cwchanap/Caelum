@@ -166,7 +166,7 @@ fn snapshot_for_preset(state: &GameSnapshot, preset: EconomyPreset, budget: i32)
 }
 
 #[test]
-fn partial_same_axis_overlap_rejects_before_building_the_empty_tail() {
+fn same_axis_overlap_reuses_existing_road_and_builds_the_extension() {
     let mut engine = one_way_engine((3..=8).map(|x| point(x, 5)).collect());
     let before = engine.snapshot();
 
@@ -175,18 +175,26 @@ fn partial_same_axis_overlap_rejects_before_building_the_empty_tail() {
         preset: RoadPreset::TwoWay,
     });
 
-    assert!(!result.applied);
-    assert_eq!(engine.snapshot(), before);
-    assert_eq!(
-        result.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::BlockedTile),
+    assert!(
+        result.applied,
+        "compatible reuse should build the extension: {result:?}"
     );
-    assert_eq!(result.rejection.unwrap().context.point, Some(point(6, 5)));
-    assert_eq!(
-        engine.snapshot().map.tile(point(9, 5)).unwrap().kind,
-        "empty"
-    );
-    assert_eq!(engine.snapshot().budget, before.budget);
+    let after = engine.snapshot();
+    // Overlapped tiles are kept as built road: their one-way arrows survive.
+    for x in 6..=8 {
+        let tile = after.map.tile(point(x, 5)).unwrap();
+        assert_eq!(tile.one_way, Some(Heading::East), "reused arrow at x={x}");
+        assert!(tile.road_connections.contains(&Heading::West));
+        assert!(tile.road_connections.contains(&Heading::East));
+    }
+    // The empty tail is newly authored as two-way road.
+    for x in 9..=12 {
+        let tile = after.map.tile(point(x, 5)).unwrap();
+        assert_eq!(tile.kind, "road", "extension tile x={x}");
+        assert_eq!(tile.one_way, None, "extension tile x={x}");
+    }
+    assert_eq!(after.budget, before.budget - ROAD_COST * 4);
+    assert_reciprocal_connections(&after.map);
 }
 
 #[test]
@@ -265,6 +273,300 @@ fn adjacent_empty_road_extension_remains_legal() {
         .contains(&Heading::East));
     assert!(engine
         .snapshot()
+        .map
+        .tile(point(7, 5))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::West));
+}
+
+#[test]
+fn two_way_drag_repairs_a_gap_in_a_dual_carriageway() {
+    let mut engine = blank_engine();
+    lay_dual_horizontal(&mut engine, 8);
+    // Gap in the westbound carriageway, opposite through lane left intact.
+    remove_points(&mut engine, &[point(10, 8)]);
+    let before = engine.snapshot();
+    let points: Vec<_> = (6..=14).map(|x| point(x, 8)).collect();
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::TwoWay,
+        },
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(preview.cost, ROAD_COST);
+    // The missing tile and its changed reciprocal neighbors are reported;
+    // surviving tiles are reused skips.
+    for changed in [point(9, 8), point(10, 8), point(11, 8)] {
+        assert!(
+            preview.changed_tiles.contains(&changed),
+            "changed tile {changed:?} missing from {:?}",
+            preview.changed_tiles
+        );
+    }
+    assert_eq!(preview.changed_tiles.len(), 3);
+    assert!(preview.skipped_tiles.contains(&point(8, 8)));
+    assert!(!preview.skipped_tiles.contains(&point(10, 8)));
+    assert!(preview.warnings.is_empty());
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(result.applied, "gap repair should apply: {result:?}");
+
+    let after = engine.snapshot();
+    assert_eq!(after.budget, before.budget - preview.cost);
+    let repaired = after.map.tile(point(10, 8)).unwrap();
+    assert_eq!(repaired.kind, "road");
+    // Filled like the existing single-click repair: ordinary two-way road,
+    // not an inherited one-way arrow.
+    assert_eq!(repaired.one_way, None);
+    assert!(repaired.road_connections.contains(&Heading::East));
+    assert!(repaired.road_connections.contains(&Heading::West));
+    assert!(after
+        .map
+        .tile(point(9, 8))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::East));
+    assert!(after
+        .map
+        .tile(point(11, 8))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::West));
+
+    for x in 6..=14 {
+        if x != 10 {
+            assert_eq!(
+                after.map.tile(point(x, 8)).unwrap().one_way,
+                Some(Heading::West),
+                "surviving westbound arrow at x={x}"
+            );
+        }
+        assert_eq!(
+            after.map.tile(point(x, 9)).unwrap().one_way,
+            Some(Heading::East),
+            "opposite through lane arrow at x={x}"
+        );
+        assert!(!after
+            .map
+            .tile(point(x, 8))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::South));
+        assert!(!after
+            .map
+            .tile(point(x, 9))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::North));
+    }
+    assert_reciprocal_connections(&after.map);
+}
+
+#[test]
+fn entirely_built_compatible_stroke_is_a_no_op() {
+    let mut engine = blank_engine();
+    lay_dual_horizontal(&mut engine, 8);
+    let before = engine.snapshot();
+    let points: Vec<_> = (4..=20).map(|x| point(x, 9)).collect();
+
+    for preset in [RoadPreset::TwoWay, RoadPreset::DualBidirectional] {
+        let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+            mutation: RoadMutation::LayRoadLine {
+                points: points.clone(),
+                preset,
+            },
+            generation: 2,
+        });
+        assert_eq!(
+            preview.rejection.as_ref().map(|rejection| &rejection.code),
+            Some(&RejectionCode::InvalidRoadStroke),
+            "{preset:?} all-built stroke keeps the no-valid-tiles feedback"
+        );
+        assert_eq!(preview.cost, 0);
+
+        let result = engine.dispatch(GameIntent::LayRoadLine {
+            points: points.clone(),
+            preset,
+        });
+        assert!(!result.applied, "{preset:?} all-built stroke is a no-op");
+        assert_eq!(
+            result.rejection.as_ref().map(|rejection| &rejection.code),
+            Some(&RejectionCode::InvalidRoadStroke),
+        );
+        assert_eq!(engine.snapshot(), before);
+    }
+}
+
+#[test]
+fn unowned_l_corner_is_reused_without_rewriting_its_arrow_or_edges() {
+    let mut engine = blank_engine();
+    for (points, preset) in [
+        (
+            (5..=7).map(|x| point(x, 5)).collect::<Vec<_>>(),
+            RoadPreset::TwoWay,
+        ),
+        (
+            (3..=5).map(|y| point(7, y)).collect::<Vec<_>>(),
+            RoadPreset::TwoWay,
+        ),
+    ] {
+        let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
+        assert!(result.applied, "L fixture should apply: {result:?}");
+    }
+    let corner = point(7, 5);
+    let mut state = engine.snapshot();
+    let corner_tile = state.map.tile(corner).expect("corner tile exists");
+    assert!(corner_tile.road_structure_id.is_none(), "corner is unowned");
+    let original_connections = corner_tile.road_connections.clone();
+    assert!(original_connections.contains(&Heading::North));
+    assert!(original_connections.contains(&Heading::West));
+    state.map.tile_mut(corner).unwrap().one_way = Some(Heading::East);
+    let budget = state.budget;
+
+    let result = apply_road_mutation(
+        &state,
+        &RoadMutation::LayRoadLine {
+            points: (3..=7).map(|x| point(x, 5)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    )
+    .expect("L-corner reuse stroke should apply");
+
+    let reused = tile(&result.snapshot, corner);
+    assert_eq!(reused.one_way, Some(Heading::East));
+    assert_eq!(reused.road_connections, original_connections);
+    assert_eq!(result.changed_tiles, vec![point(3, 5), point(4, 5)]);
+    assert_eq!(result.cost, ROAD_COST * 2);
+    assert_eq!(result.snapshot.budget, budget - ROAD_COST * 2);
+}
+
+#[test]
+fn isolated_road_is_reused_and_joined_to_the_new_stroke() {
+    let mut engine = blank_engine();
+    let lone = engine.dispatch(GameIntent::LayRoad { point: point(5, 5) });
+    assert!(lone.applied, "isolated fixture should apply: {lone:?}");
+    let before = engine.snapshot();
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: (3..=7).map(|x| point(x, 5)).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(result.applied, "stroke should apply: {result:?}");
+
+    let after = engine.snapshot();
+    assert_eq!(after.budget, before.budget - ROAD_COST * 4);
+    let reused = after.map.tile(point(5, 5)).unwrap();
+    assert_eq!(reused.one_way, None);
+    assert_eq!(reused.road_connections, vec![Heading::East, Heading::West]);
+    assert!(after
+        .map
+        .tile(point(4, 5))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::East));
+    assert!(after
+        .map
+        .tile(point(6, 5))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::West));
+    assert_reciprocal_connections(&after.map);
+}
+
+#[test]
+fn collinear_opposite_one_way_lane_blocks_before_authoring() {
+    let mut engine = one_way_engine((3..=8).map(|x| point(x, 5)).collect());
+    let before = engine.snapshot();
+    let points: Vec<_> = (3..=8).rev().map(|x| point(x, 5)).collect();
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::OneWay,
+        },
+        generation: 2,
+    });
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedTile),
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::OneWay,
+    });
+    assert!(!result.applied);
+    assert_eq!(result.rejection, preview.rejection);
+    assert_eq!(result.rejection.unwrap().context.point, Some(point(8, 5)));
+    assert_eq!(engine.snapshot(), before);
+}
+
+#[test]
+fn repair_stroke_fills_affordable_gaps_and_warns_blocked_and_unaffordable_tiles() {
+    let mut engine = blank_engine();
+    let points: Vec<_> = (3..=12).map(|x| point(x, 5)).collect();
+    let built = engine.dispatch(GameIntent::LayRoadLine {
+        points: points.clone(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(built.applied, "fixture road should apply: {built:?}");
+    remove_points(&mut engine, &[point(6, 5), point(9, 5), point(12, 5)]);
+    // A bus stop beside the cut road blocks rebuilding that tile.
+    let stop = engine.dispatch(GameIntent::AddBusStop { point: point(9, 5) });
+    assert!(stop.applied, "fixture bus stop should apply: {stop:?}");
+    engine.set_budget_for_test(ROAD_COST);
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::TwoWay,
+        },
+        generation: 3,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(preview.cost, ROAD_COST);
+    assert!(preview.changed_tiles.contains(&point(6, 5)));
+    assert!(!preview.changed_tiles.contains(&point(12, 5)));
+    let footprint = |code: WarningCode| {
+        preview
+            .warnings
+            .iter()
+            .find(|warning| warning.code == code)
+            .map(|warning| warning.context.footprint.clone())
+    };
+    assert_eq!(
+        footprint(WarningCode::TilesBlocked),
+        Some(vec![point(9, 5)])
+    );
+    assert_eq!(
+        footprint(WarningCode::TilesUnaffordable),
+        Some(vec![point(12, 5)])
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(result.applied, "partial repair should apply: {result:?}");
+    let after = engine.snapshot();
+    assert_eq!(after.budget, 0);
+    assert_eq!(after.map.tile(point(6, 5)).unwrap().kind, "road");
+    assert_eq!(after.map.tile(point(12, 5)).unwrap().kind, "empty");
+    assert_eq!(after.map.tile(point(9, 5)).unwrap().kind, "empty");
+    assert!(after
+        .map
+        .tile(point(5, 5))
+        .unwrap()
+        .road_connections
+        .contains(&Heading::East));
+    assert!(after
         .map
         .tile(point(7, 5))
         .unwrap()

@@ -254,23 +254,44 @@ fn lay_road_line(
             }
         }
     }
+    let direction = match preset {
+        RoadPreset::TwoWay => None,
+        RoadPreset::OneWay => forward,
+        RoadPreset::DualBidirectional => dual_direction,
+    };
     let axis_direction = axis_resolved_stroke_direction(points);
     let axis_resolved = axis_direction.is_some();
-    if let Some(requested_axis) = axis_direction {
-        let footprint = road_line_footprint(points, preset);
-        validate_road_line_contacts(&original.map, &footprint, requested_axis)?;
+    let reverse_points = if preset == RoadPreset::DualBidirectional {
+        dual_direction.map(|canonical| reverse_lane_points(points, canonical))
+    } else {
+        None
+    };
+    if let Some(stroke_axis) = axis_direction {
+        // Preflight every actual lane before authoring either: the reverse
+        // lane of a dual stroke has its own requested arrow.
+        validate_road_line_contacts(&original.map, points, stroke_axis, direction)?;
+        if let Some(reverse_points) = &reverse_points {
+            validate_road_line_contacts(
+                &original.map,
+                reverse_points,
+                stroke_axis,
+                dual_direction.map(opposite),
+            )?;
+        }
     }
     if preset == RoadPreset::OneWay {
         if let Some(direction) = forward {
             validate_one_way_parallel_spacing(&original.map, points, direction)?;
         }
     }
-    let direction = match preset {
-        RoadPreset::TwoWay => None,
-        RoadPreset::OneWay => forward,
-        RoadPreset::DualBidirectional => dual_direction,
-    };
-    let forward = author_lane_tiles(candidate, original, points, direction, false)?;
+    let forward = author_lane_tiles(
+        candidate,
+        original,
+        points,
+        axis_direction,
+        direction,
+        false,
+    )?;
     let mut cost = forward.cost;
     let mut blocked = forward.blocked;
     let mut unaffordable = forward.unaffordable;
@@ -287,32 +308,30 @@ fn lay_road_line(
         skipped_tiles,
     );
 
-    if preset == RoadPreset::DualBidirectional {
-        if let Some(canonical) = dual_direction {
-            let reverse_points = reverse_lane_points(points, canonical);
-            let authored = author_lane_tiles(
-                candidate,
-                original,
-                &reverse_points,
-                Some(opposite(canonical)),
-                !axis_resolved,
-            )?;
-            cost += authored.cost;
-            blocked.extend(authored.blocked.iter().copied());
-            unaffordable.extend(authored.unaffordable.iter().copied());
-            connect_authored_sequence(&mut candidate.map, &authored.points);
-            for point in &authored.points {
-                connect_neighbor_endpoints(&mut candidate.map, *point);
-            }
-            record_line_results(
-                original,
-                candidate,
-                &reverse_points,
-                &authored.points,
-                changed_tiles,
-                skipped_tiles,
-            );
+    if let Some(reverse_points) = &reverse_points {
+        let authored = author_lane_tiles(
+            candidate,
+            original,
+            reverse_points,
+            axis_direction,
+            dual_direction.map(opposite),
+            !axis_resolved,
+        )?;
+        cost += authored.cost;
+        blocked.extend(authored.blocked.iter().copied());
+        unaffordable.extend(authored.unaffordable.iter().copied());
+        connect_authored_sequence(&mut candidate.map, &authored.points);
+        for point in &authored.points {
+            connect_neighbor_endpoints(&mut candidate.map, *point);
         }
+        record_line_results(
+            original,
+            candidate,
+            reverse_points,
+            &authored.points,
+            changed_tiles,
+            skipped_tiles,
+        );
     }
 
     deduplicate_points(changed_tiles);
@@ -344,6 +363,7 @@ fn author_lane_tiles(
     candidate: &mut GameSnapshot,
     original: &GameSnapshot,
     points: &[Point],
+    stroke_axis: Option<Heading>,
     direction: Option<Heading>,
     reverse_lane: bool,
 ) -> GameplayResult<AuthoredLane> {
@@ -363,7 +383,18 @@ fn author_lane_tiles(
             continue;
         }
         if existing.kind == "road" {
-            if reverse_lane && !can_overlay_reverse_lane(&existing, direction) {
+            if let Some(axis) = stroke_axis {
+                match classify_road_contact(&candidate.map, *point, axis, direction) {
+                    // Built road is kept as-is: no merge, no arrow rewrite, no
+                    // charge, and not a newly authored sequence point.
+                    RoadContact::CompatibleReuse => continue,
+                    RoadContact::Blocked => {
+                        lane.blocked.push(*point);
+                        continue;
+                    }
+                    RoadContact::PerpendicularCrossing | RoadContact::NonRoad => {}
+                }
+            } else if reverse_lane && !can_overlay_reverse_lane(&existing, direction) {
                 lane.blocked.push(*point);
                 continue;
             }
@@ -1091,28 +1122,59 @@ fn perpendicular_point(point: Point, direction: Heading, delta: i32) -> Option<P
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RoadContact {
+    NonRoad,
+    CompatibleReuse,
+    PerpendicularCrossing,
+    Blocked,
+}
+
+/// Classify an existing tile as seen by one axis-locked road lane.
+///
+/// `stroke_axis` is the requested stroke direction. `lane_direction` is the
+/// arrow this lane would author (`None` for a two-way lane, which reuses any
+/// same-axis road without rewriting its arrow). An ordinary road touching the
+/// requested axis, or an isolated one, is reusable only when its arrow agrees.
+/// A structure-owned road is always blocked; a purely perpendicular ordinary
+/// road keeps the explicit junction-authoring path.
+fn classify_road_contact(
+    map: &GameMap,
+    point: Point,
+    stroke_axis: Heading,
+    lane_direction: Option<Heading>,
+) -> RoadContact {
+    let Some(tile) = map.tile(point) else {
+        return RoadContact::NonRoad;
+    };
+    if tile.kind != "road" {
+        return RoadContact::NonRoad;
+    }
+    if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
+        return RoadContact::Blocked;
+    }
+    let on_stroke_axis = has_axis(
+        &tile.road_connections,
+        matches!(stroke_axis, Heading::East | Heading::West),
+    );
+    if !on_stroke_axis && !tile.road_connections.is_empty() {
+        return RoadContact::PerpendicularCrossing;
+    }
+    if lane_direction.is_none_or(|direction| tile.one_way == Some(direction)) {
+        RoadContact::CompatibleReuse
+    } else {
+        RoadContact::Blocked
+    }
+}
+
 fn validate_road_line_contacts(
     map: &GameMap,
-    footprint: &[Point],
-    requested_axis: Heading,
+    points: &[Point],
+    stroke_axis: Heading,
+    lane_direction: Option<Heading>,
 ) -> GameplayResult<()> {
-    let requested_horizontal = matches!(requested_axis, Heading::East | Heading::West);
-
-    for point in footprint {
-        let Some(tile) = map.tile(*point) else {
-            continue;
-        };
-        if tile.kind != "road" {
-            continue;
-        }
-        if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, *point)
-        {
-            return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
-        }
-
-        let has_requested = has_axis(&tile.road_connections, requested_horizontal);
-        let has_perpendicular = has_axis(&tile.road_connections, !requested_horizontal);
-        if has_requested || !has_perpendicular {
+    for point in points {
+        if classify_road_contact(map, *point, stroke_axis, lane_direction) == RoadContact::Blocked {
             return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
         }
     }
