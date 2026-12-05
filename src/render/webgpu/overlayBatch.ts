@@ -32,6 +32,7 @@ import { colors } from "../colors";
 import { failedLegMarkerPoint } from "../mapTextOverlay";
 import {
   directionArrow,
+  drawRoadReusePatch,
   drawRoadSilhouette,
   type RoadSilhouetteMode,
 } from "./mapBatch";
@@ -486,6 +487,27 @@ function previewOpenHeadings(
   return { open: [...open], mode: "structure" };
 }
 
+/** Openings of one generated automatic-junction footprint tile: captured
+ *  external ports plus edges internal to the same generated footprint. */
+function structureOpenHeadings(
+  structure: Extract<RoadStructure, { kind: "automaticJunction" }>,
+  point: Point,
+  footprint: ReadonlySet<string>,
+): Heading[] {
+  const open = new Set<Heading>();
+  for (const port of structure.ports) {
+    if (port.point.x === point.x && port.point.y === point.y) {
+      open.add(port.edge);
+    }
+  }
+  for (const { heading, offset } of CARDINAL_OFFSETS) {
+    if (footprint.has(`${point.x + offset.x},${point.y + offset.y}`)) {
+      open.add(heading);
+    }
+  }
+  return [...open];
+}
+
 function drawRoadMutationPreview(
   g: SolidGeometry,
   state: GameState,
@@ -507,11 +529,6 @@ function drawRoadMutationPreview(
   );
   const roundaboutFootprint = new Set(
     roundabouts.flatMap((structure) =>
-      structure.footprint.map((point) => `${point.x},${point.y}`),
-    ),
-  );
-  const generatedFootprint = new Set(
-    preview.generatedStructures.flatMap((structure) =>
       structure.footprint.map((point) => `${point.x},${point.y}`),
     ),
   );
@@ -544,6 +561,7 @@ function drawRoadMutationPreview(
   );
   const structures = previewStructures(state, preview);
   const neutralKeys = new Set<string>();
+  const handled = new Set([...changed, ...skipped]);
 
   for (const point of [...preview.changedTiles, ...preview.skippedTiles]) {
     const key = `${point.x},${point.y}`;
@@ -553,11 +571,27 @@ function drawRoadMutationPreview(
       skipped.has(key) || liveTiles.get(key)?.kind === "road";
     if (neutralScope && !warned && existingRoad) {
       neutralKeys.add(key);
+      const authored = authoredByKey.get(key);
+      const liveTile = liveTiles.get(key);
+      // A changed endpoint's live closed cap must not sit beside the new
+      // green arm: paint its candidate silhouette up to the seam, but only
+      // outside the live asphalt so centreline/arrow art survives.
+      if (
+        authored !== undefined &&
+        liveTile !== undefined &&
+        changed.has(key) &&
+        liveTile.roadStructureId == null
+      ) {
+        const candidate = previewOpenHeadings(authored, structures);
+        drawRoadReusePatch(g, point, liveTile.roadConnections, candidate.open, {
+          candidateMode: candidate.mode,
+        });
+      }
       strokeTile(g, point, PREVIEW_REUSE_STROKE);
       continue;
     }
     const valid = previewAccepted && isNew && !removal && !warned;
-    if (neutralScope && valid && !generatedFootprint.has(key)) {
+    if (neutralScope && valid) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
         const { open, mode } = previewOpenHeadings(authored, structures);
@@ -584,13 +618,38 @@ function drawRoadMutationPreview(
       );
       continue;
     }
-    const fillColor = previewAccepted ? PREVIEW_VALID : PREVIEW_INVALID;
-    const strokeColor = previewAccepted
-      ? PREVIEW_VALID_STROKE
-      : PREVIEW_INVALID_STROKE;
+    const footprint = new Set(
+      structure.footprint.map((point) => `${point.x},${point.y}`),
+    );
     for (const point of structure.footprint) {
-      fillTile(g, point, fillColor);
-      strokeTile(g, point, strokeColor);
+      const key = `${point.x},${point.y}`;
+      // The main pass already classified every changed/skipped tile with
+      // neutral/new/warning precedence; never repaint reused asphalt green.
+      if (handled.has(key)) continue;
+      const warned = warningTiles.has(key);
+      const liveTile = liveTiles.get(key);
+      if (neutralScope && !warned && liveTile?.kind === "road") {
+        neutralKeys.add(key);
+        if (liveTile.roadStructureId == null) {
+          drawRoadReusePatch(
+            g,
+            point,
+            liveTile.roadConnections,
+            structureOpenHeadings(structure, point, footprint),
+            { candidateMode: "structure" },
+          );
+        }
+        strokeTile(g, point, PREVIEW_REUSE_STROKE);
+        continue;
+      }
+      const valid = previewAccepted && !removal && !warned;
+      drawRoadSilhouette(
+        g,
+        point,
+        structureOpenHeadings(structure, point, footprint),
+        valid ? PREVIEW_VALID : PREVIEW_INVALID,
+        { mode: "structure" },
+      );
     }
   }
   for (const tile of preview.authoredTiles) {
