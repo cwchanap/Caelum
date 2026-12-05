@@ -480,6 +480,115 @@ fn two_way_extension_rejects_reusing_a_one_way_corner_that_would_join() {
     );
 }
 
+fn severed_adjacent_road_engine() -> GameEngine {
+    let mut engine = blank_engine();
+    let laid = engine.dispatch(GameIntent::LayRoadLine {
+        points: vec![point(5, 5), point(6, 5)],
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(laid.applied, "fixture road should apply: {laid:?}");
+    let mut state = engine.snapshot();
+    state
+        .map
+        .tile_mut(point(5, 5))
+        .expect("west fixture tile")
+        .road_connections
+        .retain(|heading| *heading != Heading::East);
+    state
+        .map
+        .tile_mut(point(6, 5))
+        .expect("east fixture tile")
+        .road_connections
+        .retain(|heading| *heading != Heading::West);
+    GameEngine::from_snapshot(state).expect("severed fixture snapshot is valid")
+}
+
+#[test]
+fn drag_across_unjoined_existing_tiles_joins_their_shared_edge() {
+    let mut engine = severed_adjacent_road_engine();
+    let budget = engine.snapshot().budget;
+    let mutation = RoadMutation::LayRoadLine {
+        points: (4..=7).map(|x| point(x, 5)).collect(),
+        preset: RoadPreset::TwoWay,
+    };
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: mutation.clone(),
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(preview.cost, ROAD_COST * 2);
+    assert!(preview.changed_tiles.contains(&point(5, 5)));
+    assert!(preview.changed_tiles.contains(&point(6, 5)));
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: (4..=7).map(|x| point(x, 5)).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(
+        result.applied,
+        "stroke with new end tiles should apply: {result:?}"
+    );
+
+    let snapshot = engine.snapshot();
+    assert_eq!(snapshot.budget, budget - ROAD_COST * 2);
+    assert!(snapshot
+        .map
+        .tile(point(5, 5))
+        .expect("west fixture tile")
+        .road_connections
+        .contains(&Heading::East));
+    assert!(snapshot
+        .map
+        .tile(point(6, 5))
+        .expect("east fixture tile")
+        .road_connections
+        .contains(&Heading::West));
+    assert_reciprocal_connections(&snapshot.map);
+}
+
+#[test]
+fn all_existing_stroke_that_adds_a_missing_join_is_not_a_no_op() {
+    let mut engine = severed_adjacent_road_engine();
+    let mutation = RoadMutation::LayRoadLine {
+        points: vec![point(5, 5), point(6, 5)],
+        preset: RoadPreset::TwoWay,
+    };
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: mutation.clone(),
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(preview.cost, 0);
+    assert_eq!(preview.changed_tiles, vec![point(5, 5), point(6, 5)]);
+    assert!(preview.skipped_tiles.is_empty());
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: vec![point(5, 5), point(6, 5)],
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(
+        result.applied,
+        "joining existing tiles is useful work even without new asphalt: {result:?}"
+    );
+
+    let snapshot = engine.snapshot();
+    assert!(snapshot
+        .map
+        .tile(point(5, 5))
+        .expect("west fixture tile")
+        .road_connections
+        .contains(&Heading::East));
+    assert!(snapshot
+        .map
+        .tile(point(6, 5))
+        .expect("east fixture tile")
+        .road_connections
+        .contains(&Heading::West));
+    assert_reciprocal_connections(&snapshot.map);
+}
+
 #[test]
 fn isolated_road_is_reused_and_joined_to_the_new_stroke() {
     let mut engine = blank_engine();

@@ -342,7 +342,15 @@ fn lay_road_line(
     let mut cost = forward.cost;
     let mut blocked = forward.blocked;
     let mut unaffordable = forward.unaffordable;
-    connect_authored_sequence(&mut candidate.map, &forward.points);
+    // Axis-locked reused tiles are not newly authored, but the stroke still
+    // owns the seam between consecutive requested tiles; otherwise a surviving
+    // gap in the authored edge set cannot be repaired. Bent host strokes keep
+    // their legacy authored-point ordering.
+    if axis_direction.is_some() {
+        connect_authored_sequence(&mut candidate.map, &forward.connection_points);
+    } else {
+        connect_authored_sequence(&mut candidate.map, &forward.points);
+    }
     for point in &forward.points {
         connect_neighbor_endpoints(&mut candidate.map, *point);
     }
@@ -367,7 +375,11 @@ fn lay_road_line(
         cost += authored.cost;
         blocked.extend(authored.blocked.iter().copied());
         unaffordable.extend(authored.unaffordable.iter().copied());
-        connect_authored_sequence(&mut candidate.map, &authored.points);
+        if axis_direction.is_some() {
+            connect_authored_sequence(&mut candidate.map, &authored.connection_points);
+        } else {
+            connect_authored_sequence(&mut candidate.map, &authored.points);
+        }
         for point in &authored.points {
             connect_neighbor_endpoints(&mut candidate.map, *point);
         }
@@ -386,7 +398,10 @@ fn lay_road_line(
     deduplicate_points(&mut blocked);
     deduplicate_points(&mut unaffordable);
     skipped_tiles.retain(|point| !changed_tiles.contains(point));
-    if changed_tiles.is_empty() {
+    // Reused tiles can still change when the stroke authors their missing
+    // shared edges. Only a byte-for-byte unchanged map is the no-op the
+    // rejection exists for.
+    if candidate.map == original.map {
         return Err(GameplayRejection::at(
             RejectionCode::InvalidRoadStroke,
             points[0],
@@ -401,7 +416,12 @@ fn lay_road_line(
 }
 
 struct AuthoredLane {
+    /// New or explicitly merged tiles; these drive endpoint linking and the
+    /// authored-tile report.
     points: Vec<Point>,
+    /// Every tile participating in the lane, including compatible reuse.
+    /// Blocked and unaffordable tiles stay out so they still break the seam.
+    connection_points: Vec<Point>,
     cost: i32,
     blocked: Vec<Point>,
     unaffordable: Vec<Point>,
@@ -417,6 +437,7 @@ fn author_lane_tiles(
 ) -> GameplayResult<AuthoredLane> {
     let mut lane = AuthoredLane {
         points: Vec::new(),
+        connection_points: Vec::new(),
         cost: 0,
         blocked: Vec::new(),
         unaffordable: Vec::new(),
@@ -439,7 +460,10 @@ fn author_lane_tiles(
                 match classify_road_contact(&original.map, *point, axis, direction) {
                     // Built road is kept as-is: no merge, no arrow rewrite, no
                     // charge, and not a newly authored sequence point.
-                    RoadContact::CompatibleReuse => continue,
+                    RoadContact::CompatibleReuse => {
+                        lane.connection_points.push(*point);
+                        continue;
+                    }
                     RoadContact::Blocked => {
                         lane.blocked.push(*point);
                         continue;
@@ -457,6 +481,7 @@ fn author_lane_tiles(
             };
             merge_lane_direction(tile, direction);
             lane.points.push(*point);
+            lane.connection_points.push(*point);
             continue;
         }
         if !is_valid_road_placement(original, *point) {
@@ -477,6 +502,7 @@ fn author_lane_tiles(
         };
         initialize_road_tile(tile, direction);
         lane.points.push(*point);
+        lane.connection_points.push(*point);
         lane.cost += nominal_cost;
     }
     Ok(lane)

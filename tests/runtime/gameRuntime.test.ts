@@ -9017,6 +9017,27 @@ describe("runtime track tap feedback", () => {
     expect(dragged.ui.trackTapNotice).toBeNull();
     expect(dragged.shell.actionFeedback).toBeNull();
   });
+  it("keeps a tap notice when a dispatch queued before the tap resolves", async () => {
+    const backend = deferredDispatchBackend();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    const queued = runtime.setSpeed(2);
+    await flushPromises();
+    runtime.setTool("track");
+    await runtime.handleTileClick({ x: 5, y: 5 });
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe("trackTap");
+
+    await backend.resolveNext();
+    await queued;
+    await flushPromises();
+
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe("trackTap");
+    expect(runtime.getSnapshot().ui.trackTapNotice).not.toBeNull();
+  });
 });
 
 describe("gameplay feedback lifetime", () => {
@@ -9116,6 +9137,52 @@ describe("gameplay feedback lifetime", () => {
     expect(
       draftListener.mock.calls.at(-1)?.[0].shell.actionFeedback,
     ).toBeNull();
+  });
+
+  it("expiring only the visible rejection reveals a waiting road-direction notice", async () => {
+    const baseSnapshot = fullRustSnapshot();
+    const backend = deferredDispatchBackend({
+      ...baseSnapshot,
+      map: updateTile(baseSnapshot.map, { x: 14, y: 7 }, (tile) => ({
+        ...tile,
+        kind: "road",
+      })),
+    });
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    runtime.setTool("road");
+    runtime.setRoadPreset("oneWay");
+    const cycle = runtime.handleTileClick({ x: 14, y: 7 });
+    await flushPromises();
+    runtime.setTool("busRoute");
+    await backend.resolveNext();
+    await cycle;
+    await flushPromises();
+    expect(runtime.getSnapshot().ui.roadDirectionNotice).not.toBeNull();
+    expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
+
+    backend.rejectNextDispatch();
+    const rejected = runtime.setSpeed(2);
+    await flushPromises();
+    await backend.resolveNext();
+    await rejected;
+    await flushPromises();
+
+    const surfaced = runtime.cancelRouteDraft();
+    expect(surfaced.shell.actionFeedback?.source).toBe("rejection");
+    expect(surfaced.ui.roadDirectionNotice).not.toBeNull();
+
+    vi.advanceTimersByTime(4_000);
+
+    expect(runtime.getSnapshot().rejection).toBeNull();
+    expect(runtime.getSnapshot().shell.actionFeedback?.source).toBe(
+      "roadDirection",
+    );
+    expect(runtime.getSnapshot().ui.roadDirectionNotice).not.toBeNull();
   });
 
   it("never lets an old timer clear replacement feedback, explicit dismissal, or teardown", async () => {

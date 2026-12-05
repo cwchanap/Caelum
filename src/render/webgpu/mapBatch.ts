@@ -159,31 +159,29 @@ function fillTileRect(
 function tileEdgeEndpoints(
   tile: Point,
   heading: Heading,
-  inset = 0,
-  endInset = 0,
 ): { from: Point; to: Point } {
   const x0 = tile.x * tileSize;
   const y0 = tile.y * tileSize;
   switch (heading) {
     case "north":
       return {
-        from: { x: x0 + endInset, y: y0 + inset },
-        to: { x: x0 + tileSize - endInset, y: y0 + inset },
+        from: { x: x0, y: y0 },
+        to: { x: x0 + tileSize, y: y0 },
       };
     case "east":
       return {
-        from: { x: x0 + tileSize - inset, y: y0 + endInset },
-        to: { x: x0 + tileSize - inset, y: y0 + tileSize - endInset },
+        from: { x: x0 + tileSize, y: y0 },
+        to: { x: x0 + tileSize, y: y0 + tileSize },
       };
     case "south":
       return {
-        from: { x: x0 + tileSize - endInset, y: y0 + tileSize - inset },
-        to: { x: x0 + endInset, y: y0 + tileSize - inset },
+        from: { x: x0 + tileSize, y: y0 + tileSize },
+        to: { x: x0, y: y0 + tileSize },
       };
     case "west":
       return {
-        from: { x: x0 + inset, y: y0 + tileSize - endInset },
-        to: { x: x0 + inset, y: y0 + endInset },
+        from: { x: x0, y: y0 + tileSize },
+        to: { x: x0, y: y0 },
       };
   }
 }

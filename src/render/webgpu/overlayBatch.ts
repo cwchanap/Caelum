@@ -851,10 +851,11 @@ function drawRoadMutationPreview(
   }
   for (const structure of preview.generatedStructures) {
     if (structure.kind === "roundabout") {
-      // A road approach that attaches to an existing roundabout returns that
-      // stamp in generatedStructures; never tint or outline the existing
-      // construction. Only the main reuse pass patches its new port opening.
-      if (isRoundaboutPlacement) {
+      // A valid road approach that attaches to an existing roundabout returns
+      // that stamp in generatedStructures; never tint or outline the existing
+      // construction. A rejected contact still uses the stamp to explain the
+      // failure. Only the main reuse pass patches a valid new port opening.
+      if (isRoundaboutPlacement || !previewAccepted) {
         drawRoundaboutPreviewStructure(
           g,
           structure,

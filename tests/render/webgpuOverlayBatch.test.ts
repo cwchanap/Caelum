@@ -1863,6 +1863,75 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     ).toBe(true);
   });
 
+  it("tints a contacted existing roundabout invalid when the road preview is rejected", () => {
+    const footprint = [
+      { x: 5, y: 5 },
+      { x: 6, y: 5 },
+      { x: 5, y: 6 },
+      { x: 6, y: 6 },
+    ];
+    let state = withRoads(createTestGameState(), footprint);
+    state = {
+      ...state,
+      map: {
+        ...state.map,
+        tiles: state.map.tiles.map((tile) =>
+          footprint.some((point) => point.x === tile.x && point.y === tile.y)
+            ? { ...tile, roadStructureId: "roundabout-1" }
+            : tile,
+        ),
+        roadStructures: [
+          ...state.map.roadStructures,
+          {
+            kind: "roundabout" as const,
+            id: "roundabout-1",
+            origin: { x: 5, y: 5 },
+            size: "compact2x2" as const,
+            footprint,
+            ports: [],
+          },
+        ],
+      },
+    };
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 5, y: 4 },
+            { x: 5, y: 5 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [],
+        skippedTiles: [],
+        authoredTiles: [],
+        generatedStructures: [
+          {
+            kind: "roundabout" as const,
+            id: "roundabout-1",
+            origin: { x: 5, y: 5 },
+            size: "compact2x2" as const,
+            footprint,
+            ports: [],
+          },
+        ],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: { code: "blockedTile" as const, context: {} },
+      },
+    });
+
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 176, y: 176 }),
+    ).toBe(true);
+  });
+
   it("tints generated structures invalid when the preview is rejected", () => {
     const state = createTestGameState();
     const ui = {
