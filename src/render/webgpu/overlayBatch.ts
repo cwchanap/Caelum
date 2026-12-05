@@ -35,7 +35,9 @@ import {
   directionArrow,
   drawRoadReusePatch,
   drawRoadSilhouette,
+  roadCornerFills,
   tileOpenHeadings,
+  type RoadCorner,
   type RoadSilhouetteMode,
 } from "./mapBatch";
 import { draftLegVertices } from "./transitBatch";
@@ -462,6 +464,7 @@ function previewStructures(
 ): {
   byId: ReadonlyMap<string, RoadStructure>;
   idByPoint: ReadonlyMap<string, string>;
+  carriagewayByPoint: ReadonlySet<string>;
 } {
   const byId = new Map(
     state.map.roadStructures.map((structure) => [structure.id, structure]),
@@ -470,9 +473,14 @@ function previewStructures(
     byId.set(structure.id, structure);
   }
   const idByPoint = new Map<string, string>();
+  const carriagewayByPoint = new Set<string>();
   for (const tile of state.map.tiles) {
+    const key = `${tile.x},${tile.y}`;
     if (tile.roadStructureId !== undefined) {
-      idByPoint.set(`${tile.x},${tile.y}`, tile.roadStructureId);
+      idByPoint.set(key, tile.roadStructureId);
+    }
+    if (tile.kind === "road") {
+      carriagewayByPoint.add(key);
     }
   }
   for (const tile of preview.authoredTiles) {
@@ -485,18 +493,42 @@ function previewStructures(
   }
   for (const structure of preview.generatedStructures) {
     for (const point of structure.footprint) {
-      idByPoint.set(`${point.x},${point.y}`, structure.id);
+      const key = `${point.x},${point.y}`;
+      idByPoint.set(key, structure.id);
+      // A standard roundabout's protected center is footprint-owned but not
+      // carriageway; every other generated structure tile is a road.
+      const island =
+        structure.kind === "roundabout" &&
+        structure.size === "standard3x3" &&
+        point.x === structure.origin.x + 1 &&
+        point.y === structure.origin.y + 1;
+      if (!island) {
+        carriagewayByPoint.add(key);
+      }
     }
   }
-  return { byId, idByPoint };
+  for (const tile of preview.authoredTiles) {
+    const key = `${tile.point.x},${tile.point.y}`;
+    const structure =
+      tile.roadStructureId == null ? undefined : byId.get(tile.roadStructureId);
+    const island =
+      structure?.kind === "roundabout" &&
+      structure.size === "standard3x3" &&
+      tile.point.x === structure.origin.x + 1 &&
+      tile.point.y === structure.origin.y + 1;
+    if (!island) {
+      carriagewayByPoint.add(key);
+    }
+  }
+  return { byId, idByPoint, carriagewayByPoint };
 }
 
 function previewOpenHeadings(
   tile: AuthoredRoadTilePreview,
   structures: ReturnType<typeof previewStructures>,
-): { open: Heading[]; internal: Heading[]; mode: RoadSilhouetteMode } {
+): { open: Heading[]; corners: Set<RoadCorner>; mode: RoadSilhouetteMode } {
   if (tile.roadStructureId == null) {
-    return { open: tile.roadConnections, internal: [], mode: "ordinary" };
+    return { open: tile.roadConnections, corners: new Set(), mode: "ordinary" };
   }
   const structure = structures.byId.get(tile.roadStructureId);
   const open = new Set<Heading>();
@@ -512,10 +544,15 @@ function previewOpenHeadings(
     const key = `${tile.point.x + offset.x},${tile.point.y + offset.y}`;
     if (structures.idByPoint.get(key) === tile.roadStructureId) {
       open.add(heading);
-      internal.add(heading);
+      if (structures.carriagewayByPoint.has(key)) {
+        internal.add(heading);
+      }
     }
   }
-  return { open: [...open], internal: [...internal], mode: "structure" };
+  const corners = roadCornerFills(tile.point, internal, (point) =>
+    structures.carriagewayByPoint.has(`${point.x},${point.y}`),
+  );
+  return { open: [...open], corners, mode: "structure" };
 }
 
 /** Openings of one generated automatic-junction footprint tile: captured
@@ -524,7 +561,8 @@ function structureOpenHeadings(
   structure: Extract<RoadStructure, { kind: "automaticJunction" }>,
   point: Point,
   footprint: ReadonlySet<string>,
-): { open: Heading[]; internal: Heading[] } {
+  carriagewayByPoint: ReadonlySet<string>,
+): { open: Heading[]; corners: Set<RoadCorner> } {
   const open = new Set<Heading>();
   const internal = new Set<Heading>();
   for (const port of structure.ports) {
@@ -538,18 +576,25 @@ function structureOpenHeadings(
       internal.add(heading);
     }
   }
-  return { open: [...open], internal: [...internal] };
+  const corners = roadCornerFills(point, internal, (candidate) =>
+    carriagewayByPoint.has(`${candidate.x},${candidate.y}`),
+  );
+  return { open: [...open], corners };
 }
 
 function liveOpenHeadings(
   liveTile: Tile,
   liveStructures: ReadonlyMap<string, RoadStructure>,
   liveTiles: ReadonlyMap<string, Tile>,
-): { open: Heading[]; internal: Heading[]; mode: RoadSilhouetteMode } {
+): {
+  open: Heading[];
+  corners: ReadonlySet<RoadCorner>;
+  mode: RoadSilhouetteMode;
+} {
   const openings = tileOpenHeadings(liveTile, liveStructures, liveTiles);
   return {
     open: [...openings.open],
-    internal: [...openings.internal],
+    corners: openings.corners,
     mode: openings.mode,
   };
 }
@@ -677,8 +722,8 @@ function drawRoadMutationPreview(
         drawRoadReusePatch(patch, point, live.open, candidate.open, {
           liveMode: live.mode,
           candidateMode: candidate.mode,
-          liveInternalHeadings: live.internal,
-          candidateInternalHeadings: candidate.internal,
+          liveCornerFills: live.corners,
+          candidateCornerFills: candidate.corners,
         });
       }
       // Roundabout stamps are existing construction: only the new port
@@ -700,13 +745,13 @@ function drawRoadMutationPreview(
     if (neutralScope && valid) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
-        const { open, internal, mode } = previewOpenHeadings(
+        const { open, corners, mode } = previewOpenHeadings(
           authored,
           structures,
         );
         drawRoadSilhouette(g, point, open, PREVIEW_VALID, {
           mode,
-          internalHeadings: internal,
+          cornerFills: corners,
         });
         continue;
       }
@@ -747,7 +792,12 @@ function drawRoadMutationPreview(
       const liveTile = liveTiles.get(key);
       if (neutralScope && !warned && liveTile?.kind === "road") {
         neutralKeys.add(key);
-        const candidate = structureOpenHeadings(structure, point, footprint);
+        const candidate = structureOpenHeadings(
+          structure,
+          point,
+          footprint,
+          structures.carriagewayByPoint,
+        );
         const live = liveOpenHeadings(liveTile, liveStructures, liveTiles);
         if (
           patchableReuse(
@@ -760,21 +810,26 @@ function drawRoadMutationPreview(
           drawRoadReusePatch(patch, point, live.open, candidate.open, {
             liveMode: live.mode,
             candidateMode: "structure",
-            liveInternalHeadings: live.internal,
-            candidateInternalHeadings: candidate.internal,
+            liveCornerFills: live.corners,
+            candidateCornerFills: candidate.corners,
           });
         }
         strokeReuseOutline(g, point, candidate.open, PREVIEW_REUSE_STROKE);
         continue;
       }
       const valid = previewAccepted && !removal && !warned;
-      const candidate = structureOpenHeadings(structure, point, footprint);
+      const candidate = structureOpenHeadings(
+        structure,
+        point,
+        footprint,
+        structures.carriagewayByPoint,
+      );
       drawRoadSilhouette(
         g,
         point,
         candidate.open,
         valid ? PREVIEW_VALID : PREVIEW_INVALID,
-        { mode: "structure", internalHeadings: candidate.internal },
+        { mode: "structure", cornerFills: candidate.corners },
       );
     }
   }
