@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import {
   createDefaultCity,
   dragMapTiles,
+  mapTileViewportPoint,
   runtimeSnapshot,
   sampleTilePixels,
   selectBuildLeaf,
@@ -164,4 +165,155 @@ export async function expectRoadJoinPixels(
     Math.abs(kerbWest![2] - ROAD_CURB[2]),
     "west cap kerb blue",
   ).toBeLessThanOrEqual(20);
+}
+
+/**
+ * Held-repair track continuity: a vertical track crosses an east-west road.
+ * Holding a road preview that adds the south arm patches the reused road tile,
+ * and the rail art must stay painted over that patch (it is a pre-sprite
+ * solid, not a post-sprite overlay). Probes compare the committed baseline
+ * with the held-preview frame at the same world points, including the band the
+ * reuse patch paints.
+ */
+export async function expectTrackContinuousWhileRepairHeld(
+  page: Page,
+  renderer: "webgpu" | "canvas2d",
+): Promise<void> {
+  await createDefaultCity(
+    page,
+    `Track Repair ${renderer}`,
+    "blankGrid",
+    renderer,
+  );
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toHaveAttribute("data-renderer", renderer);
+  await expect(page.locator(".shell-error")).toHaveCount(0);
+
+  const ROAD_Y = 12;
+  const CROSS_X = 8;
+  const ROAD_XS = [6, 7, 8, 9, 10] as const;
+
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await dragMapTiles(
+    page,
+    canvas,
+    { x: ROAD_XS[0], y: ROAD_Y },
+    {
+      x: ROAD_XS[4],
+      y: ROAD_Y,
+    },
+  );
+  await expect
+    .poll(
+      async () => {
+        const snapshot = await runtimeSnapshot(page);
+        return ROAD_XS.map(
+          (x) =>
+            snapshot.state.map.tiles.find(
+              (tile) => tile.x === x && tile.y === ROAD_Y,
+            )?.kind ?? null,
+        );
+      },
+      { timeout: 15_000 },
+    )
+    .toEqual(["road", "road", "road", "road", "road"]);
+
+  // Vertical track crossing the east-west road at (8,12).
+  await selectBuildLeaf(page, "transit", "track");
+  await dragMapTiles(
+    page,
+    canvas,
+    { x: CROSS_X, y: ROAD_Y - 2 },
+    { x: CROSS_X, y: ROAD_Y + 2 },
+  );
+  await expect
+    .poll(
+      async () =>
+        (await runtimeSnapshot(page)).state.map.tiles.find(
+          (tile) => tile.x === CROSS_X && tile.y === ROAD_Y,
+        )?.hasTrack ?? false,
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  // Back to the road tool for the held repair; park the pointer off-map so
+  // the committed baseline has no hover highlight.
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await page.mouse.move(1, 1);
+  await settleLayout(page);
+
+  const probes: PixelProbe[] = [];
+  for (const dx of [0, 6]) {
+    for (const dy of [-12, -10, 0, 6, 10, 11, 12, 14]) {
+      probes.push({ tile: { x: CROSS_X, y: ROAD_Y }, dx, dy });
+    }
+  }
+  const baseline = await sampleTilePixels(page, probes);
+
+  // Hold the repair stroke: reuse (8,12) and add the south arm at (8,13).
+  const start = await mapTileViewportPoint(canvas, {
+    x: CROSS_X,
+    y: ROAD_Y,
+  });
+  const end = await mapTileViewportPoint(canvas, {
+    x: CROSS_X,
+    y: ROAD_Y + 1,
+  });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await expect
+    .poll(
+      async () => {
+        const snapshot = await runtimeSnapshot(page);
+        const preview = snapshot.ui.roadMutationPreview;
+        return (
+          snapshot.ui.drag !== null &&
+          preview !== null &&
+          preview.rejection === null &&
+          preview.mutation?.type === "layRoadLine" &&
+          preview.changedTiles.some(
+            (point) => point.x === CROSS_X && point.y === ROAD_Y + 1,
+          )
+        );
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  const held = await sampleTilePixels(page, probes);
+  await page.mouse.up();
+  await settleLayout(page);
+
+  probes.forEach((probe, index) => {
+    const before = baseline[index] ?? null;
+    const during = held[index] ?? null;
+    const label = `rail probe ${index} dx=${probe.dx} dy=${probe.dy}`;
+    expect(before, `${label} baseline`).not.toBeNull();
+    expect(during, `${label} held`).not.toBeNull();
+    for (let channel = 0; channel < 3; channel += 1) {
+      expect(
+        Math.abs(during![channel]! - before![channel]!),
+        `${label} channel ${channel} baseline=${JSON.stringify(
+          before,
+        )} held=${JSON.stringify(during)}`,
+      ).toBeLessThanOrEqual(10);
+    }
+  });
+
+  // The eastern ballast probes through the patched band must be rail art, not
+  // asphalt/kerb: proves the comparison above is not trivially road-coloured.
+  for (const dy of [11, 12, 14]) {
+    const sample =
+      baseline[probes.findIndex((probe) => probe.dx === 6 && probe.dy === dy)];
+    expect(sample, `patched-band rail probe dy=${dy}`).not.toBeNull();
+    const roadDistance = Math.max(
+      Math.abs(sample![0]! - ROAD_FILL[0]),
+      Math.abs(sample![1]! - ROAD_FILL[1]),
+      Math.abs(sample![2]! - ROAD_FILL[2]),
+    );
+    expect(roadDistance, `patched-band rail probe dy=${dy}`).toBeGreaterThan(
+      20,
+    );
+  }
 }

@@ -20,7 +20,7 @@ import { createUiState } from "../../src/ui/uiState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createTestGameState } from "../helpers/gameState";
 import { withAreas, withRoads } from "../helpers/mapFixtures";
-import { coveredStripFraction } from "../helpers/vertexCoverage";
+import { coveredStripFraction, coversPoint } from "../helpers/vertexCoverage";
 
 const EPSILON = 1e-4;
 
@@ -955,9 +955,16 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     // the pre-sprite range; no opaque asphalt remains after sprites.
     expect(hasVertexNear(underSprites, colors.road, 192, 163.2)).toBe(true);
     expect(hasVertexNear(underSprites, colors.road, 192, 188.8)).toBe(true);
-    // The lane interior at the seam is asphalt too (no bar, no cap).
+    // The lane interior at the seam is asphalt too (no bar, no cap). Point
+    // coverage, not just a vertex: the old east outline bar sat at x=190.
     expect(hasVertexNear(underSprites, colors.road, 192, 166.4)).toBe(true);
     expect(hasVertexNear(underSprites, colors.road, 192, 185.6)).toBe(true);
+    expect(coversPoint(underSprites, colors.road, { x: 190, y: 176 })).toBe(
+      true,
+    );
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 190, y: 176 })).toBe(
+      false,
+    );
     expect(verticesOfColor(underRoutes, colors.road)).toHaveLength(0);
     // The endpoint stays neutral: outline only, no green fill.
     expect(hasVertexNear(underRoutes, colors.roadCurb, 162, 161)).toBe(true);
@@ -1164,6 +1171,14 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     // Candidate asphalt reaches the new north seam on the reused junction.
     expect(hasVertexNear(underSprites, colors.road, 195.2, 160)).toBe(true);
     expect(hasVertexNear(underSprites, colors.road, 220.8, 160)).toBe(true);
+    // The north lane interior is painted asphalt, with no outline bar across
+    // it at the old inset-2 box position (y=162).
+    expect(coversPoint(underSprites, colors.road, { x: 208, y: 162 })).toBe(
+      true,
+    );
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 208, y: 162 })).toBe(
+      false,
+    );
     // No green on the reused junction tile; the new north tile is green.
     expect(
       verticesOfColor(underRoutes, colors.previewValid).every(
