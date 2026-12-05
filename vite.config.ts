@@ -6,6 +6,12 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5281,
+    // The Playwright HTML reporter writes its report during e2e runs. The
+    // dev server watches the repo, so those writes would trigger full page
+    // reloads mid-test; keep generated test output out of the watcher.
+    watch: {
+      ignored: ["**/playwright-report/**", "**/test-results/**"],
+    },
   },
   resolve: {
     // Ensure Svelte uses browser exports (index-client.js) instead of server exports (index-server.js)
