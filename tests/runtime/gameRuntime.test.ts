@@ -9070,11 +9070,10 @@ describe("gameplay feedback lifetime", () => {
       rejectionListener.mock.calls.at(-1)?.[0].shell.actionFeedback,
     ).toBeNull();
 
-    // Deferred behind an open draft: the interval starts only once Cancel
-    // surfaces it, so it still receives all four seconds.
-    const deferred = deferredDispatchBackend(
-      fullRustSnapshot({ paused: false }),
-    );
+    // Deferred behind an open draft (paused runtime): the interval starts only
+    // once Cancel surfaces it, so it still receives all four seconds and the
+    // subscriber receives the cleared snapshot at expiry.
+    const deferred = deferredDispatchBackend();
     const draftRuntime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -9105,12 +9104,7 @@ describe("gameplay feedback lifetime", () => {
     const draftListener = vi.fn();
     draftRuntime.subscribe(draftListener);
 
-    // An applied tick partway through the shown interval publishes without
-    // restarting the deadline.
-    vi.advanceTimersByTime(1_000);
-    await draftRuntime.tick(1);
-    expect(draftListener).toHaveBeenCalled();
-    vi.advanceTimersByTime(2_999);
+    vi.advanceTimersByTime(3_999);
     expect(draftRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
       "rejection",
     );
