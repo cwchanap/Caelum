@@ -10,6 +10,7 @@ import {
   settleLayout,
   type PixelProbe,
 } from "./helpers";
+import { grassRgb } from "./spriteFootprint";
 
 /** colors.road — the opaque asphalt fill. */
 const ROAD_FILL = [95, 109, 117] as const;
@@ -80,13 +81,18 @@ function expectRoadFill(
 function expectGrass(
   sample: [number, number, number] | null,
   label: string,
+  tile: { x: number; y: number },
 ): void {
   expect(sample, label).not.toBeNull();
-  // Any grass shade is much lighter than asphalt; a clear-color leak would
-  // also pass this, which is why the seam probes above carry that regression.
-  expect(sample![0], `${label} red`).toBeGreaterThan(150);
-  expect(sample![1], `${label} green`).toBeGreaterThan(170);
-  expect(sample![2], `${label} blue`).toBeLessThan(180);
+  const expected = grassRgb(tile);
+  // Tolerance 2 still rejects the unpainted clear color: the nearest grass
+  // shade is more than 2 channel units away from colors.empty.
+  for (let channel = 0; channel < 3; channel += 1) {
+    expect(
+      Math.abs(sample![channel]! - expected[channel]!),
+      `${label} channel ${channel}`,
+    ).toBeLessThanOrEqual(2);
+  }
 }
 
 /** One shared pixel check for both real renderers at the default (fit)
@@ -148,8 +154,8 @@ export async function expectRoadJoinPixels(
 
   // Closed ends stop 8 world px short: ground beyond the tip, asphalt in the
   // arm. The kerb band reads lighter than asphalt and never reaches the tip.
-  expectGrass(grassWest, "west cap margin");
-  expectGrass(grassEast, "east cap margin");
+  expectGrass(grassWest, "west cap margin", { x: 6, y: STROKE_Y });
+  expectGrass(grassEast, "east cap margin", { x: 10, y: STROKE_Y });
   expectRoadFill(asphaltWest, "west cap asphalt");
   expectRoadFill(asphaltEast, "east cap asphalt");
   expect(kerbWest, "west cap kerb").not.toBeNull();
@@ -248,7 +254,16 @@ export async function expectTrackContinuousWhileRepairHeld(
       probes.push({ tile: { x: CROSS_X, y: ROAD_Y }, dx, dy });
     }
   }
-  const baseline = await sampleTilePixels(page, probes);
+  // Outside the rail sprite but inside the asphalt arm the reuse patch adds:
+  // this oracle proves the held patch is visible before the rail comparisons.
+  const patchProbe: PixelProbe = {
+    tile: { x: CROSS_X, y: ROAD_Y },
+    dx: 9,
+    dy: 14,
+  };
+  const baselineSamples = await sampleTilePixels(page, [...probes, patchProbe]);
+  const baseline = baselineSamples.slice(0, probes.length);
+  const patchBaseline = baselineSamples[probes.length] ?? null;
 
   // Hold the repair stroke: reuse (8,12) and add the south arm at (8,13).
   const start = await mapTileViewportPoint(canvas, {
@@ -281,9 +296,14 @@ export async function expectTrackContinuousWhileRepairHeld(
     )
     .toBe(true);
 
-  const held = await sampleTilePixels(page, probes);
+  const heldSamples = await sampleTilePixels(page, [...probes, patchProbe]);
+  const held = heldSamples.slice(0, probes.length);
+  const patchHeld = heldSamples[probes.length] ?? null;
   await page.mouse.up();
   await settleLayout(page);
+
+  expectGrass(patchBaseline, "reuse patch baseline", patchProbe.tile);
+  expectRoadFill(patchHeld, "reuse patch held asphalt");
 
   probes.forEach((probe, index) => {
     const before = baseline[index] ?? null;

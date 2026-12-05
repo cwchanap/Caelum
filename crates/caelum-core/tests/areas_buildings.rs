@@ -86,6 +86,29 @@ fn housing_requires_residential_area_and_creates_deterministic_sims() {
 }
 
 #[test]
+fn occupied_unzoned_transit_anchor_reports_blocked_before_zone_guidance() {
+    let mut engine = GameEngine::new();
+    let stop = engine.dispatch(GameIntent::PlaceBuilding {
+        building_type: "busStop".to_string(),
+        origin: (2, 3).into(),
+        rotation: 0,
+    });
+    assert!(stop.applied, "bus stop fixture should apply: {stop:?}");
+
+    let rejected = engine.dispatch(GameIntent::PlaceBuilding {
+        building_type: "smallHouse".to_string(),
+        origin: (1, 3).into(),
+        rotation: 0,
+    });
+
+    assert!(!rejected.applied);
+    assert_eq!(
+        rejected.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedFootprint)
+    );
+}
+
+#[test]
 fn destination_placed_before_housing_assigns_new_workers() {
     let mut engine = GameEngine::new();
 
