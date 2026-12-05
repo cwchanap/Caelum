@@ -91,7 +91,8 @@ export function applyUiTileClick(
     if (resolved === null) return { state, ui, lineIdToOpen: null };
     const result = applyRouteNodeClick(ui.routeDraft, resolved.node);
     const routeDraftNotice = result.notice ?? null;
-    const routeDraftCommandBlocked = false;
+    const routeDraftCommandBlocked =
+      result.rejection === null ? false : ui.routeDraftCommandBlocked;
     // Generation-stable selection updates preserve persistent preview/host
     // rejections (matching `commitRouteDraft`): a selection-only click does
     // not request a new preview, so wiping a persistent error would leave the
