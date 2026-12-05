@@ -4849,6 +4849,50 @@ describe("route draft blocked-command notice", () => {
     expect(cleared.ui.routeDraftCommandBlocked).toBe(false);
   });
 
+  it("keeps the notice through an incompatible node click until a valid click", async () => {
+    const withStops = snapshotWithTwoStops();
+    const { runtime } = await draftRuntime({
+      ...withStops,
+      transit: {
+        ...withStops.transit,
+        stations: [
+          {
+            id: "station-001",
+            status: "present",
+            position: { x: 10, y: 5 },
+            platforms: [
+              {
+                id: "station-001-p0",
+                label: "A",
+                capacity: 300,
+                routeIds: [],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    runtime.setCommandDestination(null);
+    runtime.setCommandDestination("build");
+    expect(runtime.getSnapshot().ui.routeDraftCommandBlocked).toBe(true);
+    const draft = runtime.getSnapshot().ui.routeDraft;
+
+    await runtime.handleTileClick({ x: 10, y: 5 });
+    const rejected = runtime.getSnapshot();
+    expect(rejected.ui.routePreviewError).toEqual({
+      code: "incompatibleRouteNode",
+      context: { nodeId: "station-001", affectedRouteIds: [] },
+    });
+    expect(rejected.ui.routeDraft).toBe(draft);
+    expect(rejected.ui.routeDraftCommandBlocked).toBe(true);
+    expect(rejected.shell.routeDraft?.commandBlocked).toBe(true);
+
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    const valid = runtime.getSnapshot();
+    expect(valid.ui.routeDraft?.waypointIds).toEqual(["stop-001"]);
+    expect(valid.ui.routeDraftCommandBlocked).toBe(false);
+  });
+
   it("idempotent draft toolbar commands clear the blocked notice", async () => {
     const { runtime } = await draftRuntime();
 
