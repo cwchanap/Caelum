@@ -753,6 +753,10 @@ describe("buildMapBatch road layer", () => {
         `kerb ${x},${y}`,
       ).toBe(false);
     }
+    // The former kerb band at the inner edge of the join is now asphalt and
+    // no longer carries an interior kerb.
+    expect(coversPoint(batch, colors.road, { x: 476, y: 287 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 476, y: 287 })).toBe(false);
     // External ports keep the 80% arm: the outer NW block corner is grass
     // while the north approach lane is asphalt.
     expect(coversPoint(batch, colors.road, { x: 449, y: 257 })).toBe(false);
@@ -799,7 +803,13 @@ describe("buildMapBatch roundabout layer", () => {
       ],
       ports: [{ id: "port-west", point: { x: 3, y: 4 }, edge: "west" }],
     };
-    const state = withJunction(createTestGameState(), structure);
+    const ring = structure.footprint.filter(
+      (point) => point.x !== 4 || point.y !== 4,
+    );
+    const state = withJunction(
+      withRoads(createTestGameState(), ring),
+      structure,
+    );
     const batch = buildMapBatch(state).vertices;
 
     // Circulation curves orbit the structure center (4,4) -> (144,144) at
@@ -829,6 +839,33 @@ describe("buildMapBatch roundabout layer", () => {
       verticesOfColor(batch, colors.roundaboutIsland).some(
         ([x, y]) => Math.hypot(x - 144, y - 144) < 9.7,
       ),
+    ).toBe(true);
+
+    // The protected island is structure-owned but not a carriageway: the
+    // island-facing corner at (129,127) must stay ground, and its kerb
+    // segments must survive instead of being treated as a joined road corner.
+    const coverage = buildMapBatch(state, "hidden").vertices;
+    expect(
+      coversPoint(coverage, colors.road, { x: 129, y: 127 }),
+      "island notch asphalt",
+    ).toBe(false);
+    expect(
+      coversPoint(coverage, colors.roadCurb, { x: 132.2, y: 127 }),
+      "island west kerb",
+    ).toBe(true);
+    expect(
+      coversPoint(coverage, colors.roadCurb, { x: 129, y: 123.8 }),
+      "island south kerb",
+    ).toBe(true);
+    // The diagonal corner-ring tile's inner corner is also adjacent to the
+    // island (only three carriageways meet), so it must stay ground too.
+    expect(
+      coversPoint(coverage, colors.road, { x: 127, y: 127 }),
+      "island diagonal corner asphalt",
+    ).toBe(false);
+    expect(
+      coversPoint(coverage, colors.roadCurb, { x: 123.8, y: 127 }),
+      "island diagonal kerb",
     ).toBe(true);
   });
 
