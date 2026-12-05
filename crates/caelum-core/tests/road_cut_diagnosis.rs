@@ -194,6 +194,27 @@ fn cut_corridor_reports_road_cut_until_the_gap_is_rebuilt() {
 }
 
 #[test]
+fn preexisting_one_way_failure_is_not_relabelled_as_a_road_cut() {
+    let mut engine = two_way_corridor_engine();
+    for x in 2..=14 {
+        dispatch(
+            &mut engine,
+            GameIntent::CycleRoadDirection { point: point(x, 5) },
+        );
+    }
+    dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(6, 5) });
+
+    let snapshot = engine.snapshot();
+    let returning = service_leg(route_legs(&snapshot), "stop-002", "stop-001");
+    assert_eq!(returning.status, RouteLegStatus::NetworkDisconnected);
+    assert_ne!(
+        returning.failure_reason,
+        Some(LegFailureReason::RoadCut),
+        "the later cut must not replace the pre-existing one-way cause with cut-road advice: {returning:?}"
+    );
+}
+
+#[test]
 fn intact_one_way_corridor_keeps_one_way_reason() {
     let mut engine = two_way_corridor_engine();
     for x in 2..=14 {

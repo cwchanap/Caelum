@@ -798,6 +798,23 @@ pub(crate) fn platform_assignments_for_route(
     assignments
 }
 
+pub(crate) fn route_legs_structurally_equal(
+    previous: &[RouteLegPath],
+    candidate: &[RouteLegPath],
+) -> bool {
+    previous.len() == candidate.len()
+        && previous.iter().zip(candidate).all(|(previous, candidate)| {
+            previous.from_waypoint_id == candidate.from_waypoint_id
+                && previous.to_waypoint_id == candidate.to_waypoint_id
+                && previous.direction == candidate.direction
+                && previous.kind == candidate.kind
+                && previous.status == candidate.status
+                && previous.current_path == candidate.current_path
+                && previous.last_valid_path == candidate.last_valid_path
+                && previous.estimated_seconds == candidate.estimated_seconds
+        })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn route_structure_changed<T: PartialEq>(
     previous_waypoint_ids: &[String],
@@ -811,7 +828,7 @@ fn route_structure_changed<T: PartialEq>(
 ) -> bool {
     previous_waypoint_ids != candidate_waypoint_ids
         || previous_pattern != candidate_pattern
-        || previous_legs != candidate_legs
+        || !route_legs_structurally_equal(previous_legs, candidate_legs)
         || previous_platforms != candidate_platforms
 }
 
@@ -847,8 +864,12 @@ fn merge_resolved_leg(
         RouteLegStatus::NetworkDisconnected | RouteLegStatus::MissingNode => {
             resolved.current_path = None;
             resolved.last_valid_path = old.and_then(|leg| leg.last_valid_path.clone());
+            let already_diagnosed_before_cut = old
+                .and_then(|leg| leg.failure_reason)
+                .is_some_and(|reason| reason != LegFailureReason::RoadCut);
             if resolved.kind == RouteLegKind::Service
                 && resolved.status == RouteLegStatus::NetworkDisconnected
+                && !already_diagnosed_before_cut
                 && matches!(
                     resolved.failure_reason,
                     Some(LegFailureReason::NetworkDisconnected | LegFailureReason::OneWayNoReturn)

@@ -14,7 +14,7 @@ use crate::rejection::{GameplayRejection, RejectionCode, RejectionContext};
 use crate::road::{self, RoadMutation, RoadMutationResult};
 use crate::road_topology::RoadTopology;
 use crate::roundabouts::{attempted_roundabout_structure, roundabout_cost};
-use crate::route_lifecycle::merge_resolved_legs;
+use crate::route_lifecycle::{merge_resolved_legs, route_legs_structurally_equal};
 use crate::service_control::{initial_fleet, round_trip_seconds, DEFAULT_TARGET_HEADWAY_SECONDS};
 use crate::transit;
 use crate::transit_nodes::validate_present_compatible_node;
@@ -661,7 +661,7 @@ fn classify_route_impact(
     previous: &[RouteLegPath],
     candidate: &[RouteLegPath],
 ) -> Option<RouteImpactKind> {
-    if previous == candidate {
+    if route_legs_structurally_equal(previous, candidate) {
         return None;
     }
     let was_broken = previous

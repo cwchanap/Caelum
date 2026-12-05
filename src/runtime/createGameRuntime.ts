@@ -437,6 +437,26 @@ export async function createGameRuntime(
     feedbackTimerTarget = null;
   };
 
+  /** Expires only the feedback currently on screen. Lower-priority notices
+   *  recorded behind it are not collateral damage: they surface next and the
+   *  publish-time sync gives them their own full visible interval. */
+  const expireVisibleFeedback = (target: {
+    source: ShellActionFeedback["source"];
+    value: object;
+  }): void => {
+    if (dead) return;
+    if (target.source === "rejection") {
+      rejection = null;
+      publish();
+      return;
+    }
+    const nextUi =
+      target.source === "roadDirection"
+        ? { ...ui, roadDirectionNotice: null }
+        : { ...ui, trackTapNotice: null };
+    commit(state, nextUi);
+  };
+
   /** Arms the four-second lifetime only when a dismissible feedback becomes
    *  visible with a new underlying identity. A deferred feedback hidden by a
    *  draft arms when it first surfaces, so it receives its full interval. */
@@ -469,7 +489,7 @@ export async function createGameRuntime(
       ) {
         return;
       }
-      api.dismissRejection();
+      expireVisibleFeedback(target);
     }, FEEDBACK_VISIBLE_MS);
   };
 
@@ -563,6 +583,7 @@ export async function createGameRuntime(
     result: GameplayUpdateResult,
     nextUi: UiState,
     intent?: GameIntent,
+    trackTapNoticeAtDispatch?: UiState["trackTapNotice"],
   ): RuntimeSnapshot => {
     if (result.applied) {
       workingSave.markDirty();
@@ -597,11 +618,15 @@ export async function createGameRuntime(
       if (nextUi.roadDirectionNotice !== notice) {
         nextUi = { ...nextUi, roadDirectionNotice: notice };
       }
-      // The local Track tap notice shares the one-dispatch lifetime. A draft
-      // cannot be open with the Track tool, but mirror the direction notice's
-      // deferral so the two never diverge if that changes.
+      // The local Track tap notice shares the one-dispatch lifetime. Identity
+      // comparison preserves a notice created after this dispatch was queued;
+      // a draft-hidden notice is deferred like the direction notice.
       const trackTapNotice =
-        ui.routeDraft !== null ? nextUi.trackTapNotice : null;
+        ui.routeDraft !== null ||
+        (trackTapNoticeAtDispatch !== undefined &&
+          nextUi.trackTapNotice !== trackTapNoticeAtDispatch)
+          ? nextUi.trackTapNotice
+          : null;
       if (nextUi.trackTapNotice !== trackTapNotice) {
         nextUi = { ...nextUi, trackTapNotice };
       }
@@ -796,6 +821,7 @@ export async function createGameRuntime(
   const dispatchNow = async (
     intent: GameIntent,
     nextUi?: UiState | ((applied: boolean, currentUi: UiState) => UiState),
+    trackTapNoticeAtDispatch?: UiState["trackTapNotice"],
   ): Promise<RuntimeSnapshot> => {
     const result = await backend.dispatch(intent);
     backendError = null;
@@ -816,26 +842,37 @@ export async function createGameRuntime(
       typeof nextUi === "function"
         ? nextUi(result.applied, ui)
         : (nextUi ?? ui);
-    return commitDispatchResult(result, resolvedUi, intent);
+    return commitDispatchResult(
+      result,
+      resolvedUi,
+      intent,
+      trackTapNoticeAtDispatch,
+    );
   };
 
   const enqueueDispatch = (
     intent: GameIntent,
     nextUi?: UiState | ((applied: boolean, currentUi: UiState) => UiState),
-  ): Promise<RuntimeSnapshot> =>
-    queueBackend(() => dispatchNow(intent, nextUi));
+  ): Promise<RuntimeSnapshot> => {
+    const trackTapNoticeAtDispatch = ui.trackTapNotice;
+    return queueBackend(() =>
+      dispatchNow(intent, nextUi, trackTapNoticeAtDispatch),
+    );
+  };
 
   const enqueueComputedDispatch = (
     getIntent: () => GameIntent | null,
     nextUi?: UiState | ((applied: boolean, currentUi: UiState) => UiState),
-  ): Promise<RuntimeSnapshot> =>
-    queueBackend(async () => {
+  ): Promise<RuntimeSnapshot> => {
+    const trackTapNoticeAtDispatch = ui.trackTapNotice;
+    return queueBackend(async () => {
       const intent = getIntent();
       if (intent === null) {
         return commit(state, ui);
       }
-      return dispatchNow(intent, nextUi);
+      return dispatchNow(intent, nextUi, trackTapNoticeAtDispatch);
     });
+  };
 
   const enqueueTick = (deltaSeconds: number): Promise<RuntimeSnapshot> =>
     queueBackend(async () => {
@@ -844,8 +881,8 @@ export async function createGameRuntime(
       // Ticks never produce gameplay rejections (the Rust engine only rejects
       // dispatch intents, not ticks), so overwriting `rejection` here would
       // clear a placement rejection ~16ms after it was surfaced. Leave
-      // `rejection` untouched — it persists until the player dismisses it or a
-      // subsequent dispatch sets a new one.
+      // `rejection` untouched — it persists until it expires, the player
+      // dismisses it, or a subsequent dispatch sets a new one.
       if (!result.applied) {
         // The engine returned an unchanged frame (paused, speed 0, zero-delta).
         // Skip applyPresentationUpdate so commit's reference-equality check
@@ -1192,6 +1229,13 @@ export async function createGameRuntime(
             pattern: draft.pattern,
             waypointIds: draft.waypointIds,
           };
+    const trackTapNoticeAtSave = ui.trackTapNotice;
+    const commitRouteSaveResult = (
+      result: GameplayUpdateResult,
+      nextUi: UiState,
+      saveIntent?: GameIntent,
+    ): RuntimeSnapshot =>
+      commitDispatchResult(result, nextUi, saveIntent, trackTapNoticeAtSave);
     const isCurrent = (current: RouteDraft | null): boolean => {
       const source =
         current?.source.kind === "create"
@@ -1281,7 +1325,7 @@ export async function createGameRuntime(
           // commit instead of being discarded or resurrected by the saved UI.
           // Preserve an already-surfaced roadDirectionNotice when the expected
           // budget shortage is suppressed; successful deployment still clears it.
-          return commitDispatchResult(
+          return commitRouteSaveResult(
             result,
             ui,
             suppressExpectedShortage ? undefined : deployIntent,
@@ -1313,7 +1357,7 @@ export async function createGameRuntime(
             nextDraftInstanceIdAtAcceptedCreate = nextRouteDraftInstanceId;
           }
           previewCoordinator.invalidateRoute();
-          const saved = commitDispatchResult(
+          const saved = commitRouteSaveResult(
             result,
             {
               ...ui,
@@ -1351,7 +1395,7 @@ export async function createGameRuntime(
           result.rejection !== null &&
           current !== null
         ) {
-          return commitDispatchResult(
+          return commitRouteSaveResult(
             result,
             {
               ...ui,
@@ -1376,7 +1420,7 @@ export async function createGameRuntime(
               preview: null,
               previewPending: false,
             };
-            const supersededResult = commitDispatchResult(
+            const supersededResult = commitRouteSaveResult(
               result,
               {
                 ...ui,
@@ -1386,10 +1430,10 @@ export async function createGameRuntime(
             );
             return deployCreatedLine(supersededResult);
           }
-          const supersededResult = commitDispatchResult(result, ui, intent);
+          const supersededResult = commitRouteSaveResult(result, ui, intent);
           return deployCreatedLine(supersededResult);
         }
-        return commitDispatchResult(result, ui, intent);
+        return commitRouteSaveResult(result, ui, intent);
       },
       // Superseded-save host errors must not kill the runtime: the user may
       // already be on a replacement draft. A truly dead backend is still

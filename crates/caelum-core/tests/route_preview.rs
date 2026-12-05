@@ -601,6 +601,46 @@ fn unrelated_road_preview_does_not_reroute_already_broken_route() {
 }
 
 #[test]
+fn broken_route_reason_refinement_is_not_a_reroute_or_revision() {
+    let mut engine = existing_route_engine();
+    dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(6, 5) });
+    dispatch(
+        &mut engine,
+        GameIntent::CycleRoadDirection { point: point(4, 5) },
+    );
+    for _ in 0..2 {
+        dispatch(
+            &mut engine,
+            GameIntent::CycleRoadDirection { point: point(5, 5) },
+        );
+    }
+    let before = newest_route(&engine.snapshot()).clone();
+    assert!(before.path_broken);
+    assert!(before
+        .legs
+        .iter()
+        .any(|leg| leg.failure_reason == Some(LegFailureReason::RoadCut)));
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        generation: 62,
+        mutation: RoadMutation::LayRoad { point: point(6, 5) },
+    });
+    assert!(preview.rejection.is_none(), "{preview:?}");
+    assert!(
+        preview.route_impacts.is_empty(),
+        "a still-broken route did not reroute when only its diagnosis changed: {:?}",
+        preview.route_impacts
+    );
+
+    let committed = engine.dispatch(GameIntent::LayRoad { point: point(6, 5) });
+    assert!(committed.applied, "{committed:?}");
+    let snapshot = engine.snapshot();
+    let after = newest_route(&snapshot);
+    assert!(after.path_broken);
+    assert_eq!(after.revision, before.revision);
+}
+
+#[test]
 fn whole_roundabout_removal_preview_matches_commit_and_route_revision() {
     let mut engine = existing_route_engine();
     dispatch(
