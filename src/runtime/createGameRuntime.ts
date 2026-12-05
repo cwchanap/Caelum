@@ -305,6 +305,10 @@ export async function createGameRuntime(
     source: ShellActionFeedback["source"];
     value: object;
   } | null = null;
+  // Explicit stop() leaves the runtime live but unwatched until start(). An
+  // already-admitted update may still publish after stop; it must not arm an
+  // expiry that later notifies subscribers.
+  let feedbackLifetimeSuspended = false;
   // Installed by start(), cleared by stopRuntime() (so stop/failBackend/dispose
   // share one teardown) and guarded so repeated start() calls never stack.
   let autosaveTimer: ReturnType<typeof setInterval> | null = null;
@@ -437,6 +441,7 @@ export async function createGameRuntime(
    *  visible with a new underlying identity. A deferred feedback hidden by a
    *  draft arms when it first surfaces, so it receives its full interval. */
   const syncFeedbackTimer = (snapshot: RuntimeSnapshot): void => {
+    if (feedbackLifetimeSuspended) return;
     const target = dismissibleFeedbackTarget(snapshot);
     if (target === null) {
       cancelFeedbackTimer();
@@ -707,6 +712,7 @@ export async function createGameRuntime(
   };
 
   const stopRuntime = (): void => {
+    feedbackLifetimeSuspended = true;
     cancelFeedbackTimer();
     if (autosaveTimer !== null) {
       clearInterval(autosaveTimer);
@@ -1790,6 +1796,10 @@ export async function createGameRuntime(
     },
     start() {
       if (dead) return;
+      // Resuming observation also resumes the lifetime for feedback still on
+      // screen; feedback that surfaced while stopped arms its full interval.
+      feedbackLifetimeSuspended = false;
+      syncFeedbackTimer(getSnapshot());
       gameHost.start();
       if (autosaveTimer !== null) return;
       autosaveTimer = setInterval(() => {
