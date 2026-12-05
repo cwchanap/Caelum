@@ -37,6 +37,7 @@ import {
   drawRoadReusePatch,
   drawRoadSilhouette,
   roadCornerFills,
+  terrainFillAt,
   tileOpenHeadings,
   type RoadCorner,
   type RoadSilhouetteMode,
@@ -588,8 +589,26 @@ function previewOpenHeadings(
       }
     }
   }
-  const corners = roadCornerFills(tile.point, internal, (point) =>
-    structures.isCarriageway(`${point.x},${point.y}`),
+  const corners = roadCornerFills(
+    tile.point,
+    internal,
+    (diagonal, required) => {
+      const key = `${diagonal.x},${diagonal.y}`;
+      if (
+        !structures.isCarriageway(key) ||
+        structures.structureIdAt(key) !== tile.roadStructureId
+      ) {
+        return false;
+      }
+      return required.every((heading) => {
+        const offset = ROAD_DIRECTION_OFFSET[heading];
+        const neighborKey = `${diagonal.x + offset.x},${diagonal.y + offset.y}`;
+        return (
+          structures.isCarriageway(neighborKey) &&
+          structures.structureIdAt(neighborKey) === tile.roadStructureId
+        );
+      });
+    },
   );
   return { open: [...open], corners, mode: "structure" };
 }
@@ -615,11 +634,14 @@ function structureOpenHeadings(
       internal.add(heading);
     }
   }
-  const corners = roadCornerFills(point, internal, (candidate) => {
-    const key = `${candidate.x},${candidate.y}`;
-    return isCarriageway === undefined
-      ? footprint.has(key)
-      : isCarriageway(key);
+  const corners = roadCornerFills(point, internal, (candidate, required) => {
+    const carriageway = (key: string) =>
+      footprint.has(key) && (isCarriageway === undefined || isCarriageway(key));
+    if (!carriageway(`${candidate.x},${candidate.y}`)) return false;
+    return required.every((heading) => {
+      const offset = ROAD_DIRECTION_OFFSET[heading];
+      return carriageway(`${candidate.x + offset.x},${candidate.y + offset.y}`);
+    });
   });
   return { open: [...open], corners };
 }
@@ -778,6 +800,7 @@ function drawRoadMutationPreview(
             candidateMode: candidate.mode,
             liveCornerFills: live.corners,
             candidateCornerFills: candidate.corners,
+            groundFill: terrainFillAt(state.map, point),
           });
         }
         // Roundabout stamps are existing construction: only the new port
@@ -788,7 +811,7 @@ function drawRoadMutationPreview(
             "roundabout";
         if (!liveRoundabout) {
           strokeReuseOutline(
-            g,
+            patch,
             point,
             candidate?.open ?? live?.open ?? [],
             PREVIEW_REUSE_STROKE,
@@ -883,9 +906,10 @@ function drawRoadMutationPreview(
             candidateMode: "structure",
             liveCornerFills: live.corners,
             candidateCornerFills: candidate.corners,
+            groundFill: terrainFillAt(state.map, point),
           });
         }
-        strokeReuseOutline(g, point, candidate.open, PREVIEW_REUSE_STROKE);
+        strokeReuseOutline(patch, point, candidate.open, PREVIEW_REUSE_STROKE);
         continue;
       }
       const valid = previewAccepted && !removal && !warned;

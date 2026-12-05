@@ -448,6 +448,39 @@ fn unowned_l_corner_is_reused_without_rewriting_its_arrow_or_edges() {
 }
 
 #[test]
+fn two_way_extension_rejects_reusing_a_one_way_corner_that_would_join() {
+    let mut engine = blank_engine();
+    for (points, preset) in [
+        (
+            (5..=7).map(|x| point(x, 5)).collect::<Vec<_>>(),
+            RoadPreset::TwoWay,
+        ),
+        (
+            (3..=5).map(|y| point(7, y)).collect::<Vec<_>>(),
+            RoadPreset::TwoWay,
+        ),
+    ] {
+        let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
+        assert!(result.applied, "L fixture should apply: {result:?}");
+    }
+    let corner = point(7, 5);
+    let mut state = engine.snapshot();
+    state.map.tile_mut(corner).unwrap().one_way = Some(Heading::East);
+    let result = apply_road_mutation(
+        &state,
+        &RoadMutation::LayRoadLine {
+            points: (7..=9).map(|x| point(x, 5)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+
+    assert!(
+        result.is_err(),
+        "the stroke must not clear the reused corner's arrow"
+    );
+}
+
+#[test]
 fn isolated_road_is_reused_and_joined_to_the_new_stroke() {
     let mut engine = blank_engine();
     let lone = engine.dispatch(GameIntent::LayRoad { point: point(5, 5) });

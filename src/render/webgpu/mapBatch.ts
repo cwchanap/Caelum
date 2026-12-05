@@ -244,17 +244,17 @@ function occupiedTileOwners(state: GameState): Map<string, number> {
   return owners;
 }
 
-function grassFill(map: GameMap, tile: Tile): Rgba {
+function grassFill(map: GameMap, point: Point): Rgba {
   const shade =
     GRASS_SHADES[
-      Math.floor(tileHash(tile.x, tile.y, 0) * GRASS_SHADES.length) %
+      Math.floor(tileHash(point.x, point.y, 0) * GRASS_SHADES.length) %
         GRASS_SHADES.length
     ];
   const edge =
-    tile.x === 0 ||
-    tile.y === 0 ||
-    tile.x === map.width - 1 ||
-    tile.y === map.height - 1;
+    point.x === 0 ||
+    point.y === 0 ||
+    point.x === map.width - 1 ||
+    point.y === map.height - 1;
   const factor = shade * (edge ? BOARD_EDGE_SHADE : 1);
   return [
     Math.min(1, EMPTY_FILL[0] * factor),
@@ -262,6 +262,10 @@ function grassFill(map: GameMap, tile: Tile): Rgba {
     Math.min(1, EMPTY_FILL[2] * factor),
     1,
   ];
+}
+
+export function terrainFillAt(map: GameMap, point: Point): Rgba {
+  return grassFill(map, point);
 }
 
 function tileFillColor(
@@ -383,21 +387,30 @@ const CORNER_DEFINITIONS: ReadonlyArray<{
   },
 ];
 
-/** Corners where two internal carriageway joins meet and the diagonal tile is
- *  also a carriageway: only then do four carriageways share the corner and
- *  the asphalt/kerb treatment may cross it. A structure-owned protected
- *  island (empty tile) never qualifies merely by shared ownership. */
+const OPPOSITE_HEADING: Record<Heading, Heading> = {
+  north: "south",
+  east: "west",
+  south: "north",
+  west: "east",
+};
+
+/** Corners where two internal carriageway joins meet and the diagonal tile
+ *  participates in both opposing joins: only then do four carriageways share
+ *  the corner and the asphalt/kerb treatment may cross it. */
 export function roadCornerFills(
   point: Point,
   internalHeadings: ReadonlySet<Heading>,
-  isCarriageway: (point: Point) => boolean,
+  participatesInCorner: (point: Point, requiredHeadings: Heading[]) => boolean,
 ): Set<RoadCorner> {
   const corners = new Set<RoadCorner>();
   for (const { corner, first, second, offset } of CORNER_DEFINITIONS) {
     if (
       internalHeadings.has(first) &&
       internalHeadings.has(second) &&
-      isCarriageway({ x: point.x + offset.x, y: point.y + offset.y })
+      participatesInCorner({ x: point.x + offset.x, y: point.y + offset.y }, [
+        OPPOSITE_HEADING[first],
+        OPPOSITE_HEADING[second],
+      ])
     ) {
       corners.add(corner);
     }
@@ -865,6 +878,7 @@ export function drawRoadReusePatch(
     candidateMode?: RoadSilhouetteMode;
     liveCornerFills?: Iterable<RoadCorner>;
     candidateCornerFills?: Iterable<RoadCorner>;
+    groundFill?: Rgba;
   } = {},
 ): void {
   const candidateOpen = new Set(candidateOpenHeadings);
@@ -885,6 +899,37 @@ export function drawRoadReusePatch(
     CURB_WIDTH,
     liveCorners,
   );
+  const closesLiveGeometry =
+    [...liveOpen].some((heading) => !candidateOpen.has(heading)) ||
+    [...liveCorners].some((corner) => !candidateCorners.has(corner));
+  if (closesLiveGeometry && options.groundFill !== undefined) {
+    const liveOuter = buildRoadSilhouette(
+      point,
+      liveOpen,
+      options.liveMode ?? "ordinary",
+      0,
+      liveCorners,
+    );
+    const candidateOuter = buildRoadSilhouette(
+      point,
+      candidateOpen,
+      options.candidateMode ?? "ordinary",
+      0,
+      candidateCorners,
+    );
+    for (const rect of subtractRects(
+      silhouetteCells(liveOuter),
+      silhouetteCells(candidateOuter),
+    )) {
+      g.rect(
+        rect.left,
+        rect.top,
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        options.groundFill,
+      );
+    }
+  }
   for (const rect of subtractRects(
     silhouetteCells(candidate),
     silhouetteCells(liveInner),
@@ -1241,11 +1286,25 @@ export function tileOpenHeadings(
       }
     }
   }
-  const corners = roadCornerFills(
-    tile,
-    internal,
-    (point) => tileByKey.get(keyOf(point))?.kind === "road",
-  );
+  const corners = roadCornerFills(tile, internal, (diagonal, required) => {
+    const diagonalTile = tileByKey.get(keyOf(diagonal));
+    if (
+      diagonalTile?.kind !== "road" ||
+      diagonalTile.roadStructureId !== tile.roadStructureId
+    ) {
+      return false;
+    }
+    return required.every((heading) => {
+      const offset = ROAD_DIRECTION_OFFSET[heading];
+      const neighbor = tileByKey.get(
+        keyOf({ x: diagonal.x + offset.x, y: diagonal.y + offset.y }),
+      );
+      return (
+        neighbor?.kind === "road" &&
+        neighbor.roadStructureId === tile.roadStructureId
+      );
+    });
+  });
   return { open, corners, mode: "structure" };
 }
 

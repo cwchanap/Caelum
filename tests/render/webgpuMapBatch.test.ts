@@ -494,12 +494,10 @@ describe("buildMapBatch road furniture", () => {
 
     const curbs = verticesOfColor(batch, colors.roadCurb);
     expect(curbs.length).toBeGreaterThan(0);
-    // Side kerbs run to the open boundary, but no kerb crosses the lane.
-    expect(
-      curbs.some(
-        ([vx, vy]) => Math.abs(vx - 288) <= 1.1 && vy > 265 && vy < 278,
-      ),
-    ).toBe(false);
+    // Side kerbs run to the open boundary, but no kerb covers the shared
+    // edge inside the lane. Point coverage catches a bar whose vertices sit
+    // outside the lane band.
+    expect(coversPoint(batch, colors.roadCurb, { x: 288, y: 272 })).toBe(false);
   });
 
   it("draws curbs between parallel unconnected roads", () => {
@@ -698,6 +696,32 @@ describe("buildMapBatch road layer", () => {
     expect(hasVertexNear(batch, colors.roadCurb, 220.8, 192)).toBe(true);
     expect(hasVertexNear(batch, colors.roadCurb, 197.2, 188.8)).toBe(true);
     expect(hasVertexNear(batch, colors.roadCurb, 218.8, 186.8)).toBe(true);
+  });
+
+  it("does not fill a junction corner toward a non-participating diagonal road", () => {
+    const footprint = [
+      { x: 5, y: 5 },
+      { x: 5, y: 6 },
+      { x: 6, y: 5 },
+    ];
+    const structure: RoadStructure = {
+      kind: "automaticJunction",
+      id: "junction-missing-diagonal",
+      footprint,
+      ports: [
+        { id: "port-west", point: { x: 5, y: 5 }, edge: "west" },
+        { id: "port-north", point: { x: 5, y: 5 }, edge: "north" },
+      ],
+    };
+    const state = withJunction(
+      withRoads(createTestGameState(), [...footprint, { x: 6, y: 6 }]),
+      structure,
+    );
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // (6,6) is merely diagonal road occupancy: it is outside the structure
+    // and does not join north/west, so the south-east notch stays ground.
+    expect(coversPoint(batch, colors.road, { x: 191, y: 191 })).toBe(false);
   });
 
   it("solidifies the center of a real 2x2 dual-carriageway junction", () => {

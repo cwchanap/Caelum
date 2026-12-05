@@ -133,15 +133,6 @@ pub fn can_place_building(
                 ));
             }
         }
-        if let Some(allowed_area) = definition.allowed_area {
-            if tile.area.as_deref() != Some(allowed_area) {
-                return Err(placement_rejection(
-                    RejectionCode::BuildingRequiresMatchingZone,
-                    *point,
-                    &occupied_tiles,
-                ));
-            }
-        }
         if state
             .buildings
             .iter()
@@ -176,6 +167,25 @@ pub fn can_place_building(
                 *point,
                 &occupied_tiles,
             ));
+        }
+    }
+
+    if let Some(allowed_area) = definition.allowed_area {
+        for point in &occupied_tiles {
+            let Some(tile) = state.map.tile(*point) else {
+                return Err(placement_rejection(
+                    RejectionCode::OutOfBounds,
+                    *point,
+                    &occupied_tiles,
+                ));
+            };
+            if tile.area.as_deref() != Some(allowed_area) {
+                return Err(placement_rejection(
+                    RejectionCode::BuildingRequiresMatchingZone,
+                    *point,
+                    &occupied_tiles,
+                ));
+            }
         }
     }
 

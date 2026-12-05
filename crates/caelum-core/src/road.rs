@@ -68,7 +68,7 @@ pub fn apply_road_mutation(
     let mut skipped_tiles = Vec::new();
     let mut blocked_tiles = Vec::new();
     let mut unaffordable_tiles = Vec::new();
-    let cost = apply_linear_tiles_in_order(
+    let (cost, reused_one_way_tiles) = apply_linear_tiles_in_order(
         state,
         &mut candidate,
         mutation,
@@ -79,6 +79,15 @@ pub fn apply_road_mutation(
     )?;
     crate::roundabouts::sync_roundabout_ports(&mut candidate.map);
     refresh_automatic_junctions(&mut candidate.map)?;
+    for (point, direction) in reused_one_way_tiles {
+        if candidate
+            .map
+            .tile(point)
+            .is_none_or(|tile| tile.one_way != Some(direction))
+        {
+            return Err(GameplayRejection::at(RejectionCode::BlockedTile, point));
+        }
+    }
     canonicalize_authored_roads(&mut candidate.map);
     Ok(RoadMutationResult {
         snapshot: candidate,
@@ -98,7 +107,8 @@ fn apply_linear_tiles_in_order(
     skipped_tiles: &mut Vec<Point>,
     blocked_tiles: &mut Vec<Point>,
     unaffordable_tiles: &mut Vec<Point>,
-) -> GameplayResult<i32> {
+) -> GameplayResult<(i32, Vec<(Point, Heading)>)> {
+    let mut reused_one_way_tiles = Vec::new();
     let cost = match mutation {
         RoadMutation::LayRoad { point } => {
             let cost = lay_single_road(original, candidate, *point)?;
@@ -116,6 +126,7 @@ fn apply_linear_tiles_in_order(
             )?;
             *blocked_tiles = outcome.blocked;
             *unaffordable_tiles = outcome.unaffordable;
+            reused_one_way_tiles = outcome.reused_one_way_tiles;
             outcome.cost
         }
         RoadMutation::CycleRoadDirection { point } => {
@@ -184,7 +195,7 @@ fn apply_linear_tiles_in_order(
         }
     };
 
-    Ok(cost)
+    Ok((cost, reused_one_way_tiles))
 }
 
 fn lay_single_road(
@@ -216,10 +227,32 @@ fn lay_single_road(
     Ok(cost)
 }
 
+fn compatible_reuse_one_way_tiles(
+    map: &GameMap,
+    points: &[Point],
+    stroke_axis: Heading,
+    lane_direction: Option<Heading>,
+) -> Vec<(Point, Heading)> {
+    points
+        .iter()
+        .filter_map(|point| {
+            if classify_road_contact(map, *point, stroke_axis, lane_direction)
+                != RoadContact::CompatibleReuse
+            {
+                return None;
+            }
+            map.tile(*point)
+                .and_then(|tile| tile.one_way)
+                .map(|direction| (*point, direction))
+        })
+        .collect()
+}
+
 struct LayRoadLineOutcome {
     cost: i32,
     blocked: Vec<Point>,
     unaffordable: Vec<Point>,
+    reused_one_way_tiles: Vec<(Point, Heading)>,
 }
 
 fn lay_road_line(
@@ -266,17 +299,31 @@ fn lay_road_line(
     } else {
         None
     };
+    let mut reused_one_way_tiles = Vec::new();
     if let Some(stroke_axis) = axis_direction {
         // Preflight every actual lane before authoring either: the reverse
         // lane of a dual stroke has its own requested arrow.
         validate_road_line_contacts(&original.map, points, stroke_axis, direction)?;
+        reused_one_way_tiles.extend(compatible_reuse_one_way_tiles(
+            &original.map,
+            points,
+            stroke_axis,
+            direction,
+        ));
         if let Some(reverse_points) = &reverse_points {
+            let reverse_direction = dual_direction.map(opposite);
             validate_road_line_contacts(
                 &original.map,
                 reverse_points,
                 stroke_axis,
-                dual_direction.map(opposite),
+                reverse_direction,
             )?;
+            reused_one_way_tiles.extend(compatible_reuse_one_way_tiles(
+                &original.map,
+                reverse_points,
+                stroke_axis,
+                reverse_direction,
+            ));
         }
     }
     if preset == RoadPreset::OneWay {
@@ -349,6 +396,7 @@ fn lay_road_line(
         cost,
         blocked,
         unaffordable,
+        reused_one_way_tiles,
     })
 }
 
