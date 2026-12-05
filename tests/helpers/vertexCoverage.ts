@@ -71,3 +71,15 @@ export function coveredStripFraction(
   }
   return covered / (sampleCount + 1);
 }
+
+/** Whether any triangle of `css` color covers the world point. Painted
+ *  coverage, not just a vertex at the sample point. */
+export function coversPoint(
+  vertices: Float32Array,
+  css: string,
+  point: { x: number; y: number },
+): boolean {
+  return trianglesOfColor(vertices, css).some((triangle) =>
+    insideTriangle(point.x, point.y, triangle),
+  );
+}
