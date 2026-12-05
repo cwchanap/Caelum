@@ -121,12 +121,21 @@ fn cut_corridor_reports_road_cut_until_the_gap_is_rebuilt() {
         assert_eq!(leg.failure_reason, Some(LegFailureReason::RoadCut));
     }
 
-    // An existing route edit preview cannot disagree with its commit.
+    // An existing route edit preview cannot disagree with its commit. Append a
+    // stop on the intact side so the edit is a real write that keeps the cut
+    // leg's key.
+    dispatch(
+        &mut engine,
+        GameIntent::AddBusStop {
+            point: point(14, 4),
+        },
+    );
     let route = cut.transit.routes.last().expect("fixture route").clone();
+    let edited_waypoints = ids(&["stop-001", "stop-002", "stop-003"]);
     let request = RoutePreviewRequest {
         mode: TransitMode::Bus,
         pattern: route.pattern,
-        waypoint_ids: route.stop_ids.clone(),
+        waypoint_ids: edited_waypoints.clone(),
         route_id: Some(route.id.clone()),
         expected_revision: Some(route.revision),
         generation: 7,
@@ -140,11 +149,25 @@ fn cut_corridor_reports_road_cut_until_the_gap_is_rebuilt() {
         route_id: request.route_id.expect("existing route"),
         expected_revision: request.expected_revision.expect("route revision"),
         pattern: request.pattern,
-        waypoint_ids: request.waypoint_ids,
+        waypoint_ids: edited_waypoints,
     });
     assert!(committed.rejection.is_none(), "{committed:?}");
+    assert!(committed.applied, "the appended stop is a real write");
     let committed_snapshot = engine.snapshot();
     let committed_legs = route_legs(&committed_snapshot);
+    assert_eq!(
+        committed_snapshot
+            .transit
+            .routes
+            .last()
+            .expect("route")
+            .stop_ids,
+        ids(&["stop-001", "stop-002", "stop-003"])
+    );
+    assert_eq!(
+        service_leg(committed_legs, "stop-001", "stop-002").failure_reason,
+        Some(LegFailureReason::RoadCut)
+    );
     for preview_leg in preview
         .legs
         .iter()
