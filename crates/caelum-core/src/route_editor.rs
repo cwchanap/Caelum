@@ -86,7 +86,7 @@ pub fn update_route(
     let retained_missing_ids =
         retained_missing_waypoint_ids(state, current.mode, &current.waypoint_ids, &waypoint_ids);
     validate_edit_legs(&current.legs, &legs, route_id, &retained_missing_ids)?;
-    let legs = route_lifecycle::merge_resolved_legs(Some(&current.legs), legs);
+    let legs = route_lifecycle::merge_resolved_legs(&state.map, Some(&current.legs), legs);
 
     let mut candidate = state.clone();
     apply_route_platform_delta(

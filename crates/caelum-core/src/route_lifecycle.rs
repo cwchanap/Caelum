@@ -3,12 +3,14 @@ use std::collections::{HashMap, HashSet};
 
 use crate::engine::RoutingContext;
 use crate::model::{
-    GameSnapshot, Heading, PathGeometry, Platform, RouteLegPath, RouteLegStatus, ServiceDirection,
-    ServicePattern, TransitMode, TransitPath, TransitPathStepRef, TripPosition, Vehicle,
+    GameMap, GameSnapshot, Heading, LegFailureReason, PathGeometry, Platform, RouteLegKind,
+    RouteLegPath, RouteLegStatus, ServiceDirection, ServicePattern, TransitMode, TransitPath,
+    TransitPathStepRef, TripPosition, Vehicle,
 };
 use crate::network::{
     resolve_route_legs, resolve_route_legs_with_diagnostic_cache, OneWayDiagnosticCache,
 };
+use crate::road_topology::is_road;
 use crate::service_itinerary::{service_visits, ServiceVisit};
 use crate::stop_access::resolve_stop_access;
 use crate::transit::invalidate_trips_for_line;
@@ -219,7 +221,7 @@ fn derive_single_route_state(
         pattern,
         diagnostic_cache,
     );
-    let legs = merge_resolved_legs(Some(legs), resolved);
+    let legs = merge_resolved_legs(&snapshot.map, Some(legs), resolved);
     let path_broken = legs
         .iter()
         .any(|leg| leg.status != RouteLegStatus::Connected);
@@ -252,7 +254,11 @@ fn recompute_bus_routes(
             route.pattern,
             &diagnostic_cache,
         );
-        let legs = merge_resolved_legs(previous_route.map(|route| route.legs.as_slice()), resolved);
+        let legs = merge_resolved_legs(
+            &candidate.map,
+            previous_route.map(|route| route.legs.as_slice()),
+            resolved,
+        );
         let path_broken = legs
             .iter()
             .any(|leg| leg.status != RouteLegStatus::Connected);
@@ -301,7 +307,11 @@ fn recompute_metro_lines(
             &line.station_ids,
             line.pattern,
         );
-        let legs = merge_resolved_legs(previous_line.map(|line| line.legs.as_slice()), resolved);
+        let legs = merge_resolved_legs(
+            &candidate.map,
+            previous_line.map(|line| line.legs.as_slice()),
+            resolved,
+        );
         let path_broken = legs
             .iter()
             .any(|leg| leg.status != RouteLegStatus::Connected);
@@ -808,8 +818,10 @@ fn route_structure_changed<T: PartialEq>(
 /// Merge freshly resolved legs with any stored history from the previous route.
 /// Connected legs refresh `last_valid_path` from the live path; broken legs keep
 /// the prior `last_valid_path` so route edits and previews classify impacts the
-/// same way network-driven recomputation does.
+/// same way network-driven recomputation does. A service leg whose historical
+/// path crosses a tile that is no longer road is diagnosed as `RoadCut`.
 pub(crate) fn merge_resolved_legs(
+    map: &GameMap,
     previous: Option<&[RouteLegPath]>,
     resolved: Vec<RouteLegPath>,
 ) -> Vec<RouteLegPath> {
@@ -818,12 +830,16 @@ pub(crate) fn merge_resolved_legs(
         .map(|leg| {
             let old = previous
                 .and_then(|old_legs| old_legs.iter().find(|old_leg| old_leg.key() == leg.key()));
-            merge_resolved_leg(old, leg)
+            merge_resolved_leg(map, old, leg)
         })
         .collect()
 }
 
-fn merge_resolved_leg(old: Option<&RouteLegPath>, mut resolved: RouteLegPath) -> RouteLegPath {
+fn merge_resolved_leg(
+    map: &GameMap,
+    old: Option<&RouteLegPath>,
+    mut resolved: RouteLegPath,
+) -> RouteLegPath {
     match resolved.status {
         RouteLegStatus::Connected => {
             resolved.last_valid_path = resolved.current_path.clone();
@@ -831,9 +847,28 @@ fn merge_resolved_leg(old: Option<&RouteLegPath>, mut resolved: RouteLegPath) ->
         RouteLegStatus::NetworkDisconnected | RouteLegStatus::MissingNode => {
             resolved.current_path = None;
             resolved.last_valid_path = old.and_then(|leg| leg.last_valid_path.clone());
+            if resolved.kind == RouteLegKind::Service
+                && resolved.status == RouteLegStatus::NetworkDisconnected
+                && matches!(
+                    resolved.failure_reason,
+                    Some(LegFailureReason::NetworkDisconnected | LegFailureReason::OneWayNoReturn)
+                )
+                && resolved
+                    .last_valid_path
+                    .as_ref()
+                    .is_some_and(|path| path_crosses_missing_road(map, path))
+            {
+                resolved.failure_reason = Some(LegFailureReason::RoadCut);
+            }
         }
     }
     resolved
+}
+
+fn path_crosses_missing_road(map: &GameMap, path: &TransitPath) -> bool {
+    path.road_steps()
+        .iter()
+        .any(|step| !is_road(map, step.position))
 }
 
 fn project_line_vehicles(

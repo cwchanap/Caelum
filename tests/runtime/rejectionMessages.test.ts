@@ -145,6 +145,17 @@ describe("workingSaveErrorMessage", () => {
 });
 
 describe("routeFailureGuidance", () => {
+  it("guides roadCut with the drag-across-the-gap copy", () => {
+    expect(
+      routeFailureGuidance("roadCut", {
+        isLoopClosing: true,
+        legKind: "service",
+      }),
+    ).toBe(
+      "The road is cut. A road tile is missing on this leg. Drag a road across the gap to reconnect it.",
+    );
+  });
+
   it("guides oneWayNoReturn ahead of the loop-close fallback", () => {
     expect(
       routeFailureGuidance("oneWayNoReturn", {
