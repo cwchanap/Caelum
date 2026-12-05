@@ -9028,8 +9028,8 @@ describe("gameplay feedback lifetime", () => {
     vi.useRealTimers();
   });
 
-  it("expires visible feedback after four seconds while paused and gives deferred feedback its full interval", async () => {
-    const backend = backendSpy();
+  it("expires visible feedback after four seconds across applied ticks and gives deferred feedback its full interval", async () => {
+    const backend = backendSpy(fullRustSnapshot({ paused: false }));
     const rejectionRuntime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -9043,29 +9043,38 @@ describe("gameplay feedback lifetime", () => {
     expect(rejectionRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
       "rejection",
     );
-
-    // A tick and a hover re-derive the shell with the same underlying
-    // rejection; neither may restart or extend the interval.
-    await rejectionRuntime.tick(1);
-    rejectionRuntime.setHoverTile({ x: 5, y: 5 });
     rejectionListener.mockClear();
-    vi.advanceTimersByTime(3_999);
+
+    // An applied tick partway through the interval publishes but must not
+    // restart the deadline.
+    vi.advanceTimersByTime(1_000);
+    await rejectionRuntime.tick(1);
+    expect(rejectionListener).toHaveBeenCalled();
+
+    // A later hover, after fake time has already advanced, must not restart
+    // the deadline either.
+    vi.advanceTimersByTime(1_000);
+    rejectionRuntime.setHoverTile({ x: 5, y: 5 });
+    vi.advanceTimersByTime(1_999);
     expect(rejectionRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
       "rejection",
     );
 
+    const beforeExpiry = rejectionListener.mock.calls.length;
     vi.advanceTimersByTime(1);
     expect(rejectionRuntime.getSnapshot().shell.actionFeedback).toBeNull();
-    // The paused runtime delivered the cleared snapshot itself: one publish,
-    // no input or tick needed for subscribers to observe it.
-    expect(rejectionListener).toHaveBeenCalledTimes(1);
+    // The runtime delivered the cleared snapshot itself: one publish at the
+    // original deadline, no input or tick needed for subscribers to see it.
+    expect(rejectionListener).toHaveBeenCalledTimes(beforeExpiry + 1);
     expect(
       rejectionListener.mock.calls.at(-1)?.[0].shell.actionFeedback,
     ).toBeNull();
 
     // Deferred behind an open draft: the interval starts only once Cancel
     // surfaces it, so it still receives all four seconds.
-    const deferred = deferredDispatchBackend();
+    const deferred = deferredDispatchBackend(
+      fullRustSnapshot({ paused: false }),
+    );
     const draftRuntime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -9093,20 +9102,45 @@ describe("gameplay feedback lifetime", () => {
     expect(draftRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
       "rejection",
     );
-    vi.advanceTimersByTime(3_999);
+    const draftListener = vi.fn();
+    draftRuntime.subscribe(draftListener);
+
+    // An applied tick partway through the shown interval publishes without
+    // restarting the deadline.
+    vi.advanceTimersByTime(1_000);
+    await draftRuntime.tick(1);
+    expect(draftListener).toHaveBeenCalled();
+    vi.advanceTimersByTime(2_999);
     expect(draftRuntime.getSnapshot().shell.actionFeedback?.source).toBe(
       "rejection",
     );
+
+    const beforeDeferredExpiry = draftListener.mock.calls.length;
     vi.advanceTimersByTime(1);
     expect(draftRuntime.getSnapshot().shell.actionFeedback).toBeNull();
+    expect(draftListener).toHaveBeenCalledTimes(beforeDeferredExpiry + 1);
+    expect(
+      draftListener.mock.calls.at(-1)?.[0].shell.actionFeedback,
+    ).toBeNull();
   });
 
   it("never lets an old timer clear replacement feedback, explicit dismissal, or teardown", async () => {
-    const backend = deferredDispatchBackend();
+    const backend = deferredDispatchBackend(
+      fullRustSnapshot({ paused: false }),
+    );
+    const pendingTick: { release: (() => void) | null } = { release: null };
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
-      backend,
+      backend: {
+        ...backend,
+        async tick(deltaSeconds) {
+          await new Promise<void>((resolve) => {
+            pendingTick.release = resolve;
+          });
+          return backend.tick(deltaSeconds);
+        },
+      },
     });
     const listener = vi.fn();
     runtime.subscribe(listener);
@@ -9157,14 +9191,29 @@ describe("gameplay feedback lifetime", () => {
     expect(listener.mock.calls.length).toBe(afterDismiss);
     expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
 
-    // Teardown cancels the pending expiry instead of leaving a live timer.
+    // Teardown cancels the pending expiry and suppresses re-arming from an
+    // update already admitted before stop().
     await rejectAs({ code: "blockedTile", context: { affectedRouteIds: [] } });
     vi.advanceTimersByTime(1_000);
+    const tick = runtime.tick(1);
+    await flushPromises();
+    const release = pendingTick.release;
+    if (release === null) throw new Error("tick was not admitted");
     runtime.stop();
+    release();
+    await tick;
+    await flushPromises();
     const afterStop = listener.mock.calls.length;
     vi.advanceTimersByTime(4_000);
     expect(listener.mock.calls.length).toBe(afterStop);
     expect(runtime.getSnapshot().rejection?.code).toBe("blockedTile");
+
+    // Restart resumes the lifetime for feedback still on screen.
+    runtime.start();
+    const afterStart = listener.mock.calls.length;
+    vi.advanceTimersByTime(4_000);
+    expect(listener.mock.calls.length).toBe(afterStart + 1);
+    expect(runtime.getSnapshot().shell.actionFeedback).toBeNull();
   });
 });
 
