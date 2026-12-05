@@ -247,13 +247,13 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
       warnings: ["routeWillReroute"],
       impacts: ["rerouted"],
     });
-  // The cursor badge quotes the same authoritative one-tile price (an exact
-  // currency token, so a $1000 quote cannot satisfy it).
+  // The cursor badge quotes the same authoritative one-tile price; require
+  // the badge separator or end of text so $1000, $100,000 and $100.50 fail.
   await expect(
     page
       .getByTestId("map-text-overlay")
       .locator('.map-text-item[data-kind="cursorBadge"]'),
-  ).toHaveText(/\$100(?!\d)/);
+  ).toHaveText(/\$100(?:\s*·|$)/);
 
   const held = await sampleTilePixels(page, REPAIR_PROBES);
   const gapBaseline = baseline[0] ?? null;
