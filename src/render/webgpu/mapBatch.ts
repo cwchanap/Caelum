@@ -645,6 +645,141 @@ export function drawRoadSilhouette(
   }
 }
 
+/** Axis-aligned cells covering a silhouette. Rounded corner disks are left
+ *  out deliberately: subtraction only needs the straight bands. */
+function silhouetteCells(silhouette: RoadSilhouette): Rect[] {
+  const box = silhouette.roundedBox;
+  if (box === null) return silhouette.rects;
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  if (!(radius > 0)) {
+    return [
+      { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
+    ];
+  }
+  const cells: Rect[] = [];
+  const topLeft = box.rounded.topLeft ? box.left + radius : box.left;
+  const topRight = box.rounded.topRight ? box.right - radius : box.right;
+  const bottomLeft = box.rounded.bottomLeft ? box.left + radius : box.left;
+  const bottomRight = box.rounded.bottomRight ? box.right - radius : box.right;
+  const push = (
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+  ): void => {
+    if (right > left && bottom > top) {
+      cells.push({ left, top, right, bottom });
+    }
+  };
+  push(topLeft, box.top, topRight, box.top + radius);
+  push(bottomLeft, box.bottom - radius, bottomRight, box.bottom);
+  push(box.left, box.top + radius, box.right, box.bottom - radius);
+  return cells;
+}
+
+function subtractRects(cells: Rect[], holes: Rect[]): Rect[] {
+  let result = cells;
+  for (const hole of holes) {
+    const next: Rect[] = [];
+    for (const cell of result) {
+      if (
+        hole.right <= cell.left ||
+        hole.left >= cell.right ||
+        hole.bottom <= cell.top ||
+        hole.top >= cell.bottom
+      ) {
+        next.push(cell);
+        continue;
+      }
+      const middleTop = Math.max(cell.top, hole.top);
+      const middleBottom = Math.min(cell.bottom, hole.bottom);
+      if (hole.top > cell.top) {
+        next.push({
+          left: cell.left,
+          top: cell.top,
+          right: cell.right,
+          bottom: hole.top,
+        });
+      }
+      if (hole.bottom < cell.bottom) {
+        next.push({
+          left: cell.left,
+          top: hole.bottom,
+          right: cell.right,
+          bottom: cell.bottom,
+        });
+      }
+      if (hole.left > cell.left) {
+        next.push({
+          left: cell.left,
+          top: middleTop,
+          right: hole.left,
+          bottom: middleBottom,
+        });
+      }
+      if (hole.right < cell.right) {
+        next.push({
+          left: hole.right,
+          top: middleTop,
+          right: cell.right,
+          bottom: middleBottom,
+        });
+      }
+    }
+    result = next;
+  }
+  return result.filter(
+    (rect) => rect.right > rect.left && rect.bottom > rect.top,
+  );
+}
+
+/** Paints an existing reused road tile's candidate silhouette so a repaired
+ *  join reads open on both sides instead of exposing the live closed cap.
+ *  Only the area outside the live asphalt is filled, leaving live centreline,
+ *  arrow and track art untouched; the candidate's kerbs are redrawn on top. */
+export function drawRoadReusePatch(
+  g: SolidGeometry,
+  point: Point,
+  liveOpenHeadings: Iterable<Heading>,
+  candidateOpenHeadings: Iterable<Heading>,
+  options: {
+    liveMode?: RoadSilhouetteMode;
+    candidateMode?: RoadSilhouetteMode;
+  } = {},
+): void {
+  const candidateOpen = new Set(candidateOpenHeadings);
+  const liveOpen = new Set(liveOpenHeadings);
+  const candidate = buildRoadSilhouette(
+    point,
+    candidateOpen,
+    options.candidateMode ?? "ordinary",
+    0,
+  );
+  const liveInner = buildRoadSilhouette(
+    point,
+    liveOpen,
+    options.liveMode ?? "ordinary",
+    CURB_WIDTH,
+  );
+  for (const rect of subtractRects(
+    silhouetteCells(candidate),
+    silhouetteCells(liveInner),
+  )) {
+    g.rect(
+      rect.left,
+      rect.top,
+      rect.right - rect.left,
+      rect.bottom - rect.top,
+      ROAD_FILL,
+    );
+  }
+  drawRoadKerbs(g, point, candidateOpen, options.candidateMode ?? "ordinary");
+}
+
 function drawRoundedEndKerb(
   g: SolidGeometry,
   strip: RoadStrip,
@@ -728,19 +863,54 @@ function drawRoundedEndKerb(
   }
 }
 
-function drawStripKerbs(g: SolidGeometry, strip: RoadStrip): void {
+function drawStripKerbs(
+  g: SolidGeometry,
+  strip: RoadStrip,
+  other: RoadStrip | undefined,
+): void {
   const { left, top, right, bottom, radius, open } = strip;
   const line = (from: Point, to: Point): void => {
     g.thickLine(from, to, CURB_WIDTH, CURB);
   };
+  const sideSegments = (
+    start: number,
+    end: number,
+    cover: { start: number; end: number } | null,
+  ): Array<{ start: number; end: number }> => {
+    if (!(end > start)) return [];
+    if (cover === null || cover.end <= start || cover.start >= end) {
+      return [{ start, end }];
+    }
+    const segments: Array<{ start: number; end: number }> = [];
+    // Extend into the other strip by one kerb width so concave corners stay
+    // covered where the two side bands meet.
+    if (cover.start > start) {
+      segments.push({ start, end: Math.min(end, cover.start + CURB_WIDTH) });
+    }
+    if (cover.end < end) {
+      segments.push({ start: Math.max(start, cover.end - CURB_WIDTH), end });
+    }
+    return segments.filter((segment) => segment.end > segment.start);
+  };
   if (strip.orientation === "vertical") {
     const start = strip.roundedStart ? top + radius : top;
     const end = strip.roundedEnd ? bottom - radius : bottom;
-    if (!open.has("west")) {
-      line({ x: left + 1, y: start }, { x: left + 1, y: end });
+    const westCover =
+      other !== undefined && left > other.left && left < other.right
+        ? { start: other.top, end: other.bottom }
+        : null;
+    const eastCover =
+      other !== undefined && right > other.left && right < other.right
+        ? { start: other.top, end: other.bottom }
+        : null;
+    for (const segment of sideSegments(start, end, westCover)) {
+      line({ x: left + 1, y: segment.start }, { x: left + 1, y: segment.end });
     }
-    if (!open.has("east")) {
-      line({ x: right - 1, y: start }, { x: right - 1, y: end });
+    for (const segment of sideSegments(start, end, eastCover)) {
+      line(
+        { x: right - 1, y: segment.start },
+        { x: right - 1, y: segment.end },
+      );
     }
     if (!open.has("north")) {
       if (strip.roundedStart) drawRoundedEndKerb(g, strip, "north");
@@ -754,11 +924,22 @@ function drawStripKerbs(g: SolidGeometry, strip: RoadStrip): void {
   }
   const start = strip.roundedStart ? left + radius : left;
   const end = strip.roundedEnd ? right - radius : right;
-  if (!open.has("north")) {
-    line({ x: start, y: top + 1 }, { x: end, y: top + 1 });
+  const northCover =
+    other !== undefined && top > other.top && top < other.bottom
+      ? { start: other.left, end: other.right }
+      : null;
+  const southCover =
+    other !== undefined && bottom > other.top && bottom < other.bottom
+      ? { start: other.left, end: other.right }
+      : null;
+  for (const segment of sideSegments(start, end, northCover)) {
+    line({ x: segment.start, y: top + 1 }, { x: segment.end, y: top + 1 });
   }
-  if (!open.has("south")) {
-    line({ x: start, y: bottom - 1 }, { x: end, y: bottom - 1 });
+  for (const segment of sideSegments(start, end, southCover)) {
+    line(
+      { x: segment.start, y: bottom - 1 },
+      { x: segment.end, y: bottom - 1 },
+    );
   }
   if (!open.has("west")) {
     if (strip.roundedStart) drawRoundedEndKerb(g, strip, "west");
@@ -853,7 +1034,8 @@ function drawRoadKerbs(
     return;
   }
   for (const strip of silhouette.strips) {
-    drawStripKerbs(g, strip);
+    const other = silhouette.strips.find((candidate) => candidate !== strip);
+    drawStripKerbs(g, strip, other);
   }
 }
 
