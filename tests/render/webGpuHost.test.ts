@@ -47,6 +47,8 @@ import {
 } from "../../src/render/webgpu/spriteAtlas";
 import { createUiState, type UiState } from "../../src/ui/uiState";
 import { createTestGameState } from "../helpers/gameState";
+import { withRoads, withTracks } from "../helpers/mapFixtures";
+import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import { createFakeDevice, type FakeHarness } from "../helpers/fakeWebGpu";
 
 vi.mock("../../src/render/webgpu/mapBatch", async (importOriginal) => {
@@ -3345,6 +3347,81 @@ describe("createGameHost frame contents", () => {
     // No route editor open: the over-vehicles range emits an empty batch.
     expect(frame.overVehicles![0]!.role).toBe("dynamic");
     expect(frame.overVehicles![0]!.vertices.length).toBe(0);
+
+    fx.host.stop();
+  });
+
+  it("draws the reuse patch before track sprites while a repair preview is held", () => {
+    const state = withTracks(
+      withRoads(createTestGameState(), [
+        { x: 4, y: 5 },
+        { x: 5, y: 5 },
+      ]),
+      [
+        { x: 4, y: 5 },
+        { x: 5, y: 5 },
+      ],
+    );
+    const ui: Partial<UiState> = {
+      activeTool: "road",
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine",
+          points: [
+            { x: 4, y: 5 },
+            { x: 5, y: 5 },
+            { x: 6, y: 5 },
+          ],
+          preset: "twoWay",
+        },
+        changedTiles: [
+          { x: 5, y: 5 },
+          { x: 6, y: 5 },
+        ],
+        skippedTiles: [{ x: 4, y: 5 }],
+        authoredTiles: [
+          {
+            point: { x: 5, y: 5 },
+            oneWay: null,
+            roadConnections: ["east", "west"],
+          },
+          {
+            point: { x: 6, y: 5 },
+            oneWay: null,
+            roadConnections: ["west"],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const fx = createFixture({ state, ui });
+    fx.host.start();
+    fx.fireFrame(16);
+    const frame = fx.renderer.frames.at(-1)!;
+
+    // The opaque patch is a solid before the sprite stage, so the track art
+    // painted afterwards remains continuous.
+    expect(frame.solids.map((batch) => batch.role)).toEqual([
+      "structural",
+      "dynamic",
+    ]);
+    expect(frame.solids[1]!.vertices.length).toBeGreaterThan(0);
+    const spriteRows = frame.sprites!.instances;
+    const layers: number[] = [];
+    for (
+      let offset = 0;
+      offset < spriteRows.length;
+      offset += SPRITE_INSTANCE_FLOATS
+    ) {
+      layers.push(spriteRows[offset + 7]!);
+    }
+    expect(layers).toContain(TRANSIT_SPRITE_LAYERS.trackStraight);
 
     fx.host.stop();
   });

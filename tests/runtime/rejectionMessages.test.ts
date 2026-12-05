@@ -42,6 +42,17 @@ describe("rejectionMessage", () => {
     );
   });
 
+  it("maps a zone mismatch to the zoning guidance", () => {
+    const rejection = {
+      code: "buildingRequiresMatchingZone",
+      context: gameplayRejectionContext(),
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "Buildings need zoned land. Paint a matching zone here first.",
+    );
+  });
+
   it("maps stopMustBeBesideRoad to the on-road stop guidance", () => {
     const rejection = {
       code: "stopMustBeBesideRoad",
@@ -145,6 +156,17 @@ describe("workingSaveErrorMessage", () => {
 });
 
 describe("routeFailureGuidance", () => {
+  it("guides roadCut with the drag-across-the-gap copy", () => {
+    expect(
+      routeFailureGuidance("roadCut", {
+        isLoopClosing: true,
+        legKind: "service",
+      }),
+    ).toBe(
+      "The road is cut. A road tile is missing on this leg. Drag a road across the gap to reconnect it.",
+    );
+  });
+
   it("guides oneWayNoReturn ahead of the loop-close fallback", () => {
     expect(
       routeFailureGuidance("oneWayNoReturn", {

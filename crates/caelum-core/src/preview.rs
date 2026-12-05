@@ -188,7 +188,7 @@ pub fn preview_route(
         request.pattern,
     );
     if let Some(existing) = existing {
-        seed_edit_preview_history(existing.legs, &mut response.legs);
+        response.legs = merge_resolved_legs(&snapshot.map, Some(existing.legs), response.legs);
     }
 
     let previous_waypoint_ids = existing_route_waypoint_ids(snapshot, &request);
@@ -541,19 +541,6 @@ fn missing_waypoint_ids(snapshot: &GameSnapshot, request: &RoutePreviewRequest) 
         .collect()
 }
 
-fn seed_edit_preview_history(old_legs: &[RouteLegPath], preview_legs: &mut [RouteLegPath]) {
-    for leg in preview_legs {
-        if leg.status == RouteLegStatus::Connected {
-            leg.last_valid_path = leg.current_path.clone();
-            continue;
-        }
-        leg.last_valid_path = old_legs
-            .iter()
-            .find(|old| old.key() == leg.key())
-            .and_then(|old| old.last_valid_path.clone());
-    }
-}
-
 fn summarize_turns(legs: &[RouteLegPath]) -> TurnSummary {
     let mut summary = TurnSummary::default();
     for movement in legs
@@ -629,6 +616,7 @@ fn route_impacts(
         // Merge with stored history so broken legs keep `last_valid_path` and
         // classify the same way as commit's `recompute_all_routes`.
         let legs = merge_resolved_legs(
+            &candidate.map,
             Some(&route.legs),
             resolve_route_legs_with_diagnostic_cache(
                 candidate,
@@ -648,6 +636,7 @@ fn route_impacts(
     }
     for line in &previous.transit.metro_lines {
         let legs = merge_resolved_legs(
+            &candidate.map,
             Some(&line.legs),
             resolve_route_legs(
                 candidate,

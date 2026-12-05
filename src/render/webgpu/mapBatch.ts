@@ -6,6 +6,7 @@ import type {
   Heading,
   PathGeometry,
   Point,
+  RoadStructure,
   Tile,
   Tool,
 } from "../../domain/types";
@@ -51,8 +52,6 @@ const LOT_DASH_WIDTH = 2;
 const LOT_DASH_LENGTH = 6;
 const LOT_GAP_LENGTH = 4;
 const CURB_WIDTH = 2;
-const CURB_INSET = 2;
-const CURB_END_INSET = 3;
 const ROOF_SHADOW_OFFSET = 3;
 const TREE_RATE = 0.12;
 const TREE_JITTER_PX = 10;
@@ -61,6 +60,15 @@ export const TREE_RADIUS_SPAN = 3;
 export const TREE_CANOPY_SEGMENTS = 10;
 const GRASS_SHADES = [0.96, 0.985, 1.01, 1.035] as const;
 const BOARD_EDGE_SHADE = 0.92;
+
+/** Ordinary carriageway width, including the kerb band drawn inside it. */
+export const ROAD_WIDTH = 0.8 * tileSize;
+/** Ground margin between the tile edge and the carriageway silhouette. */
+export const ROAD_SIDE_INSET = 0.1 * tileSize;
+/** How far a closed dead end stops short of the tile boundary. */
+export const ROAD_CLOSED_TIP_INSET = 0.25 * tileSize;
+const ROAD_HALF_WIDTH = ROAD_WIDTH / 2;
+const ROAD_CORNER_RADIUS = ROAD_SIDE_INSET;
 
 const GRID = parseColor(colors.grid);
 const GRID_FAINT = withAlpha(GRID, GRID_FAINT_ALPHA);
@@ -263,7 +271,9 @@ function tileFillColor(
   tileOwners: ReadonlyMap<string, number>,
 ): Rgba {
   if (islandKeys.has(keyOf(tile))) return EMPTY_FILL;
-  if (tile.kind === "road") return ROAD_FILL;
+  // Road tiles are grass underneath: the silhouette pass paints asphalt and
+  // kerbs over these margins, so exposed ground is terrain, not clear color.
+  if (tile.kind === "road") return grassFill(map, tile);
   if (tile.area !== undefined && !tileOwners.has(keyOf(tile))) {
     return withAlpha(areaFills[tile.area], LOT_FILL_ALPHA);
   }
@@ -292,28 +302,883 @@ function drawOrdinaryRoad(g: SolidGeometry, tile: Tile): void {
   }
 }
 
-function drawCurbs(
-  g: SolidGeometry,
-  tile: Tile,
-  tileByKey: ReadonlyMap<string, Tile>,
-): void {
-  for (const { heading, offset } of CARDINAL_OFFSETS) {
-    if (tile.roadConnections.includes(heading)) continue;
-    const neighbor = tileByKey.get(`${tile.x + offset.x},${tile.y + offset.y}`);
-    if (
-      tile.roadStructureId !== undefined &&
-      neighbor?.roadStructureId === tile.roadStructureId
-    ) {
-      continue;
+// --- Shared road silhouette -------------------------------------------------
+//
+// One geometry definition drives committed roads, their kerbs, and the drag
+// preview. A connected arm reaches the tile boundary at the ordinary width; a
+// closed dead end stops ROAD_CLOSED_TIP_INSET short with rounded corners. The
+// 2 px kerb is stroked one world px inside the outer silhouette, so exposed
+// land keeps the grass margin and joins stay open.
+
+export type RoadSilhouetteMode = "ordinary" | "structure";
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+interface RoundedCorners {
+  topLeft: boolean;
+  topRight: boolean;
+  bottomLeft: boolean;
+  bottomRight: boolean;
+}
+
+interface RoadStrip {
+  orientation: "vertical" | "horizontal";
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  radius: number;
+  roundedStart: boolean;
+  roundedEnd: boolean;
+  open: ReadonlySet<Heading>;
+  /** Same-structure joins: flush corners, no interior kerbs. */
+  internal: ReadonlySet<Heading>;
+}
+
+interface RoadSilhouette {
+  /** Disjoint fill cells for corner/T/cross silhouettes. */
+  rects: Rect[];
+  /** Single rounded footprint for straight, dead-end, and isolated tiles. */
+  roundedBox: (Rect & { radius: number; rounded: RoundedCorners }) | null;
+  /** Kerb strips; empty only for an isolated footprint. */
+  strips: RoadStrip[];
+}
+
+/** Fills the 3.2px corner notch where two adjacent structure headings are
+ *  internal joins, so adjacent tiles meet in solid asphalt instead of a
+ *  grass hole ringed by kerbs. External ports keep their 80% arms. */
+function internalCornerFills(
+  x0: number,
+  y0: number,
+  side: number,
+  internal: ReadonlySet<Heading>,
+): Rect[] {
+  const left = x0 + side;
+  const top = y0 + side;
+  const right = x0 + tileSize - side;
+  const bottom = y0 + tileSize - side;
+  const fills: Rect[] = [];
+  const push = (
+    rectLeft: number,
+    rectTop: number,
+    rectRight: number,
+    rectBottom: number,
+  ): void => {
+    if (rectRight > rectLeft && rectBottom > rectTop) {
+      fills.push({
+        left: rectLeft,
+        top: rectTop,
+        right: rectRight,
+        bottom: rectBottom,
+      });
     }
-    const { from, to } = tileEdgeEndpoints(
-      tile,
-      heading,
-      CURB_INSET,
-      CURB_END_INSET,
-    );
-    g.thickLine(from, to, CURB_WIDTH, CURB);
+  };
+  if (internal.has("east") && internal.has("north")) {
+    push(right, y0, x0 + tileSize, top);
   }
+  if (internal.has("east") && internal.has("south")) {
+    push(right, bottom, x0 + tileSize, y0 + tileSize);
+  }
+  if (internal.has("west") && internal.has("north")) {
+    push(x0, y0, left, top);
+  }
+  if (internal.has("west") && internal.has("south")) {
+    push(x0, bottom, left, y0 + tileSize);
+  }
+  return fills;
+}
+
+function buildRoadSilhouette(
+  point: Point,
+  openHeadings: ReadonlySet<Heading>,
+  mode: RoadSilhouetteMode,
+  inset: number,
+  internalHeadings: ReadonlySet<Heading> = new Set(),
+): RoadSilhouette {
+  const x0 = point.x * tileSize;
+  const y0 = point.y * tileSize;
+  // The centre-to-side distance is tileSize/2 - ROAD_HALF_WIDTH: the 10%
+  // margin around a full 80% carriageway. `inset` shrinks closed edges only.
+  const side = tileSize / 2 - ROAD_HALF_WIDTH + inset;
+  const tip = ROAD_CLOSED_TIP_INSET + inset;
+  const cornerRadius = Math.max(0, ROAD_CORNER_RADIUS - inset);
+  const openNorth = openHeadings.has("north");
+  const openEast = openHeadings.has("east");
+  const openSouth = openHeadings.has("south");
+  const openWest = openHeadings.has("west");
+  const vertical = openNorth || openSouth;
+  const horizontal = openEast || openWest;
+
+  if (!vertical && !horizontal) {
+    const box =
+      mode === "structure"
+        ? {
+            left: x0 + side,
+            top: y0 + side,
+            right: x0 + tileSize - side,
+            bottom: y0 + tileSize - side,
+          }
+        : {
+            left: x0 + tip,
+            top: y0 + tip,
+            right: x0 + tileSize - tip,
+            bottom: y0 + tileSize - tip,
+          };
+    const rounded = cornerRadius > 0 && mode === "ordinary";
+    return {
+      rects: [],
+      roundedBox: {
+        ...box,
+        radius: rounded ? cornerRadius : 0,
+        rounded: {
+          topLeft: rounded,
+          topRight: rounded,
+          bottomLeft: rounded,
+          bottomRight: rounded,
+        },
+      },
+      strips: [],
+    };
+  }
+
+  const bothAxes = vertical && horizontal;
+  const strips: RoadStrip[] = [];
+  if (vertical) {
+    strips.push({
+      orientation: "vertical",
+      left: x0 + side,
+      right: x0 + tileSize - side,
+      top: openNorth ? y0 : y0 + (bothAxes ? side : tip),
+      bottom: openSouth
+        ? y0 + tileSize
+        : y0 + tileSize - (bothAxes ? side : tip),
+      radius: cornerRadius,
+      roundedStart: !bothAxes && !openNorth && mode === "ordinary",
+      roundedEnd: !bothAxes && !openSouth && mode === "ordinary",
+      open: openHeadings,
+      internal: internalHeadings,
+    });
+  }
+  if (horizontal) {
+    strips.push({
+      orientation: "horizontal",
+      left: openWest ? x0 : x0 + (bothAxes ? side : tip),
+      right: openEast ? x0 + tileSize : x0 + tileSize - (bothAxes ? side : tip),
+      top: y0 + side,
+      bottom: y0 + tileSize - side,
+      radius: cornerRadius,
+      roundedStart: !bothAxes && !openWest && mode === "ordinary",
+      roundedEnd: !bothAxes && !openEast && mode === "ordinary",
+      open: openHeadings,
+      internal: internalHeadings,
+    });
+  }
+
+  if (strips.length === 1) {
+    const strip = strips[0]!;
+    const rounded = {
+      topLeft: strip.roundedStart,
+      topRight:
+        strip.orientation === "vertical"
+          ? strip.roundedStart
+          : strip.roundedEnd,
+      bottomLeft:
+        strip.orientation === "vertical"
+          ? strip.roundedEnd
+          : strip.roundedStart,
+      bottomRight: strip.roundedEnd,
+    };
+    return {
+      rects: [],
+      roundedBox: {
+        left: strip.left,
+        top: strip.top,
+        right: strip.right,
+        bottom: strip.bottom,
+        radius: strip.radius,
+        rounded,
+      },
+      strips,
+    };
+  }
+
+  const verticalStrip = strips.find(
+    (strip) => strip.orientation === "vertical",
+  )!;
+  const horizontalStrip = strips.find(
+    (strip) => strip.orientation === "horizontal",
+  )!;
+  const rects = unionRect(verticalStrip, horizontalStrip);
+  if (internalHeadings.size > 0) {
+    rects.push(...internalCornerFills(x0, y0, side, internalHeadings));
+  }
+  return {
+    rects,
+    roundedBox: null,
+    strips,
+  };
+}
+
+/** Splits two overlapping axis-aligned strips into disjoint fill cells. */
+function unionRect(first: Rect, second: Rect): Rect[] {
+  const left = Math.max(first.left, second.left);
+  const right = Math.min(first.right, second.right);
+  const top = Math.max(first.top, second.top);
+  const bottom = Math.min(first.bottom, second.bottom);
+  const rects: Rect[] = [];
+  const push = (
+    rectLeft: number,
+    rectTop: number,
+    rectRight: number,
+    rectBottom: number,
+  ): void => {
+    if (rectRight > rectLeft && rectBottom > rectTop) {
+      rects.push({
+        left: rectLeft,
+        top: rectTop,
+        right: rectRight,
+        bottom: rectBottom,
+      });
+    }
+  };
+  push(first.left, first.top, first.right, top);
+  push(first.left, bottom, first.right, first.bottom);
+  push(second.left, second.top, left, second.bottom);
+  push(right, second.top, second.right, second.bottom);
+  push(left, top, right, bottom);
+  return rects;
+}
+
+/** Fan of non-overlapping triangles: safe for translucent preview fills. */
+function quarterDisk(
+  g: SolidGeometry,
+  center: Point,
+  radius: number,
+  startRadians: number,
+  sweepRadians: number,
+  color: Rgba,
+): void {
+  const segments = 6;
+  for (let index = 0; index < segments; index += 1) {
+    const start = startRadians + (sweepRadians * index) / segments;
+    const end = startRadians + (sweepRadians * (index + 1)) / segments;
+    g.triangle(
+      center,
+      {
+        x: center.x + Math.cos(start) * radius,
+        y: center.y + Math.sin(start) * radius,
+      },
+      {
+        x: center.x + Math.cos(end) * radius,
+        y: center.y + Math.sin(end) * radius,
+      },
+      color,
+    );
+  }
+}
+
+function drawRoundedBox(
+  g: SolidGeometry,
+  box: Rect & { radius: number; rounded: RoundedCorners },
+  color: Rgba,
+): void {
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  if (!(radius > 0)) {
+    g.rect(
+      box.left,
+      box.top,
+      box.right - box.left,
+      box.bottom - box.top,
+      color,
+    );
+    return;
+  }
+  const topLeft = box.rounded.topLeft ? box.left + radius : box.left;
+  const topRight = box.rounded.topRight ? box.right - radius : box.right;
+  const bottomLeft = box.rounded.bottomLeft ? box.left + radius : box.left;
+  const bottomRight = box.rounded.bottomRight ? box.right - radius : box.right;
+  if (topRight > topLeft) {
+    g.rect(topLeft, box.top, topRight - topLeft, radius, color);
+  }
+  if (bottomRight > bottomLeft) {
+    g.rect(
+      bottomLeft,
+      box.bottom - radius,
+      bottomRight - bottomLeft,
+      radius,
+      color,
+    );
+  }
+  if (box.bottom - radius > box.top + radius) {
+    g.rect(
+      box.left,
+      box.top + radius,
+      box.right - box.left,
+      box.bottom - box.top - radius * 2,
+      color,
+    );
+  }
+  if (box.rounded.topLeft) {
+    quarterDisk(
+      g,
+      { x: box.left + radius, y: box.top + radius },
+      radius,
+      Math.PI,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.topRight) {
+    quarterDisk(
+      g,
+      { x: box.right - radius, y: box.top + radius },
+      radius,
+      (Math.PI * 3) / 2,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.bottomRight) {
+    quarterDisk(
+      g,
+      { x: box.right - radius, y: box.bottom - radius },
+      radius,
+      0,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.bottomLeft) {
+    quarterDisk(
+      g,
+      { x: box.left + radius, y: box.bottom - radius },
+      radius,
+      Math.PI / 2,
+      Math.PI / 2,
+      color,
+    );
+  }
+}
+
+/** Fills the shared road silhouette for a tile (or a preview tile). */
+export function drawRoadSilhouette(
+  g: SolidGeometry,
+  point: Point,
+  openHeadings: Iterable<Heading>,
+  color: Rgba,
+  options: {
+    mode?: RoadSilhouetteMode;
+    inset?: number;
+    internalHeadings?: Iterable<Heading>;
+  } = {},
+): void {
+  const silhouette = buildRoadSilhouette(
+    point,
+    new Set(openHeadings),
+    options.mode ?? "ordinary",
+    options.inset ?? 0,
+    new Set(options.internalHeadings ?? []),
+  );
+  if (silhouette.roundedBox !== null) {
+    drawRoundedBox(g, silhouette.roundedBox, color);
+    return;
+  }
+  for (const rect of silhouette.rects) {
+    g.rect(
+      rect.left,
+      rect.top,
+      rect.right - rect.left,
+      rect.bottom - rect.top,
+      color,
+    );
+  }
+}
+
+/** Axis-aligned cells covering a silhouette. Rounded corner disks are left
+ *  out deliberately: subtraction only needs the straight bands. */
+function silhouetteCells(silhouette: RoadSilhouette): Rect[] {
+  const box = silhouette.roundedBox;
+  if (box === null) return silhouette.rects;
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  if (!(radius > 0)) {
+    return [
+      { left: box.left, top: box.top, right: box.right, bottom: box.bottom },
+    ];
+  }
+  const cells: Rect[] = [];
+  const topLeft = box.rounded.topLeft ? box.left + radius : box.left;
+  const topRight = box.rounded.topRight ? box.right - radius : box.right;
+  const bottomLeft = box.rounded.bottomLeft ? box.left + radius : box.left;
+  const bottomRight = box.rounded.bottomRight ? box.right - radius : box.right;
+  const push = (
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+  ): void => {
+    if (right > left && bottom > top) {
+      cells.push({ left, top, right, bottom });
+    }
+  };
+  push(topLeft, box.top, topRight, box.top + radius);
+  push(bottomLeft, box.bottom - radius, bottomRight, box.bottom);
+  push(box.left, box.top + radius, box.right, box.bottom - radius);
+  return cells;
+}
+
+function subtractRects(cells: Rect[], holes: Rect[]): Rect[] {
+  let result = cells;
+  for (const hole of holes) {
+    const next: Rect[] = [];
+    for (const cell of result) {
+      if (
+        hole.right <= cell.left ||
+        hole.left >= cell.right ||
+        hole.bottom <= cell.top ||
+        hole.top >= cell.bottom
+      ) {
+        next.push(cell);
+        continue;
+      }
+      const middleTop = Math.max(cell.top, hole.top);
+      const middleBottom = Math.min(cell.bottom, hole.bottom);
+      if (hole.top > cell.top) {
+        next.push({
+          left: cell.left,
+          top: cell.top,
+          right: cell.right,
+          bottom: hole.top,
+        });
+      }
+      if (hole.bottom < cell.bottom) {
+        next.push({
+          left: cell.left,
+          top: hole.bottom,
+          right: cell.right,
+          bottom: cell.bottom,
+        });
+      }
+      if (hole.left > cell.left) {
+        next.push({
+          left: cell.left,
+          top: middleTop,
+          right: hole.left,
+          bottom: middleBottom,
+        });
+      }
+      if (hole.right < cell.right) {
+        next.push({
+          left: hole.right,
+          top: middleTop,
+          right: cell.right,
+          bottom: middleBottom,
+        });
+      }
+    }
+    result = next;
+  }
+  return result.filter(
+    (rect) => rect.right > rect.left && rect.bottom > rect.top,
+  );
+}
+
+/** Paints an existing reused road tile's candidate silhouette so a repaired
+ *  join reads open on both sides instead of exposing the live closed cap.
+ *  Only the area outside the live asphalt is filled, leaving live centreline,
+ *  arrow and track art untouched; the candidate's kerbs are redrawn on top. */
+export function drawRoadReusePatch(
+  g: SolidGeometry,
+  point: Point,
+  liveOpenHeadings: Iterable<Heading>,
+  candidateOpenHeadings: Iterable<Heading>,
+  options: {
+    liveMode?: RoadSilhouetteMode;
+    candidateMode?: RoadSilhouetteMode;
+    liveInternalHeadings?: Iterable<Heading>;
+    candidateInternalHeadings?: Iterable<Heading>;
+  } = {},
+): void {
+  const candidateOpen = new Set(candidateOpenHeadings);
+  const liveOpen = new Set(liveOpenHeadings);
+  const candidateInternal = new Set(options.candidateInternalHeadings ?? []);
+  const liveInternal = new Set(options.liveInternalHeadings ?? []);
+  const candidate = buildRoadSilhouette(
+    point,
+    candidateOpen,
+    options.candidateMode ?? "ordinary",
+    0,
+    candidateInternal,
+  );
+  const liveInner = buildRoadSilhouette(
+    point,
+    liveOpen,
+    options.liveMode ?? "ordinary",
+    CURB_WIDTH,
+    liveInternal,
+  );
+  for (const rect of subtractRects(
+    silhouetteCells(candidate),
+    silhouetteCells(liveInner),
+  )) {
+    g.rect(
+      rect.left,
+      rect.top,
+      rect.right - rect.left,
+      rect.bottom - rect.top,
+      ROAD_FILL,
+    );
+  }
+  drawRoadKerbs(
+    g,
+    point,
+    candidateOpen,
+    options.candidateMode ?? "ordinary",
+    candidateInternal,
+  );
+}
+
+function drawRoundedEndKerb(
+  g: SolidGeometry,
+  strip: RoadStrip,
+  edge: "north" | "south" | "east" | "west",
+): void {
+  const radius = strip.radius;
+  if (!(radius > 0)) return;
+  const kerbRadius = Math.max(0, radius - 1);
+  const line = (from: Point, to: Point): void => {
+    g.thickLine(from, to, CURB_WIDTH, CURB);
+  };
+  const arc = (
+    center: Point,
+    startRadians: number,
+    sweepRadians: number,
+  ): void => {
+    g.curve(
+      {
+        kind: "arc",
+        center,
+        radius: kerbRadius,
+        startRadians,
+        sweepRadians,
+      },
+      CURB_WIDTH,
+      CURB,
+    );
+  };
+  if (edge === "north") {
+    line(
+      { x: strip.left + radius, y: strip.top + 1 },
+      { x: strip.right - radius, y: strip.top + 1 },
+    );
+    arc(
+      { x: strip.left + radius, y: strip.top + radius },
+      Math.PI,
+      Math.PI / 2,
+    );
+    arc(
+      { x: strip.right - radius, y: strip.top + radius },
+      (Math.PI * 3) / 2,
+      Math.PI / 2,
+    );
+  } else if (edge === "south") {
+    line(
+      { x: strip.left + radius, y: strip.bottom - 1 },
+      { x: strip.right - radius, y: strip.bottom - 1 },
+    );
+    arc(
+      { x: strip.left + radius, y: strip.bottom - radius },
+      Math.PI,
+      -Math.PI / 2,
+    );
+    arc(
+      { x: strip.right - radius, y: strip.bottom - radius },
+      Math.PI / 2,
+      -Math.PI / 2,
+    );
+  } else if (edge === "west") {
+    line(
+      { x: strip.left + 1, y: strip.top + radius },
+      { x: strip.left + 1, y: strip.bottom - radius },
+    );
+    arc(
+      { x: strip.left + radius, y: strip.top + radius },
+      Math.PI,
+      Math.PI / 2,
+    );
+    arc(
+      { x: strip.left + radius, y: strip.bottom - radius },
+      Math.PI,
+      -Math.PI / 2,
+    );
+  } else {
+    line(
+      { x: strip.right - 1, y: strip.top + radius },
+      { x: strip.right - 1, y: strip.bottom - radius },
+    );
+    arc({ x: strip.right - radius, y: strip.top + radius }, 0, -Math.PI / 2);
+    arc({ x: strip.right - radius, y: strip.bottom - radius }, 0, Math.PI / 2);
+  }
+}
+
+function drawStripKerbs(
+  g: SolidGeometry,
+  strip: RoadStrip,
+  other: RoadStrip | undefined,
+): void {
+  const { left, top, right, bottom, radius, open, internal } = strip;
+  const line = (from: Point, to: Point): void => {
+    g.thickLine(from, to, CURB_WIDTH, CURB);
+  };
+  const sideSegments = (
+    start: number,
+    end: number,
+    cover: { start: number; end: number } | null,
+    skipStart: boolean,
+    skipEnd: boolean,
+  ): Array<{ start: number; end: number }> => {
+    if (!(end > start)) return [];
+    if (cover === null || cover.end <= start || cover.start >= end) {
+      return [{ start, end }];
+    }
+    const segments: Array<{ start: number; end: number }> = [];
+    // Extend into the other strip by one kerb width so concave corners stay
+    // covered where the two side bands meet.
+    if (cover.start > start && !skipStart) {
+      segments.push({ start, end: Math.min(end, cover.start + CURB_WIDTH) });
+    }
+    if (cover.end < end && !skipEnd) {
+      segments.push({ start: Math.max(start, cover.end - CURB_WIDTH), end });
+    }
+    return segments.filter((segment) => segment.end > segment.start);
+  };
+  if (strip.orientation === "vertical") {
+    const start = strip.roundedStart ? top + radius : top;
+    const end = strip.roundedEnd ? bottom - radius : bottom;
+    const westCover =
+      other !== undefined && left > other.left && left < other.right
+        ? { start: other.top, end: other.bottom }
+        : null;
+    const eastCover =
+      other !== undefined && right > other.left && right < other.right
+        ? { start: other.top, end: other.bottom }
+        : null;
+    for (const segment of sideSegments(
+      start,
+      end,
+      westCover,
+      internal.has("west") && internal.has("north"),
+      internal.has("west") && internal.has("south"),
+    )) {
+      line({ x: left + 1, y: segment.start }, { x: left + 1, y: segment.end });
+    }
+    for (const segment of sideSegments(
+      start,
+      end,
+      eastCover,
+      internal.has("east") && internal.has("north"),
+      internal.has("east") && internal.has("south"),
+    )) {
+      line(
+        { x: right - 1, y: segment.start },
+        { x: right - 1, y: segment.end },
+      );
+    }
+    if (!open.has("north")) {
+      if (strip.roundedStart) drawRoundedEndKerb(g, strip, "north");
+      else line({ x: left, y: top + 1 }, { x: right, y: top + 1 });
+    }
+    if (!open.has("south")) {
+      if (strip.roundedEnd) drawRoundedEndKerb(g, strip, "south");
+      else line({ x: left, y: bottom - 1 }, { x: right, y: bottom - 1 });
+    }
+    return;
+  }
+  const start = strip.roundedStart ? left + radius : left;
+  const end = strip.roundedEnd ? right - radius : right;
+  const northCover =
+    other !== undefined && top > other.top && top < other.bottom
+      ? { start: other.left, end: other.right }
+      : null;
+  const southCover =
+    other !== undefined && bottom > other.top && bottom < other.bottom
+      ? { start: other.left, end: other.right }
+      : null;
+  for (const segment of sideSegments(
+    start,
+    end,
+    northCover,
+    internal.has("north") && internal.has("west"),
+    internal.has("north") && internal.has("east"),
+  )) {
+    line({ x: segment.start, y: top + 1 }, { x: segment.end, y: top + 1 });
+  }
+  for (const segment of sideSegments(
+    start,
+    end,
+    southCover,
+    internal.has("south") && internal.has("west"),
+    internal.has("south") && internal.has("east"),
+  )) {
+    line(
+      { x: segment.start, y: bottom - 1 },
+      { x: segment.end, y: bottom - 1 },
+    );
+  }
+  if (!open.has("west")) {
+    if (strip.roundedStart) drawRoundedEndKerb(g, strip, "west");
+    else line({ x: left + 1, y: top }, { x: left + 1, y: bottom });
+  }
+  if (!open.has("east")) {
+    if (strip.roundedEnd) drawRoundedEndKerb(g, strip, "east");
+    else line({ x: right - 1, y: top }, { x: right - 1, y: bottom });
+  }
+}
+
+function drawRoundedBoxKerbs(
+  g: SolidGeometry,
+  box: Rect & { radius: number; rounded: RoundedCorners },
+): void {
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  const line = (from: Point, to: Point): void => {
+    g.thickLine(from, to, CURB_WIDTH, CURB);
+  };
+  const arc = (
+    center: Point,
+    startRadians: number,
+    sweepRadians: number,
+  ): void => {
+    g.curve(
+      {
+        kind: "arc",
+        center,
+        radius: Math.max(0, radius - 1),
+        startRadians,
+        sweepRadians,
+      },
+      CURB_WIDTH,
+      CURB,
+    );
+  };
+  if (!(radius > 0)) {
+    // A square structure island: four straight bands meeting at the corners.
+    line({ x: box.left, y: box.top + 1 }, { x: box.right, y: box.top + 1 });
+    line(
+      { x: box.left, y: box.bottom - 1 },
+      { x: box.right, y: box.bottom - 1 },
+    );
+    line({ x: box.left + 1, y: box.top }, { x: box.left + 1, y: box.bottom });
+    line({ x: box.right - 1, y: box.top }, { x: box.right - 1, y: box.bottom });
+    return;
+  }
+  const topLeft = box.left + radius;
+  const topRight = box.right - radius;
+  const bottomLeft = box.left + radius;
+  const bottomRight = box.right - radius;
+  line({ x: topLeft, y: box.top + 1 }, { x: topRight, y: box.top + 1 });
+  line(
+    { x: bottomLeft, y: box.bottom - 1 },
+    { x: bottomRight, y: box.bottom - 1 },
+  );
+  line(
+    { x: box.left + 1, y: box.top + radius },
+    { x: box.left + 1, y: box.bottom - radius },
+  );
+  line(
+    { x: box.right - 1, y: box.top + radius },
+    { x: box.right - 1, y: box.bottom - radius },
+  );
+  arc({ x: box.left + radius, y: box.top + radius }, Math.PI, Math.PI / 2);
+  arc(
+    { x: box.right - radius, y: box.top + radius },
+    (Math.PI * 3) / 2,
+    Math.PI / 2,
+  );
+  arc({ x: box.right - radius, y: box.bottom - radius }, 0, Math.PI / 2);
+  arc(
+    { x: box.left + radius, y: box.bottom - radius },
+    Math.PI / 2,
+    Math.PI / 2,
+  );
+}
+
+function drawRoadKerbs(
+  g: SolidGeometry,
+  point: Point,
+  openHeadings: ReadonlySet<Heading>,
+  mode: RoadSilhouetteMode,
+  internalHeadings: ReadonlySet<Heading> = new Set(),
+): void {
+  const silhouette = buildRoadSilhouette(
+    point,
+    openHeadings,
+    mode,
+    0,
+    internalHeadings,
+  );
+  if (silhouette.strips.length === 0 && silhouette.roundedBox !== null) {
+    drawRoundedBoxKerbs(g, silhouette.roundedBox);
+    return;
+  }
+  for (const strip of silhouette.strips) {
+    const other = silhouette.strips.find((candidate) => candidate !== strip);
+    drawStripKerbs(g, strip, other);
+  }
+}
+
+/** Authored openings for a committed tile; structure tiles open at their
+ *  captured ports and across same-structure internal edges, never by contact. */
+export function tileOpenHeadings(
+  tile: Tile,
+  structureById: ReadonlyMap<string, RoadStructure>,
+  tileByKey: ReadonlyMap<string, Tile>,
+): {
+  open: ReadonlySet<Heading>;
+  internal: ReadonlySet<Heading>;
+  mode: RoadSilhouetteMode;
+} {
+  const structure =
+    tile.roadStructureId === undefined
+      ? undefined
+      : structureById.get(tile.roadStructureId);
+  if (structure === undefined) {
+    return {
+      open: new Set(tile.roadConnections),
+      internal: new Set(),
+      mode: "ordinary",
+    };
+  }
+  const open = new Set<Heading>();
+  const internal = new Set<Heading>();
+  for (const port of structure.ports) {
+    if (port.point.x === tile.x && port.point.y === tile.y) {
+      open.add(port.edge);
+    }
+  }
+  for (const { heading, offset } of CARDINAL_OFFSETS) {
+    const neighbor = tileByKey.get(`${tile.x + offset.x},${tile.y + offset.y}`);
+    if (neighbor?.roadStructureId === tile.roadStructureId) {
+      open.add(heading);
+      internal.add(heading);
+    }
+  }
+  return { open, internal, mode: "structure" };
 }
 
 /** Counterclockwise circulation arcs and the protected-island dot derived
@@ -593,12 +1458,13 @@ function drawTrees(
 }
 
 /**
- * Tessellates the structural map scene — tile fills/grid, vacant-lot
- * perimeters, tree shadows, curbs, roads, automatic junctions, roundabouts,
- * isolated-track indicators, and building shadows. Trees, buildings and
- * connected rails emit structural sprite rows. One-way arrows emit as a
- * separate solid range so the host can paint them over the opaque rail art;
- * transit-node markers are emitted separately above routes by transitBatch.
+ * Tessellates the structural map scene — tile fills/grid, shaded ground under
+ * road silhouettes, vacant-lot perimeters, tree shadows, kerbs, roads,
+ * automatic junctions, roundabouts, isolated-track indicators, and building
+ * shadows. Trees, buildings and connected rails emit structural sprite rows.
+ * One-way arrows emit as a separate solid range so the host can paint them
+ * over the opaque rail art; transit-node markers are emitted separately above
+ * routes by transitBatch.
  */
 export function buildMapBatch(
   state: GameState,
@@ -620,19 +1486,37 @@ export function buildMapBatch(
   );
   const tileByKey = new Map(state.map.tiles.map((tile) => [keyOf(tile), tile]));
 
-  const roadTiles: Tile[] = [];
+  const structureById = new Map(
+    state.map.roadStructures.map((structure) => [structure.id, structure]),
+  );
+  const roadTiles: Array<{
+    tile: Tile;
+    open: ReadonlySet<Heading>;
+    internal: ReadonlySet<Heading>;
+    mode: RoadSilhouetteMode;
+  }> = [];
   for (const tile of state.map.tiles) {
     const color = tileFillColor(state.map, tile, islandKeys, tileOwners);
-    if (color === ROAD_FILL) {
-      roadTiles.push(tile);
-    } else {
-      fillTileRect(g, tile, color);
+    fillTileRect(g, tile, color);
+    if (tile.kind === "road") {
+      const { open, internal, mode } = tileOpenHeadings(
+        tile,
+        structureById,
+        tileByKey,
+      );
+      roadTiles.push({ tile, open, internal, mode });
     }
   }
-  // Emit all opaque road tiles consecutively so Canvas2D fills connected
-  // roads in one path instead of leaving AA seams across row-major runs.
-  for (const tile of roadTiles) {
-    fillTileRect(g, tile, ROAD_FILL);
+  // Emit every opaque asphalt silhouette consecutively so Canvas2D fills
+  // connected roads in one path instead of leaving AA seams across the run.
+  // The asphalt is inset by the curb width; the kerb pass below paints the
+  // remaining band inside the same silhouette.
+  for (const { tile, open, internal, mode } of roadTiles) {
+    drawRoadSilhouette(g, tile, open, ROAD_FILL, {
+      mode,
+      inset: CURB_WIDTH,
+      internalHeadings: internal,
+    });
   }
 
   if (gridMode !== "hidden") {
@@ -692,9 +1576,11 @@ export function buildMapBatch(
   const structureKinds = new Map(
     state.map.roadStructures.map((structure) => [structure.id, structure.kind]),
   );
+  for (const { tile, open, internal, mode } of roadTiles) {
+    drawRoadKerbs(g, tile, open, mode, internal);
+  }
   for (const tile of state.map.tiles) {
     if (tile.kind !== "road") continue;
-    drawCurbs(g, tile, tileByKey);
     const structureKind =
       tile.roadStructureId === undefined
         ? undefined

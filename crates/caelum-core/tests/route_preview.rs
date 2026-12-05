@@ -345,8 +345,8 @@ fn existing_route_update_preview_and_commit_match_failures_and_zero_step_legs() 
     let failed_leg = preview
         .legs
         .iter()
-        .find(|leg| leg.failure_reason == Some(LegFailureReason::NetworkDisconnected))
-        .expect("broken corridor should retain its typed failure reason");
+        .find(|leg| leg.failure_reason == Some(LegFailureReason::RoadCut))
+        .expect("removed corridor tile should be diagnosed as a road cut");
     assert_eq!(failed_leg.status, RouteLegStatus::NetworkDisconnected);
     assert!(preview.legs.iter().any(|leg| {
         leg.current_path

@@ -37,6 +37,7 @@ pub enum RejectionCode {
     StructureNotFound,
     InvalidPlatform,
     InvalidBuildingPlacement,
+    BuildingRequiresMatchingZone,
     BlockedFootprint,
     UnsafeRoundaboutPortMapping,
     NothingToUndo,

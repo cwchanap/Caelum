@@ -37,7 +37,8 @@ export type LegFailureReason =
   | "noLegalEntryHeading"
   | "noLegalExitHeading"
   | "noLegalTurnaround"
-  | "oneWayNoReturn";
+  | "oneWayNoReturn"
+  | "roadCut";
 export type BuildingType =
   | "busStop"
   | "busTerminal"
@@ -148,6 +149,7 @@ export type RejectionCode =
   | "structureNotFound"
   | "invalidPlatform"
   | "invalidBuildingPlacement"
+  | "buildingRequiresMatchingZone"
   | "blockedFootprint"
   | "unsafeRoundaboutPortMapping"
   | "invalidHeadway"

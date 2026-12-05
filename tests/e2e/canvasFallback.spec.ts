@@ -20,8 +20,8 @@ import {
 } from "./transitCues";
 import { expectOneWayArrowVisibleThroughTrack } from "./oneWayTrackArrows";
 
-// colors.road #5f6d75 — the exact opaque road tile fill (tileFillColor in
-// mapBatch.ts), recomputed here to keep the oracle independent of render
+// colors.road #5f6d75 — the opaque asphalt silhouette fill (drawRoadSilhouette
+// in mapBatch.ts), recomputed here to keep the oracle independent of render
 // internals, like the grass fills in spriteFootprint.ts.
 const ROAD_FILL = [95, 109, 117] as const;
 // colors.empty #c3d99a — the Canvas2D clear color and empty grass base.
@@ -133,9 +133,11 @@ async function expectNonblankCapture(page: Page): Promise<void> {
 // 2. the shared horizontal boundary (dy = +16) between vertically adjacent
 //    road tiles (8, 12) and (8, 13), which row-major emission used to split
 //    into separate fills and leak light-green clear color at fractional zoom.
-// Both sweeps skip |dx| <= 3 / |dy| <= 3 (centerline band +-2 plus AA margin).
+// Both sweeps stay inside the narrowed 80% asphalt (t = 0.22..0.78, clear of
+// the inset kerbs) and skip |dx| <= 3 / |dy| <= 3 (centerline band +-2 plus
+// AA margin).
 const SEAM_PROBES: PixelProbe[] = [];
-for (let t = 0.16; t <= 0.8401; t += 0.01) {
+for (let t = 0.22; t <= 0.7801; t += 0.01) {
   const dy = 32 * t - 16;
   if (Math.abs(dy) <= 3) continue;
   SEAM_PROBES.push({
@@ -144,7 +146,7 @@ for (let t = 0.16; t <= 0.8401; t += 0.01) {
     dy,
   });
 }
-for (let t = 0.16; t <= 0.8401; t += 0.02) {
+for (let t = 0.22; t <= 0.7801; t += 0.02) {
   const dx = 32 * t - 16;
   if (Math.abs(dx) <= 3) continue;
   SEAM_PROBES.push({

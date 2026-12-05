@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { GameState, Point, RoadStructure } from "../../src/domain/types";
+import type {
+  GameState,
+  Heading,
+  Point,
+  RoadStructure,
+} from "../../src/domain/types";
 import {
   GRID_FAINT_ALPHA,
   GRID_FAINT_TILE_PX,
   LOT_FILL_ALPHA,
+  ROAD_CLOSED_TIP_INSET,
+  ROAD_SIDE_INSET,
+  ROAD_WIDTH,
   TREE_CANOPY_SEGMENTS,
   TREE_MIN_RADIUS,
   TREE_RADIUS_SPAN,
@@ -30,7 +38,8 @@ import {
   type Rgba,
 } from "../../src/render/webgpu/primitives";
 import { colors } from "../../src/render/colors";
-import { tileSize } from "../../src/render/boardTransform";
+import { fitScale, tileSize } from "../../src/render/boardTransform";
+import { coversPoint } from "../helpers/vertexCoverage";
 import {
   addTestBusStop,
   addTestMetroStation,
@@ -46,6 +55,42 @@ import {
 } from "../helpers/mapFixtures";
 
 const EPSILON = 1e-4;
+const GRASS_SHADES = [0.96, 0.985, 1.01, 1.035] as const;
+const BOARD_EDGE_SHADE = 0.92;
+
+/** Mirrors mapBatch's private grass hash/shades so a shaded margin assertion
+ *  cannot accept an arbitrary opaque non-asphalt vertex. */
+function tileHash(x: number, y: number, salt: number): number {
+  let h =
+    (Math.imul(x, 0x27d4eb2d) ^
+      Math.imul(y, 0x165667b1) ^
+      Math.imul(salt + 1, 0x9e3779b9)) >>>
+    0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = (h ^ (h >>> 13)) >>> 0;
+  return h / 4294967296;
+}
+
+function expectedGrass(map: GameState["map"], tile: Point): Rgba {
+  const shade =
+    GRASS_SHADES[
+      Math.floor(tileHash(tile.x, tile.y, 0) * GRASS_SHADES.length) %
+        GRASS_SHADES.length
+    ];
+  const edge =
+    tile.x === 0 ||
+    tile.y === 0 ||
+    tile.x === map.width - 1 ||
+    tile.y === map.height - 1;
+  const factor = shade * (edge ? BOARD_EDGE_SHADE : 1);
+  const base = parseColor(colors.empty);
+  return [
+    Math.min(1, base[0] * factor),
+    Math.min(1, base[1] * factor),
+    Math.min(1, base[2] * factor),
+    1,
+  ];
+}
 
 function rowsOf(data: Float32Array): number[][] {
   const rows: number[][] = [];
@@ -145,8 +190,31 @@ describe("buildMapBatch tile layer", () => {
     const lotFill = withAlpha(parseColor(colors.areaOffice), LOT_FILL_ALPHA);
     expect(hasVertexNearRgba(batch, lotFill, 64, 96)).toBe(true);
     expect(hasVertexNear(batch, colors.areaOffice, 64, 95)).toBe(true);
-    // Tile (5,5) is a road: filled with the road color.
-    expect(hasVertexNear(batch, colors.road, 5 * 32, 5 * 32)).toBe(true);
+    // Tile (5,5) is an isolated road: shaded grass underneath, with the
+    // rounded asphalt cap inset from every tile edge (never the old full
+    // square), and no asphalt on the exposed corner.
+    const roadFill = verticesOfColor(batch, colors.road);
+    expect(
+      roadFill.some(
+        ([vx, vy]) =>
+          vx > 5 * tileSize &&
+          vx < 6 * tileSize &&
+          vy > 5 * tileSize &&
+          vy < 6 * tileSize,
+      ),
+    ).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 5 * tileSize, 5 * tileSize)).toBe(
+      false,
+    );
+    // The exact deterministic grass shade, not just any non-asphalt vertex.
+    expect(
+      hasVertexNearRgba(
+        batch,
+        expectedGrass(state.map, { x: 5, y: 5 }),
+        5 * tileSize,
+        5 * tileSize,
+      ),
+    ).toBe(true);
     // Grid strokes run along the tile boundary (lineWidth 1, centered).
     expect(hasVertexNear(batch, colors.grid, 64.5, 0)).toBe(true);
     expect(hasVertexNear(batch, colors.grid, 0, 96.5)).toBe(true);
@@ -403,17 +471,21 @@ describe("buildMapBatch decorative trees", () => {
 });
 
 describe("buildMapBatch road furniture", () => {
-  it("draws curbs where a road tile meets non-road ground", () => {
+  it("draws kerbs inside the inset asphalt silhouette, not at the tile edge", () => {
     const state = withRoads(createTestGameState(), [{ x: 8, y: 8 }]);
     const batch = buildMapBatch(state, "hidden").vertices;
 
-    expect(hasVertexNear(batch, colors.roadCurb, 259, 257)).toBe(true);
-    expect(hasVertexNear(batch, colors.roadCurb, 287, 259)).toBe(true);
-    expect(hasVertexNear(batch, colors.roadCurb, 285, 287)).toBe(true);
-    expect(hasVertexNear(batch, colors.roadCurb, 257, 285)).toBe(true);
+    // Isolated tile (8,8): silhouette spans 264..280 (8px closed-tip inset);
+    // each 2px kerb band sits one px inside that outline, rounded at the cap.
+    expect(hasVertexNear(batch, colors.roadCurb, 267.2, 264)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 264, 267.2)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 267.2, 280)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 280, 267.2)).toBe(true);
+    // The old tile-edge inset kerb is gone.
+    expect(hasVertexNear(batch, colors.roadCurb, 258, 257)).toBe(false);
   });
 
-  it("leaves connected road edges curb-free", () => {
+  it("leaves connected road edges kerb-free across the shared join", () => {
     const state = withRoads(createTestGameState(), [
       { x: 8, y: 8 },
       { x: 9, y: 8 },
@@ -422,9 +494,10 @@ describe("buildMapBatch road furniture", () => {
 
     const curbs = verticesOfColor(batch, colors.roadCurb);
     expect(curbs.length).toBeGreaterThan(0);
+    // Side kerbs run to the open boundary, but no kerb crosses the lane.
     expect(
       curbs.some(
-        ([vx, vy]) => Math.abs(vx - 288) <= 1.1 && vy >= 256 && vy <= 288,
+        ([vx, vy]) => Math.abs(vx - 288) <= 1.1 && vy > 265 && vy < 278,
       ),
     ).toBe(false);
   });
@@ -456,17 +529,42 @@ describe("buildMapBatch road furniture", () => {
     };
     const batch = buildMapBatch(state, "hidden").vertices;
     const curbs = verticesOfColor(batch, colors.roadCurb);
-    // East curb of (8, 8) and west curb of (9, 8) must be present.
+    // East kerb of (8, 8) and west kerb of (9, 8): two independent strips
+    // with the 0.2-tile (6.4px) ground separation from the 80% width.
     expect(
       curbs.some(
-        ([vx, vy]) => Math.abs(vx - 287) <= 1.1 && vy >= 256 && vy <= 288,
+        ([vx, vy]) => Math.abs(vx - 283.8) <= 1.1 && vy >= 256 && vy <= 288,
       ),
     ).toBe(true);
     expect(
       curbs.some(
-        ([vx, vy]) => Math.abs(vx - 289) <= 1.1 && vy >= 256 && vy <= 288,
+        ([vx, vy]) => Math.abs(vx - 292.2) <= 1.1 && vy >= 256 && vy <= 288,
       ),
     ).toBe(true);
+    const road = verticesOfColor(batch, colors.road);
+    expect(
+      road.every(([vx]) => vx <= 282.8 + EPSILON || vx >= 293.2 - EPSILON),
+    ).toBe(true);
+  });
+
+  it("keeps an open join seamless and a closed dead end inset", () => {
+    const state = withRoads(createTestGameState(), [
+      { x: 8, y: 8 },
+      { x: 9, y: 8 },
+    ]);
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // The shared edge joins flush at the full 25.6px approach width.
+    expect(hasVertexNear(batch, colors.road, 288, 261.2)).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 288, 282.8)).toBe(true);
+    // Both outer ends are closed dead ends 8px short of the tile edges:
+    // no exterior asphalt beyond the tip (asphalt starts 10px in for the
+    // kerb band, and ends the same distance before the far edge).
+    const road = verticesOfColor(batch, colors.road);
+    expect(road.every(([vx]) => vx >= 266 - EPSILON)).toBe(true);
+    expect(road.every(([vx]) => vx <= 310 + EPSILON)).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 262, 272)).toBe(false);
+    expect(hasVertexNear(batch, colors.road, 314, 272)).toBe(false);
   });
 
   it("uses half rail art for connected endpoints", () => {
@@ -539,24 +637,16 @@ describe("buildMapBatch road layer", () => {
     expect(hasVertexNear(batch, colors.roadCenterline, 206, 208)).toBe(false);
   });
 
-  it("draws automatic junction approaches instead of ordinary stubs", () => {
+  it("renders a real automatic T flush with continuous side kerbs", () => {
+    // A real automatic junction has a road footprint with both axes and at
+    // least three boundary ports (road.rs::refresh_automatic_junctions): an
+    // east/west bar with a south stem, all three approaches built.
     let state = withRoads(createTestGameState(), [
       { x: 5, y: 5 },
       { x: 6, y: 5 },
+      { x: 7, y: 5 },
+      { x: 6, y: 6 },
     ]);
-    // Structure-owned tile keeps unrelated authored connections, but the
-    // batch must render only the junction's port approaches.
-    state = {
-      ...state,
-      map: {
-        ...state.map,
-        tiles: state.map.tiles.map((tile) =>
-          tile.x === 6 && tile.y === 5
-            ? { ...tile, roadConnections: ["north"] }
-            : tile,
-        ),
-      },
-    };
     state = withJunction(state, {
       kind: "automaticJunction",
       id: "junction-1",
@@ -564,16 +654,128 @@ describe("buildMapBatch road layer", () => {
       ports: [
         { id: "port-west", point: { x: 6, y: 5 }, edge: "west" },
         { id: "port-east", point: { x: 6, y: 5 }, edge: "east" },
+        { id: "port-south", point: { x: 6, y: 5 }, edge: "south" },
       ],
     });
     const batch = buildMapBatch(state).vertices;
 
-    // Port approaches from tile (6,5) center (208,176) to both edges.
+    // Port centerlines from tile (6,5) center (208,176) to all three edges.
     expect(hasVertexNear(batch, colors.roadCenterline, 192, 174)).toBe(true);
     expect(hasVertexNear(batch, colors.roadCenterline, 224, 178)).toBe(true);
-    // The unrelated authored "north" connection must not render (a north
-    // stub would put quad corners at (206,160)).
+    expect(hasVertexNear(batch, colors.roadCenterline, 206, 192)).toBe(true);
+    // No north stub: that edge is closed on the junction.
     expect(hasVertexNear(batch, colors.roadCenterline, 206, 160)).toBe(false);
+
+    // Asphalt opens flush at all three approaches (the 80% arm width) ...
+    expect(hasVertexNear(batch, colors.road, 192, 165.2)).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 224, 165.2)).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 197.2, 192)).toBe(true);
+    expect(hasVertexNear(batch, colors.road, 218.8, 192)).toBe(true);
+    // ... and stays off the closed north margin.
+    const junctionRoad = verticesOfColor(batch, colors.road).filter(
+      ([vx]) => vx >= 192 - EPSILON && vx <= 224 + EPSILON,
+    );
+    expect(junctionRoad.every(([, vy]) => vy >= 165.2 - EPSILON)).toBe(true);
+    // The junction tile's exposed margin is the exact deterministic grass.
+    expect(
+      hasVertexNearRgba(
+        batch,
+        expectedGrass(state.map, { x: 6, y: 5 }),
+        192,
+        160,
+      ),
+    ).toBe(true);
+
+    // No kerb crosses any open approach ...
+    expect(
+      verticesOfColor(batch, colors.roadCurb).some(
+        ([vx, vy]) => Math.abs(vx - 192) <= 1.1 && vy > 166 && vy < 186,
+      ),
+    ).toBe(false);
+    // ... but the side kerbs continue around the exposed south stem and its
+    // concave shoulders instead of dropping the whole stem approach.
+    expect(hasVertexNear(batch, colors.roadCurb, 195.2, 192)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 220.8, 192)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 197.2, 188.8)).toBe(true);
+    expect(hasVertexNear(batch, colors.roadCurb, 218.8, 186.8)).toBe(true);
+  });
+
+  it("solidifies the center of a real 2x2 dual-carriageway junction", () => {
+    // Mirrors crates/caelum-core/tests/road_authoring.rs's dual crossing:
+    // a 2x2 footprint with eight exterior ports (two per outer side) and
+    // four internal joins meeting at the block center.
+    const footprint = [
+      { x: 14, y: 8 },
+      { x: 15, y: 8 },
+      { x: 14, y: 9 },
+      { x: 15, y: 9 },
+    ];
+    const portDefs: Array<{ point: Point; edge: Heading }> = [
+      { point: { x: 14, y: 8 }, edge: "north" },
+      { point: { x: 15, y: 8 }, edge: "north" },
+      { point: { x: 14, y: 9 }, edge: "south" },
+      { point: { x: 15, y: 9 }, edge: "south" },
+      { point: { x: 14, y: 8 }, edge: "west" },
+      { point: { x: 14, y: 9 }, edge: "west" },
+      { point: { x: 15, y: 8 }, edge: "east" },
+      { point: { x: 15, y: 9 }, edge: "east" },
+    ];
+    const structure: RoadStructure = {
+      kind: "automaticJunction",
+      id: "junction-2x2",
+      footprint,
+      ports: portDefs.map((port, index) => ({
+        id: `port-${index}`,
+        point: port.point,
+        edge: port.edge,
+      })),
+    };
+    const state = withJunction(
+      withRoads(createTestGameState(), footprint),
+      structure,
+    );
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Each tile's internal-internal corner is filled, so the four inner
+    // corners and the block center (480,288) are asphalt with no kerb rim.
+    for (const [x, y] of [
+      [479, 287],
+      [481, 287],
+      [479, 289],
+      [481, 289],
+      [480, 288],
+    ]) {
+      expect(coversPoint(batch, colors.road, { x, y }), `road ${x},${y}`).toBe(
+        true,
+      );
+      expect(
+        coversPoint(batch, colors.roadCurb, { x, y }),
+        `kerb ${x},${y}`,
+      ).toBe(false);
+    }
+    // External ports keep the 80% arm: the outer NW block corner is grass
+    // while the north approach lane is asphalt.
+    expect(coversPoint(batch, colors.road, { x: 449, y: 257 })).toBe(false);
+    expect(coversPoint(batch, colors.road, { x: 460, y: 258 })).toBe(true);
+  });
+});
+
+describe("buildMapBatch road scale", () => {
+  it("projects the closed-tip gap readably at the large-map minimum fit", () => {
+    // Representative minimum zoom: the 84x54 large map fitted into a
+    // 1440x900 desktop board. The closed dead end must read as a gap, not a
+    // subpixel line, so assert the projected inset directly instead of a
+    // repeated zoom matrix.
+    const scale = fitScale(
+      { width: 1440, height: 900 },
+      { width: 84, height: 54 },
+    );
+    expect(scale).toBeGreaterThan(0);
+    expect(ROAD_CLOSED_TIP_INSET * scale).toBeGreaterThanOrEqual(2);
+    expect(ROAD_WIDTH).toBeCloseTo(0.8 * tileSize, 6);
+    expect(ROAD_SIDE_INSET).toBeCloseTo(0.1 * tileSize, 6);
+    // Unconnected parallel strips keep the 0.2-tile ground separation.
+    expect(tileSize - ROAD_WIDTH).toBeCloseTo(2 * ROAD_SIDE_INSET, 6);
   });
 });
 
@@ -687,7 +889,10 @@ describe("buildMapBatch roundabout layer", () => {
         { id: "port-west", point: { x: 6, y: 7 }, edge: "west" },
       ],
     };
-    const state = withJunction(createTestGameState(), structure);
+    const state = withJunction(
+      withRoads(createTestGameState(), structure.footprint),
+      structure,
+    );
     const batch = buildMapBatch(state).vertices;
 
     // Compact circulation orbits the 2x2 center (224,224) at radius
@@ -710,6 +915,25 @@ describe("buildMapBatch roundabout layer", () => {
 
     // Compact roundabouts own no protected island.
     expect(verticesOfColor(batch, colors.roundaboutIsland)).toHaveLength(0);
+    // Internal joins between the four ring tiles leave no grass hole at the
+    // block center (224,224); the stamp itself stays asphalt.
+    const coverage = buildMapBatch(state, "hidden").vertices;
+    for (const [x, y] of [
+      [223, 223],
+      [225, 223],
+      [223, 225],
+      [225, 225],
+      [224, 224],
+    ]) {
+      expect(
+        coversPoint(coverage, colors.road, { x, y }),
+        `roundabout center road ${x},${y}`,
+      ).toBe(true);
+      expect(
+        coversPoint(coverage, colors.roadCurb, { x, y }),
+        `roundabout center kerb ${x},${y}`,
+      ).toBe(false);
+    }
   });
 });
 

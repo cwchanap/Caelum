@@ -68,6 +68,7 @@ import type {
   RuntimeListener,
   RuntimeSnapshot,
   RuntimeTestSeam,
+  ShellActionFeedback,
 } from "./types";
 
 const rotations = [0, 90, 180, 270] as const;
@@ -76,6 +77,8 @@ const ROUTE_DRAFT_HISTORY_LIMIT = 100;
 // tick. The busy gate and the draft/gesture/preview guards keep a background
 // save from interrupting an interaction already in progress.
 const AUTOSAVE_INTERVAL_MS = 60_000;
+// Dismissible gameplay feedback stays on screen for four seconds.
+const FEEDBACK_VISIBLE_MS = 4_000;
 // These intents only move frame fields (clock, speed, budget); the scene
 // they carry cannot change what a route preview reads, so they must not
 // churn an open draft's preview request.
@@ -294,6 +297,18 @@ export async function createGameRuntime(
   const activeRouteSaveTokens = new Set<string>();
   let activeRoadMutation: RoadMutation | null = null;
   let hoverPreviewTimer: ReturnType<typeof setTimeout> | null = null;
+  // One dismissal timer for whatever dismissible gameplay feedback is
+  // visible. Keyed by the source and underlying object so a tick, hover or
+  // re-derived selector view neither restarts nor extends it.
+  let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let feedbackTimerTarget: {
+    source: ShellActionFeedback["source"];
+    value: object;
+  } | null = null;
+  // Explicit stop() leaves the runtime live but unwatched until start(). An
+  // already-admitted update may still publish after stop; it must not arm an
+  // expiry that later notifies subscribers.
+  let feedbackLifetimeSuspended = false;
   // Installed by start(), cleared by stopRuntime() (so stop/failBackend/dispose
   // share one teardown) and guarded so repeated start() calls never stack.
   let autosaveTimer: ReturnType<typeof setInterval> | null = null;
@@ -394,9 +409,76 @@ export async function createGameRuntime(
   // which `terminalPublished` suppresses any later terminal publication.
   let disposalRequested = false;
 
+  /** The dismissible feedback actually on screen, paired with the object that
+   *  owns its identity. The selector decides visibility (draft-hidden and
+   *  persistent host errors are never dismissible); this only maps the source
+   *  back to its stored value so a re-derived view cannot restart the timer. */
+  const dismissibleFeedbackTarget = (
+    snapshot: RuntimeSnapshot,
+  ): { source: ShellActionFeedback["source"]; value: object } | null => {
+    const feedback = snapshot.shell.actionFeedback;
+    if (feedback === null || !feedback.dismissible) return null;
+    const value =
+      feedback.source === "rejection"
+        ? snapshot.rejection
+        : feedback.source === "roadDirection"
+          ? snapshot.ui.roadDirectionNotice
+          : feedback.source === "trackTap"
+            ? snapshot.ui.trackTapNotice
+            : null;
+    return value === null ? null : { source: feedback.source, value };
+  };
+
+  const cancelFeedbackTimer = (): void => {
+    if (feedbackTimer !== null) {
+      clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+    }
+    feedbackTimerTarget = null;
+  };
+
+  /** Arms the four-second lifetime only when a dismissible feedback becomes
+   *  visible with a new underlying identity. A deferred feedback hidden by a
+   *  draft arms when it first surfaces, so it receives its full interval. */
+  const syncFeedbackTimer = (snapshot: RuntimeSnapshot): void => {
+    if (feedbackLifetimeSuspended) return;
+    const target = dismissibleFeedbackTarget(snapshot);
+    if (target === null) {
+      cancelFeedbackTimer();
+      return;
+    }
+    if (
+      feedbackTimer !== null &&
+      feedbackTimerTarget !== null &&
+      feedbackTimerTarget.source === target.source &&
+      feedbackTimerTarget.value === target.value
+    ) {
+      return;
+    }
+    cancelFeedbackTimer();
+    feedbackTimerTarget = target;
+    feedbackTimer = setTimeout(() => {
+      feedbackTimer = null;
+      feedbackTimerTarget = null;
+      if (dead) return;
+      const current = dismissibleFeedbackTarget(getSnapshot());
+      if (
+        current === null ||
+        current.source !== target.source ||
+        current.value !== target.value
+      ) {
+        return;
+      }
+      api.dismissRejection();
+    }, FEEDBACK_VISIBLE_MS);
+  };
+
   const publish = (): RuntimeSnapshot => {
     const snapshot = getSnapshot();
     if (!dead) {
+      // Sync before notifying listeners: a listener that dismisses feedback
+      // re-enters publish and must own the newest timer state.
+      syncFeedbackTimer(snapshot);
       // Sync the animation loop BEFORE rendering: on a running→paused (or
       // speed-0) transition the loop must cancel its pending rAF first, or
       // render() coalesces into that rAF and the sync then cancels it — the
@@ -515,6 +597,14 @@ export async function createGameRuntime(
       if (nextUi.roadDirectionNotice !== notice) {
         nextUi = { ...nextUi, roadDirectionNotice: notice };
       }
+      // The local Track tap notice shares the one-dispatch lifetime. A draft
+      // cannot be open with the Track tool, but mirror the direction notice's
+      // deferral so the two never diverge if that changes.
+      const trackTapNotice =
+        ui.routeDraft !== null ? nextUi.trackTapNotice : null;
+      if (nextUi.trackTapNotice !== trackTapNotice) {
+        nextUi = { ...nextUi, trackTapNotice };
+      }
     }
     // A dispatch carrying a scene can invalidate an open draft's preview: the
     // edited route's revision may have moved (e.g. a queued direction cycle
@@ -622,6 +712,8 @@ export async function createGameRuntime(
   };
 
   const stopRuntime = (): void => {
+    feedbackLifetimeSuspended = true;
+    cancelFeedbackTimer();
     if (autosaveTimer !== null) {
       clearInterval(autosaveTimer);
       autosaveTimer = null;
@@ -918,10 +1010,17 @@ export async function createGameRuntime(
    *  until the draft closes. */
   const clearGameplayFeedback = (nextUi: UiState): UiState => {
     rejection = null;
-    return nextUi.roadDirectionNotice === null
+    return nextUi.roadDirectionNotice === null && nextUi.trackTapNotice === null
       ? nextUi
-      : { ...nextUi, roadDirectionNotice: null };
+      : { ...nextUi, roadDirectionNotice: null, trackTapNotice: null };
   };
+
+  /** A Track tap (tool click or a drag that never left its start tile) is
+   *  local feedback only: Rust accepts single-tile and road-crossing track,
+   *  so the drag-only UI explains the gesture without a wire rejection. The
+   *  fresh marker also displaces any earlier dismissal feedback. */
+  const showTrackTapNotice = (): RuntimeSnapshot =>
+    commit(state, { ...clearGameplayFeedback(ui), trackTapNotice: {} });
 
   /** One commit for draft-blocked command attempts (shelf clicks and keyboard
    *  shortcuts alike): only the notice changes — no intent, draft, preview
@@ -1606,6 +1705,7 @@ export async function createGameRuntime(
   };
 
   const installRestoredGameplay = (update: PresentationUpdate): void => {
+    cancelFeedbackTimer();
     previewRuntimeEpoch += 1;
     previewCoordinator.invalidateRoute();
     invalidateRoadPreview();
@@ -1696,6 +1796,10 @@ export async function createGameRuntime(
     },
     start() {
       if (dead) return;
+      // Resuming observation also resumes the lifetime for feedback still on
+      // screen; feedback that surfaced while stopped arms its full interval.
+      feedbackLifetimeSuspended = false;
+      syncFeedbackTimer(getSnapshot());
       gameHost.start();
       if (autosaveTimer !== null) return;
       autosaveTimer = setInterval(() => {
@@ -1982,8 +2086,10 @@ export async function createGameRuntime(
         }
         // Track is drag-only: a click, same-tile jitter, or a stroke
         // retracted back to its start commits no intent.
-        const intent =
-          gesture.tool === "track" ? null : intentForToolClick(points[0]);
+        if (gesture.tool === "track") {
+          return showTrackTapNotice();
+        }
+        const intent = intentForToolClick(points[0]);
         return intent === null ? commit(state, ui) : enqueueDispatch(intent);
       }
       if (gesture.tool === "remove") {
@@ -2094,6 +2200,10 @@ export async function createGameRuntime(
           origin: point,
           size,
         });
+      }
+
+      if (ui.activeTool === "track") {
+        return showTrackTapNotice();
       }
 
       const intent = intentForToolClick(point);
@@ -2403,10 +2513,19 @@ export async function createGameRuntime(
     },
     dismissRejection() {
       if (dead) return getSnapshot();
-      if (rejection === null && ui.roadDirectionNotice === null) {
+      if (
+        rejection === null &&
+        ui.roadDirectionNotice === null &&
+        ui.trackTapNotice === null
+      ) {
         return commit(state, ui);
       }
-      return commit(state, clearGameplayFeedback(ui));
+      const hadRejection = rejection !== null;
+      const nextUi = clearGameplayFeedback(ui);
+      // Clearing only the out-of-UI rejection leaves both references
+      // identical, so `commit` would skip the publish. The expiry timer has no
+      // caller to consume a return value, so publish explicitly — exactly once.
+      return hadRejection && nextUi === ui ? publish() : commit(state, nextUi);
     },
     debugSetBudget(budget) {
       if (dead) return Promise.resolve(getSnapshot());
