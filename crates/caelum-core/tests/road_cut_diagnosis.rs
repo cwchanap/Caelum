@@ -242,14 +242,23 @@ fn repairing_one_way_directions_while_cut_restores_road_cut_diagnosis() {
     }
     dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(6, 5) });
 
-    for x in 3..=14 {
-        if x == 6 {
-            continue;
-        }
-        for _ in 0..2 {
+    for cycle in 0..2 {
+        for x in 3..=14 {
+            if x == 6 {
+                continue;
+            }
             dispatch(
                 &mut engine,
                 GameIntent::CycleRoadDirection { point: point(x, 5) },
+            );
+        }
+        if cycle == 0 {
+            let reversed = engine.snapshot();
+            let returning = service_leg(route_legs(&reversed), "stop-002", "stop-001");
+            assert_eq!(
+                returning.failure_reason,
+                Some(LegFailureReason::RoadCut),
+                "westbound arrows no longer restrict the westbound historical path: {returning:?}"
             );
         }
     }
