@@ -229,6 +229,49 @@ fn preexisting_one_way_failure_is_not_relabelled_as_a_road_cut() {
 }
 
 #[test]
+fn repairing_one_way_directions_while_cut_restores_road_cut_diagnosis() {
+    let mut engine = two_way_corridor_engine();
+    // Keep the stop-access tile at x=2 two-way so direction cycling does not
+    // replace the route failure with NoRoadAccess; the interior arrows are the
+    // directional restriction being repaired.
+    for x in 3..=14 {
+        dispatch(
+            &mut engine,
+            GameIntent::CycleRoadDirection { point: point(x, 5) },
+        );
+    }
+    dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(6, 5) });
+
+    for x in 3..=14 {
+        if x == 6 {
+            continue;
+        }
+        for _ in 0..2 {
+            dispatch(
+                &mut engine,
+                GameIntent::CycleRoadDirection { point: point(x, 5) },
+            );
+        }
+    }
+
+    let snapshot = engine.snapshot();
+    for x in 3..=14 {
+        if x == 6 {
+            continue;
+        }
+        let tile = snapshot.map.tile(point(x, 5)).expect("corridor tile");
+        assert_eq!(tile.one_way, None, "direction repair completed at {x},5");
+    }
+    let returning = service_leg(route_legs(&snapshot), "stop-002", "stop-001");
+    assert_eq!(returning.status, RouteLegStatus::NetworkDisconnected);
+    assert_eq!(
+        returning.failure_reason,
+        Some(LegFailureReason::RoadCut),
+        "once the directional restriction is repaired, the remaining cut is the actionable cause: {returning:?}"
+    );
+}
+
+#[test]
 fn intact_one_way_corridor_keeps_one_way_reason() {
     let mut engine = two_way_corridor_engine();
     for x in 2..=14 {

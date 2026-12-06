@@ -954,7 +954,7 @@ export function drawRoadReusePatch(
       ROAD_FILL,
     );
   }
-  if (closesLiveGeometry && candidate.roundedBox !== null) {
+  if (candidate.roundedBox !== null) {
     const candidateInner = buildRoadSilhouette(
       point,
       candidateOpen,
