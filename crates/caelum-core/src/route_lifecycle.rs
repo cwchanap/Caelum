@@ -891,15 +891,15 @@ fn merge_resolved_leg(
             {
                 // A cut can also make the relaxed one-way probe fail. Keep the
                 // earlier diagnosis stable, except that `OneWayNoReturn` is
-                // retired once the historical path no longer carries one-way evidence.
-                let directional_evidence = resolved
+                // retired once one-way traffic no longer restricts the historical headings.
+                let one_way_restriction = resolved
                     .last_valid_path
                     .as_ref()
-                    .is_some_and(|path| path_has_one_way_road(map, path));
+                    .is_some_and(|path| path_has_one_way_restriction(map, path));
                 resolved.failure_reason = Some(
                     pre_cut_failure_reason
                         .filter(|reason| {
-                            *reason != LegFailureReason::OneWayNoReturn || directional_evidence
+                            *reason != LegFailureReason::OneWayNoReturn || one_way_restriction
                         })
                         .unwrap_or(LegFailureReason::RoadCut),
                 );
@@ -915,10 +915,14 @@ fn path_crosses_missing_road(map: &GameMap, path: &TransitPath) -> bool {
         .any(|step| !is_road(map, step.position))
 }
 
-fn path_has_one_way_road(map: &GameMap, path: &TransitPath) -> bool {
+fn path_has_one_way_restriction(map: &GameMap, path: &TransitPath) -> bool {
     path.road_steps().iter().any(|step| {
-        map.tile(step.position)
-            .is_some_and(|tile| tile.kind == "road" && tile.one_way.is_some())
+        map.tile(step.position).is_some_and(|tile| {
+            tile.kind == "road"
+                && tile.one_way.is_some_and(|direction| {
+                    direction != step.entering_heading || direction != step.leaving_heading
+                })
+        })
     })
 }
 
