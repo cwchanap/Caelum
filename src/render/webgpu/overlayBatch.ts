@@ -763,7 +763,7 @@ function drawRoadMutationPreview(
       authoredByKey !== null
     ) {
       const liveTile = roadLookup.tilesByKey.get(key);
-      if (skipped.has(key) || liveTile?.kind === "road") {
+      if (liveTile?.kind === "road") {
         neutralKeys.add(key);
         const authored = authoredByKey.get(key);
         const candidate =

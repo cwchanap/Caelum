@@ -864,9 +864,18 @@ fn merge_resolved_leg(
         RouteLegStatus::NetworkDisconnected | RouteLegStatus::MissingNode => {
             resolved.current_path = None;
             resolved.last_valid_path = old.and_then(|leg| leg.last_valid_path.clone());
-            let already_diagnosed_before_cut = old
-                .and_then(|leg| leg.failure_reason)
-                .is_some_and(|reason| reason != LegFailureReason::RoadCut);
+            let already_diagnosed_before_cut = old.is_some_and(|leg| {
+                leg.status == RouteLegStatus::NetworkDisconnected
+                    && matches!(
+                        leg.failure_reason,
+                        Some(
+                            LegFailureReason::OneWayNoReturn
+                                | LegFailureReason::NoLegalEntryHeading
+                                | LegFailureReason::NoLegalExitHeading
+                                | LegFailureReason::NoLegalTurnaround
+                        )
+                    )
+            });
             if resolved.kind == RouteLegKind::Service
                 && resolved.status == RouteLegStatus::NetworkDisconnected
                 && !already_diagnosed_before_cut
