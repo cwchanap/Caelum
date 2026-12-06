@@ -864,21 +864,22 @@ fn merge_resolved_leg(
         RouteLegStatus::NetworkDisconnected | RouteLegStatus::MissingNode => {
             resolved.current_path = None;
             resolved.last_valid_path = old.and_then(|leg| leg.last_valid_path.clone());
-            let already_diagnosed_before_cut = old.is_some_and(|leg| {
-                leg.status == RouteLegStatus::NetworkDisconnected
-                    && matches!(
-                        leg.failure_reason,
-                        Some(
+            let pre_cut_failure_reason = old.and_then(|leg| {
+                (leg.status == RouteLegStatus::NetworkDisconnected)
+                    .then_some(leg.failure_reason)
+                    .flatten()
+                    .filter(|reason| {
+                        matches!(
+                            reason,
                             LegFailureReason::OneWayNoReturn
                                 | LegFailureReason::NoLegalEntryHeading
                                 | LegFailureReason::NoLegalExitHeading
                                 | LegFailureReason::NoLegalTurnaround
                         )
-                    )
+                    })
             });
             if resolved.kind == RouteLegKind::Service
                 && resolved.status == RouteLegStatus::NetworkDisconnected
-                && !already_diagnosed_before_cut
                 && matches!(
                     resolved.failure_reason,
                     Some(LegFailureReason::NetworkDisconnected | LegFailureReason::OneWayNoReturn)
@@ -888,7 +889,10 @@ fn merge_resolved_leg(
                     .as_ref()
                     .is_some_and(|path| path_crosses_missing_road(map, path))
             {
-                resolved.failure_reason = Some(LegFailureReason::RoadCut);
+                // A cut can also make the relaxed one-way probe fail; keep the
+                // earlier diagnosis stable instead of oscillating into RoadCut.
+                resolved.failure_reason =
+                    Some(pre_cut_failure_reason.unwrap_or(LegFailureReason::RoadCut));
             }
         }
     }

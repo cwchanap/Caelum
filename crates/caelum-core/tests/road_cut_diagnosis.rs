@@ -207,10 +207,24 @@ fn preexisting_one_way_failure_is_not_relabelled_as_a_road_cut() {
     let snapshot = engine.snapshot();
     let returning = service_leg(route_legs(&snapshot), "stop-002", "stop-001");
     assert_eq!(returning.status, RouteLegStatus::NetworkDisconnected);
-    assert_ne!(
+    assert_eq!(
         returning.failure_reason,
-        Some(LegFailureReason::RoadCut),
+        Some(LegFailureReason::OneWayNoReturn),
         "the later cut must not replace the pre-existing one-way cause with cut-road advice: {returning:?}"
+    );
+
+    dispatch(
+        &mut engine,
+        GameIntent::LayRoad {
+            point: point(20, 5),
+        },
+    );
+    let recomputed = engine.snapshot();
+    let returning = service_leg(route_legs(&recomputed), "stop-002", "stop-001");
+    assert_eq!(
+        returning.failure_reason,
+        Some(LegFailureReason::OneWayNoReturn),
+        "an unrelated recomputation must preserve the pre-cut one-way diagnosis: {returning:?}"
     );
 }
 
