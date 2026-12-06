@@ -108,7 +108,7 @@ fn cut_corridor_reports_road_cut_until_the_gap_is_rebuilt() {
         .contains("\"roadCut\""));
     let mut stale = cut.clone();
     for leg in &mut stale.transit.routes[0].legs {
-        leg.failure_reason = None;
+        leg.failure_reason = Some(LegFailureReason::NetworkDisconnected);
     }
     let restored = GameEngine::from_snapshot(
         serde_json::from_value(serde_json::to_value(&stale).expect("stale snapshot value"))
@@ -238,5 +238,31 @@ fn intact_one_way_corridor_keeps_one_way_reason() {
     for x in 2..=14 {
         let tile = snapshot.map.tile(point(x, 5)).expect("corridor tile");
         assert_eq!(tile.kind, "road", "the one-way corridor stays intact");
+    }
+}
+
+#[test]
+fn recovering_stop_road_access_with_corridor_still_cut_reports_road_cut() {
+    let mut engine = two_way_corridor_engine();
+    // Demolish the road directly serving stop-001 (NoRoadAccess), plus an
+    // interior corridor tile, then restore only the stop's road access.
+    dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(2, 5) });
+    dispatch(&mut engine, GameIntent::RemoveAtTile { point: point(6, 5) });
+    let no_access = engine.snapshot();
+    assert_eq!(
+        service_leg(route_legs(&no_access), "stop-001", "stop-002").failure_reason,
+        Some(LegFailureReason::NoRoadAccess)
+    );
+
+    dispatch(&mut engine, GameIntent::LayRoad { point: point(2, 5) });
+    let cut = engine.snapshot();
+    for (from, to) in [("stop-001", "stop-002"), ("stop-002", "stop-001")] {
+        let leg = service_leg(route_legs(&cut), from, to);
+        assert_eq!(leg.status, RouteLegStatus::NetworkDisconnected);
+        assert_eq!(
+            leg.failure_reason,
+            Some(LegFailureReason::RoadCut),
+            "prior NoRoadAccess must not suppress RoadCut once access returns: {leg:?}"
+        );
     }
 }
