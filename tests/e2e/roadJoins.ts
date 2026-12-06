@@ -250,7 +250,7 @@ export async function expectTrackContinuousWhileRepairHeld(
 
   const probes: PixelProbe[] = [];
   for (const dx of [0, 6]) {
-    for (const dy of [-12, -10, 0, 6, 10, 11, 12, 14]) {
+    for (const dy of [-14, -12, -10, 0, 6, 10, 11, 12, 14]) {
       probes.push({ tile: { x: CROSS_X, y: ROAD_Y }, dx, dy });
     }
   }

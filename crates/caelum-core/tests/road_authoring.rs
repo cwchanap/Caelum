@@ -623,6 +623,36 @@ fn isolated_road_is_reused_and_joined_to_the_new_stroke() {
 }
 
 #[test]
+fn two_way_stroke_rejects_isolated_perpendicular_one_way_tile() {
+    let mut engine = blank_engine();
+    let vertical = engine.dispatch(GameIntent::LayRoadLine {
+        points: vec![point(5, 4), point(5, 5), point(5, 6)],
+        preset: RoadPreset::OneWay,
+    });
+    assert!(
+        vertical.applied,
+        "fixture OneWay should apply: {vertical:?}"
+    );
+    remove_points(&mut engine, &[point(5, 4), point(5, 6)]);
+    let isolated = engine.snapshot().map.tile(point(5, 5)).unwrap().clone();
+    assert_eq!(isolated.one_way, Some(Heading::South));
+    assert!(isolated.road_connections.is_empty());
+    let before = engine.snapshot();
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: (3..=7).map(|x| point(x, 5)).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+
+    assert!(!result.applied);
+    assert_eq!(
+        result.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedTile),
+    );
+    assert_eq!(engine.snapshot(), before);
+}
+
+#[test]
 fn reverse_lane_reuse_is_classified_before_forward_endpoint_links() {
     let mut request = caelum_core::canonical_default_request();
     request.template_id = "blankGrid".to_string();
