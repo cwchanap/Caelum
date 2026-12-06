@@ -1046,6 +1046,57 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
   });
 
+  it("restores rounded inner asphalt when an isolated tile opens into a dead end", () => {
+    const state = withRoads(createTestGameState(), [{ x: 4, y: 5 }]);
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 4, y: 5 },
+            { x: 5, y: 5 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 4, y: 5 },
+          { x: 5, y: 5 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 4, y: 5 },
+            oneWay: null,
+            roadConnections: ["east" as const],
+          },
+          {
+            point: { x: 5, y: 5 },
+            oneWay: null,
+            roadConnections: ["west" as const],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+
+    const { underSprites } = buildOverlayRanges(state, ui);
+
+    // Opening the isolated cap eastward creates a rounded west dead end. The
+    // additive patch must include the inner quarter-disk inside that kerb even
+    // though no live geometry was closed.
+    expect(coversPoint(underSprites, colors.road, { x: 138.6, y: 165.8 })).toBe(
+      true,
+    );
+  });
+
   it("shows a changed endpoint's candidate join at the seam without green paint", () => {
     const state = withRoads(createTestGameState(), [
       { x: 4, y: 5 },

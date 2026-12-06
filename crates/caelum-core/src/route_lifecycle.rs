@@ -889,10 +889,20 @@ fn merge_resolved_leg(
                     .as_ref()
                     .is_some_and(|path| path_crosses_missing_road(map, path))
             {
-                // A cut can also make the relaxed one-way probe fail; keep the
-                // earlier diagnosis stable instead of oscillating into RoadCut.
-                resolved.failure_reason =
-                    Some(pre_cut_failure_reason.unwrap_or(LegFailureReason::RoadCut));
+                // A cut can also make the relaxed one-way probe fail. Keep the
+                // earlier diagnosis stable, except that `OneWayNoReturn` is
+                // retired once the historical path no longer carries one-way evidence.
+                let directional_evidence = resolved
+                    .last_valid_path
+                    .as_ref()
+                    .is_some_and(|path| path_has_one_way_road(map, path));
+                resolved.failure_reason = Some(
+                    pre_cut_failure_reason
+                        .filter(|reason| {
+                            *reason != LegFailureReason::OneWayNoReturn || directional_evidence
+                        })
+                        .unwrap_or(LegFailureReason::RoadCut),
+                );
             }
         }
     }
@@ -903,6 +913,13 @@ fn path_crosses_missing_road(map: &GameMap, path: &TransitPath) -> bool {
     path.road_steps()
         .iter()
         .any(|step| !is_road(map, step.position))
+}
+
+fn path_has_one_way_road(map: &GameMap, path: &TransitPath) -> bool {
+    path.road_steps().iter().any(|step| {
+        map.tile(step.position)
+            .is_some_and(|tile| tile.kind == "road" && tile.one_way.is_some())
+    })
 }
 
 fn project_line_vehicles(
