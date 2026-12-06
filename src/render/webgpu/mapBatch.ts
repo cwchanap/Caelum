@@ -649,6 +649,59 @@ function quarterDisk(
   }
 }
 
+function drawRoundedCornerDisks(
+  g: SolidGeometry,
+  box: Rect & { radius: number; rounded: RoundedCorners },
+  color: Rgba,
+): void {
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  if (!(radius > 0)) return;
+  if (box.rounded.topLeft) {
+    quarterDisk(
+      g,
+      { x: box.left + radius, y: box.top + radius },
+      radius,
+      Math.PI,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.topRight) {
+    quarterDisk(
+      g,
+      { x: box.right - radius, y: box.top + radius },
+      radius,
+      (Math.PI * 3) / 2,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.bottomRight) {
+    quarterDisk(
+      g,
+      { x: box.right - radius, y: box.bottom - radius },
+      radius,
+      0,
+      Math.PI / 2,
+      color,
+    );
+  }
+  if (box.rounded.bottomLeft) {
+    quarterDisk(
+      g,
+      { x: box.left + radius, y: box.bottom - radius },
+      radius,
+      Math.PI / 2,
+      Math.PI / 2,
+      color,
+    );
+  }
+}
+
 function drawRoundedBox(
   g: SolidGeometry,
   box: Rect & { radius: number; rounded: RoundedCorners },
@@ -694,46 +747,7 @@ function drawRoundedBox(
       color,
     );
   }
-  if (box.rounded.topLeft) {
-    quarterDisk(
-      g,
-      { x: box.left + radius, y: box.top + radius },
-      radius,
-      Math.PI,
-      Math.PI / 2,
-      color,
-    );
-  }
-  if (box.rounded.topRight) {
-    quarterDisk(
-      g,
-      { x: box.right - radius, y: box.top + radius },
-      radius,
-      (Math.PI * 3) / 2,
-      Math.PI / 2,
-      color,
-    );
-  }
-  if (box.rounded.bottomRight) {
-    quarterDisk(
-      g,
-      { x: box.right - radius, y: box.bottom - radius },
-      radius,
-      0,
-      Math.PI / 2,
-      color,
-    );
-  }
-  if (box.rounded.bottomLeft) {
-    quarterDisk(
-      g,
-      { x: box.left + radius, y: box.bottom - radius },
-      radius,
-      Math.PI / 2,
-      Math.PI / 2,
-      color,
-    );
-  }
+  drawRoundedCornerDisks(g, box, color);
 }
 
 /** Fills the shared road silhouette for a tile (or a preview tile). */
@@ -939,6 +953,18 @@ export function drawRoadReusePatch(
       rect.bottom - rect.top,
       ROAD_FILL,
     );
+  }
+  if (closesLiveGeometry && candidate.roundedBox !== null) {
+    const candidateInner = buildRoadSilhouette(
+      point,
+      candidateOpen,
+      options.candidateMode ?? "ordinary",
+      CURB_WIDTH,
+      candidateCorners,
+    );
+    if (candidateInner.roundedBox !== null) {
+      drawRoundedCornerDisks(g, candidateInner.roundedBox, ROAD_FILL);
+    }
   }
   drawRoadKerbs(
     g,

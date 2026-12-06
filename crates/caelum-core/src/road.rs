@@ -1211,9 +1211,10 @@ enum RoadContact {
 /// Classify an existing tile as seen by one axis-locked road lane.
 ///
 /// `stroke_axis` is the requested stroke direction. `lane_direction` is the
-/// arrow this lane would author (`None` for a two-way lane, which reuses any
-/// same-axis road without rewriting its arrow). An ordinary road touching the
-/// requested axis, or an isolated one, is reusable only when its arrow agrees.
+/// arrow this lane would author (`None` for a two-way lane, which reuses an
+/// unarrowed or same-axis-arrowed road without rewriting its arrow). An
+/// ordinary road touching the requested axis, or an isolated one, is reusable
+/// only when its arrow agrees.
 /// A structure-owned road is always blocked; a purely perpendicular ordinary
 /// road keeps the explicit junction-authoring path.
 fn classify_road_contact(
@@ -1238,7 +1239,13 @@ fn classify_road_contact(
     if !on_stroke_axis && !tile.road_connections.is_empty() {
         return RoadContact::PerpendicularCrossing;
     }
-    if lane_direction.is_none_or(|direction| tile.one_way == Some(direction)) {
+    let compatible_direction = match lane_direction {
+        Some(direction) => tile.one_way == Some(direction),
+        None => tile
+            .one_way
+            .is_none_or(|direction| same_axis(direction, stroke_axis)),
+    };
+    if compatible_direction {
         RoadContact::CompatibleReuse
     } else {
         RoadContact::Blocked

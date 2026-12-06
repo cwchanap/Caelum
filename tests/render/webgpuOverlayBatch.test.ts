@@ -1016,7 +1016,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
           {
             point: { x: 4, y: 5 },
             oneWay: null,
-            roadConnections: ["east" as const, "west" as const],
+            roadConnections: ["east" as const],
           },
           {
             point: { x: 4, y: 6 },
@@ -1038,6 +1038,12 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     // so the now-closed strip is repainted as terrain instead of remaining
     // live asphalt underneath the additive patch.
     expect(hasVertexNearRgba(underSprites, grass, 131.2, 188.8)).toBe(true);
+    // The pruned west cap is rounded. Its ground repaint covers the corner
+    // square, so the inner asphalt quarter-disk inside the kerb arc must be
+    // restored instead of remaining terrain.
+    expect(coversPoint(underSprites, colors.road, { x: 138.6, y: 165.8 })).toBe(
+      true,
+    );
   });
 
   it("shows a changed endpoint's candidate join at the seam without green paint", () => {
