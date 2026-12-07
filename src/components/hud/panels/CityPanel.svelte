@@ -113,17 +113,11 @@
       <button
         type="button"
         class="btn"
-        disabled={busy || dirty}
+        disabled={busy}
         onmousedown={(event) => event.preventDefault()}
         onclick={() => void handleNewCity()}>New City</button
       >
     </div>
-
-    {#if dirty}
-      <p class="city-switch-hint" data-testid="city-switch-hint">
-        Pause and Save before switching cities.
-      </p>
-    {/if}
 
     {#if error !== null}
       <p class="city-action-error" role="alert">{error}</p>
@@ -170,7 +164,6 @@
           {cities}
           activeCityId={activeCity.id}
           {busy}
-          {dirty}
           activeNameReadOnly
           onLoad={handleListLoad}
           {onRename}

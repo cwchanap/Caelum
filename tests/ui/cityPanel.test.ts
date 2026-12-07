@@ -124,12 +124,12 @@ describe("CityPanel", () => {
     }
   });
 
-  it("shows a switching hint when the active city has unsaved changes", () => {
+  it("keeps Load and New City available when the active city has unsaved changes", () => {
     render(CityPanel, {
       props: {
         shell,
         activeCity,
-        cities: [activeCity],
+        cities: [activeCity, inactiveCity],
         busy: false,
         dirty: true,
         statusLabel: "Couldn't save",
@@ -142,36 +142,18 @@ describe("CityPanel", () => {
       },
     });
 
-    expect(screen.getByTestId("city-switch-hint")).toHaveTextContent(
-      "Pause and Save before switching cities.",
+    // Dirty no longer disables navigation or shows a hint: the runtime
+    // saves before switching. Only the status marker reflects dirtiness.
+    expect(screen.getByTestId("city-save-status")).toHaveAttribute(
+      "data-dirty",
+      "true",
     );
-    expect(screen.getByRole("button", { name: "New City" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Load Dockside" })).toBeEnabled();
+    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
     expect(screen.getByTestId("city-save-status")).toHaveTextContent(
       "Couldn't save",
     );
-  });
-
-  it("hides the switching hint when the active city is clean", () => {
-    render(CityPanel, {
-      props: {
-        shell,
-        activeCity,
-        cities: [activeCity],
-        busy: false,
-        dirty: false,
-        statusLabel: "Saved 12 s ago",
-        error: null,
-        onSave: vi.fn(),
-        onLoad: vi.fn(),
-        onRename: vi.fn(async () => true),
-        onDelete: vi.fn(),
-        onNewCity: vi.fn(),
-      },
-    });
-
-    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
-    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
   });
 
   it("renames the active city from the header pencil on Enter", async () => {

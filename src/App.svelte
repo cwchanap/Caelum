@@ -172,18 +172,18 @@
 
   async function handleCreateCity(request: NewCityRequest): Promise<void> {
     if (runtime === null) return;
-    // The New City form's Create button is busy/name-gated, not dirty-gated, so
-    // a tick can mark the active city dirty while the form is open. Re-check the
-    // current snapshot before creating: aborting preserves unsaved changes.
-    if (snapshot?.persistence.dirty) {
-      newCityError = "Pause and Save before creating a new city.";
-      return;
-    }
+    // Creating while the active city is dirty is allowed: the runtime saves
+    // it inside its gate before the create. A failed pre-save keeps this
+    // form open with a create-specific message naming both cities.
     beginPersistenceMutation();
     newCityError = null;
+    const activeName = snapshot?.persistence.activeCity?.name;
     const result = await runtime.persistence.createCity(request);
     if (!result.ok) {
-      newCityError = workingSaveErrorMessage(result.error);
+      newCityError =
+        result.error.kind === "switchSaveFailed" && activeName !== undefined
+          ? `Couldn't save ${activeName}, so ${request.name} wasn't created.`
+          : workingSaveErrorMessage(result.error);
       return;
     }
     showNewCity = false;
@@ -215,16 +215,6 @@
     if (runtime === null) return;
     await renameInFlight;
     if (runtime === null) return;
-    // The CityPanel Load button is disabled while dirty and renders the
-    // city-switch hint. Re-check the snapshot to guard the render/click race,
-    // but don't overload cityListError (the list-read-failure channel) with
-    // the switching message — just return and let the existing dirty hint
-    // stay visible. The runtime also enforces this inside its critical
-    // section after the gameplay drain, so a tick admitted between this
-    // check and the load is still refused with unsavedChanges.
-    if (snapshot?.persistence.dirty) {
-      return;
-    }
     beginPersistenceMutation();
     const result = await runtime.persistence.load(cityId);
     // A rename's trailing refresh can still be in flight when the load

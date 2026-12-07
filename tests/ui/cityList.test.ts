@@ -30,7 +30,7 @@ const CITIES = [
   },
 ] satisfies CitySummary[];
 
-function renderList(busy = false, dirty = false, activeNameReadOnly = false) {
+function renderList(busy = false, activeNameReadOnly = false) {
   const onLoad = vi.fn();
   const onRename = vi.fn(async () => true);
   const onDelete = vi.fn();
@@ -39,7 +39,6 @@ function renderList(busy = false, dirty = false, activeNameReadOnly = false) {
       cities: CITIES,
       activeCityId: "city-new",
       busy,
-      dirty,
       activeNameReadOnly,
       onLoad,
       onRename,
@@ -463,16 +462,9 @@ describe("CityList", () => {
     }
   });
 
-  it("disables Load while the active city has unsaved changes", () => {
-    renderList(false, true);
-    expect(
-      screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeDisabled();
-  });
-
   describe("with activeNameReadOnly (the City dock)", () => {
     it("keeps the active row name read-only and labels it Playing", () => {
-      renderList(false, false, true);
+      renderList(false, true);
 
       const activeRow = screen.getByTestId("city-row-city-new");
       const rowName = within(activeRow).getByTestId("city-name-city-new");
@@ -499,7 +491,7 @@ describe("CityList", () => {
     });
 
     it("retains two-click Delete on the read-only active row", async () => {
-      const { onDelete } = renderList(false, false, true);
+      const { onDelete } = renderList(false, true);
 
       const del = within(screen.getByTestId("city-row-city-new")).getByRole(
         "button",
@@ -531,7 +523,7 @@ describe("CityList", () => {
     });
 
     it("keeps the read-only name and Delete available while busy only disables Delete", () => {
-      renderList(true, false, true);
+      renderList(true, true);
 
       const activeRow = screen.getByTestId("city-row-city-new");
       // The read-only name is plain text, not a disabled control.
