@@ -34,6 +34,9 @@
   --accent-deep: #0d7a63;
   --accent-warm: #c4633f;
   --warning: #a86f0e;
+  /* Ink-safe amber for small warning text: holds 4.5:1+ on the card
+     surfaces; --warning manages only 4.17:1 there. */
+  --warning-ink: #8a5e0a;
   --danger: #bd4a3f;
 
   /* Desktop Signal Console geometry: the top and bottom HUD bands are
@@ -1937,7 +1940,7 @@ body {
   /* Darker than --warning: this 13px note must hold 4.5:1 on both card
      surfaces (--surface-raised card, --surface service box); --warning
      manages only 4.17:1 / 3.93:1 there. */
-  color: #8a5e0a;
+  color: var(--warning-ink);
 }
 
 /* Title-case pill at the card head's right edge (t2-lines-list); keeps the
@@ -3365,7 +3368,9 @@ body {
 }
 .topbar-save-status[data-state="dirty"],
 .city-save-status[data-state="dirty"] {
-  color: var(--warning);
+  /* --warning-ink, not --warning: this text must hold 4.5:1 on the
+     raised card surface (--warning reaches only 4.17:1). */
+  color: var(--warning-ink);
 }
 .topbar-save-status[data-state="saving"],
 .city-save-status[data-state="saving"] {

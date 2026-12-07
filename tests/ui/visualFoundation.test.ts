@@ -131,15 +131,21 @@ describe("sunny diorama visual foundation", () => {
     expect(blockFor(".route-deploy-shortfall")).toContain(
       "color: var(--ink-mid)",
     );
-    const color = blockFor(".route-deploy-shortfall--warning").match(
-      /color:\s*(#[0-9a-f]{6})/,
-    )?.[1];
-    expect(color).toBeDefined();
-    // Warning notes render inside .route-service (--surface) on the route card
-    // (--surface-raised); the shared --warning token fails AA at 13px there.
+    expect(blockFor(".route-deploy-shortfall--warning")).toContain(
+      "color: var(--warning-ink)",
+    );
+    // Warning notes render inside .route-service (--surface) on the route
+    // card (--surface-raised); the shared --warning token fails AA at 13px
+    // there. The save-status dirty text is small type on the raised card
+    // and shares the same AA-safe ink.
+    const ink = token("--warning-ink");
+    expect(ink).not.toBe("");
+    expect(blockFor('.city-save-status[data-state="dirty"]')).toContain(
+      "color: var(--warning-ink)",
+    );
     for (const surface of [token("--surface-raised"), token("--surface")]) {
       expect(surface).not.toBe("");
-      expect(wcagContrast(color ?? "", surface)).toBeGreaterThanOrEqual(4.5);
+      expect(wcagContrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
     }
   });
 
