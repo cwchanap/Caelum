@@ -36,6 +36,10 @@
     TRACK_KEY,
     findBuildGroupShortcutItem,
   } from "./ui/shortcuts";
+  import {
+    readLastPlayedCityId,
+    writeLastPlayedCityId,
+  } from "./ui/lastPlayedCity";
   import { HUD_INSET } from "./render/boardTransform";
   import {
     findBuildGroup,
@@ -62,6 +66,7 @@
   } | null = $state(null);
   let cities = $state<CitySummary[] | null>(null);
   let cityListError = $state<string | null>(null);
+  let lastPlayedCityId = $state(readLastPlayedCityId());
   let showNewCity = $state(false);
   let newCityError = $state<string | null>(null);
   let stageEl: HTMLDivElement | null = $state(null);
@@ -112,6 +117,16 @@
       cities = cities.map((city) =>
         city.id === activeCity.id ? activeCity : city,
       );
+    }
+    // Only a change of active city writes the last-played preference; saves
+    // and renames keep the same id, so they never touch it.
+    const activeCityId = activeCity?.id;
+    if (
+      activeCityId !== undefined &&
+      activeCityId !== snapshot?.persistence.activeCity?.id
+    ) {
+      lastPlayedCityId = activeCityId;
+      writeLastPlayedCityId(activeCityId);
     }
     snapshot = nextSnapshot;
     if (
@@ -924,6 +939,7 @@
     <CityLibraryScreen
       {cities}
       activeCityId={null}
+      {lastPlayedCityId}
       busy={snapshot?.persistence.busy ?? false}
       error={cityError}
       onContinue={(cityId) => void handleLoadCity(cityId)}
