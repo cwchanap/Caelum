@@ -7,7 +7,6 @@
     cities: CitySummary[];
     activeCityId: string | null;
     busy: boolean;
-    dirty?: boolean;
     /** Dock-only: the active row's name is read-only there; the City
      *  header owns active-city rename. Delete stays available. */
     activeNameReadOnly?: boolean;
@@ -20,7 +19,6 @@
     cities,
     activeCityId,
     busy,
-    dirty = false,
     activeNameReadOnly = false,
     onLoad,
     onRename,
@@ -177,7 +175,7 @@
             type="button"
             class="btn"
             aria-label={`Load ${controlContext(index)}`}
-            disabled={busy || dirty}
+            disabled={busy}
             onmousedown={(event) => event.preventDefault()}
             onclick={async () => {
               pendingDeleteId = null;

@@ -754,9 +754,9 @@ describe("App command shell", () => {
     expect(screen.getByTestId("game-canvas-host")).toBeVisible();
   });
 
-  it("aborts Create when the active city becomes dirty while the form is open", async () => {
+  it("creates a new city while the active city is dirty", async () => {
     const harness = createRuntimeHarness({
-      persistence: { activeCity: CITY_NEW, dirty: false },
+      persistence: { activeCity: CITY_NEW, dirty: true },
       cities: [CITY_NEW, CITY_OLD],
     });
     render(App, { props: { runtime: harness.runtime } });
@@ -765,21 +765,66 @@ describe("App command shell", () => {
     await fireEvent.click(screen.getByRole("button", { name: "New City" }));
     expect(await screen.findByTestId("new-city-screen")).toBeVisible();
 
-    // A tick marks the active city dirty while the form is open. The Create
-    // button is busy/name-gated, not dirty-gated, so it stays clickable.
-    harness.setPersistence({ dirty: true });
-
     await fireEvent.input(await screen.findByLabelText("City name"), {
       target: { value: "Riverside" },
     });
     await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
 
-    expect(harness.runtime.persistence.createCity).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Pause and Save before creating a new city.",
+    // No dirty guard: the runtime saves the dirty city inside its gate.
+    expect(harness.runtime.persistence.createCity).toHaveBeenCalledWith({
+      name: "Riverside",
+      economyPreset: "standard",
+      templateId: "crossroads",
+      mapSize: "small",
+    });
+    expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a failed pre-save local to the New City form until Cancel", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW, dirty: true },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.createCity = vi.fn(async () => {
+      // Failed dirty pre-save contract: the old city stays active and
+      // dirty, the save status is failed, and no generic error publishes.
+      harness.setPersistence({
+        dirty: true,
+        save: "failed",
+        error: null,
+        busy: false,
+      });
+      return {
+        ok: false as const,
+        error: { kind: "switchSaveFailed" as const },
+      };
+    });
+
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    await fireEvent.click(screen.getByRole("button", { name: "New City" }));
+    await fireEvent.input(await screen.findByLabelText("City name"), {
+      target: { value: "Riverside" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't save Maple Junction, so Riverside wasn't created.",
     );
-    // The form stays open so the user can Save or cancel.
-    expect(screen.getByTestId("new-city-screen")).toBeVisible();
+    // The draft stays and Create re-enables to reattempt the operation.
+    expect(screen.getByLabelText("City name")).toHaveValue("Riverside");
+    expect(screen.getByRole("button", { name: "Create City" })).toBeEnabled();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+    // The failed chip with Retry is the recovery surface; the runtime left
+    // persistence.error null, so no generic city alert is rendered.
+    expect(screen.getByTestId("topbar-save-status")).toHaveTextContent(
+      "Couldn't save",
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("renames and deletes an inactive city from the active City panel", async () => {
@@ -1455,7 +1500,7 @@ describe("App command shell", () => {
     ).toHaveAttribute("datetime", savedAt);
   });
 
-  it("disables Load and New City while the active city has unsaved changes", async () => {
+  it("keeps Load and New City enabled while the active city has unsaved changes", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW, dirty: true },
       cities: [CITY_NEW, CITY_OLD],
@@ -1463,19 +1508,16 @@ describe("App command shell", () => {
     render(App, { props: { runtime: harness.runtime } });
 
     await fireEvent.click(screen.getByTestId("command-destination-city"));
-    expect(screen.getByRole("button", { name: "New City" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     // Save Now stays available so the player can clear the dirty state.
     expect(screen.getByRole("button", { name: "Save Now" })).toBeEnabled();
-    // The hint explains the required workflow.
-    expect(screen.getByTestId("city-switch-hint")).toHaveTextContent(
-      "Pause and Save before switching cities.",
-    );
+    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
   });
 
-  it("an applied tick marks the active city dirty and disables switching", async () => {
+  it("keeps switching available when an applied tick marks the city dirty", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW, dirty: false },
       cities: [CITY_NEW, CITY_OLD],
@@ -1490,20 +1532,22 @@ describe("App command shell", () => {
     render(App, { props: { runtime: harness.runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-city"));
 
-    // Before any tick, switching is available and no hint is shown.
     expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Load Harbour City" }),
     ).toBeEnabled();
     expect(screen.queryByTestId("city-switch-hint")).toBeNull();
 
-    // An applied tick marks the city dirty, disabling switching.
     await harness.runtime.tick(0.016);
-    expect(screen.getByRole("button", { name: "New City" })).toBeDisabled();
+    expect(screen.getByTestId("city-save-status")).toHaveAttribute(
+      "data-dirty",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeDisabled();
-    expect(screen.getByTestId("city-switch-hint")).toBeVisible();
+    ).toBeEnabled();
+    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
   });
 
   it("restores the city list when Cancel returns to an active city panel", async () => {
