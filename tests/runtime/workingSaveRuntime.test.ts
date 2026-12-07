@@ -535,6 +535,29 @@ describe("working save runtime saves", () => {
       ok: false,
       error: { kind: "unavailable" },
     });
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      save: "failed",
+    });
+  });
+
+  it("reports a failed save when a dirty switch has no configured store", async () => {
+    const fixture = createRuntimeFixture({ saveStore: null });
+    fixture.runtime.markDirty();
+
+    await expect(
+      fixture.runtime.controller.load("city-loaded"),
+    ).resolves.toEqual({
+      ok: false,
+      error: { kind: "switchSaveFailed" },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      dirty: true,
+      save: "failed",
+      error: null,
+      activeCity: ACTIVE_CITY,
+    });
   });
 
   it("returns noActiveCity when both active city and store are absent", async () => {
@@ -1256,36 +1279,51 @@ describe("working save runtime drain-race guard", () => {
     const delegate = createMemoryCitySaveStore();
     await seed(delegate, record(ACTIVE_CITY));
     await seed(delegate, record(loadedCity));
-    const delayed = createDelayedCitySaveStore(delegate);
-    delayed.defer("readCity");
+    const storeEvents: string[] = [];
+    const store: CitySaveStore = {
+      ...delegate,
+      updateCity(id, update) {
+        return delegate.updateCity(id, update).then((result) => {
+          storeEvents.push(`updated:${id}`);
+          return result;
+        });
+      },
+      readCity(id) {
+        storeEvents.push(`read:${id}`);
+        return delegate.readCity(id);
+      },
+    };
     const fixture = createRuntimeFixture({
-      saveStore: delayed,
+      saveStore: store,
       awaitGameplayIdle: async () => {
         fixture.runtime.markDirty();
       },
     });
 
-    const loading = fixture.runtime.controller.load(loadedCity.id);
-    await delayed.waitForActive("readCity");
-
-    // The gated read of B proves the pre-save already wrote A, exactly once.
-    expect(delayed.mutationOrder()).toEqual(["updateCity"]);
-    expect(fixture.publishedViews.at(-1)).toMatchObject({
-      busy: true,
-      dirty: true,
-      save: "saving",
+    await expect(
+      fixture.runtime.controller.load(loadedCity.id),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { id: loadedCity.id },
     });
+
+    // Recorded at the store boundary: A's write completed before B's read was
+    // invoked, and A was written exactly once.
+    expect(storeEvents).toEqual([
+      `updated:${ACTIVE_CITY.id}`,
+      `read:${loadedCity.id}`,
+    ]);
+    expect(fixture.publishedViews).toContainEqual(
+      expect.objectContaining({
+        busy: true,
+        dirty: true,
+        save: "saving",
+      }),
+    );
     await expect(delegate.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
       ok: true,
       value: { savedAt: NEXT_SAVED_AT },
     });
-
-    delayed.releaseNext("readCity");
-    await expect(loading).resolves.toMatchObject({
-      ok: true,
-      value: { id: loadedCity.id },
-    });
-    expect(delayed.mutationOrder()).toEqual(["updateCity"]);
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: false,
