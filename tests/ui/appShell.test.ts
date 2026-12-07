@@ -731,8 +731,8 @@ describe("App command shell", () => {
     await fireEvent.click(screen.getByTestId("command-destination-city"));
 
     expect(screen.getByTestId("city-save-status")).toHaveAttribute(
-      "data-dirty",
-      "true",
+      "data-state",
+      "dirty",
     );
     await fireEvent.click(screen.getByRole("button", { name: "Save Now" }));
     await waitFor(() =>
@@ -818,13 +818,13 @@ describe("App command shell", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
-    // The failed chip with Retry is the recovery surface; the runtime left
-    // persistence.error null, so no generic city alert is rendered.
-    expect(screen.getByTestId("topbar-save-status")).toHaveTextContent(
-      "Couldn't save",
-    );
+    // The failed chip is the semantic danger surface with Retry; the runtime
+    // left persistence.error null, so no generic city alert is rendered.
+    const chip = screen.getByTestId("topbar-save-status");
+    expect(chip).toHaveAttribute("data-state", "failed");
+    expect(chip).toHaveAttribute("role", "alert");
+    expect(chip).toHaveTextContent("Couldn't save");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("renames and deletes an inactive city from the active City panel", async () => {
@@ -1560,8 +1560,8 @@ describe("App command shell", () => {
 
     await harness.runtime.tick(0.016);
     expect(screen.getByTestId("city-save-status")).toHaveAttribute(
-      "data-dirty",
-      "true",
+      "data-state",
+      "dirty",
     );
     expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(
@@ -1635,7 +1635,10 @@ describe("App command shell", () => {
       name: "Retry city list",
     });
     await fireEvent.click(screen.getByRole("button", { name: "Save Now" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    // The failed chip and the generic list error are both alert surfaces;
+    // query the generic paragraph directly so the assertion stays on the
+    // mapped message rather than whichever alert matches first.
+    expect(document.querySelector(".city-action-error")).toHaveTextContent(
       "Could not load the city list.",
     );
     expect(
@@ -1963,14 +1966,23 @@ describe("App command shell", () => {
     const cityStatus = () => screen.getByTestId("city-save-status");
     expect(status().textContent?.trim()).toBe(cityStatus().textContent?.trim());
     setPersistence({ dirty: true });
-    expect(status().textContent?.trim()).toBe(cityStatus().textContent?.trim());
+    expect(status()).toHaveAttribute("data-state", "dirty");
+    expect(status()).toHaveTextContent("Unsaved changes");
+    expect(cityStatus()).toHaveTextContent("Unsaved changes");
     setPersistence({ busy: true, save: "saving" });
+    expect(status()).toHaveAttribute("data-state", "saving");
     expect(status()).toHaveTextContent("Saving…");
     expect(cityStatus()).toHaveTextContent("Saving…");
+    // A dirty city with unrelated busy work still says Unsaved changes.
     setPersistence({ busy: true, save: "idle" });
-    expect(status()).toHaveTextContent("Working…");
-    expect(cityStatus()).toHaveTextContent("Working…");
+    expect(status()).toHaveTextContent("Unsaved changes");
+    expect(cityStatus()).toHaveTextContent("Unsaved changes");
     setPersistence({ busy: false, save: "failed" });
+    expect(status()).toHaveAttribute("data-state", "failed");
+    expect(cityStatus()).toHaveAttribute("data-state", "failed");
+    expect(status()).toHaveAttribute("role", "alert");
+    expect(cityStatus()).toHaveAttribute("role", "alert");
+    expect(status()).toHaveTextContent("Couldn't save");
     expect(cityStatus()).toHaveTextContent("Couldn't save");
     expect(
       within(status()).getByRole("button", { name: "Retry" }),

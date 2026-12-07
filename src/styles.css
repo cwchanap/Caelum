@@ -3357,8 +3357,23 @@ body {
   font-weight: 600;
 }
 
-.city-save-status[data-dirty="true"] {
-  text-decoration: underline;
+/* Semantic save-status palette shared by the topbar chip and the City dock:
+   green saved, amber dirty, muted saving, danger red failed. */
+.topbar-save-status[data-state="saved"],
+.city-save-status[data-state="saved"] {
+  color: var(--accent-deep);
+}
+.topbar-save-status[data-state="dirty"],
+.city-save-status[data-state="dirty"] {
+  color: var(--warning);
+}
+.topbar-save-status[data-state="saving"],
+.city-save-status[data-state="saving"] {
+  color: var(--ink-mid);
+}
+.topbar-save-status[data-state="failed"],
+.city-save-status[data-state="failed"] {
+  color: var(--danger);
 }
 
 .city-local-list {

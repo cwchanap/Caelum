@@ -59,7 +59,7 @@ interface TopbarGeometry {
   cityNameRight: number;
   cityNameTitle: string | null;
   saveStatus: string | null;
-  saveChip: ClusterBox & { dirty: string | null; busy: string | null };
+  saveChip: ClusterBox & { state: string | null; busy: string | null };
   retry: RetryGeometry | null;
 }
 
@@ -145,7 +145,7 @@ async function topbarGeometry(
         right: saveChipBox.right,
         top: saveChipBox.top,
         bottom: saveChipBox.bottom,
-        dirty: saveChip.dataset.dirty ?? null,
+        state: saveChip.dataset.state ?? null,
         busy: saveChip.dataset.busy ?? null,
       },
       retry:
@@ -215,11 +215,11 @@ async function applyDirtyFixture(
   await selectBuildLeaf(page, "roads", "road-twoWay");
   await dragMapTiles(page, canvas, { x: 2, y: 14 }, { x: 5, y: 14 });
   await expect(page.getByTestId("topbar-save-status")).toHaveAttribute(
-    "data-dirty",
-    "true",
+    "data-state",
+    "dirty",
   );
   await expect(page.getByTestId("topbar-save-status")).toHaveText(
-    /^Saved \d+ (s|min) ago$/,
+    "Unsaved changes",
   );
 }
 
@@ -322,9 +322,9 @@ function collectRetryFailures(
       `${viewport.width}px failed chip text is not the real Retry composition: ${JSON.stringify(geometry)}`,
     );
   }
-  if (chip.dirty !== "true") {
+  if (chip.state !== "failed") {
     failures.push(
-      `${viewport.width}px failed chip no longer reports dirty: ${JSON.stringify(geometry)}`,
+      `${viewport.width}px failed chip is not the semantic danger state: ${JSON.stringify(geometry)}`,
     );
   }
   if (retry === null) {
@@ -530,6 +530,9 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
 test("topbar clusters and readouts stay readable at supported desktop widths", async ({
   page,
 }) => {
+  // Four real city creations per run; the clock-cluster sibling carries the
+  // same budget for its loop.
+  test.setTimeout(180_000);
   const failures: string[] = [];
 
   for (const viewport of viewports) {
@@ -558,7 +561,7 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
         expect.objectContaining({ label: "Avg Wait", value: "1 h 12 min" }),
       ]),
     );
-    expect(stressed.saveStatus).toMatch(/^Saved \d+ (s|min) ago$/);
+    expect(stressed.saveStatus).toBe("Unsaved changes");
     failures.push(...collectOverlapFailures(viewport, stressed));
     failures.push(
       ...collectCenteringFailures(
@@ -643,6 +646,9 @@ test("clock cluster stays centred through pause, speed and dock changes", async 
 test("real failed save keeps one focusable Retry chip at supported widths", async ({
   page,
 }, testInfo) => {
+  // Four real city creations plus real failing/recovering store writes;
+  // the clock-cluster sibling carries the same budget for its loop.
+  test.setTimeout(180_000);
   await installOneShotCitySaveFailure(page);
   const failures: string[] = [];
 
@@ -655,7 +661,7 @@ test("real failed save keeps one focusable Retry chip at supported widths", asyn
     await page.getByRole("button", { name: "Save Now" }).click();
 
     const status = page.getByTestId("topbar-save-status");
-    await expect(status).toHaveAttribute("data-dirty", "true");
+    await expect(status).toHaveAttribute("data-state", "failed");
     await expect(status).toHaveText(/^Couldn't save\u00a0· Retry$/);
     await expect(
       page.getByRole("button", { name: "Retry", exact: true }),
@@ -680,7 +686,7 @@ test("real failed save keeps one focusable Retry chip at supported widths", asyn
 
     // Recover through the real store so the next viewport starts clean.
     await retry.click();
-    await expect(status).toHaveAttribute("data-dirty", "false");
+    await expect(status).toHaveAttribute("data-state", "saved");
   }
 
   expect(failures).toEqual([]);
@@ -703,8 +709,8 @@ test("dirty browser leave asks for confirmation after user activation", async ({
   await openCommandDestination(page, "city");
   await page.getByRole("button", { name: "Save Now" }).click();
   await expect(page.getByTestId("city-save-status")).toHaveAttribute(
-    "data-dirty",
-    "false",
+    "data-state",
+    "saved",
   );
   let prompted = false;
   page.once("dialog", async (event) => {

@@ -46,7 +46,7 @@
   import type { NewCityRequest } from "./runtime/workingSaveRuntime";
   import type { CitySummary } from "./persistence/citySaveStore";
   import { isTauriRuntime } from "./runtime/backend";
-  import { saveStatus } from "./runtime/saveStatus";
+  import { saveStatus, type SaveStatus } from "./runtime/saveStatus";
 
   interface Props {
     runtime: RuntimeController | null;
@@ -87,9 +87,9 @@
   ): boolean {
     return expected.id === city?.id && expected.savedAt === city?.savedAt;
   }
-  const status = $derived(
+  const status: SaveStatus = $derived(
     snapshot === null
-      ? { label: "", canRetry: false }
+      ? { state: "none", label: "", canRetry: false }
       : saveStatus(snapshot.persistence, nowMs),
   );
 
@@ -948,7 +948,6 @@
           shell={snapshot.shell.topbar}
           cityName={snapshot.persistence.activeCity?.name ?? ""}
           busy={snapshot.persistence.busy}
-          dirty={snapshot.persistence.dirty}
           {status}
           paused={snapshot.state.paused}
           speed={snapshot.state.speed}
@@ -1138,8 +1137,7 @@
                     activeCity={currentSnapshot.persistence.activeCity}
                     {cities}
                     busy={currentSnapshot.persistence.busy}
-                    dirty={currentSnapshot.persistence.dirty}
-                    statusLabel={status.label}
+                    {status}
                     error={cityError}
                     onSave={() => void handleSaveCity()}
                     onLoad={(cityId) => void handleLoadCity(cityId)}

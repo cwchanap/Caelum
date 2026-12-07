@@ -1,18 +1,40 @@
 import type { RuntimePersistenceView } from "./workingSaveRuntime";
 
+export type SaveStatusState = "saving" | "failed" | "dirty" | "saved" | "none";
+
+export interface SaveStatus {
+  state: SaveStatusState;
+  label: string;
+  canRetry: boolean;
+}
+
+// One semantic projection shared by the topbar chip and the City dock.
+// Precedence: saving > failed > no city > dirty > saved. Busy never relabels
+// an active city — it only disables actions (an unpaused city stays dirty
+// between autosaves by design).
 export function saveStatus(
   view: RuntimePersistenceView,
   nowMs: number,
-): { label: string; canRetry: boolean } {
-  if (view.save === "saving") return { label: "Saving…", canRetry: false };
-  if (view.activeCity === null) {
-    return { label: view.busy ? "Working…" : "Not saved", canRetry: false };
+): SaveStatus {
+  if (view.save === "saving") {
+    return { state: "saving", label: "Saving…", canRetry: false };
   }
-  if (view.save === "failed") return { label: "Couldn't save", canRetry: true };
-  if (view.busy) return { label: "Working…", canRetry: false };
+  if (view.save === "failed") {
+    return { state: "failed", label: "Couldn't save", canRetry: true };
+  }
+  if (view.activeCity === null) {
+    return {
+      state: "none",
+      label: view.busy ? "Working…" : "Not saved",
+      canRetry: false,
+    };
+  }
+  if (view.dirty) {
+    return { state: "dirty", label: "Unsaved changes", canRetry: false };
+  }
   const savedAtMs = Date.parse(view.activeCity.savedAt);
   if (!Number.isFinite(savedAtMs)) {
-    return { label: "Not saved", canRetry: false };
+    return { state: "none", label: "Not saved", canRetry: false };
   }
   const seconds = Math.max(0, Math.floor((nowMs - savedAtMs) / 1000));
   const age =
@@ -23,5 +45,5 @@ export function saveStatus(
         : seconds < 86400
           ? `${Math.floor(seconds / 3600)} h`
           : `${Math.floor(seconds / 86400)} d`;
-  return { label: `Saved ${age} ago`, canRetry: false };
+  return { state: "saved", label: `Saved ${age} ago`, canRetry: false };
 }

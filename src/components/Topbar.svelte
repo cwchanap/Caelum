@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { GameState } from "../domain/types";
+  import type { SaveStatus } from "../runtime/saveStatus";
   import type { ShellTopbarState } from "../runtime/types";
 
   interface Props {
     shell: ShellTopbarState;
     cityName: string;
     busy: boolean;
-    dirty: boolean;
-    status: { label: string; canRetry: boolean };
+    status: SaveStatus;
     paused: boolean;
     speed: GameState["speed"];
     onTogglePause: () => void;
@@ -29,7 +29,6 @@
     shell,
     cityName,
     busy,
-    dirty,
     status,
     paused,
     speed,
@@ -53,7 +52,8 @@
       class="chip topbar-save-status"
       data-testid="topbar-save-status"
       data-busy={busy}
-      data-dirty={dirty}
+      data-state={status.state}
+      role={status.state === "failed" ? "alert" : null}
       >{status.label}{#if status.canRetry}
         &nbsp;· <button type="button" disabled={busy} onclick={onRetrySave}
           >Retry</button

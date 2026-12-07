@@ -8,6 +8,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import CityPanel from "../../src/components/hud/panels/CityPanel.svelte";
 import type { CitySummary } from "../../src/persistence/citySaveStore";
+import type { SaveStatus } from "../../src/runtime/saveStatus";
 import type { ShellCityState } from "../../src/runtime/types";
 
 const shell = {
@@ -39,7 +40,7 @@ function renderPanel(
   overrides: Partial<{
     cities: CitySummary[] | null;
     busy: boolean;
-    dirty: boolean;
+    status: SaveStatus;
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
     onSave: () => void;
@@ -55,8 +56,11 @@ function renderPanel(
     activeCity,
     cities: [activeCity, inactiveCity] as CitySummary[] | null,
     busy: false,
-    dirty: false,
-    statusLabel: "Saved 12 s ago",
+    status: {
+      state: "saved",
+      label: "Saved 12 s ago",
+      canRetry: false,
+    } satisfies SaveStatus,
     error: null as string | null,
     onSave,
     onLoad,
@@ -84,8 +88,11 @@ describe("CityPanel", () => {
         activeCity,
         cities: [activeCity],
         busy: false,
-        dirty: false,
-        statusLabel: "Saved 12 s ago",
+        status: {
+          state: "saved",
+          label: "Saved 12 s ago",
+          canRetry: false,
+        },
         error: null,
         onSave: vi.fn(),
         onLoad: vi.fn(),
@@ -99,8 +106,8 @@ describe("CityPanel", () => {
       "Harbour Loop",
     );
     expect(screen.getByTestId("city-save-status")).toHaveAttribute(
-      "data-dirty",
-      "false",
+      "data-state",
+      "saved",
     );
     expect(screen.getByTestId("city-save-status")).toHaveTextContent(
       "Saved 12 s ago",
@@ -131,8 +138,11 @@ describe("CityPanel", () => {
         activeCity,
         cities: [activeCity, inactiveCity],
         busy: false,
-        dirty: true,
-        statusLabel: "Couldn't save",
+        status: {
+          state: "dirty",
+          label: "Unsaved changes",
+          canRetry: false,
+        },
         error: null,
         onSave: vi.fn(),
         onLoad: vi.fn(),
@@ -145,14 +155,14 @@ describe("CityPanel", () => {
     // Dirty no longer disables navigation or shows a hint: the runtime
     // saves before switching. Only the status marker reflects dirtiness.
     expect(screen.getByTestId("city-save-status")).toHaveAttribute(
-      "data-dirty",
-      "true",
+      "data-state",
+      "dirty",
     );
     expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Load Dockside" })).toBeEnabled();
     expect(screen.queryByTestId("city-switch-hint")).toBeNull();
     expect(screen.getByTestId("city-save-status")).toHaveTextContent(
-      "Couldn't save",
+      "Unsaved changes",
     );
   });
 

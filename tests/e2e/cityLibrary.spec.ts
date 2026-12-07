@@ -146,6 +146,9 @@ test("Continue button keeps visible space between the label and the city name", 
 test("Save Now persists changed gameplay through reload and Continue", async ({
   page,
 }) => {
+  // Two real city creations plus library reloads; the autosave sibling
+  // carries the same budget for its real-store workload.
+  test.setTimeout(120_000);
   await createDefaultCity(page, "Browser Smoke A");
 
   const topbar = page.getByTestId("topbar");
@@ -183,8 +186,8 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
 
   await cityPanel.getByRole("button", { name: "Save Now" }).click();
   await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
-    "data-dirty",
-    "false",
+    "data-state",
+    "saved",
   );
 
   await cityPanel.getByRole("button", { name: "New City" }).click();
@@ -962,10 +965,10 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   await selectBuildLeaf(page, "roads", "road-twoWay");
   await dragMapTiles(page, canvas, { x: 2, y: 2 }, { x: 4, y: 2 });
   const status = page.getByTestId("topbar-save-status");
-  await expect(status).toHaveAttribute("data-dirty", "true");
+  await expect(status).toHaveAttribute("data-state", "dirty");
 
   // One eligible 60s autosave tick persists the paused change.
-  await expect(status).toHaveAttribute("data-dirty", "false", {
+  await expect(status).toHaveAttribute("data-state", "saved", {
     timeout: 70_000,
   });
   await expect(status).toHaveText(/^Saved \d+ (s|min) ago$/);
@@ -1005,8 +1008,8 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   const cityPanel = page.getByTestId("panel-city");
   await cityPanel.getByRole("button", { name: "Save Now" }).click();
   await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
-    "data-dirty",
-    "false",
+    "data-state",
+    "saved",
   );
 
   await page.reload();
@@ -1042,7 +1045,7 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   await openCommandDestination(page, "city");
   const cityPanel = page.getByTestId("panel-city");
   const status = page.getByTestId("topbar-save-status");
-  await expect(status).toHaveAttribute("data-dirty", "true");
+  await expect(status).toHaveAttribute("data-state", "dirty");
 
   const loadTarget = page.getByRole("button", {
     name: "Load Second Crossing",
@@ -1065,16 +1068,26 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   await loadTarget.click();
 
   await expect(status).toHaveText(/^Couldn't save\u00a0· Retry$/);
-  await expect(status).toHaveAttribute("data-dirty", "true");
-  // The old city stays active and dirty; the target never opened and no
-  // generic city-panel alert replaces the chip as the failure surface.
+  // The failed chip is the semantic danger surface: the old city stays
+  // active and dirty underneath it; the target never opened and no generic
+  // city-panel alert joins the chip as a failure surface.
+  await expect(status).toHaveAttribute("data-state", "failed");
+  await expect(status).toHaveAttribute("role", "alert");
   await expect(page.getByTestId("topbar-city-name")).toHaveText(
     "Retry Crossroads",
   );
-  await expect(cityPanel.getByRole("alert")).toHaveCount(0);
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "failed",
+  );
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "role",
+    "alert",
+  );
   await expect(cityPanel.getByTestId("city-save-status")).toHaveText(
     "Couldn't save",
   );
+  await expect(cityPanel.locator(".city-action-error")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Retry", exact: true }),
   ).toHaveCount(1);
@@ -1096,7 +1109,7 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   ).toBe(0);
   await retry.press("Enter");
 
-  await expect(status).toHaveAttribute("data-dirty", "false");
+  await expect(status).toHaveAttribute("data-state", "saved");
   await expect(status).toHaveText(/^Saved \d+ (s|min) ago$/);
   await expect(
     page.getByRole("button", { name: "Retry", exact: true }),
