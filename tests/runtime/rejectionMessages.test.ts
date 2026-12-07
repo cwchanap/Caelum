@@ -106,8 +106,8 @@ describe("workingSaveErrorMessage", () => {
     [{ kind: "unavailable" } as const, "City storage is unavailable."],
     [{ kind: "noActiveCity" } as const, "No city is active."],
     [
-      { kind: "unsavedChanges" } as const,
-      "Pause and Save before switching cities.",
+      { kind: "switchSaveFailed" } as const,
+      "Couldn't save the current city, so nothing was switched.",
     ],
     [
       {

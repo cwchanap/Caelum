@@ -1243,9 +1243,9 @@ describe("working save runtime drain-race guard", () => {
   // The App checks persistence.dirty before calling Create/Load, but an
   // already-admitted gameplay operation can apply during the awaitGameplayIdle
   // drain inside runExclusive and mark the active city dirty after that check
-  // passed. The runtime refuses the replacement so unsaved changes are not
-  // silently discarded.
-  it("refuses load after the gameplay drain marks the active city dirty", async () => {
+  // passed. The runtime saves the active city first, inside the same gate,
+  // before touching the target city.
+  it("saves the dirty active city once before reading the load target", async () => {
     const loadedCity: CitySummary = {
       id: "city-loaded",
       name: "Loaded City",
@@ -1253,26 +1253,121 @@ describe("working save runtime drain-race guard", () => {
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
     };
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    await seed(delegate, record(loadedCity));
+    const delayed = createDelayedCitySaveStore(delegate);
+    delayed.defer("readCity");
     const fixture = createRuntimeFixture({
+      saveStore: delayed,
       awaitGameplayIdle: async () => {
         fixture.runtime.markDirty();
       },
     });
-    await seed(fixture.saveStore!, record(loadedCity));
+
+    const loading = fixture.runtime.controller.load(loadedCity.id);
+    await delayed.waitForActive("readCity");
+
+    // The gated read of B proves the pre-save already wrote A, exactly once.
+    expect(delayed.mutationOrder()).toEqual(["updateCity"]);
+    expect(fixture.publishedViews.at(-1)).toMatchObject({
+      busy: true,
+      dirty: true,
+      save: "saving",
+    });
+    await expect(delegate.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: NEXT_SAVED_AT },
+    });
+
+    delayed.releaseNext("readCity");
+    await expect(loading).resolves.toMatchObject({
+      ok: true,
+      value: { id: loadedCity.id },
+    });
+    expect(delayed.mutationOrder()).toEqual(["updateCity"]);
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      dirty: false,
+      save: "idle",
+      error: null,
+      activeCity: { ...loadedCity },
+    });
+  });
+
+  it("keeps the dirty city active when the pre-save fails, then Retry saves only it", async () => {
+    const loadedCity: CitySummary = {
+      id: "city-loaded",
+      name: "Loaded City",
+      createdAt: "2026-08-08T08:00:00.000Z",
+      templateId: "crossroads",
+      savedAt: "2026-08-08T11:30:00.000Z",
+    };
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const base = createMemoryCitySaveStore({ failures });
+    const activeRecord = record(ACTIVE_CITY);
+    await seed(base, activeRecord);
+    await seed(base, record(loadedCity));
+    const readIds: string[] = [];
+    const store: CitySaveStore = {
+      ...base,
+      readCity(id) {
+        readIds.push(id);
+        return base.readCity(id);
+      },
+    };
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      awaitGameplayIdle: async () => {
+        fixture.runtime.markDirty();
+      },
+    });
+    failures.failNext("updateCity", "failed");
 
     await expect(
       fixture.runtime.controller.load(loadedCity.id),
     ).resolves.toEqual({
       ok: false,
-      error: { kind: "unsavedChanges" },
+      error: { kind: "switchSaveFailed" },
     });
-    expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
-    expect(fixture.installedUpdate).toBeNull();
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      dirty: true,
+      save: "failed",
+      error: null,
+      activeCity: ACTIVE_CITY,
+    });
+    await expect(base.readCity(ACTIVE_CITY.id)).resolves.toEqual({
+      ok: true,
+      value: activeRecord,
+    });
+    expect(readIds).toEqual([]);
+    expect(fixture.backend.calls).toEqual(["snapshotForSave"]);
+
+    await expect(fixture.runtime.controller.save()).resolves.toMatchObject({
+      ok: true,
+      value: { id: ACTIVE_CITY.id, savedAt: NEXT_SAVED_AT },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      dirty: false,
+      save: "idle",
+      error: null,
+      activeCity: { ...ACTIVE_CITY, savedAt: NEXT_SAVED_AT },
+    });
+    expect(readIds).toEqual([]);
+    expect(fixture.backend.calls).toEqual([
+      "snapshotForSave",
+      "snapshotForSave",
+    ]);
   });
 
-  it("refuses createCity after the gameplay drain marks the active city dirty", async () => {
+  it("saves the dirty active city before creating the new one", async () => {
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    const delayed = createDelayedCitySaveStore(delegate);
     const fixture = createRuntimeFixture({
+      saveStore: delayed,
       awaitGameplayIdle: async () => {
         fixture.runtime.markDirty();
       },
@@ -1280,14 +1375,22 @@ describe("working save runtime drain-race guard", () => {
 
     await expect(
       fixture.runtime.controller.createCity(NEW_CITY_REQUEST),
-    ).resolves.toEqual({
-      ok: false,
-      error: { kind: "unsavedChanges" },
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { id: "city-new", name: "New City" },
     });
-    expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
-    expect(fixture.installedUpdate).toBeNull();
-    expect(fixture.backend.calls).not.toContain("buildSandboxSnapshot");
+    expect(delayed.mutationOrder()).toEqual(["updateCity", "createCity"]);
+    expect(fixture.runtime.getView()).toMatchObject({
+      busy: false,
+      dirty: false,
+      save: "idle",
+      error: null,
+      activeCity: { id: "city-new", savedAt: NEXT_SAVED_AT },
+    });
+    await expect(delegate.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: NEXT_SAVED_AT },
+    });
   });
 });
 
