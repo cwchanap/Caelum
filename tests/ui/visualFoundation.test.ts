@@ -71,6 +71,22 @@ function wcagContrast(foreground: string, background: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** Blends `alpha` of a color over a backdrop (any parseColor-supported
+ *  strings) and returns a parseable rgb() string; the armed-row surfaces
+ *  are translucent color-mix tints composited over the panel surfaces. */
+function blendOver(
+  foreground: string,
+  alpha: number,
+  backdrop: string,
+): string {
+  const fg = parseColor(foreground);
+  const bg = parseColor(backdrop);
+  const mixed = [0, 1, 2].map((channel) =>
+    Math.round(255 * (alpha * fg[channel] + (1 - alpha) * bg[channel])),
+  );
+  return `rgb(${mixed.join(", ")})`;
+}
+
 function blockFor(selector: string): string {
   const match = styles.match(
     new RegExp(
@@ -125,7 +141,7 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
-  it("keeps warning deploy notes amber at AA contrast and neutral notes muted", () => {
+  it("keeps small warning and armed delete text at AA contrast and neutral notes muted", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
     expect(blockFor(".route-deploy-shortfall")).toContain(
@@ -146,6 +162,29 @@ describe("sunny diorama visual foundation", () => {
     for (const surface of [token("--surface-raised"), token("--surface")]) {
       expect(surface).not.toBe("");
       expect(wcagContrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Armed delete text shares the AA floor on its tinted surfaces: the
+    // armed row is a translucent 12% --danger tint over the panel surface,
+    // and the armed Delete button adds the same tint again. The lightest
+    // declared panel surface is the worst case for each text.
+    expect(blockFor(".city-delete--armed")).toContain(
+      "color: var(--danger-ink)",
+    );
+    const armedWarning = styles.match(
+      /\.city-section \.city-list-meta > span\.city-delete-warning,\s*\.city-library-screen \.city-list-meta > span\.city-delete-warning\s*{([^}]*)}/,
+    )?.[1];
+    expect(armedWarning).toBeDefined();
+    expect(armedWarning).toContain("color: var(--danger-ink)");
+    const dangerInk = token("--danger-ink");
+    const danger = token("--danger");
+    expect(dangerInk).not.toBe("");
+    for (const surface of [token("--surface-raised"), token("--surface")]) {
+      const rowTint = blendOver(danger, 0.12, surface);
+      expect(wcagContrast(dangerInk, rowTint)).toBeGreaterThanOrEqual(4.5);
+      expect(
+        wcagContrast(dangerInk, blendOver(danger, 0.12, rowTint)),
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
