@@ -246,22 +246,25 @@ export function createWorkingSaveRuntime(
   // failure. Never calls the public save(); the gate never completes the
   // status for it.
   const saveActiveCity = async (): Promise<WorkingSaveResult<CitySummary>> => {
-    const city = activeCity;
-    if (city === null) {
-      return { ok: false, error: { kind: "noActiveCity" } };
-    }
-    const saveStore = host.saveStore;
-    if (saveStore === undefined) {
-      return { ok: false, error: { kind: "unavailable" } };
-    }
-
-    if (saveStatus !== "saving") {
-      saveStatus = "saving";
-      publishIfLive();
-    }
-
+    // Guards and the saving publication sit inside the status-managed block:
+    // every admitted attempt — including an availability-guard return or a
+    // throwing subscriber — completes its status in the finally.
     let succeeded = false;
     try {
+      const city = activeCity;
+      if (city === null) {
+        return { ok: false, error: { kind: "noActiveCity" } };
+      }
+      const saveStore = host.saveStore;
+      if (saveStore === undefined) {
+        return { ok: false, error: { kind: "unavailable" } };
+      }
+
+      if (saveStatus !== "saving") {
+        saveStatus = "saving";
+        publishIfLive();
+      }
+
       const captured = await host.backend.snapshotForSave();
       if (!captured.ok) {
         return { ok: false, error: { kind: "backend", error: captured.error } };
