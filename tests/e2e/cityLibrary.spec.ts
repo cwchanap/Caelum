@@ -1031,6 +1031,9 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   page,
 }) => {
   await installOneShotCitySaveFailure(page);
+  // A second saved city gives the dirty Load a switch target whose durable
+  // record must stay untouched when the active city's pre-save fails.
+  await createDefaultCity(page, "Second Crossing");
   await createDefaultCity(page, "Retry Crossroads");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await selectBuildLeaf(page, "roads", "road-twoWay");
@@ -1041,12 +1044,34 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   const status = page.getByTestId("topbar-save-status");
   await expect(status).toHaveAttribute("data-dirty", "true");
 
+  const loadTarget = page.getByRole("button", {
+    name: "Load Second Crossing",
+    exact: true,
+  });
+  const rowTarget = page
+    .locator("[data-testid^='city-row-']")
+    .filter({ has: loadTarget });
+  const targetSavedAt = await rowTarget
+    .locator("time")
+    .getAttribute("datetime");
+  expect(targetSavedAt).toBeTruthy();
+
   // The first armed city-store put throws; every later write is real.
   await armOneShotCitySaveFailure(page);
-  await cityPanel.getByRole("button", { name: "Save Now" }).click();
+
+  // Loading from dirty Retry Crossroads must pre-save it inside the gate:
+  // the armed put fails that save, so the switch is refused and the chip
+  // becomes the recovery surface.
+  await loadTarget.click();
 
   await expect(status).toHaveText(/^Couldn't save\u00a0· Retry$/);
   await expect(status).toHaveAttribute("data-dirty", "true");
+  // The old city stays active and dirty; the target never opened and no
+  // generic city-panel alert replaces the chip as the failure surface.
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Retry Crossroads",
+  );
+  await expect(cityPanel.getByRole("alert")).toHaveCount(0);
   await expect(cityPanel.getByTestId("city-save-status")).toHaveText(
     "Couldn't save",
   );
@@ -1076,6 +1101,18 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   await expect(
     page.getByRole("button", { name: "Retry", exact: true }),
   ).toHaveCount(0);
+  // The retry saved the active city only: the target row's durable record
+  // kept its original saved time.
+  await expect(rowTarget.locator("time")).toHaveAttribute(
+    "datetime",
+    targetSavedAt!,
+  );
+
+  // With Retry Crossroads saved, the same Load now succeeds.
+  await loadTarget.click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Second Crossing",
+  );
 
   await page.reload();
   await page.getByRole("button", { name: "Continue Retry Crossroads" }).click();
