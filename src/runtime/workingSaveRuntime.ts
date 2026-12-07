@@ -151,11 +151,13 @@ export function createWorkingSaveRuntime(
     if (busy) return { ok: false, error: { kind: "busy" } };
 
     busy = true;
-    if (channel === "error") error = null;
-    else saveStatus = "saving";
-    publishIfLive();
-
     try {
+      // Admission sits inside the try so the finally always releases the
+      // gate, even when a subscriber throws during the Saving publication.
+      if (channel === "error") error = null;
+      else saveStatus = "saving";
+      publishIfLive();
+
       await host.awaitGameplayIdle();
       if (!isLive()) {
         if (channel === "save") saveStatus = "failed";
@@ -181,8 +183,9 @@ export function createWorkingSaveRuntime(
       if (channel === "error") {
         if (isLive() && !result.ok) error = result.error;
       } else {
-        // Pre-body only: the shared save body cannot throw, so this is the
-        // admitted save whose gameplay drain failed before reaching it.
+        // Pre-body only: the shared save body cannot throw, so this covers
+        // the admitted save whose admission publication or gameplay drain
+        // failed before reaching it.
         saveStatus = "failed";
       }
       return result;
@@ -246,11 +249,17 @@ export function createWorkingSaveRuntime(
   // failure. Never calls the public save(); the gate never completes the
   // status for it.
   const saveActiveCity = async (): Promise<WorkingSaveResult<CitySummary>> => {
-    // Guards and the saving publication sit inside the status-managed block:
-    // every admitted attempt — including an availability-guard return or a
-    // throwing subscriber — completes its status in the finally.
+    // Single path: the saving publication enters first, then every guard
+    // and the capture/write run inside this status-managed block — the
+    // finally completes the status of every admitted attempt, including
+    // availability-guard returns and a throwing subscriber.
     let succeeded = false;
     try {
+      if (saveStatus !== "saving") {
+        saveStatus = "saving";
+        publishIfLive();
+      }
+
       const city = activeCity;
       if (city === null) {
         return { ok: false, error: { kind: "noActiveCity" } };
@@ -258,11 +267,6 @@ export function createWorkingSaveRuntime(
       const saveStore = host.saveStore;
       if (saveStore === undefined) {
         return { ok: false, error: { kind: "unavailable" } };
-      }
-
-      if (saveStatus !== "saving") {
-        saveStatus = "saving";
-        publishIfLive();
       }
 
       const captured = await host.backend.snapshotForSave();

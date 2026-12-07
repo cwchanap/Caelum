@@ -539,6 +539,12 @@ describe("working save runtime saves", () => {
       busy: false,
       save: "failed",
     });
+    expect(fixture.publishedViews.map((view) => [view.busy, view.save])).toEqual(
+      [
+        [true, "saving"],
+        [false, "failed"],
+      ],
+    );
   });
 
   it("reports a failed save when a dirty switch has no configured store", async () => {
@@ -558,6 +564,13 @@ describe("working save runtime saves", () => {
       error: null,
       activeCity: ACTIVE_CITY,
     });
+    expect(fixture.publishedViews.map((view) => [view.busy, view.save])).toEqual(
+      [
+        [true, "idle"],
+        [true, "saving"],
+        [false, "failed"],
+      ],
+    );
   });
 
   it("returns noActiveCity when both active city and store are absent", async () => {
@@ -748,6 +761,38 @@ describe("working save runtime save status", () => {
         dirty: true,
       });
     }
+  });
+
+  it("releases the busy gate when a subscriber throws at admission", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    let publications = 0;
+    const runtime = createWorkingSaveRuntime({
+      backend: backendStub(),
+      saveStore: store,
+      initialCity: ACTIVE_CITY,
+      now: () => NEXT_SAVED_AT,
+      createCityId: () => "city-new",
+      awaitGameplayIdle: async () => undefined,
+      installRestoredGameplay: () => undefined,
+      publish() {
+        publications += 1;
+        if (publications === 1) throw new Error("subscriber exploded");
+      },
+      isRuntimeDead: () => false,
+    });
+
+    await expect(runtime.controller.save()).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "backend", error: { code: "hostFailure" } },
+    });
+    expect(runtime.isBusy()).toBe(false);
+    expect(runtime.getView().save).toBe("failed");
+
+    await expect(runtime.controller.save()).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(runtime.getView()).toMatchObject({ busy: false, save: "idle" });
   });
 
   it("leaves the save status unchanged when a busy gate rejects Save", async () => {
