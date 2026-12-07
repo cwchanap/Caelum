@@ -302,6 +302,7 @@ describe("CityList", () => {
         }),
       );
       await vi.waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+      expect(onDelete).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
@@ -335,28 +336,37 @@ describe("CityList", () => {
   });
 
   it("disarms on an outside click but not on the arming or confirming press", async () => {
-    const { onDelete } = renderList();
-    const row = screen.getByTestId("city-row-city-old");
-    const del = within(row).getByRole("button", {
-      name: "Delete Harbour City",
-    });
+    // Fake timers keep the pending five-second disarm from racing the
+    // assertions in this test, which never advances time.
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = renderList();
+      const row = screen.getByTestId("city-row-city-old");
+      const del = within(row).getByRole("button", {
+        name: "Delete Harbour City",
+      });
 
-    await fireEvent.click(del);
-    // The arming press itself must not read as an outside click.
-    expect(row).toHaveClass("city-list-row--armed");
+      await fireEvent.click(del);
+      // The arming press itself must not read as an outside click.
+      expect(row).toHaveClass("city-list-row--armed");
 
-    await fireEvent.click(document.body);
-    expect(row).not.toHaveClass("city-list-row--armed");
-    expect(del).toHaveAccessibleName("Delete Harbour City");
-    expect(onDelete).not.toHaveBeenCalled();
+      await fireEvent.click(document.body);
+      expect(row).not.toHaveClass("city-list-row--armed");
+      expect(del).toHaveAccessibleName("Delete Harbour City");
+      expect(onDelete).not.toHaveBeenCalled();
 
-    // Rearm and confirm: the confirming press is not an outside click either.
-    await fireEvent.click(del);
-    expect(row).toHaveClass("city-list-row--armed");
-    await fireEvent.click(
-      within(row).getByRole("button", { name: "Confirm delete Harbour City" }),
-    );
-    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+      // Rearm and confirm: the confirming press is not an outside click.
+      await fireEvent.click(del);
+      expect(row).toHaveClass("city-list-row--armed");
+      await fireEvent.click(
+        within(row).getByRole("button", {
+          name: "Confirm delete Harbour City",
+        }),
+      );
+      await vi.waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Keep disarms without deleting, and rearming restarts the timer", async () => {
@@ -369,6 +379,9 @@ describe("CityList", () => {
       });
 
       await fireEvent.click(del);
+      // Disarm partway into the first window so a stale, uncleared timer
+      // would expire while the rearmed row must still be armed.
+      await vi.advanceTimersByTimeAsync(3_000);
       await fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
       expect(row).not.toHaveClass("city-list-row--armed");
       expect(
@@ -376,13 +389,103 @@ describe("CityList", () => {
       ).toBeVisible();
       expect(onDelete).not.toHaveBeenCalled();
 
-      // The rearmed row runs a fresh five-second window, not the old one.
+      // The rearmed row runs a fresh five-second window, not the old one:
+      // the original deadline (2 s from now) passes while still armed, and
+      // only the fresh deadline disarms it.
       await fireEvent.click(del);
-      await vi.advanceTimersByTimeAsync(4_500);
+      await vi.advanceTimersByTimeAsync(2_000);
       expect(row).toHaveClass("city-list-row--armed");
-      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(row).not.toHaveClass("city-list-row--armed");
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips the delete when the confirming press flushes a refused rename", async () => {
+    vi.useFakeTimers();
+    try {
+      const onRename = vi.fn(async () => false);
+      const onDelete = vi.fn();
+      render(CityList, {
+        props: {
+          cities: CITIES,
+          activeCityId: "city-new",
+          busy: false,
+          onLoad: vi.fn(),
+          onRename,
+          onDelete,
+        },
+      });
+      const input = await openRowEditor("city-old", "Harbour City");
+      await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+      const row = screen.getByTestId("city-row-city-old");
+      await fireEvent.click(
+        within(row).getByRole("button", { name: "Delete Harbour City" }),
+      );
+      await fireEvent.click(
+        within(row).getByRole("button", {
+          name: "Confirm delete Harbour City",
+        }),
+      );
+
+      // The confirm flushes names before deleting, so a refused rename
+      // blocks the delete exactly like it blocks the load.
+      await vi.waitFor(() =>
+        expect(onRename).toHaveBeenCalledWith("city-old", "Harbour Reef"),
+      );
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(row).not.toHaveClass("city-list-row--armed");
+      await vi.waitFor(() =>
+        expect(
+          screen.getByRole("textbox", { name: "Rename Harbour City" }),
+        ).toHaveValue("Harbour Reef"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes the outside-click listener and timer on unmount", async () => {
+    vi.useFakeTimers();
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    try {
+      const onDelete = vi.fn();
+      const { unmount } = render(CityList, {
+        props: {
+          cities: CITIES,
+          activeCityId: "city-new",
+          busy: false,
+          onLoad: vi.fn(),
+          onRename: vi.fn(async () => true),
+          onDelete,
+        },
+      });
+      const row = screen.getByTestId("city-row-city-old");
+      await fireEvent.click(
+        within(row).getByRole("button", { name: "Delete Harbour City" }),
+      );
+      expect(row).toHaveClass("city-list-row--armed");
+
+      // Every document click listener the mount registered is removed by
+      // the unmount, the armed-row disarm listener included.
+      const clickHandlers = addSpy.mock.calls
+        .filter(([type]) => type === "click")
+        .map(([, handler]) => handler);
+      expect(clickHandlers).not.toHaveLength(0);
+      unmount();
+      for (const handler of clickHandlers) {
+        expect(removeSpy).toHaveBeenCalledWith("click", handler);
+      }
+
+      // The disarm timer dies with the mount: advancing past the deadline
+      // after unmount fires no callback and throws nothing.
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
       vi.useRealTimers();
     }
   });
