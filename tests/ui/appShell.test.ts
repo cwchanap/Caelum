@@ -507,8 +507,20 @@ describe("App command shell", () => {
 
       // A save starts and holds persistence busy; the name editor disables.
       const saving = runtime.persistence.save();
-      await screen.findByRole("button", { name: "Working…" });
+      const saveNow = await screen.findByRole("button", { name: "Working…" });
       expect(input).toBeDisabled();
+
+      // While the store holds the write, both surfaces publish the real
+      // transient Saving state: Save Now stays disabled behind its busy
+      // label and busy offers no Retry.
+      const chip = screen.getByTestId("topbar-save-status");
+      expect(chip).toHaveAttribute("data-state", "saving");
+      expect(chip).toHaveTextContent("Saving…");
+      const cityStatus = screen.getByTestId("city-save-status");
+      expect(cityStatus).toHaveAttribute("data-state", "saving");
+      expect(cityStatus).toHaveTextContent("Saving…");
+      expect(saveNow).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
       // A submission attempted while busy is refused, not queued — and the
       // panel unmounting must not smuggle it through a deferred path.
@@ -521,10 +533,21 @@ describe("App command shell", () => {
 
       expect(renames).toEqual([]);
 
-      // Back on City, the header still carries the old name.
+      // Released write completed: the transient Saving state resolves.
+      expect(screen.getByTestId("topbar-save-status")).toHaveAttribute(
+        "data-state",
+        "saved",
+      );
+
+      // Back on City, the header still carries the old name and the save
+      // status has settled.
       await fireEvent.click(screen.getByTestId("command-destination-city"));
       expect(screen.getByTestId("active-city-name")).toHaveTextContent(
         "Maple Junction",
+      );
+      expect(screen.getByTestId("city-save-status")).toHaveAttribute(
+        "data-state",
+        "saved",
       );
     } finally {
       rendered.unmount();
@@ -825,6 +848,10 @@ describe("App command shell", () => {
     expect(chip).toHaveAttribute("role", "alert");
     expect(chip).toHaveTextContent("Couldn't save");
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    // Cancel returned to the active City panel with no generic city action
+    // alert: a stale switch-save error must not survive the Cancel.
+    expect(screen.getByTestId("panel-city")).toBeVisible();
+    expect(document.querySelector(".city-action-error")).toBeNull();
   });
 
   it("renames and deletes an inactive city from the active City panel", async () => {
@@ -1958,7 +1985,7 @@ describe("App command shell", () => {
     expect(resumeButton).not.toHaveAttribute("aria-pressed");
   });
 
-  it("shares status with CityPanel through dirty, saving and failure states", async () => {
+  it("shares status with CityPanel through dirty and failure states", async () => {
     const { runtime, setPersistence } = createRuntimeHarness();
     render(App, { props: { runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-city"));
@@ -1969,11 +1996,9 @@ describe("App command shell", () => {
     expect(status()).toHaveAttribute("data-state", "dirty");
     expect(status()).toHaveTextContent("Unsaved changes");
     expect(cityStatus()).toHaveTextContent("Unsaved changes");
-    setPersistence({ busy: true, save: "saving" });
-    expect(status()).toHaveAttribute("data-state", "saving");
-    expect(status()).toHaveTextContent("Saving…");
-    expect(cityStatus()).toHaveTextContent("Saving…");
-    // A dirty city with unrelated busy work still says Unsaved changes.
+    // Transient Saving is covered by the held real-store save test above;
+    // a mock-injected save state would never catch a save that fails to
+    // publish it.
     setPersistence({ busy: true, save: "idle" });
     expect(status()).toHaveTextContent("Unsaved changes");
     expect(cityStatus()).toHaveTextContent("Unsaved changes");
