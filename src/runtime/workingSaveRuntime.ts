@@ -46,7 +46,7 @@ export type WorkingSaveError =
   | { kind: "busy" }
   | { kind: "unavailable" }
   | { kind: "noActiveCity" }
-  | { kind: "unsavedChanges" }
+  | { kind: "switchSaveFailed" }
   | { kind: "store"; error: CitySaveStoreError }
   | { kind: "backend"; error: SnapshotError | SandboxHostError }
   | { kind: "sandbox"; error: SandboxCreationError };
@@ -163,15 +163,15 @@ export function createWorkingSaveRuntime(
       }
 
       const result = await work();
-      if (channel === "error") {
-        if (isLive()) {
-          error = result.ok ? null : result.error;
-        }
-      } else if (result.ok) {
-        // Only a successful save (or city replacement) clears a prior failure.
-        saveStatus = "idle";
-      } else {
-        saveStatus = "failed";
+      if (channel === "error" && isLive()) {
+        // The shared save body owns the save status of an admitted
+        // capture/write, so the gate never completes it here. A failed dirty
+        // pre-save keeps its failure out of the generic alert — the topbar
+        // chip is the recovery surface.
+        error =
+          result.ok || result.error.kind === "switchSaveFailed"
+            ? null
+            : result.error;
       }
       return result;
     } catch (thrown: unknown) {
@@ -181,6 +181,8 @@ export function createWorkingSaveRuntime(
       if (channel === "error") {
         if (isLive() && !result.ok) error = result.error;
       } else {
+        // Pre-body only: the shared save body cannot throw, so this is the
+        // admitted save whose gameplay drain failed before reaching it.
         saveStatus = "failed";
       }
       return result;
@@ -238,26 +240,28 @@ export function createWorkingSaveRuntime(
     return callStore("listCities", undefined, () => store.listCities());
   };
 
-  const save = (): Promise<WorkingSaveResult<CitySummary>> => {
-    if (!isLive()) {
-      return Promise.resolve({ ok: false, error: { kind: "unavailable" } });
+  // Shared capture/write body for explicit saves and dirty load/create
+  // switches. Runs only inside the gate and owns the attempt's save status:
+  // saving on entry, idle on success, failed on any returned or thrown
+  // failure. Never calls the public save(); the gate never completes the
+  // status for it.
+  const saveActiveCity = async (): Promise<WorkingSaveResult<CitySummary>> => {
+    const city = activeCity;
+    if (city === null) {
+      return { ok: false, error: { kind: "noActiveCity" } };
     }
-    if (busy) {
-      return Promise.resolve({ ok: false, error: { kind: "busy" } });
+    const saveStore = host.saveStore;
+    if (saveStore === undefined) {
+      return { ok: false, error: { kind: "unavailable" } };
     }
-    if (activeCity === null) {
-      return Promise.resolve({ ok: false, error: { kind: "noActiveCity" } });
-    }
-    return runExclusive("save", async () => {
-      const city = activeCity;
-      if (city === null) {
-        return { ok: false, error: { kind: "noActiveCity" } };
-      }
-      const saveStore = host.saveStore;
-      if (saveStore === undefined) {
-        return { ok: false, error: { kind: "unavailable" } };
-      }
 
+    if (saveStatus !== "saving") {
+      saveStatus = "saving";
+      publishIfLive();
+    }
+
+    let succeeded = false;
+    try {
       const captured = await host.backend.snapshotForSave();
       if (!captured.ok) {
         return { ok: false, error: { kind: "backend", error: captured.error } };
@@ -274,8 +278,29 @@ export function createWorkingSaveRuntime(
 
       activeCity = saved.value;
       dirty = false;
+      succeeded = true;
       return saved;
-    });
+    } catch (thrown: unknown) {
+      return {
+        ok: false,
+        error: isLive() ? backendHostFailure(thrown) : { kind: "unavailable" },
+      };
+    } finally {
+      saveStatus = succeeded ? "idle" : "failed";
+    }
+  };
+
+  const save = (): Promise<WorkingSaveResult<CitySummary>> => {
+    if (!isLive()) {
+      return Promise.resolve({ ok: false, error: { kind: "unavailable" } });
+    }
+    if (busy) {
+      return Promise.resolve({ ok: false, error: { kind: "busy" } });
+    }
+    if (activeCity === null) {
+      return Promise.resolve({ ok: false, error: { kind: "noActiveCity" } });
+    }
+    return runExclusive("save", () => saveActiveCity());
   };
 
   const load = (cityId: string): Promise<WorkingSaveResult<CitySummary>> =>
@@ -283,10 +308,12 @@ export function createWorkingSaveRuntime(
       // runExclusive has already awaited gameplay idle (draining admitted
       // gameplay work) before invoking this body. An applied tick drained
       // during that wait can mark the active city dirty after the App's
-      // pre-check passed. Refuse here — before replacing gameplay — so the
-      // unsaved changes are not silently discarded.
+      // pre-check passed; save it before replacing gameplay.
       if (dirty) {
-        return { ok: false, error: { kind: "unsavedChanges" } };
+        const saved = await saveActiveCity();
+        if (!saved.ok) {
+          return { ok: false, error: { kind: "switchSaveFailed" } };
+        }
       }
       const saveStore = host.saveStore;
       if (saveStore === undefined) {
@@ -311,11 +338,14 @@ export function createWorkingSaveRuntime(
     request: NewCityRequest,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
-      // Same drain-race guard as load: an applied tick drained during
+      // Same drain-race save as load: an applied tick drained during
       // awaitGameplayIdle can mark the active city dirty after the App's
-      // pre-check passed. Refuse before building/installing the new city.
+      // pre-check passed; save it before building/installing the new city.
       if (dirty) {
-        return { ok: false, error: { kind: "unsavedChanges" } };
+        const saved = await saveActiveCity();
+        if (!saved.ok) {
+          return { ok: false, error: { kind: "switchSaveFailed" } };
+        }
       }
       const saveStore = host.saveStore;
       if (saveStore === undefined) {

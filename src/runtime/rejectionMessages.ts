@@ -196,8 +196,8 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
       return "City storage is unavailable.";
     case "noActiveCity":
       return "No city is active.";
-    case "unsavedChanges":
-      return "Pause and Save before switching cities.";
+    case "switchSaveFailed":
+      return "Couldn't save the current city, so nothing was switched.";
     case "sandbox":
       return "Could not create that city setup.";
     case "backend":
