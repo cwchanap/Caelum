@@ -9,6 +9,7 @@
   interface Props {
     cities: CitySummary[] | null;
     activeCityId: string | null;
+    lastPlayedCityId: string | null;
     busy: boolean;
     error: string | null;
     onContinue: (cityId: string) => void;
@@ -22,6 +23,7 @@
   let {
     cities,
     activeCityId,
+    lastPlayedCityId,
     busy,
     error,
     onContinue,
@@ -34,6 +36,14 @@
 
   let cityList: { flushCityNames: () => Promise<boolean> } | null =
     $state(null);
+
+  // Continue prefers the last-played city; an absent or stale preference
+  // falls back to the first city in the current list order.
+  const continueCity = $derived(
+    cities === null || cities.length === 0
+      ? null
+      : (cities.find((city) => city.id === lastPlayedCityId) ?? cities[0]),
+  );
 
   const savedAtFormat = new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
@@ -81,14 +91,14 @@
       {/if}
       {#if cities === null}
         <p>Loading cities…</p>
-      {:else if cities.length > 0}
+      {:else if continueCity !== null}
         <div class="city-library-actions city-library-actions--column">
           <button
             type="button"
             class="btn city-library-continue"
             disabled={busy}
             onmousedown={(event) => event.preventDefault()}
-            onclick={() => void flushThen(() => onContinue(cities[0].id))}
+            onclick={() => void flushThen(() => onContinue(continueCity.id))}
           >
             <svg
               class="city-library-action-icon"
@@ -100,12 +110,14 @@
             <span class="city-library-action-body">
               <span class="city-library-action-label">
                 Continue
-                <span class="city-library-continue-name">{cities[0].name}</span>
+                <span class="city-library-continue-name"
+                  >{continueCity.name}</span
+                >
               </span>
               <span class="city-library-action-hint">
                 Saved
-                <time datetime={cities[0].savedAt}>
-                  {savedAtFormat.format(new Date(cities[0].savedAt))}
+                <time datetime={continueCity.savedAt}>
+                  {savedAtFormat.format(new Date(continueCity.savedAt))}
                 </time>
               </span>
             </span>

@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/svelte";
 import { flushSync, tick } from "svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App.svelte";
 import {
   addTestBusRoute,
@@ -19,6 +19,7 @@ import {
 } from "../helpers/gameState";
 import { pointsOnRow, withRoads, withTracks } from "../helpers/mapFixtures";
 import { createDraft, editDraft } from "../../src/ui/routeDraft";
+import { writeLastPlayedCityId } from "../../src/ui/lastPlayedCity";
 import { createUiState } from "../../src/ui/uiState";
 import { selectShellState } from "../../src/runtime/runtimeSelectors";
 import { HUD_INSET } from "../../src/render/boardTransform";
@@ -61,6 +62,26 @@ vi.stubGlobal(
     disconnect(): void {}
   },
 );
+
+// vitest's jsdom global here inherits Node's gated `localStorage` (undefined
+// without --localstorage-file), so the shell tests install a memory Storage
+// for the last-played preference; the hooks below clear it so reused fixture
+// ids cannot leak between cases.
+const localStorageMap = new Map<string, string>();
+Object.defineProperty(globalThis, "localStorage", {
+  value: {
+    get length() {
+      return localStorageMap.size;
+    },
+    clear: () => localStorageMap.clear(),
+    getItem: (key: string) => localStorageMap.get(key) ?? null,
+    key: (index: number) => [...localStorageMap.keys()][index] ?? null,
+    removeItem: (key: string) => void localStorageMap.delete(key),
+    setItem: (key: string, value: string) =>
+      void localStorageMap.set(key, String(value)),
+  } satisfies Storage,
+  configurable: true,
+});
 
 function createRuntimeHarness(
   options: {
@@ -362,6 +383,11 @@ function deferred<T>() {
 }
 
 describe("App command shell", () => {
+  // App persists the last-played city id in localStorage; clearing keeps the
+  // reused fixture ids from leaking between cases.
+  beforeEach(() => localStorageMap.clear());
+  afterEach(() => localStorageMap.clear());
+
   it("updates the city row after a real autosave without clearing a list error", async () => {
     const failures = createMemoryCitySaveStoreFailureControls();
     const store = createMemoryCitySaveStore({ failures });
@@ -725,6 +751,62 @@ describe("App command shell", () => {
     await waitFor(() =>
       expect(harness.runtime.persistence.load).toHaveBeenCalledWith("city-new"),
     );
+  });
+
+  it("Continues the last-played city, then the city opened after it", async () => {
+    writeLastPlayedCityId("city-old");
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    const rendered = render(App, { props: { runtime: harness.runtime } });
+    try {
+      // Harbour City was opened last even though Maple Junction saved later.
+      await fireEvent.click(
+        await screen.findByRole("button", { name: /^Continue Harbour City/ }),
+      );
+      await waitFor(() =>
+        expect(harness.runtime.persistence.load).toHaveBeenCalledWith(
+          "city-old",
+        ),
+      );
+
+      // Opening Maple Junction moves the preference, so closing back to the
+      // library continues there instead.
+      harness.setPersistence({
+        activeCity: CITY_NEW,
+        busy: false,
+        dirty: false,
+        error: null,
+      });
+      harness.setPersistence({ activeCity: null, busy: false, dirty: false });
+      expect(
+        screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+      ).toBeVisible();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  it("Continues the first city when the last-played preference is stale", async () => {
+    writeLastPlayedCityId("city-gone");
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    const rendered = render(App, { props: { runtime: harness.runtime } });
+    try {
+      await fireEvent.click(
+        await screen.findByRole("button", { name: /^Continue Maple Junction/ }),
+      );
+      await waitFor(() =>
+        expect(harness.runtime.persistence.load).toHaveBeenCalledWith(
+          "city-new",
+        ),
+      );
+    } finally {
+      rendered.unmount();
+    }
   });
 
   it("reuses the shared CityList compactly inside the City panel", async () => {

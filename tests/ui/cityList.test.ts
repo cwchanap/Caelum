@@ -818,6 +818,7 @@ describe("CityLibraryScreen", () => {
       props: {
         cities: CITIES,
         activeCityId: null,
+        lastPlayedCityId: null,
         busy: false,
         error: null,
         onContinue,
@@ -924,6 +925,7 @@ describe("CityLibraryScreen", () => {
       props: {
         cities: CITIES,
         activeCityId: "city-new",
+        lastPlayedCityId: null,
         busy: false,
         error: "Could not rename city.",
         onContinue: vi.fn(),
