@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CitySummary } from "../../../persistence/citySaveStore";
+  import type { SaveStatus } from "../../../runtime/saveStatus";
   import type { ShellCityState } from "../../../runtime/types";
   import CityList from "../../city/CityList.svelte";
   import InlineNameEditor from "../../city/InlineNameEditor.svelte";
@@ -9,8 +10,7 @@
     activeCity: CitySummary;
     cities: CitySummary[] | null;
     busy: boolean;
-    dirty: boolean;
-    statusLabel: string;
+    status: SaveStatus;
     error: string | null;
     onSave: () => void;
     onLoad: (cityId: string) => void;
@@ -25,8 +25,7 @@
     activeCity,
     cities,
     busy,
-    dirty,
-    statusLabel,
+    status,
     error,
     onSave,
     onLoad,
@@ -93,9 +92,10 @@
     <div
       class="city-save-status"
       data-testid="city-save-status"
-      data-dirty={dirty}
+      data-state={status.state}
+      role={status.state === "failed" ? "alert" : null}
     >
-      {statusLabel}
+      {status.label}
     </div>
 
     <div class="city-actions">

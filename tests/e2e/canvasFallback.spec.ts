@@ -313,8 +313,8 @@ test("Canvas2D fallback drives real WASM gameplay: mutation, seam, stop markers,
   const cityPanel = page.getByTestId("panel-city");
   await cityPanel.getByRole("button", { name: "Save Now" }).click();
   await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
-    "data-dirty",
-    "false",
+    "data-state",
+    "saved",
   );
 
   await page.reload();

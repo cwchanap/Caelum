@@ -2486,8 +2486,8 @@ test("steps a bus target to 1 h, persists it through save/reload, and shows the 
     .getByRole("button", { name: "Save Now" })
     .click();
   await expect(page.getByTestId("topbar-save-status")).toHaveAttribute(
-    "data-dirty",
-    "false",
+    "data-state",
+    "saved",
   );
   await page.reload();
   await page
