@@ -37,6 +37,7 @@ import {
 } from "../../src/persistence/memoryCitySaveStore";
 import { createGameRuntime } from "../../src/runtime/createGameRuntime";
 import { createFakeGameHost } from "../helpers/gameHost";
+import { createDelayedCitySaveStore } from "../runtime/delayedCitySaveStore";
 import {
   createPresentationUpdate,
   createRustSnapshot,
@@ -446,10 +447,6 @@ describe("App command shell", () => {
     await seed(store, record(CITY_OLD));
     let current = createRustSnapshot({ paused: true });
     const renames: Array<[string, string]> = [];
-    let releaseSave: (() => void) | null = null;
-    const saveGate = new Promise<void>((resolve) => {
-      releaseSave = resolve;
-    });
     const backend = {
       ...previewBackendStubs(),
       async presentation() {
@@ -477,22 +474,20 @@ describe("App command shell", () => {
         return { ok: true as const, update: createPresentationUpdate(current) };
       },
     };
-    // The save holds the busy gate until the test releases it.
-    const gatedStore: CitySaveStore = {
+    // Rename attempts must be refused while busy, never queued in the store.
+    const renameSpyStore: CitySaveStore = {
       ...store,
-      async updateCity(id, update) {
-        await saveGate;
-        return store.updateCity(id, update);
-      },
       async renameCity(id, name) {
         renames.push([id, name]);
         return store.renameCity(id, name);
       },
     };
+    // The save holds the busy gate until the test releases it.
+    const saveStore = createDelayedCitySaveStore(renameSpyStore);
     const runtime = await createGameRuntime({
       backend,
       createHost: createFakeGameHost,
-      saveStore: gatedStore,
+      saveStore,
       initialCity: CITY_NEW,
     });
     const rendered = render(App, { props: { runtime } });
@@ -506,11 +501,13 @@ describe("App command shell", () => {
       await fireEvent.input(input, { target: { value: "Maple Reef" } });
 
       // A save starts and holds persistence busy; the name editor disables.
+      saveStore.defer("updateCity");
       const saving = runtime.persistence.save();
+      await saveStore.waitForActive("updateCity");
       const saveNow = await screen.findByRole("button", { name: "Working…" });
       expect(input).toBeDisabled();
 
-      // While the store holds the write, both surfaces publish the real
+      // The store now holds the write, and both surfaces publish the real
       // transient Saving state: Save Now stays disabled behind its busy
       // label and busy offers no Retry.
       const chip = screen.getByTestId("topbar-save-status");
@@ -527,7 +524,7 @@ describe("App command shell", () => {
       await fireEvent.keyDown(input, { key: "Enter" });
       await fireEvent.click(screen.getByTestId("command-destination-build"));
 
-      releaseSave!();
+      saveStore.releaseNext("updateCity");
       await saving;
       await tick();
 
