@@ -3355,6 +3355,47 @@ body {
   padding: 5px 12px;
 }
 
+/* Nonwrapping action group: the shrinking name column absorbs the width,
+   so Load/Delete (or Keep/Delete) never wrap onto two rows. */
+.city-library-screen .city-list-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+/* ── Armed delete row (spec D3) ──────────────────────────────────────
+   Shared by the library screen and the compact dock. This block sits
+   after both row scopes so its equal-specificity selectors out-rank the
+   resting row's background/border and the muted metadata spans. */
+.city-section .city-list-row--armed,
+.city-library-screen .city-list-row--armed {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.city-delete--armed {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+/* span. keeps (0,3,1) specificity so the danger color out-ranks the
+   library scope's muted "span:not(.city-avatar)" metadata rule. */
+.city-section .city-list-meta > span.city-delete-warning,
+.city-library-screen .city-list-meta > span.city-delete-warning {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* While armed, the warning is the only dock subline and spans both
+   metadata rows, so the compact row keeps its height and the avatar its
+   span. */
+.city-section .city-list-meta > .city-delete-warning {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
 .city-save-status {
   font-size: 0.8rem;
   font-weight: 600;

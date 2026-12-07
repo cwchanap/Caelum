@@ -162,7 +162,7 @@
       {value}
     </button>
   {:else}
-    <span class="inline-name-value" dir="auto" data-testid={testId}
+    <span class="inline-name-value" dir="auto" data-testid={testId} {title}
       >{value}</span
     >
   {/if}

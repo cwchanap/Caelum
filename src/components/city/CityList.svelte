@@ -25,6 +25,51 @@
     onDelete,
   }: Props = $props();
   let pendingDeleteId = $state<string | null>(null);
+
+  // One five-second disarm timer per list; rearming restarts it.
+  $effect(() => {
+    if (pendingDeleteId === null) return;
+    const timer = window.setTimeout(() => {
+      pendingDeleteId = null;
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  });
+
+  // A busy persistence gate disarms the row; its confirm press is gated
+  // anyway and the resting row keeps Load/Delete consistently disabled.
+  $effect(() => {
+    if (busy && pendingDeleteId !== null) pendingDeleteId = null;
+  });
+
+  // An armed city that vanishes from the list must not stay armed.
+  $effect(() => {
+    if (
+      pendingDeleteId !== null &&
+      !cities.some((city) => city.id === pendingDeleteId)
+    ) {
+      pendingDeleteId = null;
+    }
+  });
+
+  // One document-level listener disarms on any click outside the armed
+  // row. The arming and confirming/Keep presses land inside that row, so
+  // they never read as outside clicks; the confirm consumes the arm before
+  // awaiting the rename flush, which also takes the row out of scope here.
+  $effect(() => {
+    function handleDocumentClick(event: MouseEvent): void {
+      if (pendingDeleteId === null) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(`[data-testid='city-row-${pendingDeleteId}']`)
+      ) {
+        return;
+      }
+      pendingDeleteId = null;
+    }
+    document.addEventListener("click", handleDocumentClick);
+    return () => document.removeEventListener("click", handleDocumentClick);
+  });
   // One InlineNameEditor ref per mounted editable row, keyed by city id; the
   // keyed each sets the slot to null when a row unmounts.
   let nameEditors = $state<
@@ -127,7 +172,11 @@
 
 <div class="city-list" data-testid="city-list">
   {#each cities as city, index (city.id)}
-    <article class="city-list-row" data-testid={`city-row-${city.id}`}>
+    <article
+      class="city-list-row"
+      class:city-list-row--armed={pendingDeleteId === city.id}
+      data-testid={`city-row-${city.id}`}
+    >
       <div class="city-list-meta">
         <span
           class="city-avatar"
@@ -139,6 +188,7 @@
           <span
             class="city-name city-name--readonly"
             dir="auto"
+            title={city.name}
             data-testid={`city-name-${city.id}`}>{city.name}</span
           >
         {:else}
@@ -150,23 +200,39 @@
               disabled={busy}
               testId={`city-name-${city.id}`}
               entityId={city.id}
+              title={city.name}
               onCommit={(name) => onRename(city.id, name)}
             />
           </span>
         {/if}
-        <span class="city-template">
-          {SANDBOX_TEMPLATE_LABELS[city.templateId]}
-        </span>
-        <span>
-          Saved
-          <time datetime={city.savedAt}>
-            {savedAtFormat.format(new Date(city.savedAt))}
-          </time>
-        </span>
+        {#if pendingDeleteId === city.id}
+          <span class="city-delete-warning">Delete for good?</span>
+        {:else}
+          <span class="city-template">
+            {SANDBOX_TEMPLATE_LABELS[city.templateId]}
+          </span>
+          <span>
+            Saved
+            <time datetime={city.savedAt}>
+              {savedAtFormat.format(new Date(city.savedAt))}
+            </time>
+          </span>
+        {/if}
       </div>
 
       <div class="city-list-actions">
-        {#if city.id === activeCityId}
+        {#if pendingDeleteId === city.id}
+          <!-- The Keep press suppresses its blur commit like every row
+               action so the click cannot be eaten by a mid-press redraw. -->
+          <button
+            type="button"
+            class="btn"
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => {
+              pendingDeleteId = null;
+            }}>Keep</button
+          >
+        {:else if city.id === activeCityId}
           <span class="city-list-active">
             {activeNameReadOnly ? "Playing" : "Active"}
           </span>
@@ -195,7 +261,7 @@
           onmousedown={(event) => event.preventDefault()}
           onclick={() => void handleDeleteClick(city.id)}
         >
-          {pendingDeleteId === city.id ? "Delete?" : "Delete"}
+          Delete
         </button>
       </div>
     </article>

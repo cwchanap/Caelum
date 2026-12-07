@@ -81,6 +81,10 @@ describe("CityList", () => {
     expect(within(row).getByTestId("city-name-city-old")).toHaveTextContent(
       "Harbour City",
     );
+    expect(within(row).getByTestId("city-name-city-old")).toHaveAttribute(
+      "title",
+      "Harbour City",
+    );
     expect(
       within(row).getByRole("button", { name: "Rename Harbour City" }),
     ).toBeVisible();
@@ -268,6 +272,69 @@ describe("CityList", () => {
   });
 
   it("requires two Delete clicks", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = renderList();
+      const row = screen.getByTestId("city-row-city-old");
+      const del = within(row).getByRole("button", {
+        name: "Delete Harbour City",
+      });
+
+      await fireEvent.click(del);
+      // Armed: the button keeps its Delete text under the confirm accessible
+      // name, Keep replaces the whole non-delete slot, the metadata sublines
+      // become the destructive warning, and nothing is deleted yet.
+      expect(del).toHaveTextContent("Delete");
+      expect(del).toHaveAccessibleName("Confirm delete Harbour City");
+      expect(row).toHaveClass("city-list-row--armed");
+      expect(within(row).getByRole("button", { name: "Keep" })).toBeVisible();
+      expect(
+        within(row).queryByRole("button", { name: "Load Harbour City" }),
+      ).toBeNull();
+      expect(within(row).queryByText("Blank Grid")).toBeNull();
+      expect(within(row).queryByText(/^Saved/)).toBeNull();
+      expect(within(row).getByText("Delete for good?")).toBeVisible();
+      expect(onDelete).not.toHaveBeenCalled();
+
+      await fireEvent.click(
+        within(row).getByRole("button", {
+          name: "Confirm delete Harbour City",
+        }),
+      );
+      await vi.waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("disarms five seconds after arming and restores the resting row", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = renderList();
+      const row = screen.getByTestId("city-row-city-old");
+      const del = within(row).getByRole("button", {
+        name: "Delete Harbour City",
+      });
+
+      await fireEvent.click(del);
+      expect(row).toHaveClass("city-list-row--armed");
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(row).not.toHaveClass("city-list-row--armed");
+      expect(del).toHaveAccessibleName("Delete Harbour City");
+      expect(
+        within(row).getByRole("button", { name: "Load Harbour City" }),
+      ).toBeVisible();
+      expect(within(row).getByText("Blank Grid")).toBeVisible();
+      expect(within(row).queryByText("Delete for good?")).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Keep" })).toBeNull();
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("disarms on an outside click but not on the arming or confirming press", async () => {
     const { onDelete } = renderList();
     const row = screen.getByTestId("city-row-city-old");
     const del = within(row).getByRole("button", {
@@ -275,15 +342,103 @@ describe("CityList", () => {
     });
 
     await fireEvent.click(del);
-    expect(del).toHaveTextContent("Delete?");
-    // Arming also moves the accessible name so the confirm press is
-    // announced instead of reading as a plain "Delete" button.
-    expect(del).toHaveAccessibleName("Confirm delete Harbour City");
+    // The arming press itself must not read as an outside click.
+    expect(row).toHaveClass("city-list-row--armed");
+
+    await fireEvent.click(document.body);
+    expect(row).not.toHaveClass("city-list-row--armed");
+    expect(del).toHaveAccessibleName("Delete Harbour City");
     expect(onDelete).not.toHaveBeenCalled();
+
+    // Rearm and confirm: the confirming press is not an outside click either.
+    await fireEvent.click(del);
+    expect(row).toHaveClass("city-list-row--armed");
     await fireEvent.click(
       within(row).getByRole("button", { name: "Confirm delete Harbour City" }),
     );
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+  });
+
+  it("Keep disarms without deleting, and rearming restarts the timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = renderList();
+      const row = screen.getByTestId("city-row-city-old");
+      const del = within(row).getByRole("button", {
+        name: "Delete Harbour City",
+      });
+
+      await fireEvent.click(del);
+      await fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
+      expect(row).not.toHaveClass("city-list-row--armed");
+      expect(
+        within(row).getByRole("button", { name: "Load Harbour City" }),
+      ).toBeVisible();
+      expect(onDelete).not.toHaveBeenCalled();
+
+      // The rearmed row runs a fresh five-second window, not the old one.
+      await fireEvent.click(del);
+      await vi.advanceTimersByTimeAsync(4_500);
+      expect(row).toHaveClass("city-list-row--armed");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(row).not.toHaveClass("city-list-row--armed");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("disarms when persistence turns busy", async () => {
+    const onRename = vi.fn(async () => true);
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        onLoad: vi.fn(),
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const row = screen.getByTestId("city-row-city-old");
+
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    expect(row).toHaveClass("city-list-row--armed");
+
+    await rerender({ busy: true });
+    expect(row).not.toHaveClass("city-list-row--armed");
+    expect(
+      screen.getByRole("button", { name: "Delete Harbour City" }),
+    ).toBeDisabled();
+  });
+
+  it("disarms when the armed city disappears from the list", async () => {
+    const onRename = vi.fn(async () => true);
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: null,
+        busy: false,
+        onLoad: vi.fn(),
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const row = screen.getByTestId("city-row-city-old");
+
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    expect(row).toHaveClass("city-list-row--armed");
+
+    await rerender({ cities: [CITIES[0]] });
+    expect(screen.queryByTestId("city-row-city-old")).toBeNull();
+    // If the same id returns, it comes back resting, not still armed.
+    await rerender({ cities: CITIES });
+    expect(screen.getByTestId("city-row-city-old")).not.toHaveClass(
+      "city-list-row--armed",
+    );
   });
 
   it("disambiguates duplicate city names with the saved timestamp", () => {
@@ -493,12 +648,18 @@ describe("CityList", () => {
     it("retains two-click Delete on the read-only active row", async () => {
       const { onDelete } = renderList(false, true);
 
-      const del = within(screen.getByTestId("city-row-city-new")).getByRole(
-        "button",
-        { name: "Delete Maple Junction" },
-      );
+      const row = screen.getByTestId("city-row-city-new");
+      const del = within(row).getByRole("button", {
+        name: "Delete Maple Junction",
+      });
       await fireEvent.click(del);
-      expect(del).toHaveTextContent("Delete?");
+      // Armed dock row: Keep replaces the Playing marker under the confirm
+      // accessible name, and nothing is deleted before the confirming press.
+      expect(del).toHaveTextContent("Delete");
+      expect(del).toHaveAccessibleName("Confirm delete Maple Junction");
+      expect(within(row).getByRole("button", { name: "Keep" })).toBeVisible();
+      expect(within(row).queryByText("Playing")).toBeNull();
+      expect(within(row).getByText("Delete for good?")).toBeVisible();
       expect(onDelete).not.toHaveBeenCalled();
       await fireEvent.click(del);
       expect(onDelete).toHaveBeenCalledWith("city-new");

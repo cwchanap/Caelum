@@ -384,7 +384,16 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
   });
   const deleteB = rowBPanel.getByRole("button", { name: /delete/i });
   await deleteB.click();
-  await expect(deleteB).toHaveText("Delete?");
+  // Armed row: danger surface, confirm accessible name, Keep replacing
+  // Load, and the destructive metadata warning — nothing deleted yet.
+  await expect(deleteB).toHaveText("Delete");
+  await expect(deleteB).toHaveAccessibleName("Confirm delete Browser Smoke B");
+  await expect(rowBPanel).toHaveClass(/city-list-row--armed/);
+  await expect(rowBPanel.getByRole("button", { name: "Keep" })).toBeVisible();
+  await expect(
+    rowBPanel.getByRole("button", { name: "Load Browser Smoke B" }),
+  ).toHaveCount(0);
+  await expect(rowBPanel.getByText("Delete for good?")).toBeVisible();
   await deleteB.click();
   await expect(rowBPanel).toHaveCount(0);
 });
@@ -413,14 +422,24 @@ test("renames the active city from the City dock and deletes it with two clicks"
 
   // The active row in Your cities is a read-only Playing row whose Delete
   // stays available: it is the only in-game path to remove the last city.
-  const playingRow = page
-    .locator("[data-testid^='city-row-']")
-    .filter({ hasText: "Playing" });
-  await expect(playingRow).toHaveCount(1);
+  // Target it by its stable test id: the live "Playing" text disappears
+  // once the row is armed.
+  const activeCityId = (await runtimeSnapshot(page)).persistence.activeCity?.id;
+  expect(activeCityId).toBeTruthy();
+  const playingRow = page.getByTestId(`city-row-${activeCityId}`);
+  await expect(playingRow).toHaveText(/Playing/);
   await expect(playingRow.locator("input")).toHaveCount(0);
   const deleteActive = playingRow.getByRole("button", { name: /delete/i });
   await deleteActive.click();
-  await expect(deleteActive).toHaveText("Delete?");
+  // Armed row: Keep replaces the Playing marker, the confirm accessible
+  // name announces the destructive press, and nothing is deleted yet.
+  await expect(deleteActive).toHaveAccessibleName(
+    "Confirm delete Renamed From Dock",
+  );
+  await expect(playingRow).toHaveClass(/city-list-row--armed/);
+  await expect(playingRow.getByRole("button", { name: "Keep" })).toBeVisible();
+  await expect(playingRow).not.toHaveText(/Playing/);
+  await expect(playingRow.getByText("Delete for good?")).toBeVisible();
   await deleteActive.click();
 
   // Deleting the final active city lands back on New City.
@@ -932,6 +951,119 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
       await expectRowGeometry(label, row, viewport, " after rename");
     }
   }
+
+  // The armed delete row must hold the same one-row layout at the tightest
+  // size the loop left (1280x720): Keep replaces Load, the metadata sublines
+  // become "Delete for good?", and the long name keeps ellipsizing next to
+  // the nonwrapping actions instead of wrapping Load/Delete onto two rows.
+  const armedDelete = inactiveRow.getByRole("button", {
+    name: `Delete ${renamedLongName}`,
+    exact: true,
+  });
+  await armedDelete.click();
+  await expect(inactiveRow).toHaveClass(/city-list-row--armed/);
+  // The armed row surface must actually paint pale red in the cascade (the
+  // scope rules for the resting row must not out-rank the armed rule).
+  // Chromium serializes color-mix() as color(srgb …), so resolve the exact
+  // expected mix in-page and compare computed values instead of matching
+  // one serialization form.
+  const armedSurface = await inactiveRow.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.backgroundColor =
+      "color-mix(in srgb, var(--danger) 12%, transparent)";
+    document.body.appendChild(probe);
+    const mixed = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      row: getComputedStyle(element).backgroundColor,
+      mixed,
+    };
+  });
+  expect(
+    armedSurface.row,
+    "armed row paints the danger mix, not the resting surface",
+  ).toBe(armedSurface.mixed);
+  await expect(inactiveRow.getByRole("button", { name: "Keep" })).toBeVisible();
+  await expect(inactiveRow.getByText("Delete for good?")).toBeVisible();
+  await expect(
+    inactiveRow.getByRole("button", {
+      name: `Load ${renamedLongName}`,
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  const armedGeometry = await inactiveRow.evaluate((element) => {
+    const box = (target: Element) => {
+      const rect = target.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const required = (selector: string): HTMLElement => {
+      const found = element.querySelector<HTMLElement>(selector);
+      if (found === null) {
+        throw new Error(`Armed dock row is missing ${selector}`);
+      }
+      return found;
+    };
+    const name = required(".city-name-field .inline-name-value");
+    const style = getComputedStyle(name);
+    return {
+      row: box(element),
+      warning: box(required(".city-delete-warning")),
+      actions: box(required(".city-list-actions")),
+      controls: Array.from(required(".city-list-actions").children).map(box),
+      name: {
+        ...box(name),
+        clientWidth: name.clientWidth,
+        scrollWidth: name.scrollWidth,
+        textOverflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+      },
+    };
+  });
+  expect(
+    armedGeometry.row.height,
+    "armed dock row stays compact with the long name",
+  ).toBeLessThanOrEqual(88);
+  expect(
+    armedGeometry.name.textOverflow,
+    "armed long name keeps its ellipsis",
+  ).toBe("ellipsis");
+  expect(
+    armedGeometry.name.whiteSpace,
+    "armed long name stays on one line",
+  ).toBe("nowrap");
+  expect(
+    armedGeometry.name.scrollWidth,
+    "armed long name still overflows before ellipsizing",
+  ).toBeGreaterThan(armedGeometry.name.clientWidth + 1);
+  expect(
+    armedGeometry.warning.right,
+    "armed warning ends inside the row",
+  ).toBeLessThanOrEqual(armedGeometry.row.right + 1);
+  expect(
+    armedGeometry.actions.right,
+    "armed actions stay inside the row",
+  ).toBeLessThanOrEqual(armedGeometry.row.right + 1);
+  expect(
+    armedGeometry.controls,
+    "armed row keeps two action controls",
+  ).toHaveLength(2);
+  const [armedLeading, armedTrailing] = armedGeometry.controls;
+  expect(
+    armedLeading.right,
+    "armed actions stay side-by-side horizontally",
+  ).toBeLessThanOrEqual(armedTrailing.left + 1);
+  expect(
+    Math.min(armedLeading.bottom, armedTrailing.bottom) -
+      Math.max(armedLeading.top, armedTrailing.top),
+    "armed actions share the same row",
+  ).toBeGreaterThan(0);
 });
 
 test("autosaves a paused city through reload and skips a clean city", async ({
