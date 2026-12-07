@@ -242,7 +242,15 @@ describe("CityPanel", () => {
       name: "Delete Harbour Loop",
     });
     await fireEvent.click(del);
-    expect(del).toHaveTextContent("Delete?");
+    // Armed dock row: Keep replaces the Playing marker under the confirm
+    // accessible name, and nothing is deleted before the confirming press.
+    expect(del).toHaveTextContent("Delete");
+    expect(del).toHaveAccessibleName("Confirm delete Harbour Loop");
+    expect(
+      within(activeRow).getByRole("button", { name: "Keep" }),
+    ).toBeVisible();
+    expect(within(activeRow).queryByText("Playing")).toBeNull();
+    expect(within(activeRow).getByText("Delete for good?")).toBeVisible();
     expect(onDelete).not.toHaveBeenCalled();
     await fireEvent.click(del);
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-1"));
