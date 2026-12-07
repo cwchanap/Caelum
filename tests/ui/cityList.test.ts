@@ -475,7 +475,12 @@ describe("CityList", () => {
         .filter(([type]) => type === "click")
         .map(([, handler]) => handler);
       expect(clickHandlers).not.toHaveLength(0);
+
+      // The armed row scheduled the 5 s disarm timer, and the unmount
+      // clears it: no pending timer survives the mount.
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
       unmount();
+      expect(vi.getTimerCount()).toBe(0);
       for (const handler of clickHandlers) {
         expect(removeSpy).toHaveBeenCalledWith("click", handler);
       }
