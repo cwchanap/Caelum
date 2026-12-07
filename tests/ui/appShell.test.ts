@@ -1517,6 +1517,26 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("city-switch-hint")).toBeNull();
   });
 
+  it("loads another city while the active city is dirty without a separate App save", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW, dirty: true },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+    await waitFor(() =>
+      expect(harness.runtime.persistence.load).toHaveBeenCalledWith("city-old"),
+    );
+    // The runtime saves the dirty city inside its own gate; the App makes no
+    // save call of its own around Load.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(harness.runtime.persistence.save).not.toHaveBeenCalled();
+  });
+
   it("keeps switching available when an applied tick marks the city dirty", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW, dirty: false },

@@ -1308,11 +1308,11 @@ describe("working save runtime new cities", () => {
 });
 
 describe("working save runtime drain-race guard", () => {
-  // The App checks persistence.dirty before calling Create/Load, but an
+  // Create/Load no longer check the dirty flag first, but an
   // already-admitted gameplay operation can apply during the awaitGameplayIdle
-  // drain inside runExclusive and mark the active city dirty after that check
-  // passed. The runtime saves the active city first, inside the same gate,
-  // before touching the target city.
+  // drain inside runExclusive and mark the active city dirty even when it was
+  // clean at click time. The runtime saves the active city first, inside the
+  // same gate, before touching the target city.
   it("saves the dirty active city once before reading the load target", async () => {
     const loadedCity: CitySummary = {
       id: "city-loaded",
