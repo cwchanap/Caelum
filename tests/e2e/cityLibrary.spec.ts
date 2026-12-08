@@ -379,6 +379,10 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
   // lands green on the paused city and the road must survive a reload.
   const switchStatus = page.getByTestId("topbar-save-status");
   await openCommandDestination(page, "city");
+  // Precondition: no autosave may have cleaned A mid-test, or the later
+  // durable-road assertion would pass without the switch's own pre-save.
+  await expect(switchStatus).toHaveAttribute("data-state", "dirty");
+  await expect(switchStatus).toHaveText("Unsaved changes");
   await page.getByRole("button", { name: "Load Browser Smoke B" }).click();
   await expect(switchStatus).toHaveAttribute("data-state", "saved");
   await expect(page.getByTestId("topbar-city-name")).toHaveText(
@@ -1210,6 +1214,13 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
       geometry.actions.bottom,
       `${where} actions end inside the row`,
     ).toBeLessThanOrEqual(geometry.row.bottom + 1);
+    // The name shares the actions' vertical band: stacking the name above
+    // or below the Load/Delete group would break the single-line row.
+    expect(
+      Math.min(geometry.name.bottom, geometry.actions.bottom) -
+        Math.max(geometry.name.top, geometry.actions.top),
+      `${where} name and actions share the same row vertically`,
+    ).toBeGreaterThan(0);
     // The unbroken name keeps its one-line ellipsis in the roomier card.
     expect(geometry.name.textOverflow, `${where} name uses ellipsis`).toBe(
       "ellipsis",
@@ -1260,6 +1271,25 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
         Math.max(leading.top, trailing.top),
       `${where} action controls share the same row`,
     ).toBeGreaterThan(0);
+    // Neither the Load (or Playing) marker nor Delete may overflow its row.
+    for (const control of geometry.controls) {
+      expect(
+        control.left,
+        `${where} action control starts inside the row`,
+      ).toBeGreaterThanOrEqual(geometry.row.left - 1);
+      expect(
+        control.right,
+        `${where} action control ends inside the row`,
+      ).toBeLessThanOrEqual(geometry.row.right + 1);
+      expect(
+        control.top,
+        `${where} action control starts inside the row`,
+      ).toBeGreaterThanOrEqual(geometry.row.top - 1);
+      expect(
+        control.bottom,
+        `${where} action control ends inside the row`,
+      ).toBeLessThanOrEqual(geometry.row.bottom + 1);
+    }
   }
 });
 
