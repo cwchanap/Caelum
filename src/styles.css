@@ -1698,6 +1698,17 @@ body {
   letter-spacing: 0.02em;
 }
 
+/* Duplicate-name hint from the optional InlineNameEditor validate prop;
+   full flex basis drops it below the input inside .city-name-field. */
+.inline-name-hint {
+  display: block;
+  flex: 0 0 100%;
+  color: var(--danger-ink);
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .inline-name-pencil {
   display: inline-flex;
   align-items: center;
@@ -3090,6 +3101,7 @@ body {
    the shared InlineNameEditor input. */
 .city-name-field {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;

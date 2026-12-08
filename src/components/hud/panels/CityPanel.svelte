@@ -2,6 +2,7 @@
   import type { CitySummary } from "../../../persistence/citySaveStore";
   import type { SaveStatus } from "../../../runtime/saveStatus";
   import type { ShellCityState } from "../../../runtime/types";
+  import { duplicateCityNameHint } from "../../../domain/cityName";
   import CityList from "../../city/CityList.svelte";
   import InlineNameEditor from "../../city/InlineNameEditor.svelte";
 
@@ -84,6 +85,9 @@
         disabled={busy}
         testId="active-city-name"
         entityId={activeCity.id}
+        validate={cities === null
+          ? undefined
+          : (draft) => duplicateCityNameHint(draft, cities, activeCity.id)}
         onCommit={(name) => onRename(activeCity.id, name)}
       />
     </h2>

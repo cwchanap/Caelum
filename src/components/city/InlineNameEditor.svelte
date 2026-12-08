@@ -17,6 +17,9 @@
     selectLabel?: string;
     /** Hover title carrying the full untruncated name. */
     title?: string;
+    /** Optional draft check (city callers): a non-null return keeps the
+     *  draft open, blocks the flush/commit and displays the hint inline. */
+    validate?: (draft: string) => string | null;
     onCommit: (value: string) => void | boolean | Promise<boolean>;
   }
 
@@ -30,11 +33,13 @@
     selected = false,
     selectLabel,
     title,
+    validate,
     onCommit,
   }: Props = $props();
 
   let editing = $state(false);
   let draft = $state("");
+  let validationHint = $state<string | null>(null);
   let inputElement: HTMLInputElement | null = $state(null);
   let pencilElement: HTMLButtonElement | null = $state(null);
   // Escape arms this: unmounting the input drops focus to <body>, so the
@@ -70,9 +75,21 @@
   function activate(): void {
     if (disabled) return;
     draft = value;
+    validationHint = null;
     editingForId = entityId;
     editingForValue = value;
     editing = true;
+  }
+
+  // Non-empty changed drafts validate while typing; empty or unchanged
+  // drafts are cancellations, never trapped invalid edits.
+  function handleInput(): void {
+    if (validate === undefined) return;
+    const trimmed = draft.trim();
+    validationHint =
+      trimmed.length > 0 && trimmed !== value
+        ? (validate(trimmed) ?? null)
+        : null;
   }
 
   // Exported so a parent can flush an open draft before an action that
@@ -87,9 +104,23 @@
     // refused rather than queued — the draft stays for the user to retry.
     if (!editing) return Promise.resolve(true);
     if (disabled) return Promise.resolve(false);
-    editing = false;
     const trimmed = draft.trim();
-    if (trimmed.length === 0 || trimmed === value) return Promise.resolve(true);
+    // Blank/unchanged stays before validate: close silently, return true,
+    // no onCommit — a cancellation, not a trapped invalid edit.
+    if (trimmed.length === 0 || trimmed === value) {
+      editing = false;
+      return Promise.resolve(true);
+    }
+    if (validate !== undefined) {
+      const hint = validate(trimmed);
+      if (hint !== null) {
+        // Invalid draft: stay open without the close/blur of a commit and
+        // block the flush so a parent action cannot proceed on it.
+        validationHint = hint;
+        return Promise.resolve(false);
+      }
+    }
+    editing = false;
     return Promise.resolve(onCommit(trimmed))
       .then(
         (result) => result !== false,
@@ -131,6 +162,7 @@
     data-testid={testId}
     aria-label={label}
     {disabled}
+    oninput={handleInput}
     onkeydown={(event) => {
       if (event.isComposing) {
         if (event.key === "Escape") event.stopPropagation();
@@ -147,6 +179,9 @@
     }}
     onblur={commit}
   />
+  {#if validationHint !== null}
+    <span class="inline-name-hint" dir="auto">{validationHint}</span>
+  {/if}
 {:else}
   {#if onSelect !== undefined}
     <button

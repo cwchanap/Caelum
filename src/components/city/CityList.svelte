@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CitySummary } from "../../persistence/citySaveStore";
   import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
+  import { duplicateCityNameHint } from "../../domain/cityName";
   import InlineNameEditor from "./InlineNameEditor.svelte";
 
   interface Props {
@@ -81,53 +82,6 @@
     timeStyle: "short",
   });
 
-  // Several cities can share a name (repeated "Riverside" saves); the row
-  // controls then append the saved timestamp to their accessible name so
-  // Rename/Load/Delete stay distinguishable per city. Two saves can also
-  // land inside the same formatted minute, so a per-row ordinal backs up
-  // the timestamp when the formatted contexts still collide.
-  const contexts = $derived.by(() => {
-    // Accessible-name computation collapses whitespace runs and trims, so
-    // "North  Point" and "North Point" announce identically. Duplicate
-    // detection and generated-name collision checks run on the normalized
-    // form; the saved name itself is never changed.
-    const accessible = (name: string) => name.replace(/\s+/g, " ").trim();
-    // A city may literally be named like a generated label
-    // ("Riverside saved <time> (1)"), so suffixes are chosen against every
-    // reserved literal name and every label already assigned, not just the
-    // colliding base.
-    const literalNames = new Set(cities.map((city) => accessible(city.name)));
-    const bases = cities.map((city) =>
-      cities.some(
-        (other) =>
-          other !== city && accessible(other.name) === accessible(city.name),
-      )
-        ? `${accessible(city.name)} saved ` +
-          savedAtFormat.format(new Date(city.savedAt))
-        : accessible(city.name),
-    );
-    const assigned: string[] = [];
-    return bases.map((base, index) => {
-      if (bases.filter((other) => other === base).length <= 1) {
-        assigned.push(base);
-        return base;
-      }
-      let ordinal =
-        bases.slice(0, index).filter((other) => other === base).length + 1;
-      let candidate = `${base} (${ordinal})`;
-      while (literalNames.has(candidate) || assigned.includes(candidate)) {
-        ordinal += 1;
-        candidate = `${base} (${ordinal})`;
-      }
-      assigned.push(candidate);
-      return candidate;
-    });
-  });
-
-  function controlContext(index: number): string {
-    return contexts[index] ?? "";
-  }
-
   // Sunny Diorama material hues; the initial must stay legible on all of them.
   const AVATAR_COLORS = ["#ab5a45", "#3c6b35", "#a86f0e", "#5d6d72"];
 
@@ -171,7 +125,7 @@
 </script>
 
 <div class="city-list" data-testid="city-list">
-  {#each cities as city, index (city.id)}
+  {#each cities as city (city.id)}
     <article
       class="city-list-row"
       class:city-list-row--armed={pendingDeleteId === city.id}
@@ -196,11 +150,13 @@
             <InlineNameEditor
               bind:this={nameEditors[city.id]}
               value={city.name}
-              label={`Rename ${controlContext(index)}`}
+              label={`Rename ${city.name}`}
               disabled={busy}
               testId={`city-name-${city.id}`}
               entityId={city.id}
               title={city.name}
+              validate={(draft) =>
+                duplicateCityNameHint(draft, cities, city.id)}
               onCommit={(name) => onRename(city.id, name)}
             />
           </span>
@@ -240,7 +196,7 @@
           <button
             type="button"
             class="btn"
-            aria-label={`Load ${controlContext(index)}`}
+            aria-label={`Load ${city.name}`}
             disabled={busy}
             onmousedown={(event) => event.preventDefault()}
             onclick={async () => {
@@ -254,8 +210,8 @@
           class="btn"
           class:city-delete--armed={pendingDeleteId === city.id}
           aria-label={pendingDeleteId === city.id
-            ? `Confirm delete ${controlContext(index)}`
-            : `Delete ${controlContext(index)}`}
+            ? `Confirm delete ${city.name}`
+            : `Delete ${city.name}`}
           data-testid={`city-delete-${city.id}`}
           disabled={busy}
           onmousedown={(event) => event.preventDefault()}
