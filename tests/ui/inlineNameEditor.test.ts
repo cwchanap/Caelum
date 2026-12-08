@@ -22,6 +22,7 @@ function renderEditor(
     onSelect: () => void;
     selected: boolean;
     selectLabel: string;
+    validate: (draft: string) => string | null;
   }> = {},
 ) {
   const onCommit = vi.fn();
@@ -118,6 +119,70 @@ describe("InlineNameEditor", () => {
     await fireEvent.blur(input);
     expect(onCommit).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("keeps a validate-rejected draft open with the hint and blocks the commit", async () => {
+    const hint =
+      "You already have a city called Harbour Express. Pick another name.";
+    const validate = vi.fn((draft: string) =>
+      draft === "Harbour Express" ? hint : null,
+    );
+    const { onCommit } = renderEditor({ validate });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Bus" }),
+    );
+    const input = screen.getByTestId(
+      "route-name-route-bus-001",
+    ) as HTMLInputElement;
+
+    // Typing an invalid draft shows the hint inline before any commit.
+    await fireEvent.input(input, { target: { value: "Harbour Express" } });
+    expect(screen.getByText(hint)).toBeVisible();
+
+    // Enter refuses: the editor never closes, focus never leaves the input,
+    // and onCommit is not called — no transient close/blur of a real commit.
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(validate).toHaveBeenCalledWith("Harbour Express");
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("route-name-route-bus-001")).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText(hint)).toBeVisible();
+
+    // A blur flush is blocked the same way.
+    await fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("route-name-route-bus-001")).toBe(input);
+
+    // Correcting the draft clears the hint and commits normally.
+    await fireEvent.input(input, { target: { value: "Harbour Express II" } });
+    expect(screen.queryByText(hint)).toBeNull();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith("Harbour Express II");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+
+  it("closes silently on a blank draft even when validate is supplied", async () => {
+    const validate = vi.fn(
+      () => "You already have a city called X. Pick another name.",
+    );
+    const { onCommit } = renderEditor({ validate });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Bus" }),
+    );
+    const input = screen.getByTestId(
+      "route-name-route-bus-001",
+    ) as HTMLInputElement;
+
+    await fireEvent.input(input, { target: { value: "   " } });
+    await fireEvent.blur(input);
+
+    // The blank/unchanged early return precedes validate: silent close,
+    // no hint, no onCommit — a cancellation, not a trapped invalid edit.
+    expect(validate).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText(/Pick another name/)).toBeNull();
   });
 
   it("restores the canonical value on Escape without propagating the key", async () => {

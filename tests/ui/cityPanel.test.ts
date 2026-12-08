@@ -228,6 +228,42 @@ describe("CityPanel", () => {
     );
   });
 
+  it("warns a header draft duplicating another city's name and blocks the rename", async () => {
+    const { onRename } = renderPanel();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+
+    await fireEvent.input(input, { target: { value: "Dockside" } });
+    expect(
+      screen.getByText(
+        "You already have a city called Dockside. Pick another name.",
+      ),
+    ).toBeVisible();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRename).not.toHaveBeenCalled();
+    // The duplicate draft stays open for an explicit retry.
+    expect(screen.getByTestId("active-city-name")).toBe(input);
+    expect(input).toHaveValue("Dockside");
+  });
+
+  it("passes no validator when the city list is unavailable", async () => {
+    const { onRename } = renderPanel({ cities: null });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+
+    // Unavailable list is unknown, not confirmed-empty: no inline hint,
+    // and the rename reaches the runtime for its fresh recheck.
+    await fireEvent.input(input, { target: { value: "Dockside" } });
+    expect(screen.queryByText(/Pick another name/)).toBeNull();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRename).toHaveBeenCalledWith("city-1", "Dockside");
+  });
+
   it("marks the active row read-only as Playing while keeping two-click Delete", async () => {
     const { onDelete } = renderPanel();
 

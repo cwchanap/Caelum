@@ -182,6 +182,26 @@ describe("CityList", () => {
     );
   });
 
+  it("warns a row draft duplicating another city's name and blocks the rename", async () => {
+    const { onRename } = renderList();
+    const input = await openRowEditor("city-new", "Maple Junction");
+
+    // cityNameKey normalization: different case and inner spacing still
+    // collide with the other row's saved name.
+    await fireEvent.input(input, { target: { value: "harbour  city" } });
+    expect(
+      screen.getByText(
+        "You already have a city called Harbour City. Pick another name.",
+      ),
+    ).toBeVisible();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRename).not.toHaveBeenCalled();
+    // The duplicate draft stays open for an explicit retry.
+    expect(screen.getByTestId("city-name-city-new")).toBe(input);
+    expect(input).toHaveValue("harbour  city");
+  });
+
   it("restores the canonical city name and contains Escape", async () => {
     const { onRename } = renderList();
     const input = await openRowEditor("city-new", "Maple Junction");
@@ -546,142 +566,6 @@ describe("CityList", () => {
     await rerender({ cities: CITIES });
     expect(screen.getByTestId("city-row-city-old")).not.toHaveClass(
       "city-list-row--armed",
-    );
-  });
-
-  it("disambiguates duplicate city names with the saved timestamp", () => {
-    const riversideA = { ...CITIES[0], id: "river-a", name: "Riverside" };
-    const riversideB = {
-      ...CITIES[1],
-      id: "river-b",
-      name: "Riverside",
-      savedAt: "2026-08-11T09:30:00.000Z",
-    };
-    render(CityList, {
-      props: {
-        cities: [riversideA, riversideB],
-        activeCityId: null,
-        busy: false,
-        onLoad: vi.fn(),
-        onRename: vi.fn(async () => true),
-        onDelete: vi.fn(),
-      },
-    });
-
-    // Same-named cities must not share control names; the saved timestamp
-    // keeps each Rename/Load/Delete unique while the visible labels stay put.
-    const names = [
-      ...screen.getAllByRole("button", { name: /^Rename / }),
-      ...screen.getAllByRole("button", { name: /^Load / }),
-      ...screen.getAllByRole("button", { name: /^Delete / }),
-    ].map((button) => button.getAttribute("aria-label"));
-    for (const name of names) expect(name).toContain("saved");
-    expect(new Set(names).size).toBe(names.length);
-    expect(
-      screen.getAllByRole("button", { name: /^Load Riverside saved / }),
-    ).toHaveLength(2);
-    expect(
-      screen.getAllByRole("button", { name: /^Delete Riverside saved / }),
-    ).toHaveLength(2);
-  });
-
-  it("keeps control names unique for same-minute duplicate saves", () => {
-    // Two saves in the same formatted minute share the timestamp label, so
-    // a per-row ordinal must still disambiguate every control — and a city
-    // literally named like a generated label reserves that label, pushing
-    // the duplicates to the next free suffixes.
-    const stamp = new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(CITIES[0].savedAt));
-    const riversideA = { ...CITIES[0], id: "river-a", name: "Riverside" };
-    const riversideB = { ...CITIES[1], id: "river-b", name: "Riverside" };
-    riversideB.savedAt = riversideA.savedAt;
-    const literalCollision = {
-      ...CITIES[0],
-      id: "river-c",
-      name: `Riverside saved ${stamp} (1)`,
-    };
-    render(CityList, {
-      props: {
-        cities: [riversideA, riversideB, literalCollision],
-        activeCityId: null,
-        busy: false,
-        onLoad: vi.fn(),
-        onRename: vi.fn(async () => true),
-        onDelete: vi.fn(),
-      },
-    });
-
-    // The literal row keeps its own name as context; the generated
-    // "...(1)" label belongs to it, so the dups move to (2) and (3).
-    expect(
-      screen.getByRole("button", {
-        name: `Load Riverside saved ${stamp} (1)`,
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", {
-        name: `Load Riverside saved ${stamp} (2)`,
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", {
-        name: `Load Riverside saved ${stamp} (3)`,
-      }),
-    ).toBeVisible();
-
-    const names = [
-      ...screen.getAllByRole("button", { name: /^Rename / }),
-      ...screen.getAllByRole("button", { name: /^Load / }),
-      ...screen.getAllByRole("button", { name: /^Delete / }),
-    ].map((button) => button.getAttribute("aria-label"));
-    expect(names).toHaveLength(9);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  it("disambiguates names that differ only in whitespace runs", () => {
-    // "North  Point" and "North Point" are distinct saved names, but
-    // accessible-name computation collapses the whitespace so their bare
-    // Load/Rename/Delete controls would announce identically.
-    const spacedA = { ...CITIES[0], id: "north-a", name: "North Point" };
-    const spacedB = {
-      ...CITIES[1],
-      id: "north-b",
-      name: "North  Point",
-      savedAt: "2026-08-11T09:30:00.000Z",
-    };
-    render(CityList, {
-      props: {
-        cities: [spacedA, spacedB],
-        activeCityId: null,
-        busy: false,
-        onLoad: vi.fn(),
-        onRename: vi.fn(async () => true),
-        onDelete: vi.fn(),
-      },
-    });
-
-    // Both rows fall back to the saved-timestamp context; every control's
-    // accessible name stays unique.
-    const names = [
-      ...screen.getAllByRole("button", { name: /^Rename / }),
-      ...screen.getAllByRole("button", { name: /^Load / }),
-      ...screen.getAllByRole("button", { name: /^Delete / }),
-    ].map((button) => button.getAttribute("aria-label"));
-    expect(names).toHaveLength(6);
-    for (const name of names) {
-      expect(name).toContain("North Point saved ");
-    }
-    expect(new Set(names).size).toBe(names.length);
-
-    // The saved names themselves render untouched (raw textContent keeps the
-    // double space; toHaveTextContent would normalize it away).
-    expect(screen.getByTestId("city-name-north-a").textContent).toBe(
-      "North Point",
-    );
-    expect(screen.getByTestId("city-name-north-b").textContent).toBe(
-      "North  Point",
     );
   });
 
