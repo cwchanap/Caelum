@@ -235,7 +235,9 @@ describe("CityPanel", () => {
     );
     const input = screen.getByTestId("active-city-name") as HTMLInputElement;
 
-    await fireEvent.input(input, { target: { value: "Dockside" } });
+    // cityNameKey normalization: different case and outer spacing still
+    // collide with the other city's saved name.
+    await fireEvent.input(input, { target: { value: " dockside " } });
     expect(
       screen.getByText(
         "You already have a city called Dockside. Pick another name.",
@@ -246,7 +248,25 @@ describe("CityPanel", () => {
     expect(onRename).not.toHaveBeenCalled();
     // The duplicate draft stays open for an explicit retry.
     expect(screen.getByTestId("active-city-name")).toBe(input);
-    expect(input).toHaveValue("Dockside");
+    expect(input).toHaveValue(" dockside ");
+  });
+
+  it("allows a case/spacing variant of the edited city's own name", async () => {
+    const { onRename } = renderPanel();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+
+    // Own id is excluded from the duplicate check: only another city's
+    // name collides, so the variant draft is not flagged and commits.
+    await fireEvent.input(input, { target: { value: "  harbour  loop  " } });
+    expect(screen.queryByText(/Pick another name/)).toBeNull();
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith("city-1", "harbour  loop");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("passes no validator when the city list is unavailable", async () => {
