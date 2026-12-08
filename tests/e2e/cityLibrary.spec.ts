@@ -195,7 +195,7 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
   // A different template than city A's Crossroads so a defaulted or
   // misassigned templateId cannot pass the row-label checks below.
   await page.getByRole("radio", { name: "Small Town" }).check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await openCommandDestination(page, "city");
   await expect(page.getByTestId("active-city-name")).toHaveText(
@@ -553,7 +553,7 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
   await expect(page.getByTestId("new-city-screen")).toBeVisible();
   await page.getByLabel("City name").fill(activeRtlName);
   await page.getByRole("radio", { name: "Blank Grid" }).check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await openCommandDestination(page, "city");
 

@@ -924,6 +924,7 @@
 {:else if showNewCity}
   <NewCityScreen
     busy={snapshot?.persistence.busy ?? false}
+    {cities}
     error={newCityError}
     onCreate={(request) => void handleCreateCity(request)}
     onCancel={handleCancelNewCity}
@@ -932,6 +933,7 @@
   {#if cities !== null && cities.length === 0 && cityListError === null}
     <NewCityScreen
       busy={snapshot?.persistence.busy ?? false}
+      {cities}
       error={newCityError}
       onCreate={(request) => void handleCreateCity(request)}
     />

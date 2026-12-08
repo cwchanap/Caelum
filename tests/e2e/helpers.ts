@@ -228,7 +228,7 @@ export async function createDefaultCity(
   if (mapSize === "large") {
     await page.getByRole("radio", { name: "Large 84×54" }).check();
   }
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await expect(
     page.locator("canvas[data-runtime-canvas='true']"),

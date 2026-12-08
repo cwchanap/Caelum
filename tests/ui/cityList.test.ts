@@ -734,7 +734,7 @@ describe("CityLibraryScreen", () => {
   it("uses the same default template and size in the library hint and New City form", () => {
     renderLibrary(vi.fn(async () => true));
     render(NewCityScreen, {
-      props: { busy: false, error: null, onCreate: vi.fn() },
+      props: { busy: false, error: null, cities: [], onCreate: vi.fn() },
     });
 
     const template = SANDBOX_TEMPLATE_LABELS[NEW_CITY_DEFAULTS.templateId];

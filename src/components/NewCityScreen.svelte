@@ -3,11 +3,13 @@
   import blankGridArt from "../assets/sunny-diorama/templates/blankGrid.webp";
   import crossroadsArt from "../assets/sunny-diorama/templates/crossroads.webp";
   import smallTownArt from "../assets/sunny-diorama/templates/smallTown.webp";
+  import { duplicateCityNameHint } from "../domain/cityName";
   import type {
     EconomyPreset,
     SandboxMapSize,
     SandboxTemplateId,
   } from "../domain/types";
+  import type { CitySummary } from "../persistence/citySaveStore";
   import { MAP_SIZES, NEW_CITY_DEFAULTS } from "../scenario/sandbox";
   import { SANDBOX_TEMPLATE_LABELS } from "../domain/catalog/sandboxTemplates";
   import type { NewCityRequest } from "../runtime/workingSaveRuntime";
@@ -15,12 +17,16 @@
   interface Props {
     busy: boolean;
     error: string | null;
+    /** Available city summaries for the immediate local duplicate hint;
+     *  null means the list is unknown, so no local duplicate conclusion is
+     *  drawn and the runtime's duplicateName check decides on submit. */
+    cities: CitySummary[] | null;
     onCreate: (request: NewCityRequest) => void;
     onCancel?: () => void;
   }
 
-  let { busy, error, onCreate, onCancel }: Props = $props();
-  let name = $state("Riverside");
+  let { busy, error, cities, onCreate, onCancel }: Props = $props();
+  let name = $state("");
   let economyPreset = $state<EconomyPreset>(NEW_CITY_DEFAULTS.economyPreset);
   let templateId = $state<SandboxTemplateId>(NEW_CITY_DEFAULTS.templateId);
   let mapSize = $state<SandboxMapSize>(NEW_CITY_DEFAULTS.mapSize);
@@ -65,12 +71,20 @@
       `${MAP_SIZES[mapSize].width}×${MAP_SIZES[mapSize].height} · ` +
       `${economyChoices.find((choice) => choice.id === economyPreset)?.label}`,
   );
-  const canCreate = $derived(!busy && name.trim().length > 0);
+  const trimmedName = $derived(name.trim());
+  // New City has no own ID to exclude, so every existing name collides.
+  const duplicateHint = $derived(
+    cities === null || trimmedName.length === 0
+      ? null
+      : duplicateCityNameHint(trimmedName, cities, ""),
+  );
+  const canCreate = $derived(
+    !busy && trimmedName.length > 0 && duplicateHint === null,
+  );
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    const trimmedName = name.trim();
-    if (busy || trimmedName.length === 0) return;
+    if (!canCreate) return;
     onCreate({ name: trimmedName, economyPreset, templateId, mapSize });
   }
 </script>
@@ -85,10 +99,31 @@
 
     <div class="new-city-columns">
       <div class="new-city-form">
-        <label>
-          <span>City name</span>
-          <input bind:value={name} autocomplete="off" />
-        </label>
+        <!-- The hint stays outside the label so the input's label text
+             remains exactly "City name" for getByLabelText queries. -->
+        <div class="new-city-name">
+          <label>
+            <span>City name</span>
+            <input
+              bind:value={name}
+              autocomplete="off"
+              placeholder="Riverside"
+              aria-invalid={duplicateHint === null ? undefined : "true"}
+            />
+          </label>
+          {#if duplicateHint !== null}
+            <p
+              class="new-city-hint new-city-hint--duplicate"
+              data-testid="new-city-name-hint"
+            >
+              {duplicateHint}
+            </p>
+          {:else if trimmedName.length === 0}
+            <p class="new-city-hint" data-testid="new-city-name-hint">
+              Name your city to create it
+            </p>
+          {/if}
+        </div>
 
         <fieldset class="choice-group">
           <legend>Template</legend>
@@ -153,7 +188,10 @@
 
         <div class="new-city-actions">
           <button class="btn" type="submit" disabled={!canCreate}>
-            {busy ? "Creating…" : "Create City"}
+            <span>{busy ? "Creating…" : "Create city"}</span>
+            {#if !busy && trimmedName.length === 0}
+              <small>Name your city to create it</small>
+            {/if}
           </button>
           {#if onCancel !== undefined}
             <button class="btn" type="button" disabled={busy} onclick={onCancel}
