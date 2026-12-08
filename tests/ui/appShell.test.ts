@@ -596,15 +596,22 @@ describe("App command shell", () => {
     });
     render(App, { props: { runtime } });
 
-    const create = await screen.findByRole("button", { name: "Create City" });
-    // The name field is prefilled with an editable valid name, so Create is
-    // immediately available; clearing it disables Create again.
-    expect(screen.getByLabelText("City name")).toHaveValue("Riverside");
-    expect(create).toBeEnabled();
-    await fireEvent.input(screen.getByLabelText("City name"), {
-      target: { value: "" },
+    const create = await screen.findByRole("button", {
+      name: /^Create city\b/i,
     });
+    // The name starts empty with the helper line and the CTA's own helper
+    // text; Create stays disabled until a name is entered.
+    const nameField = screen.getByLabelText("City name");
+    expect(nameField).toHaveValue("");
+    const nameBlock = nameField.closest(".new-city-name");
+    expect(nameBlock).not.toBeNull();
+    expect(
+      within(nameBlock as HTMLElement).getByText("Name your city to create it"),
+    ).toBeVisible();
     expect(create).toBeDisabled();
+    expect(
+      within(create).getByText("Name your city to create it"),
+    ).toBeVisible();
 
     const templateGroup = within(
       screen.getByRole("group", { name: "Template" }),
@@ -681,7 +688,9 @@ describe("App command shell", () => {
     await fireEvent.input(await screen.findByLabelText("City name"), {
       target: { value: "Fail City" },
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not save the new city.",
@@ -870,7 +879,9 @@ describe("App command shell", () => {
     await fireEvent.input(await screen.findByLabelText("City name"), {
       target: { value: "Riverside" },
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
 
     // No dirty guard: the runtime saves the dirty city inside its gate.
     expect(harness.runtime.persistence.createCity).toHaveBeenCalledWith({
@@ -909,14 +920,18 @@ describe("App command shell", () => {
     await fireEvent.input(await screen.findByLabelText("City name"), {
       target: { value: "Riverside" },
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save Maple Junction, so Riverside wasn't created.",
     );
     // The draft stays and Create re-enables to reattempt the operation.
     expect(screen.getByLabelText("City name")).toHaveValue("Riverside");
-    expect(screen.getByRole("button", { name: "Create City" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    ).toBeEnabled();
 
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
@@ -1462,7 +1477,9 @@ describe("App command shell", () => {
     await fireEvent.input(await screen.findByLabelText("City name"), {
       target: { value: "Failed City" },
     });
-    await fireEvent.click(screen.getByRole("button", { name: "Create City" }));
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not save the new city.",
     );

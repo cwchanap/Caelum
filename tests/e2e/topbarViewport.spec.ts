@@ -451,7 +451,11 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
     (candidate) => candidate.width === 1024 || candidate.width === 1440,
   )) {
     await page.setViewportSize(viewport);
-    await createDefaultCity(page);
+    // Unique per iteration: the runtime refuses a second same-named city.
+    await createDefaultCity(
+      page,
+      `E2E City ${viewport.width}x${viewport.height}`,
+    );
     await openCommandDestination(page, "build");
     await settleLayout(page);
     await page.getByTestId("topbar").evaluate(async (topbar) => {
@@ -537,7 +541,10 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
-    await createDefaultCity(page, LONG_CITY_NAME);
+    // A width×height suffix keeps iterations unique (the runtime refuses
+    // duplicate names) while preserving the long-name stress.
+    const cityName = `${LONG_CITY_NAME} ${viewport.width}x${viewport.height}`;
+    await createDefaultCity(page, cityName);
     await expect(page.getByTestId("topbar")).toBeVisible();
     await expect(page.getByTestId("topbar-save-status")).toHaveText(
       /^Saved \d+ (s|min) ago$/,
@@ -548,7 +555,7 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
     failures.push(
       ...collectCenteringFailures(viewport, geometry, "long city name"),
     );
-    expect(geometry.cityNameTitle).toBe(LONG_CITY_NAME);
+    expect(geometry.cityNameTitle).toBe(cityName);
 
     await applyDirtyFixture(page);
     await applyLongValueFixture(page);
@@ -607,7 +614,11 @@ test("clock cluster stays centred through pause, speed and dock changes", async 
     await page.setViewportSize(viewport);
     for (const cityName of ["E2E City", LONG_CITY_NAME] as const) {
       const nameKind = cityName === LONG_CITY_NAME ? "long" : "short";
-      await createDefaultCity(page, cityName);
+      // Unique per iteration: the runtime refuses duplicate names.
+      await createDefaultCity(
+        page,
+        `${cityName} ${viewport.width}x${viewport.height}`,
+      );
       await expect(page.getByTestId("topbar-save-status")).toHaveText(
         /^Saved \d+ (s|min) ago$/,
       );
@@ -654,7 +665,11 @@ test("real failed save keeps one focusable Retry chip at supported widths", asyn
 
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
-    await createDefaultCity(page, LONG_CITY_NAME);
+    // Unique per iteration: the runtime refuses duplicate names.
+    await createDefaultCity(
+      page,
+      `${LONG_CITY_NAME} ${viewport.width}x${viewport.height}`,
+    );
     await applyDirtyFixture(page);
     await openCommandDestination(page, "city");
     await armOneShotCitySaveFailure(page);

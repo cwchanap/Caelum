@@ -937,7 +937,7 @@ async function createCityWithEconomy(
     .getByRole("radio", { name: new RegExp(`^${economyLabel}`) })
     .check();
   await page.getByRole("radio", { name: "Crossroads" }).check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await expect(
     page.locator("canvas[data-runtime-canvas='true']"),

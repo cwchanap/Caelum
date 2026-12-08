@@ -28,21 +28,28 @@ function isCreamPixel(r: number, g: number, b: number): boolean {
 }
 
 /** Share of a painted frame that is still letterbox cream, plus a rough
- *  content check so a blank/broken image cannot pass. */
+ *  content check so a blank/broken image cannot pass. Element screenshots
+ *  snap to device pixels and can sample the img's own 1px border rows at
+ *  fractional layout positions, so the 2px inset measures only the painted
+ *  image content. */
 function paintedPreviewStats(png: DecodedPng): {
   creamFraction: number;
   distinctColors: number;
 } {
   const colors = new Set<number>();
   let cream = 0;
-  const total = png.width * png.height;
-  for (let i = 0; i < total; i += 1) {
-    const offset = i * 4;
-    const r = png.data[offset]!;
-    const g = png.data[offset + 1]!;
-    const b = png.data[offset + 2]!;
-    if (isCreamPixel(r, g, b)) cream += 1;
-    colors.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
+  let total = 0;
+  const inset = 2;
+  for (let y = inset; y < png.height - inset; y += 1) {
+    for (let x = inset; x < png.width - inset; x += 1) {
+      const offset = (y * png.width + x) * 4;
+      const r = png.data[offset]!;
+      const g = png.data[offset + 1]!;
+      const b = png.data[offset + 2]!;
+      if (isCreamPixel(r, g, b)) cream += 1;
+      colors.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
+      total += 1;
+    }
   }
   return { creamFraction: cream / total, distinctColors: colors.size };
 }
@@ -196,7 +203,7 @@ test.describe("New City reference composition", () => {
     expect(overflow.vertical).toBe(false);
     const cardBox = await page.locator(".new-city-card").boundingBox();
     expect(cardBox).not.toBeNull();
-    const create = page.getByRole("button", { name: "Create City" });
+    const create = page.getByRole("button", { name: /^Create city\b/i });
     await create.scrollIntoViewIfNeeded();
     const buttonBox = await create.boundingBox();
     expect(buttonBox).not.toBeNull();
@@ -269,7 +276,7 @@ test.describe("Map sprite screenshots", () => {
       .getByRole("group", { name: "Map size" })
       .getByRole("radio", { name: "Large" })
       .check();
-    await page.getByRole("button", { name: "Create City" }).click();
+    await page.getByRole("button", { name: /^Create city\b/i }).click();
     const canvas = page.locator("canvas[data-runtime-canvas='true']");
     await expect(canvas).toBeVisible();
     await page.waitForTimeout(500);

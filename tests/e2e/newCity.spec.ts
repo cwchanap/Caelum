@@ -38,7 +38,7 @@ test("creates a default city through real WASM and IndexedDB", async ({
 
   const cityName = "IndexedDB Smoke";
   await page.getByLabel("City name").fill(cityName);
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
 
   const after = await runtimeSnapshot(page);
@@ -100,7 +100,7 @@ test("creates Small Town through the real WASM New City flow", async ({
 
   await page.getByLabel("City name").fill("Small Town Smoke");
   await page.getByRole("radio", { name: "Small Town" }).check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
 
   const snapshot = await runtimeSnapshot(page);
@@ -165,7 +165,7 @@ test("creates a Large city and pans and zooms the map", async ({ page }) => {
     .getByRole("group", { name: "Map size" })
     .getByRole("radio", { name: "Large" })
     .check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
 
   const created = await runtimeSnapshot(page);
@@ -269,28 +269,33 @@ test("radio groups default, preview and arrow keys choose on the New City screen
   ).not.toBeChecked();
   await expect(caption).toHaveText("Small Town · 56×36 · Creative");
 
-  // The untouched prefilled name submits as Riverside with the selections.
-  await page.getByRole("button", { name: "Create City" }).click();
+  // The name starts empty, so an explicit name submits with the selections.
+  await page.getByLabel("City name").fill("Arrow Keys Smoke");
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   const snapshot = await runtimeSnapshot(page);
   expect(snapshot.persistence.activeCity).toMatchObject({
-    name: "Riverside",
+    name: "Arrow Keys Smoke",
     templateId: "smallTown",
   });
 });
 
-test("gates Create on a trimmed name and trims it into the saved city", async ({
+test("gates Create on a trimmed name, refuses duplicates with a hint, and trims into the saved city", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(page.getByTestId("new-city-screen")).toBeVisible();
 
-  const create = page.getByRole("button", { name: "Create City" });
-  // The name field is prefilled with an editable valid name.
-  await expect(page.getByLabel("City name")).toHaveValue("Riverside");
-  await expect(create).toBeEnabled();
+  const create = page.getByRole("button", { name: /^Create city\b/i });
+  const nameHint = page.getByTestId("new-city-name-hint");
+  // The name starts empty: the helper line shows and Create stays disabled.
+  await expect(page.getByLabel("City name")).toHaveValue("");
+  await expect(nameHint).toHaveText("Name your city to create it");
+  await expect(create).toBeDisabled();
+  // Whitespace-only is still blank: disabled, with the same helper text.
   await page.getByLabel("City name").fill("   ");
   await expect(create).toBeDisabled();
+  await expect(nameHint).toHaveText("Name your city to create it");
 
   await page.getByLabel("City name").fill("  Trimmed Smoke  ");
   await expect(create).toBeEnabled();
@@ -299,6 +304,29 @@ test("gates Create on a trimmed name and trims it into the saved city", async ({
 
   const snapshot = await runtimeSnapshot(page);
   expect(snapshot.persistence.activeCity?.name).toBe("Trimmed Smoke");
+
+  // A case/space variant of the saved name is refused by the immediate
+  // local duplicate hint and Create stays disabled.
+  await openCommandDestination(page, "city");
+  await page
+    .getByTestId("panel-city")
+    .getByRole("button", { name: "New City" })
+    .click();
+  await expect(page.getByTestId("new-city-screen")).toBeVisible();
+  await page.getByLabel("City name").fill("trimmed   smoke");
+  await expect(nameHint).toHaveText(
+    "You already have a city called Trimmed Smoke. Pick another name.",
+  );
+  await expect(create).toBeDisabled();
+
+  // A corrected name clears the hint and creates.
+  await page.getByLabel("City name").fill("Trimmed Smoke II");
+  await expect(nameHint).toBeHidden();
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+  const corrected = await runtimeSnapshot(page);
+  expect(corrected.persistence.activeCity?.name).toBe("Trimmed Smoke II");
 });
 
 test("keeps keyboard focus distinct from the selected tile under forced colors", async ({
@@ -356,7 +384,7 @@ test("creates a Medium Creative city through the real WASM New City flow", async
     .getByRole("group", { name: "Economy" })
     .getByRole("radio", { name: "Creative" })
     .check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
 
   const created = await runtimeSnapshot(page);
@@ -447,7 +475,7 @@ test("creating a second city from gameplay renders the new city", async ({
 
   await page.getByLabel("City name").fill("Second Pixel City");
   await page.getByRole("radio", { name: "Small Town" }).check();
-  await page.getByRole("button", { name: "Create City" }).click();
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
 
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await expect(page.locator(".shell-error")).toHaveCount(0);

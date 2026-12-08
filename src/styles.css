@@ -2729,6 +2729,69 @@ body {
   gap: 8px;
 }
 
+/* The mockup's small uppercase field label, matching the choice-group
+   legends so every labelled control on the card reads the same way. */
+.new-city-card label:not(.choice-tile) > span {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-mid);
+}
+
+/* Name block: the labelled field plus its inline helper/hint line. */
+.new-city-name {
+  display: grid;
+  gap: 8px;
+}
+
+.new-city-name input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.new-city-name input:focus {
+  border-color: var(--accent);
+}
+
+.new-city-name input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Duplicate draft: the mockup's red invalid field; the local duplicate
+   hint renders below as .new-city-hint--duplicate. */
+.new-city-name input[aria-invalid="true"],
+.new-city-name input[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+}
+
+.new-city-name input[aria-invalid="true"]:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 1px;
+}
+
+.new-city-hint {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-mid);
+}
+
+.new-city-hint--duplicate {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
 .new-city-card input,
 .new-city-card button {
   min-height: 44px;
@@ -2854,14 +2917,28 @@ body {
 
 .new-city-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
+/* The mockup's tall full-width primary CTA: alone (standalone New City)
+   it takes the whole row; from the City panel the Cancel sits beside it so
+   the card still fits the 720p acceptance viewport without scrolling. */
 .new-city-actions .btn:first-child {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 14px;
+  font-size: 15px;
   background: var(--accent);
   border-color: var(--accent);
   color: var(--surface-raised);
+}
+
+.new-city-actions .btn:first-child small {
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .new-city-actions .btn:first-child:hover:not(:disabled) {
@@ -3101,10 +3178,17 @@ body {
    the shared InlineNameEditor input. */
 .city-name-field {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+/* Wrap only while editing so the duplicate hint can drop below the input;
+   a resting row keeps its pencil beside the name (an always-wrapping field
+   let the pencil drop to a second line in the narrow dock and grew rows
+   past their compact height). */
+.city-name-field:has(.inline-name-input) {
+  flex-wrap: wrap;
 }
 
 .city-name-field .inline-name-value {
