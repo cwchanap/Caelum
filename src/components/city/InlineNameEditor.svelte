@@ -40,6 +40,9 @@
   let editing = $state(false);
   let draft = $state("");
   let validationHint = $state<string | null>(null);
+  // Stable per-instance id: while the hint is visible it is associated
+  // with the input via aria-describedby (no alert role).
+  const hintId = $props.id();
   let inputElement: HTMLInputElement | null = $state(null);
   let pencilElement: HTMLButtonElement | null = $state(null);
   // Escape arms this: unmounting the input drops focus to <body>, so the
@@ -161,6 +164,7 @@
     class="inline-name-input"
     data-testid={testId}
     aria-label={label}
+    aria-describedby={validationHint === null ? undefined : hintId}
     {disabled}
     oninput={handleInput}
     onkeydown={(event) => {
@@ -180,7 +184,8 @@
     onblur={commit}
   />
   {#if validationHint !== null}
-    <span class="inline-name-hint" dir="auto">{validationHint}</span>
+    <span id={hintId} class="inline-name-hint" dir="auto">{validationHint}</span
+    >
   {/if}
 {:else}
   {#if onSelect !== undefined}

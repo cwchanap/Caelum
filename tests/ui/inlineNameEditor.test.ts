@@ -34,9 +34,12 @@ function renderEditor(
     onCommit,
     ...overrides,
   };
-  const { rerender, unmount } = render(InlineNameEditor, { props });
+  const { component, rerender, unmount } = render(InlineNameEditor, {
+    props,
+  });
   return {
     onCommit,
+    component,
     unmount,
     rerender: (next: Partial<typeof props>) => rerender({ ...props, ...next }),
   };
@@ -135,9 +138,14 @@ describe("InlineNameEditor", () => {
       "route-name-route-bus-001",
     ) as HTMLInputElement;
 
-    // Typing an invalid draft shows the hint inline before any commit.
+    // Typing an invalid draft shows the hint inline before any commit,
+    // associated with the input while visible.
     await fireEvent.input(input, { target: { value: "Harbour Express" } });
     expect(screen.getByText(hint)).toBeVisible();
+    expect(input).toHaveAttribute(
+      "aria-describedby",
+      screen.getByText(hint).id,
+    );
 
     // Enter refuses: the editor never closes, focus never leaves the input,
     // and onCommit is not called — no transient close/blur of a real commit.
@@ -153,9 +161,10 @@ describe("InlineNameEditor", () => {
     expect(onCommit).not.toHaveBeenCalled();
     expect(screen.getByTestId("route-name-route-bus-001")).toBe(input);
 
-    // Correcting the draft clears the hint and commits normally.
+    // Correcting the draft clears the hint and its association.
     await fireEvent.input(input, { target: { value: "Harbour Express II" } });
     expect(screen.queryByText(hint)).toBeNull();
+    expect(input).not.toHaveAttribute("aria-describedby");
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith("Harbour Express II");
@@ -166,7 +175,7 @@ describe("InlineNameEditor", () => {
     const validate = vi.fn(
       () => "You already have a city called X. Pick another name.",
     );
-    const { onCommit } = renderEditor({ validate });
+    const { onCommit, component } = renderEditor({ validate });
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename Harbour Bus" }),
     );
@@ -175,10 +184,11 @@ describe("InlineNameEditor", () => {
     ) as HTMLInputElement;
 
     await fireEvent.input(input, { target: { value: "   " } });
-    await fireEvent.blur(input);
 
-    // The blank/unchanged early return precedes validate: silent close,
-    // no hint, no onCommit — a cancellation, not a trapped invalid edit.
+    // The blank/unchanged early return precedes validate: the exported
+    // flush resolves true and closes silently — no hint, no onCommit —
+    // a cancellation, not a trapped invalid edit.
+    await expect(component.commit()).resolves.toBe(true);
     expect(validate).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox")).toBeNull();
