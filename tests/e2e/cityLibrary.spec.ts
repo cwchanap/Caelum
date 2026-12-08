@@ -374,6 +374,85 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
   expect(continuedTileAt(1, 1)?.roadConnections).toContain("south");
   expect(continuedTileAt(1, 2)?.roadConnections).toContain("north");
 
+  // CP3: that unsaved second road now switches cities with no manual Save.
+  // The gate pre-saves dirty Zephyr Smoke before opening B, so the chip
+  // lands green on the paused city and the road must survive a reload.
+  const switchStatus = page.getByTestId("topbar-save-status");
+  await openCommandDestination(page, "city");
+  await page.getByRole("button", { name: "Load Browser Smoke B" }).click();
+  await expect(switchStatus).toHaveAttribute("data-state", "saved");
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Browser Smoke B",
+  );
+
+  // Saving the clean B still writes, putting B's savedAt after A's
+  // pre-save; loading A last makes the last-played preference — not the
+  // newest save — decide Continue after the reload.
+  await openCommandDestination(page, "city");
+  const switchedPanel = page.getByTestId("panel-city");
+  await switchedPanel.getByRole("button", { name: "Save Now" }).click();
+  await expect(switchedPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "saved",
+  );
+  await page.getByRole("button", { name: "Load Zephyr Smoke" }).click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText("Zephyr Smoke");
+
+  await page.reload();
+  const libraryAfterSwitch = page.getByTestId("city-library-screen");
+  await expect(libraryAfterSwitch).toBeVisible();
+  const rowAAfterSwitch = libraryAfterSwitch
+    .locator("[data-testid^='city-row-']")
+    .filter({
+      has: page.getByRole("button", {
+        name: "Rename Zephyr Smoke",
+        exact: true,
+      }),
+    });
+  const rowBAfterSwitch = libraryAfterSwitch
+    .locator("[data-testid^='city-row-']")
+    .filter({
+      has: page.getByRole("button", {
+        name: "Rename Browser Smoke B",
+        exact: true,
+      }),
+    });
+  const savedAtA = await rowAAfterSwitch
+    .locator("time")
+    .getAttribute("datetime");
+  const savedAtB = await rowBAfterSwitch
+    .locator("time")
+    .getAttribute("datetime");
+  expect(savedAtA).toBeTruthy();
+  expect(savedAtB).toBeTruthy();
+  // B really was saved last, so a savedAt-driven Continue would name B.
+  expect(new Date(savedAtB!).getTime()).toBeGreaterThan(
+    new Date(savedAtA!).getTime(),
+  );
+  // Continue names the last-played Zephyr Smoke and opens it.
+  await expect(
+    libraryAfterSwitch.getByRole("button", { name: /^Continue Zephyr Smoke/ }),
+  ).toBeVisible();
+  await expect(
+    libraryAfterSwitch.getByRole("button", {
+      name: "Continue Browser Smoke B",
+    }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue Zephyr Smoke" }).click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText("Zephyr Smoke");
+
+  // The dirty-switch pre-save persisted the unsaved second road: the
+  // reloaded Zephyr Smoke map carries it plus the resulting budget.
+  const persisted = (await runtimeSnapshot(page)).state;
+  const persistedTileAt = (x: number, y: number) =>
+    persisted.map.tiles.find((tile) => tile.x === x && tile.y === y);
+  expect(persistedTileAt(1, 2)?.kind).toBe("road");
+  expect(persistedTileAt(2, 2)?.kind).toBe("road");
+  expect(persistedTileAt(3, 2)?.kind).toBe("road");
+  expect(persistedTileAt(1, 1)?.roadConnections).toContain("south");
+  expect(persistedTileAt(1, 2)?.roadConnections).toContain("north");
+  expect(persisted.budget).toBe(115_400);
+
   // Confirmed two-click Delete removes the other saved city from the list.
   await openCommandDestination(page, "city");
   const rowBPanel = page.locator("[data-testid^='city-row-']").filter({
@@ -567,9 +646,11 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
         ".city-name-field .inline-name-value, .city-name-field .inline-name-input, .city-list-meta > .city-name",
       );
       if (name === null) throw new Error("Dock city row is missing its name");
-      const container = element.closest(".command-panel__body");
+      const container =
+        element.closest(".command-panel__body") ??
+        element.closest(".city-library-card");
       if (!(container instanceof HTMLElement)) {
-        throw new Error("Dock city row is outside the scrolling panel body");
+        throw new Error("City row is outside the panel body or library card");
       }
       const actions = required(".city-list-actions");
       return {
@@ -1064,6 +1145,122 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
       Math.max(armedLeading.top, armedTrailing.top),
     "armed actions share the same row",
   ).toBeGreaterThan(0);
+
+  // The same CityList rows also host the City Library, at its normal
+  // viewport (this suite's 1280x800 default): the unbroken names still
+  // ellipsize on one line beside the nonwrapping Load/Delete pair, and
+  // nothing is clipped by the narrow card.
+  const libraryViewport = { width: 1280, height: 800 };
+  await page.setViewportSize(libraryViewport);
+  await page.reload();
+  const library = page.getByTestId("city-library-screen");
+  await expect(library).toBeVisible();
+  const libraryRows = library.locator("[data-testid^='city-row-']");
+  const libraryChecks = [
+    {
+      row: libraryRows.filter({
+        has: page.getByRole("button", {
+          name: `Rename ${renamedLongName}`,
+          exact: true,
+        }),
+      }),
+      template: "Crossroads",
+    },
+    {
+      row: libraryRows.filter({
+        has: page.getByRole("button", {
+          name: `Rename ${activeRtlName}`,
+          exact: true,
+        }),
+      }),
+      template: "Blank Grid",
+    },
+  ];
+  const cardBox = await library.locator(".city-library-card").boundingBox();
+  expect(cardBox).not.toBeNull();
+  for (const check of libraryChecks) {
+    await expect(check.row).toHaveCount(1);
+    await check.row.scrollIntoViewIfNeeded();
+    const geometry = await measureRow(check.row);
+    const where = `library row at ${libraryViewport.width}x${libraryViewport.height}`;
+    // No clipping: the whole row stays inside the library card.
+    expect(
+      geometry.row.left,
+      `${where} stays inside the card on the left`,
+    ).toBeGreaterThanOrEqual(cardBox!.x - 1);
+    expect(
+      geometry.row.right,
+      `${where} stays inside the card on the right`,
+    ).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+    // Same row: the name/metadata column ends before the nonwrapping
+    // Load/Delete group, which stays inside the row.
+    expect(
+      geometry.meta.right,
+      `${where} metadata ends before the actions`,
+    ).toBeLessThanOrEqual(geometry.actions.left + 1);
+    expect(
+      geometry.actions.right,
+      `${where} actions stay inside the row`,
+    ).toBeLessThanOrEqual(geometry.row.right + 1);
+    expect(
+      geometry.actions.top,
+      `${where} actions start inside the row`,
+    ).toBeGreaterThanOrEqual(geometry.row.top - 1);
+    expect(
+      geometry.actions.bottom,
+      `${where} actions end inside the row`,
+    ).toBeLessThanOrEqual(geometry.row.bottom + 1);
+    // The unbroken name keeps its one-line ellipsis in the roomier card.
+    expect(geometry.name.textOverflow, `${where} name uses ellipsis`).toBe(
+      "ellipsis",
+    );
+    expect(geometry.name.whiteSpace, `${where} name stays on one line`).toBe(
+      "nowrap",
+    );
+    expect(geometry.name.overflowX, `${where} name clips its overflow`).toBe(
+      "hidden",
+    );
+    expect(
+      geometry.name.scrollWidth,
+      `${where} name actually overflows before ellipsizing`,
+    ).toBeGreaterThan(geometry.name.clientWidth + 1);
+    for (const [part, box] of [
+      ["name", geometry.name],
+      ["template", geometry.template],
+      ["saved time", geometry.saved],
+    ] as const) {
+      expect(box.width, `${where} ${part} remains visible`).toBeGreaterThan(0);
+      expect(box.height, `${where} ${part} remains visible`).toBeGreaterThan(0);
+      expect(
+        box.right,
+        `${where} ${part} does not overlap the actions`,
+      ).toBeLessThanOrEqual(geometry.actions.left + 1);
+    }
+    expectMetadataFullyRendered(
+      geometry.template,
+      "template",
+      check.template,
+      where,
+    );
+    expectMetadataFullyRendered(
+      geometry.saved,
+      "saved time",
+      `Saved ${geometry.savedTimeText}`,
+      where,
+    );
+    // Load/Delete stay a side-by-side pair on one action row.
+    expect(geometry.controls, `${where} keeps Load/Delete`).toHaveLength(2);
+    const [leading, trailing] = geometry.controls;
+    expect(
+      leading.right,
+      `${where} action controls stay side-by-side horizontally`,
+    ).toBeLessThanOrEqual(trailing.left + 1);
+    expect(
+      Math.min(leading.bottom, trailing.bottom) -
+        Math.max(leading.top, trailing.top),
+      `${where} action controls share the same row`,
+    ).toBeGreaterThan(0);
+  }
 });
 
 test("autosaves a paused city through reload and skips a clean city", async ({
@@ -1260,7 +1457,26 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   );
 
   await page.reload();
-  await page.getByRole("button", { name: "Continue Retry Crossroads" }).click();
+  // Continue names the last-played city — Second Crossing, opened after the
+  // retry saved the dirty Retry Crossroads — not the most recently saved
+  // one (Retry Crossroads now holds the later savedAt).
+  await expect(
+    page.getByRole("button", { name: "Continue Second Crossing" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Continue Retry Crossroads" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Continue Second Crossing" }).click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Second Crossing",
+  );
+
+  // The retried pre-save persisted: open Retry Crossroads through a plain
+  // row Load and verify its durable road after the reload.
+  await openCommandDestination(page, "city");
+  await page
+    .getByRole("button", { name: "Load Retry Crossroads", exact: true })
+    .click();
   await expect(page.getByTestId("topbar-city-name")).toHaveText(
     "Retry Crossroads",
   );
