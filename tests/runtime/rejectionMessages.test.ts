@@ -109,6 +109,11 @@ describe("workingSaveErrorMessage", () => {
       { kind: "switchSaveFailed" } as const,
       "Couldn't save the current city, so nothing was switched.",
     ],
+    [{ kind: "emptyName" } as const, "Name your city."],
+    [
+      { kind: "duplicateName", name: "Active City" } as const,
+      "You already have a city called Active City. Pick another name.",
+    ],
     [
       {
         kind: "sandbox",

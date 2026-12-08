@@ -11,6 +11,7 @@ import type {
   SandboxMapSize,
   SandboxTemplateId,
 } from "../domain/types";
+import { cityNameKey } from "../domain/cityName";
 import type {
   GameBackend,
   PresentationUpdate,
@@ -47,6 +48,8 @@ export type WorkingSaveError =
   | { kind: "unavailable" }
   | { kind: "noActiveCity" }
   | { kind: "switchSaveFailed" }
+  | { kind: "emptyName" }
+  | { kind: "duplicateName"; name: string }
   | { kind: "store"; error: CitySaveStoreError }
   | { kind: "backend"; error: SnapshotError | SandboxHostError }
   | { kind: "sandbox"; error: SandboxCreationError };
@@ -345,6 +348,20 @@ export function createWorkingSaveRuntime(
     request: NewCityRequest,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
+      // Name validation runs before the listing and the dirty pre-save, so a
+      // refused create neither writes nor saves the outgoing city.
+      const name = request.name.trim();
+      if (name === "") {
+        return { ok: false, error: { kind: "emptyName" } };
+      }
+      const listed = await listCities();
+      if (!listed.ok) return listed;
+      const requestedKey = cityNameKey(name);
+      if (
+        listed.value.some((city) => cityNameKey(city.name) === requestedKey)
+      ) {
+        return { ok: false, error: { kind: "duplicateName", name } };
+      }
       // Same drain-race save as load: an applied tick drained during
       // awaitGameplayIdle can mark the active city dirty after the App's
       // pre-check passed; save it before building/installing the new city.
@@ -379,7 +396,7 @@ export function createWorkingSaveRuntime(
         saveStore.createCity({
           city: {
             id: cityId,
-            name: request.name,
+            name,
             createdAt,
             templateId: request.templateId,
           },
@@ -400,9 +417,27 @@ export function createWorkingSaveRuntime(
 
   const renameCity = (
     cityId: string,
-    name: string,
+    requestedName: string,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
+      // Validate before listing/writing; the renamed city's own id is
+      // excluded so a case/space correction of its own name stays legal.
+      const name = requestedName.trim();
+      if (name === "") {
+        return { ok: false, error: { kind: "emptyName" } };
+      }
+      const listed = await listCities();
+      if (!listed.ok) return listed;
+      const requestedKey = cityNameKey(name);
+      if (
+        listed.value.some(
+          (city) =>
+            city.id !== cityId && cityNameKey(city.name) === requestedKey,
+        )
+      ) {
+        return { ok: false, error: { kind: "duplicateName", name } };
+      }
+
       const saveStore = host.saveStore;
       if (saveStore === undefined) {
         return { ok: false, error: { kind: "unavailable" } };

@@ -198,6 +198,10 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
       return "No city is active.";
     case "switchSaveFailed":
       return "Couldn't save the current city, so nothing was switched.";
+    case "emptyName":
+      return "Name your city.";
+    case "duplicateName":
+      return `You already have a city called ${error.name}. Pick another name.`;
     case "sandbox":
       return "Could not create that city setup.";
     case "backend":
