@@ -2948,18 +2948,16 @@ body {
   border-color: var(--accent-warm);
 }
 
-/* Gated submit (empty or duplicate name): explicit muted colours replace
-   the global 0.5-opacity dimming so the label and its 12px helper clear
-   AA on the muted surface (ratios asserted in visualFoundation). */
+/* Gated submit (empty or duplicate name): explicit colours replace the
+   global 0.5-opacity dimming — a pale accent tint keeps the primary
+   action's inactive state distinct from Cancel, and the dark accent ink
+   (shared with the 12px helper by inheritance) clears AA on the tint
+   (ratios asserted in visualFoundation). */
 .new-city-actions .btn:first-child:disabled {
   opacity: 1;
-  background: var(--surface);
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-
-.new-city-actions .btn:first-child:disabled small {
-  color: var(--ink-mid);
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface-raised));
+  border-color: var(--accent);
+  color: color-mix(in srgb, var(--accent-deep) 84%, #000);
 }
 
 .new-city-preview {
@@ -3273,6 +3271,13 @@ body {
   min-width: 0;
   width: 12ch;
   font-size: 14px;
+}
+
+/* Editing wraps: the duplicate hint's full flex basis drops it below the
+   input instead of squeezing the input to zero width (mirrors
+   .city-name-field); the resting header stays a single row. */
+.city-title:has(.inline-name-input) {
+  flex-wrap: wrap;
 }
 
 .city-list {

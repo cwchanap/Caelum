@@ -599,20 +599,21 @@ describe("App command shell", () => {
     const create = await screen.findByRole("button", {
       name: /^Create city\b/i,
     });
-    // The name starts empty with the helper line and the CTA's own helper
-    // text; Create stays disabled until a name is entered.
+    // The name starts empty: Create is disabled and carries the helper
+    // itself — the under-field hint is reserved for the duplicate case.
     const nameField = screen.getByLabelText("City name");
     expect(nameField).toHaveValue("");
     const nameBlock = nameField.closest(".new-city-name");
     expect(nameBlock).not.toBeNull();
-    const hint = within(nameBlock as HTMLElement).getByText(
-      "Name your city to create it",
-    );
-    expect(hint).toBeVisible();
-    // While the hint renders it is the input's accessible description
-    // (per-instance id, no alert role), mirroring the inline name editor.
-    expect(nameField).toHaveAttribute("aria-describedby", hint.id);
+    expect(
+      within(nameBlock as HTMLElement).queryByText(
+        "Name your city to create it",
+      ),
+    ).toBeNull();
+    expect(nameField).not.toHaveAttribute("aria-describedby");
     expect(create).toBeDisabled();
+    // The CTA's accessible name still starts with "Create city" and its
+    // helper text stays visible inside the full-width button.
     expect(
       within(create).getByText("Name your city to create it"),
     ).toBeVisible();
@@ -637,7 +638,7 @@ describe("App command shell", () => {
     await fireEvent.input(screen.getByLabelText("City name"), {
       target: { value: "  Maple Junction  " },
     });
-    // A valid name hides the hint and the description association with it.
+    // A valid name clears the CTA helper and the field stays hint-free.
     expect(screen.queryByText("Name your city to create it")).toBeNull();
     expect(nameField).not.toHaveAttribute("aria-describedby");
     await fireEvent.click(
