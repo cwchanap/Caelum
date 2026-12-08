@@ -188,6 +188,34 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
+  it("keeps the gated New City CTA and its duplicate hint at AA contrast", () => {
+    const token = (name: string): string =>
+      styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
+    // The disabled Create button must not inherit the global 0.5 dimming:
+    // it swaps the accent fill for the muted card surface with explicit
+    // ink, and the measured label/helper ratios must clear AA.
+    const disabled = blockFor(".new-city-actions .btn:first-child:disabled");
+    expect(disabled).toContain("opacity: 1");
+    expect(disabled).toContain("background: var(--surface)");
+    expect(disabled).toContain("color: var(--ink)");
+    const surface = token("--surface");
+    expect(surface).not.toBe("");
+    expect(wcagContrast(token("--ink"), surface)).toBeGreaterThanOrEqual(4.5);
+    expect(
+      blockFor(".new-city-actions .btn:first-child:disabled small"),
+    ).toContain("color: var(--ink-mid)");
+    expect(wcagContrast(token("--ink-mid"), surface)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    // The duplicate hint reads on the raised card surface.
+    expect(blockFor(".new-city-hint--duplicate")).toContain(
+      "color: var(--danger-ink)",
+    );
+    expect(
+      wcagContrast(token("--danger-ink"), token("--surface-raised")),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("keeps the deferred-save warning stripe on a property the chrome shorthand cannot reset", () => {
     // The footer button chrome declares the `border` shorthand and
     // outranks .route-save--deferred, so border-left stripes silently

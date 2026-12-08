@@ -2687,18 +2687,22 @@ body {
   background-position: center;
 }
 
+/* The stacked full-width actions cost one button row more than the old
+   single row; the card keeps every field, tile and both actions inside
+   the 720p acceptance viewport by carrying slightly tighter padding. */
 .new-city-card {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
   width: min(60rem, 100%);
   max-height: 100%;
-  padding: 28px;
+  padding: 20px;
 }
 
 .new-city-card h1 {
   margin: 0;
   font-family: var(--font-display);
+  font-size: 1.5rem;
   font-weight: 600;
   color: var(--ink);
 }
@@ -2719,7 +2723,7 @@ body {
 .new-city-form {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 8px;
   min-height: 0;
   overflow-y: auto;
 }
@@ -2743,7 +2747,7 @@ body {
 /* Name block: the labelled field plus its inline helper/hint line. */
 .new-city-name {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .new-city-name input {
@@ -2799,7 +2803,7 @@ body {
 
 .choice-group {
   margin: 0;
-  padding: 10px 12px 12px;
+  padding: 8px 12px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
@@ -2827,7 +2831,7 @@ body {
   align-items: center;
   justify-items: center;
   gap: 2px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -2888,7 +2892,7 @@ body {
      the template crop and repaint the baked cream letterbox. */
   align-items: start;
   align-content: start;
-  padding: 8px;
+  padding: 6px;
 }
 
 .choice-tile--template img {
@@ -2915,16 +2919,15 @@ body {
   color: var(--ink-mid);
 }
 
+/* The mockup stacks the actions full width: Create spans the form column
+   and Cancel sits beneath it on its own row as a full-width secondary. */
 .new-city-actions {
-  display: flex;
+  display: grid;
   gap: 0.5rem;
 }
 
-/* The mockup's tall full-width primary CTA: alone (standalone New City)
-   it takes the whole row; from the City panel the Cancel sits beside it so
-   the card still fits the 720p acceptance viewport without scrolling. */
+/* The mockup's tall full-width primary CTA. */
 .new-city-actions .btn:first-child {
-  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2943,6 +2946,20 @@ body {
 
 .new-city-actions .btn:first-child:hover:not(:disabled) {
   border-color: var(--accent-warm);
+}
+
+/* Gated submit (empty or duplicate name): explicit muted colours replace
+   the global 0.5-opacity dimming so the label and its 12px helper clear
+   AA on the muted surface (ratios asserted in visualFoundation). */
+.new-city-actions .btn:first-child:disabled {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.new-city-actions .btn:first-child:disabled small {
+  color: var(--ink-mid);
 }
 
 .new-city-preview {

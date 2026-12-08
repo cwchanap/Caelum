@@ -78,6 +78,13 @@
       ? null
       : duplicateCityNameHint(trimmedName, cities, ""),
   );
+  // Stable per-instance id: while a hint is visible it is associated with
+  // the input via aria-describedby (no alert role), mirroring the inline
+  // name editor.
+  const hintId = $props.id();
+  const hintVisible = $derived(
+    duplicateHint !== null || trimmedName.length === 0,
+  );
   const canCreate = $derived(
     !busy && trimmedName.length > 0 && duplicateHint === null,
   );
@@ -109,17 +116,23 @@
               autocomplete="off"
               placeholder="Riverside"
               aria-invalid={duplicateHint === null ? undefined : "true"}
+              aria-describedby={hintVisible ? hintId : undefined}
             />
           </label>
           {#if duplicateHint !== null}
             <p
+              id={hintId}
               class="new-city-hint new-city-hint--duplicate"
               data-testid="new-city-name-hint"
             >
               {duplicateHint}
             </p>
           {:else if trimmedName.length === 0}
-            <p class="new-city-hint" data-testid="new-city-name-hint">
+            <p
+              id={hintId}
+              class="new-city-hint"
+              data-testid="new-city-name-hint"
+            >
               Name your city to create it
             </p>
           {/if}
