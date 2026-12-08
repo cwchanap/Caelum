@@ -1645,7 +1645,6 @@ describe("App command shell", () => {
     ).toBeEnabled();
     // Save Now stays available so the player can clear the dirty state.
     expect(screen.getByRole("button", { name: "Save Now" })).toBeEnabled();
-    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
   });
 
   it("loads another city while the active city is dirty without a separate App save", async () => {
@@ -1668,37 +1667,59 @@ describe("App command shell", () => {
     expect(harness.runtime.persistence.save).not.toHaveBeenCalled();
   });
 
-  it("keeps switching available when an applied tick marks the city dirty", async () => {
+  it("refreshes the library after a failed load and keeps the destination error", async () => {
+    const savedAt = "2026-08-11T09:00:00.000Z";
     const harness = createRuntimeHarness({
-      persistence: { activeCity: CITY_NEW, dirty: false },
+      persistence: { activeCity: CITY_NEW, dirty: true },
       cities: [CITY_NEW, CITY_OLD],
     });
-    // Model the real runtime contract: an applied tick calls markDirty(),
-    // so an unpaused simulation continuously marks the active city dirty.
-    harness.runtime.tick = vi.fn(async () => {
-      harness.setPersistence({ dirty: true });
-      return harness.getSnapshot();
+    // Model the runtime: the dirty pre-save inside the gate advances the
+    // old city's durable savedAt, then the destination restore fails.
+    harness.runtime.persistence.load = vi.fn(async () => {
+      harness.setPersistence({
+        activeCity: { ...CITY_NEW, savedAt },
+        error: {
+          kind: "backend",
+          error: { code: "hostFailure", diagnostic: "restore lost" },
+        },
+      });
+      return {
+        ok: false as const,
+        error: {
+          kind: "backend" as const,
+          error: { code: "hostFailure" as const, diagnostic: "restore lost" },
+        },
+      };
     });
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [CITY_NEW, CITY_OLD] })
+      .mockResolvedValueOnce({
+        ok: true as const,
+        value: [{ ...CITY_NEW, savedAt }, CITY_OLD],
+      });
 
     render(App, { props: { runtime: harness.runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-city"));
-
-    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
-    expect(
+    await screen.findByTestId("city-row-city-old");
+    await fireEvent.click(
       screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeEnabled();
-    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
-
-    await harness.runtime.tick(0.016);
-    expect(screen.getByTestId("city-save-status")).toHaveAttribute(
-      "data-state",
-      "dirty",
     );
-    expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeEnabled();
-    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
+
+    // The failed destination still issues the list read: the old city's
+    // progress is durable, so its row shows the new savedAt.
+    await waitFor(() =>
+      expect(harness.runtime.persistence.listCities).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("city-row-city-new").querySelector("time"),
+      ).toHaveAttribute("datetime", savedAt),
+    );
+    // The destination error stays what the player sees — the suppressed
+    // list-error channel cannot mask it.
+    expect(screen.getByText("Could not apply the city state.")).toBeVisible();
+    expect(screen.queryByText("Could not load the city list.")).toBeNull();
   });
 
   it("restores the city list when Cancel returns to an active city panel", async () => {

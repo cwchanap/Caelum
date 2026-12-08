@@ -9,9 +9,10 @@ export interface SaveStatus {
 }
 
 // One semantic projection shared by the topbar chip and the City dock.
-// Precedence: saving > failed > no city > dirty > saved. Busy never relabels
-// an active city — it only disables actions (an unpaused city stays dirty
-// between autosaves by design).
+// Precedence: saving > no-active fallback > failed > dirty > saved — the
+// saving>failed>dirty>saved order is scoped to an active city. Busy never
+// relabels an active city — it only disables actions (an unpaused city
+// stays dirty between autosaves by design).
 export function saveStatus(
   view: RuntimePersistenceView,
   nowMs: number,
@@ -19,15 +20,15 @@ export function saveStatus(
   if (view.save === "saving") {
     return { state: "saving", label: "Saving…", canRetry: false };
   }
-  if (view.save === "failed") {
-    return { state: "failed", label: "Couldn't save", canRetry: true };
-  }
   if (view.activeCity === null) {
     return {
       state: "none",
       label: view.busy ? "Working…" : "Not saved",
       canRetry: false,
     };
+  }
+  if (view.save === "failed") {
+    return { state: "failed", label: "Couldn't save", canRetry: true };
   }
   if (view.dirty) {
     return { state: "dirty", label: "Unsaved changes", canRetry: false };

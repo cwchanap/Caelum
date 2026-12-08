@@ -1519,7 +1519,9 @@ describe("working save runtime drain-race guard", () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      error: { kind: "duplicateName", name: "active   city" },
+      // The duplicate reports the existing city's stored name, the same
+      // city the inline hints name.
+      error: { kind: "duplicateName", name: "Active City" },
     });
     // The uniqueness listing ran, but no dirty pre-save, sandbox build, or
     // store create happened (each refusal drains once).
@@ -1530,8 +1532,30 @@ describe("working save runtime drain-race guard", () => {
     ]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
-      error: { kind: "duplicateName", name: "active   city" },
+      error: { kind: "duplicateName", name: "Active City" },
     });
+  });
+
+  it("stops a create at the name listing when disposal lands during the read", async () => {
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    const delayed = createDelayedCitySaveStore(delegate);
+    delayed.defer("listCities");
+    const fixture = createRuntimeFixture({ saveStore: delayed });
+    fixture.runtime.markDirty();
+
+    const pending = fixture.runtime.controller.createCity(NEW_CITY_REQUEST);
+    await delayed.waitForActive("listCities");
+    fixture.runtime.dispose();
+    delayed.releaseNext("listCities");
+
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+    // No dirty pre-save write and no create write: the gated work stops at
+    // the read once the runtime is disposed.
+    expect(delayed.mutationOrder()).toEqual([]);
   });
 
   it("stores a trimmed create name while preserving internal spacing and case", async () => {
@@ -1619,7 +1643,8 @@ describe("working save runtime city library mutations", () => {
       fixture.runtime.controller.renameCity(ACTIVE_CITY.id, " inactive city "),
     ).resolves.toEqual({
       ok: false,
-      error: { kind: "duplicateName", name: "inactive city" },
+      // The existing city's stored name, like every duplicateName report.
+      error: { kind: "duplicateName", name: "Inactive City" },
     });
     await expect(
       fixture.saveStore!.readCity(ACTIVE_CITY.id),
@@ -1630,7 +1655,7 @@ describe("working save runtime city library mutations", () => {
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
     expect(fixture.runtime.getView().error).toEqual({
       kind: "duplicateName",
-      name: "inactive city",
+      name: "Inactive City",
     });
   });
 

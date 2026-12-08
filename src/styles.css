@@ -1707,6 +1707,7 @@ body {
   font-family: var(--font-body);
   font-size: 11px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .inline-name-pencil {
@@ -2788,7 +2789,10 @@ body {
   font-family: var(--font-body);
   font-size: 12px;
   line-height: 1.4;
-  color: var(--ink-mid);
+
+  /* Only the --duplicate variant renders; its long unbreakable echoed
+     name must wrap instead of overflowing the card. */
+  overflow-wrap: anywhere;
 }
 
 .new-city-hint--duplicate {
@@ -2926,7 +2930,9 @@ body {
   gap: 0.5rem;
 }
 
-/* The mockup's tall full-width primary CTA. */
+/* The mockup's tall full-width primary CTA. The enabled fill uses the
+   darkened accent so the raised label clears AA (the plain --accent pair
+   sits just under it); the border keeps the accent hue. */
 .new-city-actions .btn:first-child {
   display: flex;
   flex-direction: column;
@@ -2934,7 +2940,7 @@ body {
   gap: 1px;
   padding: 8px 14px;
   font-size: 15px;
-  background: var(--accent);
+  background: var(--accent-deep);
   border-color: var(--accent);
   color: var(--surface-raised);
 }

@@ -28,7 +28,7 @@ describe("saveStatus", () => {
       saveStatus({ ...view, save: "saving", busy: true, dirty: true }, start),
     ).toEqual({ state: "saving", label: "Saving…", canRetry: false });
   });
-  it("shows the retryable failed state above dirty and a missing city", () => {
+  it("shows the retryable failed state above dirty, below the no-active fallback", () => {
     expect(saveStatus({ ...view, save: "failed", dirty: true }, start)).toEqual(
       {
         state: "failed",
@@ -36,9 +36,17 @@ describe("saveStatus", () => {
         canRetry: true,
       },
     );
+    // The no-active fallback outranks a stale failure: saving > no city >
+    // failed, and busy keeps the fallback's Working… label.
     expect(
       saveStatus({ ...view, activeCity: null, save: "failed" }, start),
-    ).toEqual({ state: "failed", label: "Couldn't save", canRetry: true });
+    ).toEqual({ state: "none", label: "Not saved", canRetry: false });
+    expect(
+      saveStatus(
+        { ...view, activeCity: null, save: "failed", busy: true },
+        start,
+      ),
+    ).toEqual({ state: "none", label: "Working…", canRetry: false });
   });
   it("reports Unsaved changes for a dirty city even while unrelated work is busy", () => {
     expect(saveStatus({ ...view, dirty: true }, start)).toEqual({

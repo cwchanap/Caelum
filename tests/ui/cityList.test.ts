@@ -467,6 +467,49 @@ describe("CityList", () => {
     }
   });
 
+  it("removes the outside-click listener on a Keep disarm, not only on unmount", async () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    try {
+      const onDelete = vi.fn();
+      render(CityList, {
+        props: {
+          cities: CITIES,
+          activeCityId: "city-new",
+          busy: false,
+          onLoad: vi.fn(),
+          onRename: vi.fn(async () => true),
+          onDelete,
+        },
+      });
+      const row = screen.getByTestId("city-row-city-old");
+      // Framework delegation may hold its own document click listener;
+      // compare against the pre-arm set to isolate the component's.
+      const clickAdds = () =>
+        addSpy.mock.calls
+          .filter(([type]) => type === "click")
+          .map(([, handler]) => handler);
+      const baseHandlers = clickAdds();
+      await fireEvent.click(
+        within(row).getByRole("button", { name: "Delete Harbour City" }),
+      );
+      // Arming installs exactly one document click listener of its own.
+      const armedHandlers = clickAdds().filter(
+        (handler) => !baseHandlers.includes(handler),
+      );
+      expect(armedHandlers).toHaveLength(1);
+
+      await fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
+      expect(row).not.toHaveClass("city-list-row--armed");
+      // The disarm itself removes the listener, so no stale handler stays
+      // bound between disarms.
+      expect(removeSpy).toHaveBeenCalledWith("click", armedHandlers[0]);
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("removes the outside-click listener and timer on unmount", async () => {
     vi.useFakeTimers();
     const addSpy = vi.spyOn(document, "addEventListener");

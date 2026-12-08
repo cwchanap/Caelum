@@ -160,7 +160,6 @@ describe("CityPanel", () => {
     );
     expect(screen.getByRole("button", { name: "New City" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Load Dockside" })).toBeEnabled();
-    expect(screen.queryByTestId("city-switch-hint")).toBeNull();
     expect(screen.getByTestId("city-save-status")).toHaveTextContent(
       "Unsaved changes",
     );

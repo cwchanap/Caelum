@@ -53,10 +53,14 @@
   });
 
   // One document-level listener disarms on any click outside the armed
-  // row. The arming and confirming/Keep presses land inside that row, so
-  // they never read as outside clicks; the confirm consumes the arm before
-  // awaiting the rename flush, which also takes the row out of scope here.
+  // row, installed only while a row is armed: the arming and
+  // confirming/Keep presses land inside that row, so they never read as
+  // outside clicks; the confirm consumes the arm before awaiting the
+  // rename flush, which also takes the row out of scope here. Every
+  // disarm (Keep, timeout, outside click, busy, removal) and unmount
+  // removes the listener with the effect.
   $effect(() => {
+    if (pendingDeleteId === null) return;
     function handleDocumentClick(event: MouseEvent): void {
       if (pendingDeleteId === null) return;
       const target = event.target;
