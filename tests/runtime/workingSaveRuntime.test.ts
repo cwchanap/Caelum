@@ -539,12 +539,12 @@ describe("working save runtime saves", () => {
       busy: false,
       save: "failed",
     });
-    expect(fixture.publishedViews.map((view) => [view.busy, view.save])).toEqual(
-      [
-        [true, "saving"],
-        [false, "failed"],
-      ],
-    );
+    expect(
+      fixture.publishedViews.map((view) => [view.busy, view.save]),
+    ).toEqual([
+      [true, "saving"],
+      [false, "failed"],
+    ]);
   });
 
   it("reports a failed save when a dirty switch has no configured store", async () => {
@@ -564,13 +564,13 @@ describe("working save runtime saves", () => {
       error: null,
       activeCity: ACTIVE_CITY,
     });
-    expect(fixture.publishedViews.map((view) => [view.busy, view.save])).toEqual(
-      [
-        [true, "idle"],
-        [true, "saving"],
-        [false, "failed"],
-      ],
-    );
+    expect(
+      fixture.publishedViews.map((view) => [view.busy, view.save]),
+    ).toEqual([
+      [true, "idle"],
+      [true, "saving"],
+      [false, "failed"],
+    ]);
   });
 
   it("returns noActiveCity when both active city and store are absent", async () => {
@@ -1475,6 +1475,102 @@ describe("working save runtime drain-race guard", () => {
       value: { savedAt: NEXT_SAVED_AT },
     });
   });
+
+  it("rejects a blank create name with emptyName before listing or writing", async () => {
+    const events: string[] = [];
+    const delegate = createMemoryCitySaveStore();
+    const store: CitySaveStore = {
+      ...delegate,
+      listCities() {
+        events.push("listCities");
+        return delegate.listCities();
+      },
+      createCity(value) {
+        events.push("createCity");
+        return delegate.createCity(value);
+      },
+      updateCity(id, update) {
+        events.push("updateCity");
+        return delegate.updateCity(id, update);
+      },
+    };
+    const fixture = createRuntimeFixture({ saveStore: store, events });
+    fixture.runtime.markDirty();
+
+    await expect(
+      fixture.runtime.controller.createCity({
+        ...NEW_CITY_REQUEST,
+        name: "   ",
+      }),
+    ).resolves.toEqual({ ok: false, error: { kind: "emptyName" } });
+    // Only the gameplay drain ran: no listing, no dirty pre-save write, no
+    // sandbox build, no store create.
+    expect(events).toEqual(["awaitGameplayIdle"]);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      error: { kind: "emptyName" },
+    });
+  });
+
+  it("rejects a case and space duplicate create with duplicateName before the dirty pre-save", async () => {
+    const events: string[] = [];
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    const store: CitySaveStore = {
+      ...delegate,
+      listCities() {
+        events.push("listCities");
+        return delegate.listCities();
+      },
+      createCity(value) {
+        events.push("createCity");
+        return delegate.createCity(value);
+      },
+      updateCity(id, update) {
+        events.push("updateCity");
+        return delegate.updateCity(id, update);
+      },
+    };
+    const fixture = createRuntimeFixture({ saveStore: store, events });
+    fixture.runtime.markDirty();
+
+    await expect(
+      fixture.runtime.controller.createCity({
+        ...NEW_CITY_REQUEST,
+        name: "  active   city ",
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      error: { kind: "duplicateName", name: "active   city" },
+    });
+    // The uniqueness listing ran, but no dirty pre-save, sandbox build, or
+    // store create happened.
+    expect(events).toEqual(["awaitGameplayIdle", "listCities"]);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      error: { kind: "duplicateName", name: "active   city" },
+    });
+  });
+
+  it("stores a trimmed create name while preserving internal spacing and case", async () => {
+    const fixture = createRuntimeFixture({ initialCity: null });
+
+    await expect(
+      fixture.runtime.controller.createCity({
+        ...NEW_CITY_REQUEST,
+        name: "  Riverside   Junction  ",
+      }),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { name: "Riverside   Junction" },
+    });
+    await expect(
+      fixture.saveStore!.readCity("city-new"),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { city: { name: "Riverside   Junction" } },
+    });
+  });
 });
 
 describe("working save runtime city library mutations", () => {
@@ -1522,6 +1618,37 @@ describe("working save runtime city library mutations", () => {
     ).resolves.toMatchObject({
       ok: true,
       value: { city: { name: "Changed City" } },
+    });
+  });
+
+  it("refuses a rename that duplicates another city and writes nothing", async () => {
+    const inactiveCity: CitySummary = {
+      id: "city-inactive",
+      name: "Inactive City",
+      createdAt: "2026-08-08T08:00:00.000Z",
+      templateId: "crossroads",
+      savedAt: "2026-08-08T09:00:00.000Z",
+    };
+    const fixture = createRuntimeFixture();
+    await seed(fixture.saveStore!, record(ACTIVE_CITY));
+    await seed(fixture.saveStore!, record(inactiveCity));
+
+    await expect(
+      fixture.runtime.controller.renameCity(ACTIVE_CITY.id, " inactive city "),
+    ).resolves.toEqual({
+      ok: false,
+      error: { kind: "duplicateName", name: "inactive city" },
+    });
+    await expect(
+      fixture.saveStore!.readCity(ACTIVE_CITY.id),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { city: { name: "Active City" } },
+    });
+    expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
+    expect(fixture.runtime.getView().error).toEqual({
+      kind: "duplicateName",
+      name: "inactive city",
     });
   });
 
