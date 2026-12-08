@@ -34,10 +34,12 @@
   --accent-deep: #0d7a63;
   --accent-warm: #c4633f;
   --warning: #a86f0e;
+
   /* Ink-safe amber for small warning text: holds 4.5:1+ on the card
      surfaces; --warning manages only 4.17:1 there. */
   --warning-ink: #8a5e0a;
   --danger: #bd4a3f;
+
   /* Ink-safe red for small armed-row text: holds 4.5:1+ on the tinted
      armed surfaces; --danger manages only ~3.4–4.2:1 there. */
   --danger-ink: #943a2e;

@@ -1476,9 +1476,10 @@ describe("working save runtime drain-race guard", () => {
     });
   });
 
-  it("rejects a blank create name with emptyName before listing or writing", async () => {
+  it("refuses blank and duplicate create names before listing or writing", async () => {
     const events: string[] = [];
     const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
     const store: CitySaveStore = {
       ...delegate,
       listCities() {
@@ -1510,29 +1511,6 @@ describe("working save runtime drain-race guard", () => {
       dirty: true,
       error: { kind: "emptyName" },
     });
-  });
-
-  it("rejects a case and space duplicate create with duplicateName before the dirty pre-save", async () => {
-    const events: string[] = [];
-    const delegate = createMemoryCitySaveStore();
-    await seed(delegate, record(ACTIVE_CITY));
-    const store: CitySaveStore = {
-      ...delegate,
-      listCities() {
-        events.push("listCities");
-        return delegate.listCities();
-      },
-      createCity(value) {
-        events.push("createCity");
-        return delegate.createCity(value);
-      },
-      updateCity(id, update) {
-        events.push("updateCity");
-        return delegate.updateCity(id, update);
-      },
-    };
-    const fixture = createRuntimeFixture({ saveStore: store, events });
-    fixture.runtime.markDirty();
 
     await expect(
       fixture.runtime.controller.createCity({
@@ -1544,8 +1522,12 @@ describe("working save runtime drain-race guard", () => {
       error: { kind: "duplicateName", name: "active   city" },
     });
     // The uniqueness listing ran, but no dirty pre-save, sandbox build, or
-    // store create happened.
-    expect(events).toEqual(["awaitGameplayIdle", "listCities"]);
+    // store create happened (each refusal drains once).
+    expect(events).toEqual([
+      "awaitGameplayIdle",
+      "awaitGameplayIdle",
+      "listCities",
+    ]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
       error: { kind: "duplicateName", name: "active   city" },
