@@ -605,9 +605,13 @@ describe("App command shell", () => {
     expect(nameField).toHaveValue("");
     const nameBlock = nameField.closest(".new-city-name");
     expect(nameBlock).not.toBeNull();
-    expect(
-      within(nameBlock as HTMLElement).getByText("Name your city to create it"),
-    ).toBeVisible();
+    const hint = within(nameBlock as HTMLElement).getByText(
+      "Name your city to create it",
+    );
+    expect(hint).toBeVisible();
+    // While the hint renders it is the input's accessible description
+    // (per-instance id, no alert role), mirroring the inline name editor.
+    expect(nameField).toHaveAttribute("aria-describedby", hint.id);
     expect(create).toBeDisabled();
     expect(
       within(create).getByText("Name your city to create it"),
@@ -633,6 +637,9 @@ describe("App command shell", () => {
     await fireEvent.input(screen.getByLabelText("City name"), {
       target: { value: "  Maple Junction  " },
     });
+    // A valid name hides the hint and the description association with it.
+    expect(screen.queryByText("Name your city to create it")).toBeNull();
+    expect(nameField).not.toHaveAttribute("aria-describedby");
     await fireEvent.click(
       economyGroup.getByRole("radio", { name: "Creative Build for free" }),
     );
