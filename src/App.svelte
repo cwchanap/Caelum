@@ -152,7 +152,7 @@
     }
   }
 
-  async function refreshCities(): Promise<void> {
+  async function refreshCities(suppressError = false): Promise<void> {
     if (runtime === null) return;
     const requestId = ++cityListRequestId;
     const activeBeforeRead = snapshot?.persistence.activeCity;
@@ -170,7 +170,7 @@
             )
           : result.value;
       cityListError = null;
-    } else {
+    } else if (!suppressError) {
       cityListError = workingSaveErrorMessage(result.error);
     }
   }
@@ -234,8 +234,12 @@
     const result = await runtime.persistence.load(cityId);
     // A rename's trailing refresh can still be in flight when the load
     // lands; superseding it without a replacement leaves the library
-    // showing the pre-rename name. Re-read so the list is fresh.
+    // showing the pre-rename name. Re-read so the list is fresh. A failed
+    // destination also refreshes — the dirty pre-save already advanced the
+    // old city's durable savedAt — with the list error channel suppressed
+    // so the destination error stays what the player sees.
     if (result.ok) void refreshCities();
+    else void refreshCities(true);
   }
 
   async function handleSaveCity(): Promise<void> {

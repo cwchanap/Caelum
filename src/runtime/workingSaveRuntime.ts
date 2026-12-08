@@ -313,12 +313,39 @@ export function createWorkingSaveRuntime(
     return runExclusive("save", () => saveActiveCity());
   };
 
+  // Shared create/rename name validation: blank refuses before listing,
+  // uniqueness reads a fresh library inside the gate and reports the
+  // existing city's stored name, and the liveness re-check after the read
+  // keeps a runtime disposed mid-read from starting any further operation
+  // (pre-save, candidate build, store write).
+  const checkCityName = async (
+    name: string,
+    excludeId?: string,
+  ): Promise<WorkingSaveResult<void>> => {
+    if (name === "") {
+      return { ok: false, error: { kind: "emptyName" } };
+    }
+    const listed = await listCities();
+    if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
+    if (!listed.ok) return listed;
+    const requestedKey = cityNameKey(name);
+    const duplicate = listed.value.find(
+      (city) =>
+        city.id !== excludeId && cityNameKey(city.name) === requestedKey,
+    );
+    return duplicate === undefined
+      ? { ok: true, value: undefined }
+      : {
+          ok: false,
+          error: { kind: "duplicateName", name: duplicate.name },
+        };
+  };
+
   const load = (cityId: string): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
-      // runExclusive has already awaited gameplay idle (draining admitted
-      // gameplay work) before invoking this body. An applied tick drained
-      // during that wait can mark the active city dirty after the App's
-      // pre-check passed; save it before replacing gameplay.
+      // The dirty check runs here, after runExclusive's drain and inside
+      // the gate, so a tick drained during the wait is included: save it
+      // before replacing gameplay.
       if (dirty) {
         const saved = await saveActiveCity();
         if (!saved.ok) {
@@ -348,23 +375,13 @@ export function createWorkingSaveRuntime(
     request: NewCityRequest,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
-      // Name validation runs before the listing and the dirty pre-save, so a
-      // refused create neither writes nor saves the outgoing city.
+      // Trim before validation; the trimmed spelling is what gets stored.
       const name = request.name.trim();
-      if (name === "") {
-        return { ok: false, error: { kind: "emptyName" } };
-      }
-      const listed = await listCities();
-      if (!listed.ok) return listed;
-      const requestedKey = cityNameKey(name);
-      if (
-        listed.value.some((city) => cityNameKey(city.name) === requestedKey)
-      ) {
-        return { ok: false, error: { kind: "duplicateName", name } };
-      }
-      // Same drain-race save as load: an applied tick drained during
-      // awaitGameplayIdle can mark the active city dirty after the App's
-      // pre-check passed; save it before building/installing the new city.
+      const nameCheck = await checkCityName(name);
+      if (!nameCheck.ok) return nameCheck;
+      // Same gated dirty save as load: the check runs after the drain,
+      // inside the gate, so a newly applied tick is saved before the
+      // candidate is built and installed.
       if (dirty) {
         const saved = await saveActiveCity();
         if (!saved.ok) {
@@ -420,23 +437,11 @@ export function createWorkingSaveRuntime(
     requestedName: string,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
-      // Validate before listing/writing; the renamed city's own id is
-      // excluded so a case/space correction of its own name stays legal.
+      // Validate before writing; the renamed city's own id is excluded so
+      // a case/space correction of its own name stays legal.
       const name = requestedName.trim();
-      if (name === "") {
-        return { ok: false, error: { kind: "emptyName" } };
-      }
-      const listed = await listCities();
-      if (!listed.ok) return listed;
-      const requestedKey = cityNameKey(name);
-      if (
-        listed.value.some(
-          (city) =>
-            city.id !== cityId && cityNameKey(city.name) === requestedKey,
-        )
-      ) {
-        return { ok: false, error: { kind: "duplicateName", name } };
-      }
+      const nameCheck = await checkCityName(name, cityId);
+      if (!nameCheck.ok) return nameCheck;
 
       const saveStore = host.saveStore;
       if (saveStore === undefined) {

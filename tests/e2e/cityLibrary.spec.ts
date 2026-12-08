@@ -587,6 +587,18 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
     headerHintBox!.y,
     "header duplicate hint sits below the input with no overlap",
   ).toBeGreaterThanOrEqual(headerInputBox!.y + headerInputBox!.height);
+  // The echoed unbreakable name must wrap, not overflow: the hint's box
+  // stays horizontally contained within the dock panel.
+  const dockPanelBox = await page.getByTestId("panel-city").boundingBox();
+  expect(dockPanelBox).not.toBeNull();
+  expect(
+    headerHintBox!.x,
+    "header duplicate hint starts inside the panel",
+  ).toBeGreaterThanOrEqual(dockPanelBox!.x - 1);
+  expect(
+    headerHintBox!.x + headerHintBox!.width,
+    "header duplicate hint ends inside the panel",
+  ).toBeLessThanOrEqual(dockPanelBox!.x + dockPanelBox!.width + 1);
   await headerInput.press("Escape");
   await expect(
     page.getByTestId("panel-city").locator(".city-title .inline-name-input"),

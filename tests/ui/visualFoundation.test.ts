@@ -227,6 +227,12 @@ describe("sunny diorama visual foundation", () => {
     expect(
       wcagContrast(disabledInk, disabledBackground),
     ).toBeGreaterThanOrEqual(4.5);
+    // The enabled label reads on the darkened accent fill: the plain
+    // --accent/--surface-raised pair measured just under AA.
+    const enabled = blockFor(".new-city-actions .btn:first-child");
+    expect(enabled).toContain("background: var(--accent-deep)");
+    expect(enabled).toContain("color: var(--surface-raised)");
+    expect(wcagContrast(raised, accentDeep)).toBeGreaterThanOrEqual(4.5);
     // The duplicate hint reads on the raised card surface.
     expect(blockFor(".new-city-hint--duplicate")).toContain(
       "color: var(--danger-ink)",

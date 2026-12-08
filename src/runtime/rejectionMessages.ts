@@ -1,3 +1,4 @@
+import { duplicateCityNameMessage } from "../domain/cityName";
 import type { GameplayRejection } from "../domain/types";
 import type { RouteLegKind } from "../domain/types";
 import type { CitySaveStoreOperation } from "../persistence/citySaveStore";
@@ -201,7 +202,9 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
     case "emptyName":
       return "Name your city.";
     case "duplicateName":
-      return `You already have a city called ${error.name}. Pick another name.`;
+      // error.name is the existing city's stored spelling, so this names
+      // the same city the inline hints do.
+      return duplicateCityNameMessage(error.name);
     case "sandbox":
       return "Could not create that city setup.";
     case "backend":
