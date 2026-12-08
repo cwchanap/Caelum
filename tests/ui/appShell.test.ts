@@ -2120,6 +2120,7 @@ describe("App command shell", () => {
     setPersistence({ dirty: true });
     expect(status()).toHaveAttribute("data-state", "dirty");
     expect(status()).toHaveTextContent("Unsaved changes");
+    expect(cityStatus()).toHaveAttribute("data-state", "dirty");
     expect(cityStatus()).toHaveTextContent("Unsaved changes");
     // Transient Saving is covered by the held real-store save test above;
     // a mock-injected save state would never catch a save that fails to

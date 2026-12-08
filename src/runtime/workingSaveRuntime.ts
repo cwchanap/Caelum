@@ -378,6 +378,9 @@ export function createWorkingSaveRuntime(
       // Trim before validation; the trimmed spelling is what gets stored.
       const name = request.name.trim();
       const nameCheck = await checkCityName(name);
+      // Disposal can land in the continuation gap after the helper's own
+      // post-read recheck; stop before the pre-save or any further work.
+      if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
       if (!nameCheck.ok) return nameCheck;
       // Same gated dirty save as load: the check runs after the drain,
       // inside the gate, so a newly applied tick is saved before the
@@ -441,6 +444,7 @@ export function createWorkingSaveRuntime(
       // a case/space correction of its own name stays legal.
       const name = requestedName.trim();
       const nameCheck = await checkCityName(name, cityId);
+      if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
       if (!nameCheck.ok) return nameCheck;
 
       const saveStore = host.saveStore;

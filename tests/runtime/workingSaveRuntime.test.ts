@@ -1558,6 +1558,42 @@ describe("working save runtime drain-race guard", () => {
     expect(delayed.mutationOrder()).toEqual([]);
   });
 
+  it("stops a create after the name listing resolves but before the caller continues", async () => {
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    const delayed = createDelayedCitySaveStore(delegate);
+    delayed.defer("listCities");
+    const fixture = createRuntimeFixture({ saveStore: delayed });
+    fixture.runtime.markDirty();
+
+    const pending = fixture.runtime.controller.createCity(NEW_CITY_REQUEST);
+    await delayed.waitForActive("listCities");
+    // Release the read, then queue the disposal to land after checkCityName's
+    // own post-read liveness check but before createCity's continuation:
+    // exactly the gap the caller-side liveness recheck closes.
+    delayed.releaseNext("listCities");
+    queueMicrotask(() =>
+      queueMicrotask(() =>
+        queueMicrotask(() =>
+          queueMicrotask(() =>
+            queueMicrotask(() =>
+              queueMicrotask(() => fixture.runtime.dispose()),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      error: { kind: "unavailable" },
+    });
+    // No dirty pre-save capture/write and no create write: the caller-side
+    // liveness recheck stops the gated work before any further operation.
+    expect(fixture.backend.calls).toEqual([]);
+    expect(delayed.mutationOrder()).toEqual([]);
+  });
+
   it("stores a trimmed create name while preserving internal spacing and case", async () => {
     const fixture = createRuntimeFixture({ initialCity: null });
 
