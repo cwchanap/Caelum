@@ -557,6 +557,41 @@ test("dock city rows keep long names and actions side-by-side at 1440×900 and 1
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
   await openCommandDestination(page, "city");
 
+  // Fix-wave regression guard (default viewport): with a duplicate draft in
+  // the header rename editor, the hint must wrap BELOW the input and leave
+  // it a usable width — the non-wrapping header row used to squeeze the
+  // input to ~0 px next to the hint's full-flex-basis line.
+  const headerPencil = page
+    .getByTestId("panel-city")
+    .locator(".city-title")
+    .getByRole("button", { name: /^Rename / });
+  await headerPencil.click();
+  const headerInput = page.getByTestId("active-city-name");
+  await expect(headerInput).toBeFocused();
+  await headerInput.fill(longName);
+  const headerHint = page
+    .getByTestId("panel-city")
+    .locator(".city-title .inline-name-hint");
+  await expect(headerHint).toBeVisible();
+  const [headerInputBox, headerHintBox] = await Promise.all([
+    headerInput.boundingBox(),
+    headerHint.boundingBox(),
+  ]);
+  expect(headerInputBox).not.toBeNull();
+  expect(headerHintBox).not.toBeNull();
+  expect(
+    headerInputBox!.width,
+    "header duplicate draft stays readable while the hint shows",
+  ).toBeGreaterThanOrEqual(120);
+  expect(
+    headerHintBox!.y,
+    "header duplicate hint sits below the input with no overlap",
+  ).toBeGreaterThanOrEqual(headerInputBox!.y + headerInputBox!.height);
+  await headerInput.press("Escape");
+  await expect(
+    page.getByTestId("panel-city").locator(".city-title .inline-name-input"),
+  ).toHaveCount(0);
+
   const rows = page
     .getByTestId("panel-city")
     .locator("[data-testid^='city-row-']");

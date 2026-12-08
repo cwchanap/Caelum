@@ -288,14 +288,15 @@ test("gates Create on a trimmed name, refuses duplicates with a hint, and trims 
 
   const create = page.getByRole("button", { name: /^Create city\b/i });
   const nameHint = page.getByTestId("new-city-name-hint");
-  // The name starts empty: the helper line shows and Create stays disabled.
+  // The name starts empty: no under-field hint (the disabled CTA carries
+  // the helper itself) and Create stays disabled.
   await expect(page.getByLabel("City name")).toHaveValue("");
-  await expect(nameHint).toHaveText("Name your city to create it");
+  await expect(nameHint).toHaveCount(0);
   await expect(create).toBeDisabled();
-  // Whitespace-only is still blank: disabled, with the same helper text.
+  // Whitespace-only is still blank: disabled, still no under-field hint.
   await page.getByLabel("City name").fill("   ");
   await expect(create).toBeDisabled();
-  await expect(nameHint).toHaveText("Name your city to create it");
+  await expect(nameHint).toHaveCount(0);
 
   await page.getByLabel("City name").fill("  Trimmed Smoke  ");
   await expect(create).toBeEnabled();

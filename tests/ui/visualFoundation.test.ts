@@ -192,21 +192,41 @@ describe("sunny diorama visual foundation", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
     // The disabled Create button must not inherit the global 0.5 dimming:
-    // it swaps the accent fill for the muted card surface with explicit
-    // ink, and the measured label/helper ratios must clear AA.
+    // it swaps the accent fill for a pale accent tint with dark accent ink,
+    // so the primary action's inactive state stays distinct from the
+    // neutral Cancel beside it, and the measured ratios must clear AA.
     const disabled = blockFor(".new-city-actions .btn:first-child:disabled");
     expect(disabled).toContain("opacity: 1");
-    expect(disabled).toContain("background: var(--surface)");
-    expect(disabled).toContain("color: var(--ink)");
-    const surface = token("--surface");
-    expect(surface).not.toBe("");
-    expect(wcagContrast(token("--ink"), surface)).toBeGreaterThanOrEqual(4.5);
-    expect(
-      blockFor(".new-city-actions .btn:first-child:disabled small"),
-    ).toContain("color: var(--ink-mid)");
-    expect(wcagContrast(token("--ink-mid"), surface)).toBeGreaterThanOrEqual(
-      4.5,
+    const tint = disabled.match(
+      /background:\s*color-mix\(in srgb, var\(--accent\) (\d+)%, var\(--surface-raised\)\)/,
     );
+    expect(tint).not.toBeNull();
+    // Enough accent to read as the tinted primary, not the card surface.
+    expect(Number(tint![1])).toBeGreaterThanOrEqual(10);
+    const ink = disabled.match(
+      /color:\s*color-mix\(in srgb, var\(--accent-deep\) (\d+)%, #000\)/,
+    );
+    expect(ink).not.toBeNull();
+    const raised = token("--surface-raised");
+    const accent = token("--accent");
+    const accentDeep = token("--accent-deep");
+    for (const value of [raised, accent, accentDeep]) {
+      expect(value).not.toBe("");
+    }
+    const disabledBackground = blendOver(
+      accent,
+      Number(tint![1]) / 100,
+      raised,
+    );
+    const disabledInk = blendOver(accentDeep, Number(ink![1]) / 100, "#000000");
+    // The 12px helper small inherits the same ink (no override rule), so
+    // one ratio covers both texts on the disabled button.
+    expect(styles).not.toContain(
+      ".new-city-actions .btn:first-child:disabled small",
+    );
+    expect(
+      wcagContrast(disabledInk, disabledBackground),
+    ).toBeGreaterThanOrEqual(4.5);
     // The duplicate hint reads on the raised card surface.
     expect(blockFor(".new-city-hint--duplicate")).toContain(
       "color: var(--danger-ink)",

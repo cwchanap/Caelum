@@ -78,13 +78,11 @@
       ? null
       : duplicateCityNameHint(trimmedName, cities, ""),
   );
-  // Stable per-instance id: while a hint is visible it is associated with
-  // the input via aria-describedby (no alert role), mirroring the inline
-  // name editor.
+  // Stable per-instance id: while the duplicate hint is visible it is
+  // associated with the input via aria-describedby (no alert role),
+  // mirroring the inline name editor. The merely-empty name has no
+  // under-field hint — the disabled CTA carries that helper itself.
   const hintId = $props.id();
-  const hintVisible = $derived(
-    duplicateHint !== null || trimmedName.length === 0,
-  );
   const canCreate = $derived(
     !busy && trimmedName.length > 0 && duplicateHint === null,
   );
@@ -116,7 +114,7 @@
               autocomplete="off"
               placeholder="Riverside"
               aria-invalid={duplicateHint === null ? undefined : "true"}
-              aria-describedby={hintVisible ? hintId : undefined}
+              aria-describedby={duplicateHint === null ? undefined : hintId}
             />
           </label>
           {#if duplicateHint !== null}
@@ -126,14 +124,6 @@
               data-testid="new-city-name-hint"
             >
               {duplicateHint}
-            </p>
-          {:else if trimmedName.length === 0}
-            <p
-              id={hintId}
-              class="new-city-hint"
-              data-testid="new-city-name-hint"
-            >
-              Name your city to create it
             </p>
           {/if}
         </div>
