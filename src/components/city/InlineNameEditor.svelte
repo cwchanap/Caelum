@@ -39,7 +39,16 @@
 
   let editing = $state(false);
   let draft = $state("");
-  let validationHint = $state<string | null>(null);
+  // Derived from the live validator: when the conflicting city is renamed
+  // or removed while a rejected draft stays open, the hint follows the
+  // list without a keystroke, and commit consults this same value.
+  const validationHint = $derived.by<string | null>(() => {
+    if (!editing || validate === undefined) return null;
+    const trimmed = draft.trim();
+    return trimmed.length > 0 && trimmed !== value
+      ? (validate(trimmed) ?? null)
+      : null;
+  });
   // Stable per-instance id: while the hint is visible it is associated
   // with the input via aria-describedby (no alert role).
   const hintId = $props.id();
@@ -78,21 +87,9 @@
   function activate(): void {
     if (disabled) return;
     draft = value;
-    validationHint = null;
     editingForId = entityId;
     editingForValue = value;
     editing = true;
-  }
-
-  // Non-empty changed drafts validate while typing; empty or unchanged
-  // drafts are cancellations, never trapped invalid edits.
-  function handleInput(): void {
-    if (validate === undefined) return;
-    const trimmed = draft.trim();
-    validationHint =
-      trimmed.length > 0 && trimmed !== value
-        ? (validate(trimmed) ?? null)
-        : null;
   }
 
   // Exported so a parent can flush an open draft before an action that
@@ -114,14 +111,10 @@
       editing = false;
       return Promise.resolve(true);
     }
-    if (validate !== undefined) {
-      const hint = validate(trimmed);
-      if (hint !== null) {
-        // Invalid draft: stay open without the close/blur of a commit and
-        // block the flush so a parent action cannot proceed on it.
-        validationHint = hint;
-        return Promise.resolve(false);
-      }
+    if (validationHint !== null) {
+      // Invalid draft: stay open without the close/blur of a commit and
+      // block the flush so a parent action cannot proceed on it.
+      return Promise.resolve(false);
     }
     editing = false;
     return Promise.resolve(onCommit(trimmed))
@@ -166,7 +159,6 @@
     aria-label={label}
     aria-describedby={validationHint === null ? undefined : hintId}
     {disabled}
-    oninput={handleInput}
     onkeydown={(event) => {
       if (event.isComposing) {
         if (event.key === "Escape") event.stopPropagation();
