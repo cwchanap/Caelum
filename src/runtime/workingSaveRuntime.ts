@@ -11,7 +11,7 @@ import type {
   SandboxMapSize,
   SandboxTemplateId,
 } from "../domain/types";
-import { cityNameKey } from "../domain/cityName";
+import { findDuplicateCityName } from "../domain/cityName";
 import type {
   GameBackend,
   PresentationUpdate,
@@ -313,34 +313,6 @@ export function createWorkingSaveRuntime(
     return runExclusive("save", () => saveActiveCity());
   };
 
-  // Shared create/rename name validation: blank refuses before listing,
-  // uniqueness reads a fresh library inside the gate and reports the
-  // existing city's stored name, and the liveness re-check after the read
-  // keeps a runtime disposed mid-read from starting any further operation
-  // (pre-save, candidate build, store write).
-  const checkCityName = async (
-    name: string,
-    excludeId?: string,
-  ): Promise<WorkingSaveResult<void>> => {
-    if (name === "") {
-      return { ok: false, error: { kind: "emptyName" } };
-    }
-    const listed = await listCities();
-    if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
-    if (!listed.ok) return listed;
-    const requestedKey = cityNameKey(name);
-    const duplicate = listed.value.find(
-      (city) =>
-        city.id !== excludeId && cityNameKey(city.name) === requestedKey,
-    );
-    return duplicate === undefined
-      ? { ok: true, value: undefined }
-      : {
-          ok: false,
-          error: { kind: "duplicateName", name: duplicate.name },
-        };
-  };
-
   const load = (cityId: string): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
       // The dirty check runs here, after runExclusive's drain and inside
@@ -377,11 +349,22 @@ export function createWorkingSaveRuntime(
     runExclusive("error", async () => {
       // Trim before validation; the trimmed spelling is what gets stored.
       const name = request.name.trim();
-      const nameCheck = await checkCityName(name);
-      // Disposal can land in the continuation gap after the helper's own
-      // post-read recheck; stop before the pre-save or any further work.
+      if (name === "") {
+        return { ok: false, error: { kind: "emptyName" } };
+      }
+      const listed = await listCities();
+      // One liveness check right after the read: the duplicate lookup is
+      // synchronous, so disposal landing from here on stops before the
+      // dirty pre-save, the candidate build, or any store write.
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
-      if (!nameCheck.ok) return nameCheck;
+      if (!listed.ok) return listed;
+      const duplicate = findDuplicateCityName(name, listed.value);
+      if (duplicate !== undefined) {
+        return {
+          ok: false,
+          error: { kind: "duplicateName", name: duplicate.name },
+        };
+      }
       // Same gated dirty save as load: the check runs after the drain,
       // inside the gate, so a newly applied tick is saved before the
       // candidate is built and installed.
@@ -443,9 +426,21 @@ export function createWorkingSaveRuntime(
       // Validate before writing; the renamed city's own id is excluded so
       // a case/space correction of its own name stays legal.
       const name = requestedName.trim();
-      const nameCheck = await checkCityName(name, cityId);
+      if (name === "") {
+        return { ok: false, error: { kind: "emptyName" } };
+      }
+      const listed = await listCities();
+      // Same single post-read liveness check as create: the lookup below
+      // is synchronous, so nothing starts after disposal.
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
-      if (!nameCheck.ok) return nameCheck;
+      if (!listed.ok) return listed;
+      const duplicate = findDuplicateCityName(name, listed.value, cityId);
+      if (duplicate !== undefined) {
+        return {
+          ok: false,
+          error: { kind: "duplicateName", name: duplicate.name },
+        };
+      }
 
       const saveStore = host.saveStore;
       if (saveStore === undefined) {

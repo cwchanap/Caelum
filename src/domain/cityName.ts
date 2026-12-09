@@ -13,6 +13,20 @@ export function duplicateCityNameMessage(existingName: string): string {
   return `You already have a city called ${existingName}. Pick another name.`;
 }
 
+/** The conflicting city for a name (cityNameKey equality, excludeId's own
+ *  city excluded), or undefined when the name is free. The one duplicate
+ *  lookup behind the runtime's rejection and the inline hints. */
+export function findDuplicateCityName<T extends { id: string; name: string }>(
+  name: string,
+  cities: ReadonlyArray<T>,
+  excludeId?: string,
+): T | undefined {
+  const key = cityNameKey(name);
+  return cities.find(
+    (city) => city.id !== excludeId && cityNameKey(city.name) === key,
+  );
+}
+
 /** Inline-editor hint for a draft colliding with another city's name
  *  (cityNameKey equality, own city excluded); null when the draft is
  *  free. Callers pass no validator at all while the list is unknown. */
@@ -21,9 +35,6 @@ export function duplicateCityNameHint(
   cities: ReadonlyArray<{ id: string; name: string }>,
   ownCityId: string,
 ): string | null {
-  const key = cityNameKey(draft);
-  const other = cities.find(
-    (city) => city.id !== ownCityId && cityNameKey(city.name) === key,
-  );
+  const other = findDuplicateCityName(draft, cities, ownCityId);
   return other === undefined ? null : duplicateCityNameMessage(other.name);
 }
