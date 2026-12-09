@@ -3503,8 +3503,13 @@ body {
 
 .city-delete--armed {
   border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger-ink);
+  background: var(--danger);
+  color: var(--surface-raised);
+}
+
+/* The menus mockup's solid destructive fill deepens on hover. */
+.city-delete--armed:hover:not(:disabled) {
+  background: var(--danger-ink);
 }
 
 /* span. keeps (0,3,1) specificity so the ink color out-ranks the
