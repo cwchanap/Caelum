@@ -3509,6 +3509,7 @@ body {
 
 /* The menus mockup's solid destructive fill deepens on hover. */
 .city-delete--armed:hover:not(:disabled) {
+  border-color: var(--danger-ink);
   background: var(--danger-ink);
 }
 
