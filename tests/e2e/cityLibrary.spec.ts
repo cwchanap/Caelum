@@ -1486,7 +1486,7 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
     "data-state",
     "failed",
   );
-  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+  await expect(cityPanel.getByTestId("city-save-status")).not.toHaveAttribute(
     "role",
     "alert",
   );
