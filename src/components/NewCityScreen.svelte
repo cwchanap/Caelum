@@ -76,7 +76,7 @@
   const duplicateHint = $derived(
     cities === null || trimmedName.length === 0
       ? null
-      : duplicateCityNameHint(trimmedName, cities, ""),
+      : duplicateCityNameHint(trimmedName, cities),
   );
   // Stable per-instance id: while the duplicate hint is visible it is
   // associated with the input via aria-describedby (no alert role),
