@@ -353,9 +353,9 @@ export function createWorkingSaveRuntime(
         return { ok: false, error: { kind: "emptyName" } };
       }
       const listed = await listCities();
-      // One liveness check right after the read: the duplicate lookup is
-      // synchronous, so disposal landing from here on stops before the
-      // dirty pre-save, the candidate build, or any store write.
+      // Catches disposal landing during the list read; the duplicate
+      // lookup is synchronous, and later awaits (the dirty pre-save,
+      // snapshot capture, store writes) are not guarded here.
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
       if (!listed.ok) return listed;
       const duplicate = findDuplicateCityName(name, listed.value);
