@@ -1176,6 +1176,24 @@ describe("working save runtime new cities", () => {
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
   });
 
+  it("creates a city when the uniqueness list cannot be read", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    const fixture = createRuntimeFixture({ saveStore: store });
+    failures.failNext("listCities", "failed");
+
+    await expect(
+      fixture.runtime.controller.createCity(NEW_CITY_REQUEST),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { id: "city-new", name: "New City" },
+    });
+    await expect(store.readCity("city-new")).resolves.toMatchObject({
+      ok: true,
+      value: { city: { name: "New City" } },
+    });
+  });
+
   it("returns a create conflict without replacing the active city", async () => {
     const store = createMemoryCitySaveStore();
     await seed(
@@ -1509,7 +1527,7 @@ describe("working save runtime drain-race guard", () => {
     expect(events).toEqual(["awaitGameplayIdle"]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
-      error: { kind: "emptyName" },
+      error: null,
     });
 
     await expect(
@@ -1532,7 +1550,7 @@ describe("working save runtime drain-race guard", () => {
     ]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
-      error: { kind: "duplicateName", name: "Active City" },
+      error: null,
     });
   });
 
@@ -1626,6 +1644,25 @@ describe("working save runtime city library mutations", () => {
     ).resolves.toMatchObject({
       ok: true,
       value: { city: { name: "Changed City" } },
+    });
+  });
+
+  it("renames a city when the uniqueness list cannot be read", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(store, record(ACTIVE_CITY));
+    const fixture = createRuntimeFixture({ saveStore: store });
+    failures.failNext("listCities", "failed");
+
+    await expect(
+      fixture.runtime.controller.renameCity(ACTIVE_CITY.id, "Renamed City"),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { id: ACTIVE_CITY.id, name: "Renamed City" },
+    });
+    await expect(store.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { city: { name: "Renamed City" } },
     });
   });
 

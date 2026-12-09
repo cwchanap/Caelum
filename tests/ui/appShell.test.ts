@@ -671,7 +671,7 @@ describe("App command shell", () => {
     });
     harness.setPersistence({ busy: true });
 
-    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
   });
 
   it("shows runtime-mapped persistence copy without diagnostics", async () => {
@@ -954,6 +954,26 @@ describe("App command shell", () => {
     // alert: a stale switch-save error must not survive the Cancel.
     expect(screen.getByTestId("panel-city")).toBeVisible();
     expect(document.querySelector(".city-action-error")).toBeNull();
+  });
+
+  it("surfaces a busy Load result instead of dropping it silently", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null, busy: false, dirty: false },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: { kind: "busy" as const },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Load Harbour City" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another city action is already in progress.",
+    );
   });
 
   it("renames and deletes an inactive city from the active City panel", async () => {
@@ -2132,7 +2152,7 @@ describe("App command shell", () => {
     expect(status()).toHaveAttribute("data-state", "failed");
     expect(cityStatus()).toHaveAttribute("data-state", "failed");
     expect(status()).toHaveAttribute("role", "alert");
-    expect(cityStatus()).toHaveAttribute("role", "alert");
+    expect(cityStatus()).not.toHaveAttribute("role");
     expect(status()).toHaveTextContent("Couldn't save");
     expect(cityStatus()).toHaveTextContent("Couldn't save");
     expect(

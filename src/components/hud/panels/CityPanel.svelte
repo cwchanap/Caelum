@@ -77,7 +77,7 @@
 <div class="hud-panel" data-testid="panel-city">
   <section class="panel-section city-section">
     <h3 class="section-head">City</h3>
-    <h2 class="city-title">
+    <div class="city-title">
       <InlineNameEditor
         bind:this={headerNameEditor}
         value={activeCity.name}
@@ -90,14 +90,13 @@
           : (draft) => duplicateCityNameHint(draft, cities, activeCity.id)}
         onCommit={(name) => onRename(activeCity.id, name)}
       />
-    </h2>
+    </div>
     <p class="brief-id">{shell.title}</p>
 
     <div
       class="city-save-status"
       data-testid="city-save-status"
       data-state={status.state}
-      role={status.state === "failed" ? "alert" : null}
     >
       {status.label}
     </div>

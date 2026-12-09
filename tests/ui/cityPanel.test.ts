@@ -237,11 +237,11 @@ describe("CityPanel", () => {
     // cityNameKey normalization: different case and outer spacing still
     // collide with the other city's saved name.
     await fireEvent.input(input, { target: { value: " dockside " } });
-    expect(
-      screen.getByText(
-        "You already have a city called Dockside. Pick another name.",
-      ),
-    ).toBeVisible();
+    const hint = screen.getByText(
+      "You already have a city called Dockside. Pick another name.",
+    );
+    expect(hint).toBeVisible();
+    expect(hint.closest("h1,h2,h3,h4,h5,h6")).toBeNull();
 
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onRename).not.toHaveBeenCalled();

@@ -63,10 +63,15 @@
     if (pendingDeleteId === null) return;
     function handleDocumentClick(event: MouseEvent): void {
       if (pendingDeleteId === null) return;
-      const target = event.target;
+      const rowTestId = `city-row-${pendingDeleteId}`;
       if (
-        target instanceof Element &&
-        target.closest(`[data-testid='city-row-${pendingDeleteId}']`)
+        event
+          .composedPath()
+          .some(
+            (node) =>
+              node instanceof Element &&
+              node.getAttribute("data-testid") === rowTestId,
+          )
       ) {
         return;
       }
@@ -80,6 +85,7 @@
   let nameEditors = $state<
     Record<string, { commit: () => Promise<boolean> } | null>
   >({});
+  let deleteButtons = $state<Record<string, HTMLButtonElement | null>>({});
 
   const savedAtFormat = new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
@@ -188,8 +194,11 @@
             type="button"
             class="btn"
             onmousedown={(event) => event.preventDefault()}
-            onclick={() => {
+            onclick={(event) => {
+              const restoreFocus =
+                document.activeElement === event.currentTarget;
               pendingDeleteId = null;
+              if (restoreFocus) deleteButtons[city.id]?.focus();
             }}>Keep</button
           >
         {:else if city.id === activeCityId}
@@ -210,6 +219,7 @@
           >
         {/if}
         <button
+          bind:this={deleteButtons[city.id]}
           type="button"
           class="btn"
           class:city-delete--armed={pendingDeleteId === city.id}

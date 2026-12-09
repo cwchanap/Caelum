@@ -145,11 +145,14 @@ export function createWorkingSaveRuntime(
 
   // One busy gate serves every persistence operation. `channel` keeps the two
   // error surfaces apart: "error" operations own the generic `error`, while a
-  // "save" owns `save` and never clears or overwrites `error`.
+  // "save" owns `save` and never clears or overwrites `error`. Create opts out
+  // of the shared error because NewCityScreen owns the result it is handed.
   const runExclusive = async <T>(
     channel: "error" | "save",
     work: () => Promise<WorkingSaveResult<T>>,
+    options: { shareError?: boolean } = {},
   ): Promise<WorkingSaveResult<T>> => {
+    const shareError = options.shareError ?? true;
     if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
     if (busy) return { ok: false, error: { kind: "busy" } };
 
@@ -174,7 +177,7 @@ export function createWorkingSaveRuntime(
         // pre-save keeps its failure out of the generic alert — the topbar
         // chip is the recovery surface.
         error =
-          result.ok || result.error.kind === "switchSaveFailed"
+          result.ok || result.error.kind === "switchSaveFailed" || !shareError
             ? null
             : result.error;
       }
@@ -184,7 +187,7 @@ export function createWorkingSaveRuntime(
         ? { ok: false, error: backendHostFailure(thrown) }
         : { ok: false, error: { kind: "unavailable" } };
       if (channel === "error") {
-        if (isLive() && !result.ok) error = result.error;
+        if (isLive() && !result.ok && shareError) error = result.error;
       } else {
         // Pre-body only: the shared save body cannot throw, so this covers
         // the admitted save whose admission publication or gameplay drain
@@ -197,6 +200,11 @@ export function createWorkingSaveRuntime(
       publishIfLive();
     }
   };
+
+  const runCreateExclusive = <T>(
+    work: () => Promise<WorkingSaveResult<T>>,
+  ): Promise<WorkingSaveResult<T>> =>
+    runExclusive("error", work, { shareError: false });
 
   const restoreAndInstall = async (
     snapshot: unknown,
@@ -346,7 +354,7 @@ export function createWorkingSaveRuntime(
   const createCity = (
     request: NewCityRequest,
   ): Promise<WorkingSaveResult<CitySummary>> =>
-    runExclusive("error", async () => {
+    runCreateExclusive(async () => {
       // Trim before validation; the trimmed spelling is what gets stored.
       const name = request.name.trim();
       if (name === "") {
@@ -357,13 +365,16 @@ export function createWorkingSaveRuntime(
       // lookup is synchronous, and later awaits (the dirty pre-save,
       // snapshot capture, store writes) are not guarded here.
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
-      if (!listed.ok) return listed;
-      const duplicate = findDuplicateCityName(name, listed.value);
-      if (duplicate !== undefined) {
-        return {
-          ok: false,
-          error: { kind: "duplicateName", name: duplicate.name },
-        };
+      // A failed metadata read must not lock out creation; uniqueness is
+      // best-effort because the store has no name constraint.
+      if (listed.ok) {
+        const duplicate = findDuplicateCityName(name, listed.value);
+        if (duplicate !== undefined) {
+          return {
+            ok: false,
+            error: { kind: "duplicateName", name: duplicate.name },
+          };
+        }
       }
       // Same gated dirty save as load: the check runs after the drain,
       // inside the gate, so a newly applied tick is saved before the
@@ -433,13 +444,16 @@ export function createWorkingSaveRuntime(
       // Same single post-read liveness check as create: the lookup below
       // is synchronous, so nothing starts after disposal.
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
-      if (!listed.ok) return listed;
-      const duplicate = findDuplicateCityName(name, listed.value, cityId);
-      if (duplicate !== undefined) {
-        return {
-          ok: false,
-          error: { kind: "duplicateName", name: duplicate.name },
-        };
+      // Same best-effort uniqueness contract as create: a list failure does
+      // not block an otherwise writable rename.
+      if (listed.ok) {
+        const duplicate = findDuplicateCityName(name, listed.value, cityId);
+        if (duplicate !== undefined) {
+          return {
+            ok: false,
+            error: { kind: "duplicateName", name: duplicate.name },
+          };
+        }
       }
 
       const saveStore = host.saveStore;
