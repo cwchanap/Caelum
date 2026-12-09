@@ -191,7 +191,7 @@
 
         <div class="new-city-actions">
           <button class="btn" type="submit" disabled={!canCreate}>
-            <span>{busy ? "Creating…" : "Create city"}</span>
+            <span>{busy ? "Working…" : "Create city"}</span>
             {#if !busy && trimmedName.length === 0}
               <small>Name your city to create it</small>
             {/if}

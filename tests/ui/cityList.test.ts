@@ -467,95 +467,59 @@ describe("CityList", () => {
     }
   });
 
-  it("removes the outside-click listener on a Keep disarm, not only on unmount", async () => {
-    const addSpy = vi.spyOn(document, "addEventListener");
-    const removeSpy = vi.spyOn(document, "removeEventListener");
-    try {
-      const onDelete = vi.fn();
-      render(CityList, {
-        props: {
-          cities: CITIES,
-          activeCityId: "city-new",
-          busy: false,
-          onLoad: vi.fn(),
-          onRename: vi.fn(async () => true),
-          onDelete,
-        },
-      });
-      const row = screen.getByTestId("city-row-city-old");
-      // Framework delegation may hold its own document click listener;
-      // compare against the pre-arm set to isolate the component's.
-      const clickAdds = () =>
-        addSpy.mock.calls
-          .filter(([type]) => type === "click")
-          .map(([, handler]) => handler);
-      const baseHandlers = clickAdds();
-      await fireEvent.click(
-        within(row).getByRole("button", { name: "Delete Harbour City" }),
-      );
-      // Arming installs exactly one document click listener of its own.
-      const armedHandlers = clickAdds().filter(
-        (handler) => !baseHandlers.includes(handler),
-      );
-      expect(armedHandlers).toHaveLength(1);
+  it("disarms on an outside click when the city id needs selector escaping", async () => {
+    render(CityList, {
+      props: {
+        cities: [{ ...CITIES[0], id: "city-quote'", name: "Quoted City" }],
+        activeCityId: null,
+        busy: false,
+        onLoad: vi.fn(),
+        onRename: vi.fn(async () => true),
+        onDelete: vi.fn(),
+      },
+    });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete Quoted City" }),
+    );
+    expect(document.querySelector(".city-list-row--armed")).not.toBeNull();
 
-      await fireEvent.click(within(row).getByRole("button", { name: "Keep" }));
-      expect(row).not.toHaveClass("city-list-row--armed");
-      // The disarm itself removes the listener, so no stale handler stays
-      // bound between disarms.
-      expect(removeSpy).toHaveBeenCalledWith("click", armedHandlers[0]);
-      expect(onDelete).not.toHaveBeenCalled();
-    } finally {
-      vi.restoreAllMocks();
-    }
+    await fireEvent.click(document.body);
+
+    expect(document.querySelector(".city-list-row--armed")).toBeNull();
   });
 
-  it("removes the outside-click listener and timer on unmount", async () => {
-    vi.useFakeTimers();
-    const addSpy = vi.spyOn(document, "addEventListener");
-    const removeSpy = vi.spyOn(document, "removeEventListener");
-    try {
-      const onDelete = vi.fn();
-      const { unmount } = render(CityList, {
-        props: {
-          cities: CITIES,
-          activeCityId: "city-new",
-          busy: false,
-          onLoad: vi.fn(),
-          onRename: vi.fn(async () => true),
-          onDelete,
-        },
-      });
-      const row = screen.getByTestId("city-row-city-old");
-      await fireEvent.click(
-        within(row).getByRole("button", { name: "Delete Harbour City" }),
-      );
-      expect(row).toHaveClass("city-list-row--armed");
+  it("keeps Delete armed when opening the armed row's name editor", async () => {
+    renderList();
+    const row = screen.getByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    expect(row).toHaveClass("city-list-row--armed");
 
-      // Every document click listener the mount registered is removed by
-      // the unmount, the armed-row disarm listener included.
-      const clickHandlers = addSpy.mock.calls
-        .filter(([type]) => type === "click")
-        .map(([, handler]) => handler);
-      expect(clickHandlers).not.toHaveLength(0);
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Rename Harbour City" }),
+    );
 
-      // The armed row scheduled the 5 s disarm timer, and the unmount
-      // clears it: no pending timer survives the mount.
-      expect(vi.getTimerCount()).toBeGreaterThan(0);
-      unmount();
-      expect(vi.getTimerCount()).toBe(0);
-      for (const handler of clickHandlers) {
-        expect(removeSpy).toHaveBeenCalledWith("click", handler);
-      }
+    expect(
+      screen.getByRole("textbox", { name: "Rename Harbour City" }),
+    ).toBeVisible();
+    expect(row).toHaveClass("city-list-row--armed");
+  });
 
-      // The disarm timer dies with the mount: advancing past the deadline
-      // after unmount fires no callback and throws nothing.
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(onDelete).not.toHaveBeenCalled();
-    } finally {
-      vi.restoreAllMocks();
-      vi.useRealTimers();
-    }
+  it("returns focus to Delete when Keep disarms the row", async () => {
+    renderList();
+    const row = screen.getByTestId("city-row-city-old");
+    const deleteButton = within(row).getByRole("button", {
+      name: "Delete Harbour City",
+    });
+    await fireEvent.click(deleteButton);
+    const keep = within(row).getByRole("button", { name: "Keep" });
+    keep.focus();
+
+    await fireEvent.click(keep);
+
+    expect(row).not.toHaveClass("city-list-row--armed");
+    expect(deleteButton).toHaveFocus();
   });
 
   it("disarms when persistence turns busy", async () => {

@@ -66,6 +66,7 @@
   } | null = $state(null);
   let cities = $state<CitySummary[] | null>(null);
   let cityListError = $state<string | null>(null);
+  let cityActionError = $state<string | null>(null);
   let lastPlayedCityId = $state(readLastPlayedCityId());
   let showNewCity = $state(false);
   let newCityError = $state<string | null>(null);
@@ -100,6 +101,7 @@
 
   const cityError = $derived(
     cityListError ??
+      cityActionError ??
       (snapshot?.persistence.error == null
         ? null
         : workingSaveErrorMessage(snapshot.persistence.error)),
@@ -183,6 +185,7 @@
   function beginPersistenceMutation(): void {
     cityListRequestId += 1;
     cityListError = null;
+    cityActionError = null;
   }
 
   async function handleCreateCity(request: NewCityRequest): Promise<void> {
@@ -239,7 +242,12 @@
     // old city's durable savedAt — with the list error channel suppressed
     // so the destination error stays what the player sees.
     if (result.ok) void refreshCities();
-    else void refreshCities(true);
+    else {
+      if (result.error.kind === "busy") {
+        cityActionError = workingSaveErrorMessage(result.error);
+      }
+      void refreshCities(true);
+    }
   }
 
   async function handleSaveCity(): Promise<void> {
