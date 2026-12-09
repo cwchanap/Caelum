@@ -172,6 +172,9 @@
             )
           : result.value;
       cityListError = null;
+      if (!suppressError) {
+        cityActionError = null;
+      }
     } else if (!suppressError) {
       cityListError = workingSaveErrorMessage(result.error);
     }
@@ -225,6 +228,7 @@
     // so only Create failures appear there.
     cityListRequestId += 1;
     cityListError = null;
+    cityActionError = null;
     newCityError = null;
     showNewCity = true;
   }
@@ -257,6 +261,7 @@
     // than being refused as busy — the same contract as handleLoadCity.
     await renameInFlight;
     if (runtime === null) return;
+    cityActionError = null;
     const result = await runtime.persistence.save();
     if (result.ok) await refreshCities();
   }

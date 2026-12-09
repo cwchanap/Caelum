@@ -4,7 +4,7 @@
  * spelling.
  */
 export function cityNameKey(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase().normalize("NFC");
+  return name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /** The one duplicate-city sentence, naming the existing city's stored
@@ -34,7 +34,7 @@ export function findDuplicateCityName<T extends { id: string; name: string }>(
 export function duplicateCityNameHint(
   draft: string,
   cities: ReadonlyArray<{ id: string; name: string }>,
-  ownCityId: string,
+  ownCityId?: string,
 ): string | null {
   const other = findDuplicateCityName(draft, cities, ownCityId);
   return other === undefined ? null : duplicateCityNameMessage(other.name);

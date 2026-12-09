@@ -974,6 +974,42 @@ describe("App command shell", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Another city action is already in progress.",
     );
+
+    // Opening New City and cancelling (which refreshes the city list) clears
+    // the transient busy action alert rather than leaving it pinned.
+    await fireEvent.click(screen.getByRole("button", { name: /^New City\b/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("clears a prior busy Load alert when Save Now is clicked", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW, busy: false, dirty: true },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: { kind: "busy" as const },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    const row = await screen.findByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Load Harbour City" }),
+    );
+    await waitFor(() => {
+      expect(document.querySelector(".city-action-error")).toHaveTextContent(
+        "Another city action is already in progress.",
+      );
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Save Now" }));
+    await waitFor(() => {
+      expect(document.querySelector(".city-action-error")).toBeNull();
+    });
   });
 
   it("renames and deletes an inactive city from the active City panel", async () => {
