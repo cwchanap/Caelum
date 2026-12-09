@@ -45,8 +45,8 @@ function renderEditor(
   };
 }
 
-async function openEditor() {
-  const { onCommit, rerender, unmount } = renderEditor();
+async function openEditor(overrides: Parameters<typeof renderEditor>[0] = {}) {
+  const { onCommit, rerender, unmount } = renderEditor(overrides);
   await fireEvent.click(
     screen.getByRole("button", { name: "Rename Harbour Bus" }),
   );
@@ -168,6 +168,33 @@ describe("InlineNameEditor", () => {
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith("Harbour Express II");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+
+  it("drops a stale duplicate hint when the validator stops reporting the conflict", async () => {
+    const hint =
+      "You already have a city called Harbour Express. Pick another name.";
+    const validate = vi.fn((draft: string) =>
+      draft === "Harbour Express" ? hint : null,
+    );
+    const { onCommit, rerender, input } = await openEditor({ validate });
+
+    // A duplicate draft is refused with the hint, as always.
+    await fireEvent.input(input, { target: { value: "Harbour Express" } });
+    expect(screen.getByText(hint)).toBeVisible();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.getByTestId("route-name-route-bus-001")).toBe(input);
+
+    // The conflicting city is renamed away: the editor re-renders with a
+    // validator that no longer reports the duplicate. The hint follows the
+    // list without a keystroke and the untouched draft now commits.
+    await rerender({ validate: () => null });
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(input).not.toHaveAttribute("aria-describedby");
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith("Harbour Express");
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
