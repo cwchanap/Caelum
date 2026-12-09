@@ -164,13 +164,12 @@ describe("sunny diorama visual foundation", () => {
       expect(wcagContrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
     }
 
-    // Armed delete text shares the AA floor on its tinted surfaces: the
-    // armed row is a translucent 12% --danger tint over the panel surface,
-    // and the armed Delete button adds the same tint again. The lightest
-    // declared panel surface is the worst case for each text.
-    expect(blockFor(".city-delete--armed")).toContain(
-      "color: var(--danger-ink)",
-    );
+    // Armed delete text shares the AA floor: the armed row stays a
+    // translucent 12% --danger tint over the panel surface and the
+    // "Delete for good?" warning reads on that tint. The armed Delete
+    // button itself is the solid destructive fill from the menus mockup:
+    // --surface-raised text on --danger, deepening to --danger-ink on
+    // hover — both button states clear AA 4.5:1.
     const armedWarning = styles.match(
       /\.city-section \.city-list-meta > span\.city-delete-warning,\s*\.city-library-screen \.city-list-meta > span\.city-delete-warning\s*{([^}]*)}/,
     )?.[1];
@@ -182,8 +181,16 @@ describe("sunny diorama visual foundation", () => {
     for (const surface of [token("--surface-raised"), token("--surface")]) {
       const rowTint = blendOver(danger, 0.12, surface);
       expect(wcagContrast(dangerInk, rowTint)).toBeGreaterThanOrEqual(4.5);
+    }
+    const armedDelete = blockFor(".city-delete--armed");
+    expect(armedDelete).toContain("background: var(--danger)");
+    expect(armedDelete).toContain("color: var(--surface-raised)");
+    expect(blockFor(".city-delete--armed:hover:not(:disabled)")).toContain(
+      "background: var(--danger-ink)",
+    );
+    for (const fill of [danger, dangerInk]) {
       expect(
-        wcagContrast(dangerInk, blendOver(danger, 0.12, rowTint)),
+        wcagContrast(token("--surface-raised"), fill),
       ).toBeGreaterThanOrEqual(4.5);
     }
   });
