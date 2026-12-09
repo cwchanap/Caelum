@@ -468,7 +468,7 @@ describe("sunny diorama visual foundation", () => {
 
   it("keeps checked choice tiles visible under forced colors", () => {
     const rule = styles.match(
-      /@media \(forced-colors:\s*active\)\s*{\s*\.choice-tile:has\(input:checked\)\s*{([^}]*)}/,
+      /@media \(forced-colors:\s*active\)\s*{\s*\.new-city-card \.choice-tile:has\(input:checked\)\s*{([^}]*)}/,
     );
     expect(rule?.[1] ?? "").toContain("outline: 2px solid Highlight");
   });
@@ -478,8 +478,12 @@ describe("sunny diorama visual foundation", () => {
       styles.match(
         /@media \(forced-colors:\s*active\)\s*{([\s\S]*?)\n}/,
       )?.[1] ?? "";
-    const checkedAt = block.indexOf(".choice-tile:has(input:checked)");
-    const focusAt = block.indexOf(".choice-tile:has(input:focus-visible)");
+    const checkedAt = block.indexOf(
+      ".new-city-card .choice-tile:has(input:checked)",
+    );
+    const focusAt = block.indexOf(
+      ".new-city-card .choice-tile:has(input:focus-visible)",
+    );
     expect(checkedAt).toBeGreaterThanOrEqual(0);
     // Equal specificity: the focus rule must come after the selection rule
     // or the solid ring hides the dashed one on a focused checked tile.

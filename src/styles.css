@@ -2805,14 +2805,14 @@ body {
   min-height: 44px;
 }
 
-.choice-group {
+.new-city-card .choice-group {
   margin: 0;
   padding: 8px 12px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
 
-.choice-group legend {
+.new-city-card .choice-group legend {
   padding: 0 6px;
   font-family: var(--font-body);
   font-size: 12px;
@@ -2822,13 +2822,13 @@ body {
   color: var(--ink-mid);
 }
 
-.choice-tiles {
+.new-city-card .choice-tiles {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
 }
 
-.choice-tile {
+.new-city-card .choice-tile {
   position: relative;
   display: grid;
   grid-template-columns: 1fr;
@@ -2842,14 +2842,14 @@ body {
   cursor: pointer;
 }
 
-.choice-tile:hover {
+.new-city-card .choice-tile:hover {
   border-color: var(--accent);
 }
 
 /* The native radio stays in the DOM covering the whole card so it keeps
    keyboard/screen-reader semantics and the whole card is its hit area;
    it is visually hidden with opacity, never display:none. */
-.choice-tile input {
+.new-city-card .choice-tile input {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -2861,31 +2861,31 @@ body {
   cursor: pointer;
 }
 
-.choice-tile:has(input:focus-visible) {
+.new-city-card .choice-tile:has(input:focus-visible) {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
-.choice-tile:has(input:checked) {
+.new-city-card .choice-tile:has(input:checked) {
   border-color: var(--accent);
   background: var(--surface-raised);
   box-shadow: 0 0 0 1px var(--accent);
 }
 
 @media (forced-colors: active) {
-  .choice-tile:has(input:checked) {
+  .new-city-card .choice-tile:has(input:checked) {
     outline: 2px solid Highlight;
   }
 
   /* A dashed, offset ring keeps keyboard focus distinct from the solid
      selection ring; both are Highlight in forced colors. */
-  .choice-tile:has(input:focus-visible) {
+  .new-city-card .choice-tile:has(input:focus-visible) {
     outline: 3px dashed Highlight;
     outline-offset: 2px;
   }
 }
 
-.choice-tile--template {
+.new-city-card .choice-tile--template {
   /* Equal thirds keep all three illustrated choices on one row instead of
      wrapping the third tile under the pair and doubling the group height. */
   flex: 1 1 0;
@@ -2899,7 +2899,7 @@ body {
   padding: 6px;
 }
 
-.choice-tile--template img {
+.new-city-card .choice-tile--template img {
   width: 100%;
   height: auto;
 
@@ -2912,12 +2912,12 @@ body {
   background: var(--surface-sunk);
 }
 
-.choice-tile--template span {
+.new-city-card .choice-tile--template span {
   font-size: 12px;
   font-weight: 600;
 }
 
-.choice-detail {
+.new-city-card .choice-detail {
   font-size: 12px;
   font-weight: 400;
   color: var(--ink-mid);
