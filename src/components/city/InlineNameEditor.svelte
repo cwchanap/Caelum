@@ -158,6 +158,7 @@
     data-testid={testId}
     aria-label={label}
     aria-describedby={validationHint === null ? undefined : hintId}
+    aria-invalid={validationHint === null ? undefined : "true"}
     {disabled}
     onkeydown={(event) => {
       if (event.isComposing) {

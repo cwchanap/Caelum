@@ -146,6 +146,7 @@ describe("InlineNameEditor", () => {
       "aria-describedby",
       screen.getByText(hint).id,
     );
+    expect(input).toHaveAttribute("aria-invalid", "true");
 
     // Enter refuses: the editor never closes, focus never leaves the input,
     // and onCommit is not called — no transient close/blur of a real commit.
@@ -165,6 +166,7 @@ describe("InlineNameEditor", () => {
     await fireEvent.input(input, { target: { value: "Harbour Express II" } });
     expect(screen.queryByText(hint)).toBeNull();
     expect(input).not.toHaveAttribute("aria-describedby");
+    expect(input).not.toHaveAttribute("aria-invalid");
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith("Harbour Express II");
@@ -182,6 +184,7 @@ describe("InlineNameEditor", () => {
     // A duplicate draft is refused with the hint, as always.
     await fireEvent.input(input, { target: { value: "Harbour Express" } });
     expect(screen.getByText(hint)).toBeVisible();
+    expect(input).toHaveAttribute("aria-invalid", "true");
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).not.toHaveBeenCalled();
     expect(screen.getByTestId("route-name-route-bus-001")).toBe(input);
@@ -192,6 +195,7 @@ describe("InlineNameEditor", () => {
     await rerender({ validate: () => null });
     expect(screen.queryByText(hint)).toBeNull();
     expect(input).not.toHaveAttribute("aria-describedby");
+    expect(input).not.toHaveAttribute("aria-invalid");
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith("Harbour Express");
