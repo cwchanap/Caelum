@@ -708,6 +708,83 @@ describe("App command shell", () => {
     );
   });
 
+  it("returns a first-city activation failure to the library with the durable city", async () => {
+    const store = createMemoryCitySaveStore();
+    const stubs = previewBackendStubs();
+    let restoreCalls = 0;
+    const backend = {
+      ...stubs,
+      async restoreSnapshot(snapshot: unknown) {
+        restoreCalls += 1;
+        if (restoreCalls === 1) {
+          throw new Error("new city restore was lost");
+        }
+        return stubs.restoreSnapshot(snapshot);
+      },
+      async dispatch() {
+        return {
+          update: createPresentationUpdate(createRustSnapshot(), false),
+          applied: false,
+          rejection: null,
+        };
+      },
+      async tick() {
+        return {
+          update: createPresentationUpdate(createRustSnapshot(), false),
+          applied: false,
+          rejection: null,
+        };
+      },
+      async reset() {
+        return {
+          ok: true as const,
+          update: createPresentationUpdate(createRustSnapshot()),
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      backend,
+      createHost: createFakeGameHost,
+      saveStore: store,
+      initialCity: null,
+      createCityId: () => "city-new",
+    });
+    const rendered = render(App, { props: { runtime } });
+    try {
+      expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+
+      await fireEvent.input(screen.getByLabelText("City name"), {
+        target: { value: "Recovered City" },
+      });
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Create city\b/i }),
+      );
+
+      expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+      expect(screen.getByTestId("city-row-city-new")).toBeVisible();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Could not apply the city state.",
+      );
+      expect(
+        screen.getByRole("button", { name: /^Continue Recovered City/ }),
+      ).toBeVisible();
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Continue Recovered City/ }),
+      );
+      expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+      expect(runtime.getSnapshot().persistence.activeCity).toMatchObject({
+        name: "Recovered City",
+      });
+      await expect(store.readCity("city-new")).resolves.toMatchObject({
+        ok: true,
+        value: { city: { name: "Recovered City" } },
+      });
+    } finally {
+      rendered.unmount();
+    }
+  });
+
   it("returns to the normal game shell after a city becomes active", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: null },

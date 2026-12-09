@@ -201,10 +201,25 @@
     const activeName = snapshot?.persistence.activeCity?.name;
     const result = await runtime.persistence.createCity(request);
     if (!result.ok) {
-      newCityError =
+      const message =
         result.error.kind === "switchSaveFailed" && activeName !== undefined
           ? `Couldn't save ${activeName}, so ${request.name} wasn't created.`
           : workingSaveErrorMessage(result.error);
+      newCityError = message;
+      if (result.error.kind === "backend") {
+        // A failed activation can leave a durable city behind; refresh without
+        // replacing the create error so the first-city form can recover it.
+        await refreshCities(true);
+        if (
+          !showNewCity &&
+          snapshot?.persistence.activeCity == null &&
+          cities !== null &&
+          cities.length > 0
+        ) {
+          cityActionError = message;
+          newCityError = null;
+        }
+      }
       return;
     }
     showNewCity = false;
