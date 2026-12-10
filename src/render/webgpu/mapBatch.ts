@@ -1611,46 +1611,64 @@ function drawTrees(
 }
 
 /**
- * Decorative rim outside the playable interior, emitted before terrain so
- * tiles/roads paint over its inner edge. Two concentric rounded solids (main
- * band + lighter inner bevel) reach the full outset on every side, including
- * edge midpoints, with no exterior shadow. Interior bounds are unchanged.
+ * Decorative rim strictly outside the playable interior, emitted before
+ * terrain. Non-overlapping bands only: the main band (outer `outset-bevel`
+ * px) plus the lighter inner bevel band (`bevel` px) on every side, with
+ * rounded corner annuli/disks, reaching the full outset at each edge
+ * midpoint. Nothing paints inside [0, W] x [0, H]; interior bounds and
+ * picking are unchanged. Shortcut note: corner pieces assume the map is at
+ * least a few tiles across (true for every sandbox size).
  */
 function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
   const outset = BOARD_FRAME_OUTSET_PX;
   const bevel = Math.max(1, Math.floor((outset * 3) / 8));
+  const main = outset - bevel;
   const width = map.width * tileSize;
   const height = map.height * tileSize;
-  const rounded = {
-    topLeft: true,
-    topRight: true,
-    bottomLeft: true,
-    bottomRight: true,
-  };
-  drawRoundedBox(
-    g,
-    {
-      left: -outset,
-      top: -outset,
-      right: width + outset,
-      bottom: height + outset,
-      radius: outset,
-      rounded,
-    },
-    BOARD_FRAME,
-  );
-  drawRoundedBox(
-    g,
-    {
-      left: -bevel,
-      top: -bevel,
-      right: width + bevel,
-      bottom: height + bevel,
-      radius: bevel,
-      rounded,
-    },
-    BOARD_FRAME_BEVEL,
-  );
+  // Main straight bands, spanning between the corner squares.
+  g.rect(0, -outset, width, main, BOARD_FRAME);
+  g.rect(0, height + bevel, width, main, BOARD_FRAME);
+  g.rect(-outset, 0, main, height, BOARD_FRAME);
+  g.rect(width + bevel, 0, main, height, BOARD_FRAME);
+  // Bevel straight bands, adjacent to the interior edge.
+  g.rect(0, -bevel, width, bevel, BOARD_FRAME_BEVEL);
+  g.rect(0, height, width, bevel, BOARD_FRAME_BEVEL);
+  g.rect(-bevel, 0, bevel, height, BOARD_FRAME_BEVEL);
+  g.rect(width, 0, bevel, height, BOARD_FRAME_BEVEL);
+  // Rounded corners centered on the interior corners: main annulus from
+  // radius `bevel` to `outset`, bevel quarter disk inside it.
+  const corners: Array<{ center: Point; start: number }> = [
+    { center: { x: 0, y: 0 }, start: Math.PI },
+    { center: { x: width, y: 0 }, start: Math.PI * 1.5 },
+    { center: { x: width, y: height }, start: 0 },
+    { center: { x: 0, y: height }, start: Math.PI / 2 },
+  ];
+  for (const { center, start } of corners) {
+    const segments = 6;
+    for (let index = 0; index < segments; index += 1) {
+      const a0 = start + (Math.PI / 2) * (index / segments);
+      const a1 = start + (Math.PI / 2) * ((index + 1) / segments);
+      const inner0 = {
+        x: center.x + Math.cos(a0) * bevel,
+        y: center.y + Math.sin(a0) * bevel,
+      };
+      const inner1 = {
+        x: center.x + Math.cos(a1) * bevel,
+        y: center.y + Math.sin(a1) * bevel,
+      };
+      const outer0 = {
+        x: center.x + Math.cos(a0) * outset,
+        y: center.y + Math.sin(a0) * outset,
+      };
+      const outer1 = {
+        x: center.x + Math.cos(a1) * outset,
+        y: center.y + Math.sin(a1) * outset,
+      };
+      g.triangle(inner0, inner1, outer1, BOARD_FRAME);
+      g.triangle(inner0, outer1, outer0, BOARD_FRAME);
+    }
+    quarterDisk(g, center, bevel, start, Math.PI / 2, BOARD_FRAME_BEVEL);
+  }
 }
 
 /**
