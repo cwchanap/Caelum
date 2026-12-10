@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { GameState } from "../domain/types";
   import type { SaveStatus } from "../runtime/saveStatus";
-  import type { ShellTopbarState } from "../runtime/types";
+  import type { ShellCommandState, ShellTopbarState } from "../runtime/types";
 
   interface Props {
     shell: ShellTopbarState;
+    command: ShellCommandState;
     cityName: string;
     busy: boolean;
     status: SaveStatus;
@@ -13,20 +14,12 @@
     onTogglePause: () => void;
     onSetSpeed: (speed: 1 | 2 | 4) => void;
     onRetrySave: () => void;
+    onOpenData: () => void;
   }
-
-  const stats: Array<{
-    key: "budget" | "dailyOperatingCost" | "population" | "avgWait";
-    label: string;
-  }> = [
-    { key: "budget", label: "Money" },
-    { key: "dailyOperatingCost", label: "Daily cost" },
-    { key: "population", label: "Population" },
-    { key: "avgWait", label: "Avg Wait" },
-  ];
 
   let {
     shell,
+    command,
     cityName,
     busy,
     status,
@@ -35,7 +28,23 @@
     onTogglePause,
     onSetSpeed,
     onRetrySave,
+    onOpenData,
   }: Props = $props();
+
+  const iconPaths = {
+    money:
+      "M12 3v18M15.5 8a3.5 3.5 0 0 0-3.5-2.5h-1a3 3 0 0 0 0 6h2a3 3 0 0 1 0 6h-1A3.5 3.5 0 0 1 8.5 15",
+    population: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0",
+    wait: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2",
+    trips: "M12 4 3 20h18L12 4ZM12 10v4M12 17h.01",
+  } as const;
+
+  function openData(): void {
+    // The runtime toggles a repeated same destination closed, but this card
+    // must only ever open Data. Blocked draft attempts still forward so the
+    // runtime commits its existing blocked-by-draft notice.
+    if (command.activeDestination !== "data") onOpenData();
+  }
 </script>
 
 <section class="topbar" data-testid="topbar">
@@ -119,21 +128,125 @@
     </div>
   </div>
 
-  <div class="card topbar-cluster topbar-cluster--stats">
-    {#each stats as stat (stat.key)}
+  <div class="topbar-cluster topbar-cluster--stats">
+    <div
+      class="card metrics-card"
+      data-testid="topbar-metric-money"
+      data-metric="money"
+    >
+      <svg
+        class="metrics-card__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={iconPaths.money} />
+      </svg>
       <div class="readout">
-        <span class="readout-label">{stat.label}</span>
-        <span class="readout-value" title={shell[stat.key]}
-          >{shell[stat.key]}</span
+        <span class="readout-label">Money</span>
+        <span class="readout-value" title={shell.budget}>{shell.budget}</span>
+        <span class="readout-sub" title={shell.dailyOperatingCost}
+          >Daily cost {shell.dailyOperatingCost}</span
         >
       </div>
-    {/each}
-    {#if shell.tripIssues !== null}
-      <span
-        class="chip topbar-trip-issues"
-        data-testid="topbar-trip-issues"
-        title={shell.tripIssues}>{shell.tripIssues}</span
+    </div>
+
+    <div
+      class="card metrics-card"
+      data-testid="topbar-metric-population"
+      data-metric="population"
+    >
+      <svg
+        class="metrics-card__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
       >
-    {/if}
+        <path d={iconPaths.population} />
+      </svg>
+      <div class="readout">
+        <span class="readout-label">Population</span>
+        <span class="readout-value" title={shell.population}
+          >{shell.population}</span
+        >
+      </div>
+    </div>
+
+    <div
+      class="card metrics-card"
+      data-testid="topbar-metric-wait"
+      data-metric="wait"
+    >
+      <svg
+        class="metrics-card__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={iconPaths.wait} />
+      </svg>
+      <div class="readout">
+        <span class="readout-label">Avg Wait</span>
+        <span class="readout-value" title={shell.avgWait}>{shell.avgWait}</span>
+      </div>
+    </div>
+
+    <button
+      type="button"
+      class="card metrics-card metrics-card--button"
+      data-testid="topbar-metric-trips"
+      data-metric="trips"
+      aria-expanded={command.activeDestination === "data"}
+      aria-controls="command-panel-data"
+      aria-disabled={command.routeDraftActive ? "true" : undefined}
+      aria-describedby={command.routeDraftActive
+        ? "route-draft-shelf-gate"
+        : undefined}
+      onclick={openData}
+    >
+      <svg
+        class="metrics-card__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={iconPaths.trips} />
+      </svg>
+      <span class="readout">
+        <span class="readout-label">Trips</span>
+        <span
+          class={[
+            "readout-value",
+            { "is-warning": Number(shell.unserved) > 0 },
+          ]}
+          title={shell.unserved}>{shell.unserved} unserved</span
+        >
+        <span
+          class={["readout-sub", { "is-warning": Number(shell.late) > 0 }]}
+          title={shell.late}>{shell.late} late</span
+        >
+        <span class="sr-only">Open Data</span>
+      </span>
+    </button>
   </div>
 </section>
