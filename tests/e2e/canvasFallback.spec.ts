@@ -138,26 +138,27 @@ async function expectNonblankCapture(page: Page): Promise<void> {
 // the inset kerbs) and skip |dx| <= 3 / |dy| <= 3 (centerline band +-2 plus
 // AA margin); expectRoadFillAtProbes widens that skip by the scale-dependent
 // sampling uncertainty derived there.
-const SEAM_PROBES: PixelProbe[] = [];
+const SEAM_DIAGONAL_PROBES: PixelProbe[] = [];
 for (let t = 0.22; t <= 0.7801; t += 0.01) {
   const dy = 32 * t - 16;
   if (Math.abs(dy) <= 3) continue;
-  SEAM_PROBES.push({
+  SEAM_DIAGONAL_PROBES.push({
     tile: { x: 8, y: STROKE_Y },
     dx: -dy,
     dy,
   });
 }
+SEAM_DIAGONAL_PROBES.push({ tile: { x: 8, y: STROKE_Y }, dx: 6.4, dy: 6.4 });
+const SEAM_BOUNDARY_PROBES: PixelProbe[] = [];
 for (let t = 0.22; t <= 0.7801; t += 0.02) {
   const dx = 32 * t - 16;
   if (Math.abs(dx) <= 3) continue;
-  SEAM_PROBES.push({
+  SEAM_BOUNDARY_PROBES.push({
     tile: { x: 8, y: STROKE_Y },
     dx,
     dy: 16,
   });
 }
-SEAM_PROBES.push({ tile: { x: 8, y: STROKE_Y }, dx: 6.4, dy: 6.4 });
 
 async function expectRoadFillAtProbes(page: Page): Promise<void> {
   // Keep probes clear of the centreline by more than the static skip:
@@ -171,9 +172,23 @@ async function expectRoadFillAtProbes(page: Page): Promise<void> {
   const scale = transform?.scale ?? 1;
   const dpr = transform?.dpr ?? 1;
   const margin = 3 + 1 / (scale * dpr);
-  const probes = SEAM_PROBES.filter(
-    (probe) => Math.abs(probe.dx) >= margin && Math.abs(probe.dy) >= margin,
-  );
+  const inMargin = (probe: PixelProbe) =>
+    Math.abs(probe.dx) >= margin && Math.abs(probe.dy) >= margin;
+  const diagonal = SEAM_DIAGONAL_PROBES.filter(inMargin);
+  const boundary = SEAM_BOUNDARY_PROBES.filter(inMargin);
+  // Never pass on an empty sweep: if a future viewport/fit scale pushes the
+  // margin past every probe offset (|coord| <= 8.96 here, i.e.
+  // scale*dpr < ~0.17 — unreachable at this test's viewports, whose Small-map
+  // fit scale is >= 0.85), fail loudly instead of checking zero pixels.
+  expect(
+    diagonal.length,
+    "diagonal seam family retains probes",
+  ).toBeGreaterThan(0);
+  expect(
+    boundary.length,
+    "boundary seam family retains probes",
+  ).toBeGreaterThan(0);
+  const probes = [...diagonal, ...boundary];
   const samples = await sampleTilePixels(page, probes);
   expect(samples).toHaveLength(probes.length);
   samples.forEach((sample, index) => {

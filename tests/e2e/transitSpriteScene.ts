@@ -489,13 +489,18 @@ export async function expectTransitSpriteScene(
   const canvas = await buildTransitSpriteScene(page, renderer);
 
   // Opaque ballast on the joins of the real 192px straight/corner assets.
-  // Probes sit exactly on the tile edges (±16): the ballast band at an asset
-  // edge is ~1.5 world px wide, narrower than one device px at Fit
-  // (1/(scale*dpr) ≈ 2.5–2.9 world px), and sampleTilePixels rounds to the
-  // nearest device px, so a probe 1 world px inside the edge can land on the
-  // neighbouring sleeper texels. On the edge, the sampled pixel straddles
-  // the join and both sides are ballast at every scale.
-  const seamProbes: PixelProbe[] = [
+  // At Fit the probes sit exactly on the tile edges (±16): the ballast band
+  // at an asset edge is ~1.5 world px wide, narrower than one device px at
+  // Fit (1/(scale*dpr) ≈ 2.5–2.9 world px), and sampleTilePixels rounds to
+  // the nearest device px, so a probe 1 world px inside the edge can land on
+  // the neighbouring sleeper texels. On the edge, the sampled pixel
+  // straddles the join and both sides are ballast at every scale — but an
+  // opposing pair then names the same world point, so at max zoom (below)
+  // independent probes just inside BOTH sides verify each side's own edge
+  // texels. There one device px is 1/3 world px, the ballast band is ~4.5
+  // device px wide, and rounding (±0.5 device px) cannot carry a ±15 probe
+  // out of its own tile's band.
+  const seamJoinProbes: PixelProbe[] = [
     { tile: { x: 8, y: 6 }, dx: 16, dy: 0 },
     { tile: { x: 9, y: 6 }, dx: -16, dy: 0 },
     { tile: { x: 10, y: 6 }, dx: 16, dy: 0 },
@@ -505,8 +510,13 @@ export async function expectTransitSpriteScene(
     // The south side of the endpoint has no neighbor and no rail.
     { tile: { x: 11, y: 7 }, dx: 0, dy: 13 },
   ];
-  const checkSeams = async (): Promise<void> => {
-    const pixels = await sampleTilePixels(page, seamProbes);
+  const seamInsideProbes: PixelProbe[] = seamJoinProbes.map((probe) => ({
+    ...probe,
+    dx: probe.dx === 16 ? 15 : probe.dx === -16 ? -15 : probe.dx,
+    dy: probe.dy === 16 ? 15 : probe.dy === -16 ? -15 : probe.dy,
+  }));
+  const checkSeams = async (probes: PixelProbe[]): Promise<void> => {
+    const pixels = await sampleTilePixels(page, probes);
     for (let i = 0; i < 6; i += 1) {
       expect(
         closeToColor(pixels[i]!, [222, 198, 163], 60),
@@ -520,7 +530,7 @@ export async function expectTransitSpriteScene(
   };
   // Keep the original default-viewport Fit seam oracle before the larger
   // reference viewport resize below.
-  await checkSeams();
+  await checkSeams(seamJoinProbes);
   // HPA-979's legibility contract uses the 1440×900 Large-map Fit, not the
   // smaller default Playwright viewport. Apply it only for this measurement
   // so the long interaction flow keeps the cheaper original canvas size.
@@ -533,7 +543,7 @@ export async function expectTransitSpriteScene(
   expect((await runtimeSnapshot(page)).camera).toBeNull();
   await expect(page.getByTestId("map-zoom-fit")).toBeDisabled();
   const fit = await sampleFrameTransform(page);
-  await checkSeams();
+  await checkSeams(seamJoinProbes);
   const fitTileCssPx = fit!.scale * tileSize;
   expect(fitTileCssPx).toBeCloseTo(
     expectedLargeFitTileCssPx({ width: 1440, height: 900 }),
@@ -562,7 +572,9 @@ export async function expectTransitSpriteScene(
   await settleLayout(page);
   const transform = await sampleFrameTransform(page);
   expect(transform!.scale * 32).toBeCloseTo(96, 1);
-  await checkSeams();
+  await checkSeams(seamJoinProbes);
+  // Independent per-side edge texels, valid only at this scale (see above).
+  await checkSeams(seamInsideProbes);
 
   // Max zoom alone does not prove badge scale: measure both tinted rim axes.
   // The opaque rim diameter is 144 of 192 source texels (72 CSS px), with the
@@ -609,50 +621,80 @@ export async function expectTransitSpriteScene(
     ).toBe(true);
   }
 
-  // Place the join at N+0.6 device pixels so pixel N's center lies 0.1px
-  // inside the straight's east edge, where linear filtering sees its gutter.
-  const edgeDevice =
-    (transform!.offsetX + 9 * 32 * transform!.scale) * transform!.dpr;
-  const camera = (await runtimeSnapshot(page)).camera!;
-  const shift =
-    (edgeDevice - (Math.floor(edgeDevice) + 0.6)) /
-    (32 * transform!.scale * transform!.dpr);
-  await page.evaluate(
-    (center) => {
-      const runtime = (
-        window as unknown as {
-          __caelumRuntime: {
-            adjustCamera(action: {
-              kind: "centerOn";
-              point: { x: number; y: number };
-            }): unknown;
-          };
-        }
-      ).__caelumRuntime;
-      runtime.adjustCamera({ kind: "centerOn", point: center });
-    },
-    { x: camera.center.x + shift, y: camera.center.y },
-  );
-  await settleLayout(page);
-  const fractional = (await sampleFrameTransform(page))!;
-  const edge =
-    (fractional.offsetX + 9 * 32 * fractional.scale) * fractional.dpr;
-  expect(edge - Math.floor(edge)).toBeCloseTo(0.6, 2);
-  const leftWorld =
-    (Math.floor(edge) / fractional.dpr - fractional.offsetX) / fractional.scale;
-  const joinPixels = await sampleTilePixels(
-    page,
-    [-1, 0, 1, 2].map((step) => ({
-      tile: { x: 8, y: 6 },
-      dx: leftWorld - 8.5 * 32 + step / (fractional.scale * fractional.dpr),
-      dy: 0,
-    })),
-  );
-  for (const [index, pixel] of joinPixels.entries()) {
-    expect(
-      closeToColor(pixel, [222, 198, 163], 4),
-      `fractional join ${index}: ${pixel}`,
-    ).toBe(true);
+  // Place each join at N+0.6 device pixels so pixel N's center lies 0.1px
+  // inside the west/north asset's edge, where linear filtering sees its
+  // gutter. Covers every join in the scene — straight|straight (two),
+  // straight|corner-endpoint, and the corner|endpoint vertical join —
+  // because each pairs different assets/rotations whose edge texels need
+  // not fail together. centreOn adds half a tile to the point on BOTH axes,
+  // so the point passed below subtracts it back — otherwise repeated joins
+  // drift the view half a tile per join and later probes leave the board.
+  // Each join re-derives its shift from the live transform.
+  const expectFractionalJoin = async (join: {
+    axis: "x" | "y";
+    edgeWorld: number;
+    tile: { x: number; y: number };
+  }): Promise<void> => {
+    const offsetOf = (
+      t: NonNullable<Awaited<ReturnType<typeof sampleFrameTransform>>>,
+    ) => (join.axis === "x" ? t.offsetX : t.offsetY);
+    const before = (await sampleFrameTransform(page))!;
+    const edgeDevice =
+      (offsetOf(before) + join.edgeWorld * before.scale) * before.dpr;
+    const shift =
+      (edgeDevice - (Math.floor(edgeDevice) + 0.6)) /
+      (32 * before.scale * before.dpr);
+    const camera = (await runtimeSnapshot(page)).camera!;
+    await page.evaluate(
+      (center) => {
+        const runtime = (
+          window as unknown as {
+            __caelumRuntime: {
+              adjustCamera(action: {
+                kind: "centerOn";
+                point: { x: number; y: number };
+              }): unknown;
+            };
+          }
+        ).__caelumRuntime;
+        runtime.adjustCamera({ kind: "centerOn", point: center });
+      },
+      join.axis === "x"
+        ? { x: camera.center.x + shift - 0.5, y: camera.center.y - 0.5 }
+        : { x: camera.center.x - 0.5, y: camera.center.y + shift - 0.5 },
+    );
+    await settleLayout(page);
+    const fractional = (await sampleFrameTransform(page))!;
+    const edge =
+      (offsetOf(fractional) + join.edgeWorld * fractional.scale) *
+      fractional.dpr;
+    expect(edge - Math.floor(edge)).toBeCloseTo(0.6, 2);
+    const beforeWorld =
+      (Math.floor(edge) / fractional.dpr - offsetOf(fractional)) /
+      fractional.scale;
+    const joinPixels = await sampleTilePixels(
+      page,
+      [-1, 0, 1, 2].map((step) => {
+        const world = beforeWorld + step / (fractional.scale * fractional.dpr);
+        return join.axis === "x"
+          ? { tile: join.tile, dx: world - (join.tile.x + 0.5) * 32, dy: 0 }
+          : { tile: join.tile, dx: 0, dy: world - (join.tile.y + 0.5) * 32 };
+      }),
+    );
+    for (const [index, pixel] of joinPixels.entries()) {
+      expect(
+        closeToColor(pixel, [222, 198, 163], 4),
+        `fractional join ${join.axis}=${join.edgeWorld} step ${index}: ${pixel}`,
+      ).toBe(true);
+    }
+  };
+  for (const join of [
+    { axis: "x" as const, edgeWorld: 9 * 32, tile: { x: 8, y: 6 } },
+    { axis: "x" as const, edgeWorld: 10 * 32, tile: { x: 9, y: 6 } },
+    { axis: "x" as const, edgeWorld: 11 * 32, tile: { x: 10, y: 6 } },
+    { axis: "y" as const, edgeWorld: 7 * 32, tile: { x: 11, y: 6 } },
+  ]) {
+    await expectFractionalJoin(join);
   }
 
   // Tile (11,7) hashes to a tree centered at approximately (+2,+1.4),
