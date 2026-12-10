@@ -14,6 +14,7 @@ import type {
   AreaKind,
   BuildingRotation,
   BuildingType,
+  EconomyPreset,
   Tool,
 } from "../../src/domain/types";
 
@@ -25,6 +26,8 @@ type Overrides = Partial<{
   roadPreset: "twoWay" | "oneWay" | "dualBidirectional";
   roundaboutSize: "compact2x2" | "standard3x3";
   buildingRotation: BuildingRotation;
+  budget: number;
+  economyPreset: EconomyPreset;
 }>;
 
 function panelProps(overrides: Overrides = {}) {
@@ -36,6 +39,8 @@ function panelProps(overrides: Overrides = {}) {
     roadPreset: "twoWay" as const,
     roundaboutSize: "compact2x2" as const,
     buildingRotation: 0 as const,
+    budget: 120_000,
+    economyPreset: "standard" as const,
     onSetBuildGroup: vi.fn(),
     onSelectItem: vi.fn<(action: BuildItemAction) => void>(),
     onRotateBuilding: vi.fn(),
@@ -220,6 +225,106 @@ describe("BuildPanel item cards", () => {
       .map((item) => item.id)
       .sort();
     expect(artIds).toEqual(itemIds);
+  });
+});
+
+describe("BuildPanel affordability", () => {
+  it("marks a fixed-cost tile below budget and clears it at equality and above", () => {
+    const below = renderView({ activeBuildGroup: "buildings", budget: 3_000 });
+    const belowCard = screen.getByTestId("build-item-smallHouse");
+    expect(belowCard).toHaveClass("unaffordable");
+    expect(belowCard).toHaveTextContent("$4,000 each");
+    expect(belowCard).toHaveTextContent("$1,000 short");
+    expect(belowCard.querySelector(".build-item__price")).toHaveTextContent(
+      "$4,000 each",
+    );
+    expect(belowCard).toHaveAccessibleDescription(
+      /Needs \$4,000; only \$3,000 is available\./,
+    );
+    below.unmount();
+
+    for (const budget of [4_000, 4_001]) {
+      const view = renderView({ activeBuildGroup: "buildings", budget });
+      const card = screen.getByTestId("build-item-smallHouse");
+      expect(card).not.toHaveClass("unaffordable");
+      expect(card).not.toHaveTextContent("short");
+      expect(card.getAttribute("aria-describedby")).not.toContain(
+        "affordability",
+      );
+      view.unmount();
+    }
+  });
+
+  it("reports one nominal per-tile unit, not a stroke total", () => {
+    renderPanel({ activeBuildGroup: "roads", budget: 150 });
+    const dual = screen.getByTestId("build-item-road-dual");
+    expect(dual).toHaveClass("unaffordable");
+    expect(dual).toHaveTextContent("$200/tile");
+    expect(dual).toHaveTextContent("$50 short");
+    expect(dual).toHaveAccessibleDescription(
+      /Needs \$200 for one tile; only \$150 is available\./,
+    );
+    expect(screen.getByTestId("build-item-road-twoWay")).not.toHaveClass(
+      "unaffordable",
+    );
+  });
+
+  it("keeps literal free items unmarked even at a negative balance", async () => {
+    const props = renderPanel({ activeBuildGroup: "zones", budget: -1_000 });
+    const card = screen.getByTestId("build-item-residential");
+    expect(card).toHaveTextContent("Paint · Free");
+    expect(card).not.toHaveClass("unaffordable");
+    expect(card).not.toHaveTextContent("short");
+    expect(card.getAttribute("aria-describedby")).not.toContain(
+      "affordability",
+    );
+    await fireEvent.click(card);
+    expect(props.onSelectItem).toHaveBeenCalledTimes(1);
+    expect(props.onSelectItem).toHaveBeenCalledWith({
+      kind: "area",
+      area: "residential",
+    });
+  });
+
+  it("never marks Creative tiles at a low budget", () => {
+    renderPanel({
+      activeBuildGroup: "buildings",
+      budget: 0,
+      economyPreset: "creative",
+    });
+    const card = screen.getByTestId("build-item-smallHouse");
+    expect(card).not.toHaveClass("unaffordable");
+    expect(card.getAttribute("aria-describedby")).not.toContain(
+      "affordability",
+    );
+  });
+
+  it("recomputes marking live when the budget changes", async () => {
+    const view = renderView({ activeBuildGroup: "buildings", budget: 3_000 });
+    expect(screen.getByTestId("build-item-smallHouse")).toHaveClass(
+      "unaffordable",
+    );
+
+    await view.rerender({ ...view.props, budget: 4_000 });
+    expect(screen.getByTestId("build-item-smallHouse")).not.toHaveClass(
+      "unaffordable",
+    );
+    expect(screen.getByTestId("build-item-smallHouse")).not.toHaveTextContent(
+      "short",
+    );
+  });
+
+  it("still arms a marked tile exactly once", async () => {
+    const props = renderPanel({ activeBuildGroup: "buildings", budget: 3_000 });
+    const card = screen.getByTestId("build-item-smallHouse");
+    expect(card).toHaveClass("unaffordable");
+    expect(card).not.toBeDisabled();
+    await fireEvent.click(card);
+    expect(props.onSelectItem).toHaveBeenCalledTimes(1);
+    expect(props.onSelectItem).toHaveBeenCalledWith({
+      kind: "building",
+      building: "smallHouse",
+    });
   });
 });
 

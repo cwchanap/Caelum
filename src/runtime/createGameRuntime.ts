@@ -59,7 +59,7 @@ import {
 } from "./createGameHost";
 import type { Camera } from "../render/boardTransform";
 import { createPreviewCoordinator } from "./previewCoordinator";
-import { initialFleetShortfall, selectShellState } from "./runtimeSelectors";
+import { budgetShortfall, selectShellState } from "./runtimeSelectors";
 import { createSerializedQueue } from "./serializedQueue";
 import { applyPresentationUpdate } from "./presentationView";
 import { createWorkingSaveRuntime } from "./workingSaveRuntime";
@@ -1192,7 +1192,11 @@ export async function createGameRuntime(
     // inside deployCreatedLine; Rust still re-authorizes at execution.
     const knownFleetShortage =
       quotedInitialFleet !== null &&
-      initialFleetShortfall(state, quotedInitialFleet.cost);
+      budgetShortfall(
+        state.rules.economyPreset,
+        state.budget,
+        quotedInitialFleet.cost,
+      ) > 0;
     const tokenKey = `${token.instanceId}:${token.generation}:${token.source}`;
     if (activeRouteSaveTokens.has(tokenKey)) {
       return getSnapshot();

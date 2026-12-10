@@ -1,4 +1,5 @@
 import type {
+  EconomyPreset,
   GameMap,
   GameState,
   GameplayRejection,
@@ -57,15 +58,18 @@ export function formatBudget(budget: number): string {
 }
 
 /**
- * Whether the quoted first-fleet price exceeds the current Standard-mode
- * budget. Creative quotes are informational and never warn. Pure; shared by
- * the editor view and the Save-click deployment suppression.
+ * Amount by which a quoted cost exceeds the current budget in Standard
+ * mode; 0 when affordable (including exact equality) and always 0 in
+ * Creative, where prices are informational. Pure; shared by the editor
+ * view, the Lines deployment warning, the Save-click deployment
+ * suppression, and the Build panel affordability marking.
  */
-export function initialFleetShortfall(
-  state: GameState,
+export function budgetShortfall(
+  economyPreset: EconomyPreset,
+  budget: number,
   quotedCost: number,
-): boolean {
-  return state.rules.economyPreset === "standard" && state.budget < quotedCost;
+): number {
+  return economyPreset === "standard" ? Math.max(0, quotedCost - budget) : 0;
 }
 
 function selectInitialFleetView(
@@ -82,7 +86,8 @@ function selectInitialFleetView(
   }
   const { vehicles, targetHeadwaySeconds, cost, estimatedDailyOperatingCost } =
     draft.preview.initialFleet;
-  const shortfall = initialFleetShortfall(state, cost);
+  const shortfall =
+    budgetShortfall(state.rules.economyPreset, state.budget, cost) > 0;
   return {
     vehicles,
     targetHeadwaySeconds,
@@ -807,7 +812,11 @@ function selectServiceState(
     deployShortfallReason:
       status.primary === "noFleet" &&
       estimatedDeploymentCost !== null &&
-      initialFleetShortfall(state, estimatedDeploymentCost)
+      budgetShortfall(
+        state.rules.economyPreset,
+        state.budget,
+        estimatedDeploymentCost,
+      ) > 0
         ? `Needs ${formatBudget(estimatedDeploymentCost)}; only ${formatBudget(state.budget)} is available. Replenish your budget, then deploy.`
         : null,
   };
