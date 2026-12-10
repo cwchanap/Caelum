@@ -3,6 +3,7 @@ import {
   applyCameraAction,
   canvasToTile,
   clampCamera,
+  BOARD_FRAME_OUTSET_PX,
   fitScale,
   getBoardTransform,
   HUD_INSET,
@@ -48,18 +49,50 @@ describe("board transform", () => {
     const transform = getBoardTransform(board, map);
     const safe = safeViewport(board);
 
-    // The 18-tile map height binds against the safe viewport, not the board.
-    expect(transform.scale).toBeCloseTo(safe.height / (map.height * tileSize));
+    // The 18-tile map height binds against the safe viewport, not the board;
+    // the fit denominator reserves the rim outset on both axes.
+    expect(transform.scale).toBeCloseTo(
+      safe.height / (map.height * tileSize + 2 * BOARD_FRAME_OUTSET_PX),
+    );
     expect(transform.width).toBeCloseTo(map.width * tileSize * transform.scale);
-    expect(transform.height).toBeCloseTo(safe.height);
-    expect(transform.offsetY).toBeCloseTo(safe.y);
+    expect(transform.height).toBeCloseTo(
+      safe.height - 2 * BOARD_FRAME_OUTSET_PX * transform.scale,
+    );
+    expect(transform.offsetY).toBeCloseTo(
+      safe.y + BOARD_FRAME_OUTSET_PX * transform.scale,
+    );
     expect(transform.offsetX).toBeCloseTo(
       safe.x + (safe.width - transform.width) / 2,
     );
     expect(transform.offsetY + transform.height).toBeCloseTo(
-      safe.y + safe.height,
+      safe.y + safe.height - BOARD_FRAME_OUTSET_PX * transform.scale,
     );
   });
+
+  it.each([
+    ["width-limited", { width: 1200, height: 2000 }],
+    ["height-limited", { width: 3000, height: 700 }],
+  ] as const)(
+    "keeps all four outer frame edges inside the safe rect at canonical Fit (%s)",
+    (_label, board) => {
+      const map = { width: 28, height: 18 };
+      const transform = getBoardTransform(board, map);
+      const safe = safeViewport(board);
+      const outsetPx = BOARD_FRAME_OUTSET_PX * transform.scale;
+      expect(transform.offsetX - outsetPx).toBeGreaterThanOrEqual(
+        safe.x - 1e-6,
+      );
+      expect(transform.offsetY - outsetPx).toBeGreaterThanOrEqual(
+        safe.y - 1e-6,
+      );
+      expect(
+        transform.offsetX + transform.width + outsetPx,
+      ).toBeLessThanOrEqual(safe.x + safe.width + 1e-6);
+      expect(
+        transform.offsetY + transform.height + outsetPx,
+      ).toBeLessThanOrEqual(safe.y + safe.height + 1e-6);
+    },
+  );
 
   it("syncs canvas dimensions to its rendered bounds", () => {
     const canvas = document.createElement("canvas");
@@ -81,16 +114,36 @@ describe("board transform", () => {
     const canvas = document.createElement("canvas");
     const map = createTestGameState().map;
 
-    canvas.width = map.width * 32;
-    canvas.height = map.height * 32 + HUD_INSET.top + HUD_INSET.bottom;
+    canvas.width = map.width * 32 + 2 * BOARD_FRAME_OUTSET_PX;
+    canvas.height =
+      map.height * 32 +
+      2 * BOARD_FRAME_OUTSET_PX +
+      HUD_INSET.top +
+      HUD_INSET.bottom;
     Object.defineProperty(canvas, "getBoundingClientRect", {
       value: () => mockRect(canvas.width, canvas.height),
     });
 
-    expect(canvasToTile(canvas, 16, HUD_INSET.top + 16, map)).toEqual({
+    expect(
+      canvasToTile(
+        canvas,
+        BOARD_FRAME_OUTSET_PX + 16,
+        HUD_INSET.top + BOARD_FRAME_OUTSET_PX + 16,
+        map,
+      ),
+    ).toEqual({
       x: 0,
       y: 0,
     });
+    // The rim is decorative: a point in the outset band rejects like off-map.
+    expect(
+      canvasToTile(
+        canvas,
+        BOARD_FRAME_OUTSET_PX / 2,
+        HUD_INSET.top + BOARD_FRAME_OUTSET_PX / 2,
+        map,
+      ),
+    ).toBeNull();
     expect(canvasToTile(canvas, canvas.width + 1, 16, map)).toBeNull();
   });
 
@@ -100,18 +153,37 @@ describe("board transform", () => {
     Object.defineProperty(canvas, "getBoundingClientRect", {
       value: () =>
         mockRect(
-          map.width * tileSize,
-          map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+          map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+          map.height * tileSize +
+            2 * BOARD_FRAME_OUTSET_PX +
+            HUD_INSET.top +
+            HUD_INSET.bottom,
         ),
     });
     // Zoom 2 shows half the map; the view origin sits at tile (10, 4).
     const camera = { zoom: 2, center: { x: 17, y: 8.5 } };
 
-    expect(canvasToTile(canvas, 1, HUD_INSET.top + 1, map, camera)).toEqual({
+    expect(
+      canvasToTile(
+        canvas,
+        1 + BOARD_FRAME_OUTSET_PX,
+        HUD_INSET.top + 1 + BOARD_FRAME_OUTSET_PX,
+        map,
+        camera,
+      ),
+    ).toEqual({
       x: 10,
       y: 4,
     });
-    expect(canvasToTile(canvas, 65, HUD_INSET.top + 1, map, camera)).toEqual({
+    expect(
+      canvasToTile(
+        canvas,
+        65 + BOARD_FRAME_OUTSET_PX,
+        HUD_INSET.top + 1 + BOARD_FRAME_OUTSET_PX,
+        map,
+        camera,
+      ),
+    ).toEqual({
       x: 11,
       y: 4,
     });
@@ -121,17 +193,19 @@ describe("board transform", () => {
     const canvas = document.createElement("canvas");
     const map = createTestGameState().map;
     const boardHeight =
-      map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom;
+      map.height * tileSize +
+      2 * BOARD_FRAME_OUTSET_PX +
+      HUD_INSET.top +
+      HUD_INSET.bottom;
+    const boardWidth = map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
     Object.defineProperty(canvas, "getBoundingClientRect", {
-      value: () => mockRect(map.width * tileSize, boardHeight),
+      value: () => mockRect(boardWidth, boardHeight),
     });
     const camera = { zoom: 2, center: { x: 17, y: 8.5 } };
 
     // Zoomed in, the map overflows the board: a pointer past the edge still
     // resolves to a real in-map tile, but nothing is visible out there.
-    expect(
-      canvasToTile(canvas, map.width * tileSize + 1, 1, map, camera),
-    ).toBeNull();
+    expect(canvasToTile(canvas, boardWidth + 1, 1, map, camera)).toBeNull();
     expect(canvasToTile(canvas, -1, 1, map, camera)).toBeNull();
     expect(canvasToTile(canvas, 1, boardHeight + 4, map, camera)).toBeNull();
     expect(canvasToTile(canvas, 1, -4, map, camera)).toBeNull();
@@ -299,8 +373,10 @@ describe("camera", () => {
         { kind: "centerOn", point },
       ),
     ).toEqual({ zoom: 2, center: { x: 30.5, y: 20.5 } });
+    // A board fitting at least 3x caps the zoom at 1 (max tile size), so
+    // centering on a point stays the canonical Fit.
     expect(
-      applyCameraAction({ width: 8064, height: 5400 }, map, null, {
+      applyCameraAction({ width: 8200, height: 5520 }, map, null, {
         kind: "centerOn",
         point,
       }),

@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import MapTextOverlay from "../../src/components/MapTextOverlay.svelte";
 import {
+  BOARD_FRAME_OUTSET_PX,
   HUD_INSET,
   tileSize,
   type Camera,
@@ -21,15 +22,18 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-// Pin the overlay's measured CSS box so the board transform is 1:1 inside the
-// safe viewport: CSS position = world pixels shifted down by the top HUD band
-// (DPR 1, map fills the safe box exactly).
+// Pin the overlay's measured CSS box so the framed board is 1:1 inside the
+// safe viewport: CSS position = world pixels shifted by the rim outset and
+// the top HUD band (DPR 1, framed map fills the safe box exactly).
 function pinOverlayBox(): void {
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
-    28 * tileSize,
+    28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
   );
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
-    18 * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+    18 * tileSize +
+      2 * BOARD_FRAME_OUTSET_PX +
+      HUD_INSET.top +
+      HUD_INSET.bottom,
   );
 }
 
@@ -67,15 +71,21 @@ describe("MapTextOverlay", () => {
     expect(badge).not.toBeNull();
     expect(badge.textContent).toContain("Road");
     // Tile center horizontally, tile top vertically (translate lifts it up).
-    expect(badge.style.left).toBe(`${2 * tileSize + tileSize / 2}px`);
-    expect(badge.style.top).toBe(`${3 * tileSize + HUD_INSET.top}px`);
+    expect(badge.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 2 * tileSize + tileSize / 2}px`,
+    );
+    expect(badge.style.top).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 3 * tileSize + HUD_INSET.top}px`,
+    );
     expect(badge.classList.contains("map-text-below")).toBe(false);
     // The short badge fits centered around its anchor, so neither edge
     // side-class applies; max-width is the room a centered label may take
     // (2 × distance to the nearer edge minus the 8px margin).
     expect(badge.classList.contains("map-text-side-left")).toBe(false);
     expect(badge.classList.contains("map-text-side-right")).toBe(false);
-    expect(badge.style.maxWidth).toBe("144px");
+    expect(badge.style.maxWidth).toBe(
+      `${2 * (BOARD_FRAME_OUTSET_PX + 2 * tileSize + tileSize / 2 - 8)}px`,
+    );
   });
 
   it("anchors the no-hover track cue to the safe viewport, not the map", async () => {
@@ -89,7 +99,7 @@ describe("MapTextOverlay", () => {
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
     expect(badge.textContent).toBe("⦿ Track · Drag at least two tiles");
-    expect(badge.style.left).toBe(`${14 * tileSize}px`);
+    expect(badge.style.left).toBe(`${14 * tileSize + BOARD_FRAME_OUTSET_PX}px`);
     expect(badge.style.top).toBe(`${HUD_INSET.top}px`);
     expect(badge.classList.contains("map-text-below")).toBe(true);
     expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
@@ -107,19 +117,22 @@ describe("MapTextOverlay", () => {
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
     // Below-placement anchors at the flipped-to tile bottom (row 0).
-    expect(badge.style.top).toBe(`${tileSize + HUD_INSET.top}px`);
+    expect(badge.style.top).toBe(
+      `${BOARD_FRAME_OUTSET_PX + tileSize + HUD_INSET.top}px`,
+    );
     expect(badge.classList.contains("map-text-below")).toBe(true);
     expect(badge.classList.contains("map-text-side-left")).toBe(false);
     expect(badge.classList.contains("map-text-side-right")).toBe(false);
   });
 
   it("flips a second-row badge whose tile is shorter than the badge", async () => {
-    // Half-size box: 16px tiles, so a row-1 badge would rise past the top.
+    // Half-size framed box: 16px tiles, so a row-1 badge would rise past
+    // the top.
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
-      14 * tileSize,
+      14 * tileSize + BOARD_FRAME_OUTSET_PX,
     );
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
-      9 * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+      9 * tileSize + BOARD_FRAME_OUTSET_PX + HUD_INSET.top + HUD_INSET.bottom,
     );
     render(MapTextOverlay, {
       props: {
@@ -138,7 +151,9 @@ describe("MapTextOverlay", () => {
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
     expect(badge.classList.contains("map-text-below")).toBe(true);
-    expect(badge.style.top).toBe(`${tileSize + HUD_INSET.top}px`);
+    expect(badge.style.top).toBe(
+      `${tileSize + HUD_INSET.top + BOARD_FRAME_OUTSET_PX / 2}px`,
+    );
   });
 
   it("follows the camera and flips on the top visible row", async () => {
@@ -152,8 +167,12 @@ describe("MapTextOverlay", () => {
     const badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
+    // The framed safe width clamps the zoomed center to the left safe edge,
+    // so offsetX is 0 and the badge sits at the unshifted zoomed position.
     expect(badge.style.left).toBe(`${2.5 * 2 * tileSize}px`);
-    expect(badge.style.top).toBe(`${(3 - 2) * 2 * tileSize + HUD_INSET.top}px`);
+    expect(badge.style.top).toBe(
+      `${BOARD_FRAME_OUTSET_PX + (3 - 2) * 2 * tileSize + HUD_INSET.top}px`,
+    );
     expect(badge.classList.contains("map-text-below")).toBe(false);
 
     document.body.innerHTML = "";
@@ -178,8 +197,8 @@ describe("MapTextOverlay", () => {
     const nearTopbar = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    // Tile row 2 at zoom 2: tileTop = (2 - 2) * 64 + HUD_INSET.top = 72px.
-    // 72px is just below the 72px topbar; rising would put it at 72 - 28 = 44px (under HUD).
+    // Tile row 2 at zoom 2: tileTop = e + (2 - 2) * 64 + HUD_INSET.top.
+    // That sits just below the 72px topbar; rising would put it under the HUD.
     expect(nearTopbar.classList.contains("map-text-below")).toBe(true);
     expect(Number.parseFloat(nearTopbar.style.top)).toBeGreaterThanOrEqual(
       HUD_INSET.top + tileSize,
@@ -216,7 +235,9 @@ describe("MapTextOverlay", () => {
       screen.getByTestId("map-text-overlay").querySelectorAll(".map-text-item"),
     ).toHaveLength(1);
     expect(feedback.textContent).toBe("⦿ Road · $96");
-    expect(feedback.style.left).toBe(`${4 * tileSize + tileSize / 2}px`);
+    expect(feedback.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 4 * tileSize + tileSize / 2}px`,
+    );
   });
 
   it("shows rejected preview details with warning styling", async () => {
@@ -272,9 +293,13 @@ describe("MapTextOverlay", () => {
     let badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    expect(badge.style.left).toBe(`${27.5 * tileSize}px`);
+    expect(badge.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 27.5 * tileSize}px`,
+    );
     expect(badge.classList.contains("map-text-side-right")).toBe(true);
-    expect(badge.style.maxWidth).toBe(`${27.5 * tileSize - 8}px`);
+    expect(badge.style.maxWidth).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 27.5 * tileSize - 8}px`,
+    );
 
     document.body.innerHTML = "";
     // Left edge: the mirror image — the label starts at the anchor.
@@ -287,10 +312,12 @@ describe("MapTextOverlay", () => {
     badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    expect(badge.style.left).toBe(`${0.5 * tileSize}px`);
+    expect(badge.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 0.5 * tileSize}px`,
+    );
     expect(badge.classList.contains("map-text-side-left")).toBe(true);
     expect(badge.style.maxWidth).toBe(
-      `${28 * tileSize - 0.5 * tileSize - 8}px`,
+      `${28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX - (BOARD_FRAME_OUTSET_PX + 0.5 * tileSize) - 8}px`,
     );
   });
 
@@ -362,9 +389,11 @@ describe("MapTextOverlay", () => {
       ...document.querySelectorAll('.map-text-item[data-kind="routeWaypoint"]'),
     ] as HTMLElement[];
     expect(numbers.map((node) => node.textContent)).toEqual(["1", "2"]);
-    expect(numbers[0]!.style.left).toBe(`${1 * tileSize + tileSize / 2}px`);
+    expect(numbers[0]!.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 1 * tileSize + tileSize / 2}px`,
+    );
     expect(numbers[0]!.style.top).toBe(
-      `${1 * tileSize + tileSize / 2 + HUD_INSET.top}px`,
+      `${BOARD_FRAME_OUTSET_PX + 1 * tileSize + tileSize / 2 + HUD_INSET.top}px`,
     );
   });
 
@@ -377,7 +406,9 @@ describe("MapTextOverlay", () => {
     const badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    expect(badge.style.left).toBe(`${2 * tileSize + tileSize / 2}px`);
+    expect(badge.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 2 * tileSize + tileSize / 2}px`,
+    );
   });
 
   it("re-measures through ResizeObserver when the board box changes", async () => {
@@ -412,19 +443,22 @@ describe("MapTextOverlay", () => {
     const badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    expect(badge.style.left).toBe(`${2 * tileSize + tileSize / 2}px`);
+    expect(badge.style.left).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 2 * tileSize + tileSize / 2}px`,
+    );
 
     // Shrink the box to half the map: the transform letterboxes, so the same
     // anchor lands at a smaller left offset.
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
-      14 * tileSize,
+      14 * tileSize + BOARD_FRAME_OUTSET_PX,
     );
     for (const callback of callbacks) {
       callback([], {} as ResizeObserver);
     }
     await tick();
-    // scale 0.5, no letterbox: left = (2 + 0.5) * 32 * 0.5.
-    expect(badge.style.left).toBe("40px");
+    // Framed board halves to scale 0.5 with an e/2 letterbox:
+    // left = e/2 + (2 + 0.5) * 32 * 0.5.
+    expect(badge.style.left).toBe(`${BOARD_FRAME_OUTSET_PX / 2 + 40}px`);
 
     unmount();
     vi.unstubAllGlobals();

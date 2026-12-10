@@ -15,6 +15,8 @@ export const colors = {
   areaCivic: "#5fb8a6",
   areaPark: "#6ea75c",
   grid: "#b6c2c8",
+  boardFrame: "#8a6844",
+  boardFrameBevel: "#c7a06b",
   bus: "#e04f39",
   metro: "#2867b2",
   late: "#b92e35",

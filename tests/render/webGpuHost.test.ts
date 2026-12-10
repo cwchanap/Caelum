@@ -33,6 +33,7 @@ import {
   VEHICLE_HALF_WIDTH,
 } from "../../src/render/webgpu/vehicleInstances";
 import {
+  BOARD_FRAME_OUTSET_PX,
   canvasToWorld,
   getBoardTransform,
   HUD_INSET,
@@ -245,8 +246,8 @@ interface Fixture {
 }
 
 /** Mount a WebGPU host against a board whose safe viewport maps 1:1 onto
- *  tiles (clientX = tileX * tileSize + half, clientY = tileY * tileSize +
- *  half + HUD_INSET.top), so canvasToTile returns predictable tile
+ *  tiles (clientX = e + tileX * tileSize + half, clientY = e + tileY *
+ *  tileSize + half + HUD_INSET.top), so canvasToTile returns predictable tile
  *  coordinates. DPR is pinned to 1, so the board transform is the identity
  *  plus the top HUD band and world pixels map to canvas pixels directly. */
 function createFixture(options?: {
@@ -295,9 +296,12 @@ function createFixture(options?: {
     renderer as unknown as GameplayRenderer,
   );
 
-  const boardWidth = state.map.width * tileSize;
+  const boardWidth = state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
   const boardHeight =
-    state.map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom;
+    state.map.height * tileSize +
+    2 * BOARD_FRAME_OUTSET_PX +
+    HUD_INSET.top +
+    HUD_INSET.bottom;
   Element.prototype.getBoundingClientRect = vi.fn(
     () =>
       ({
@@ -356,8 +360,9 @@ const center = (tile: {
   clientX: number;
   clientY: number;
 } => ({
-  clientX: tile.x * tileSize + tileSize / 2,
-  clientY: tile.y * tileSize + tileSize / 2 + HUD_INSET.top,
+  clientX: BOARD_FRAME_OUTSET_PX + tile.x * tileSize + tileSize / 2,
+  clientY:
+    BOARD_FRAME_OUTSET_PX + tile.y * tileSize + tileSize / 2 + HUD_INSET.top,
 });
 
 const centerForCamera = (
@@ -367,8 +372,12 @@ const centerForCamera = (
 ): { clientX: number; clientY: number } => {
   const transform = getBoardTransform(
     {
-      width: map.width * tileSize,
-      height: map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+      width: map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        map.height * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
     },
     map,
     camera,
@@ -427,8 +436,9 @@ describe("createGameHost lifecycle", () => {
     // store from the board box.
     fireFrame(0);
     expect(renderer.resize).toHaveBeenCalledWith(
-      createTestGameState().map.width * tileSize,
+      createTestGameState().map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
       createTestGameState().map.height * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
         HUD_INSET.top +
         HUD_INSET.bottom,
     );
@@ -515,28 +525,28 @@ describe("createGameHost lifecycle", () => {
     });
 
     dispatchPointer(canvas, "pointerdown", {
-      clientX: 300,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 300 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     dispatchPointer(canvas, "pointermove", {
       buttons: 1,
-      clientX: 302,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 302 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     expect(callbacks.onCameraChange).not.toHaveBeenCalled();
     dispatchPointer(canvas, "pointermove", {
       buttons: 1,
-      clientX: 364,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 364 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     dispatchPointer(canvas, "pointerup", {
-      clientX: 364,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 364 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 364,
-        clientY: 300 + HUD_INSET.top,
+        clientX: 364 + BOARD_FRAME_OUTSET_PX,
+        clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -552,17 +562,17 @@ describe("createGameHost lifecycle", () => {
 
     // A press that does not travel is still an ordinary click.
     dispatchPointer(canvas, "pointerdown", {
-      clientX: 300,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 300 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     dispatchPointer(canvas, "pointerup", {
-      clientX: 300,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 300 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 300,
-        clientY: 300 + HUD_INSET.top,
+        clientX: 300 + BOARD_FRAME_OUTSET_PX,
+        clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -570,13 +580,13 @@ describe("createGameHost lifecycle", () => {
 
     // A press that leaves the board drops the hover preview.
     dispatchPointer(canvas, "pointerdown", {
-      clientX: 300,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 300 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     dispatchPointer(canvas, "pointerleave", {
       buttons: 1,
-      clientX: 300,
-      clientY: 300 + HUD_INSET.top,
+      clientX: 300 + BOARD_FRAME_OUTSET_PX,
+      clientY: 300 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
     });
     expect(callbacks.onHoverTile).toHaveBeenLastCalledWith(null);
   });
@@ -643,9 +653,9 @@ describe("createGameHost lifecycle", () => {
       ([camera]) => camera as Camera | null,
     );
     expect(zoomed).toEqual({ zoom: 2.5, center: { x: 14, y: 9 } });
-    // At 80px tiles, 0.2 * 896px is 2.24 tiles.
+    // At 80px tiles, 0.2 * 928px (framed safe width) is 2.32 tiles.
     expect(panned?.zoom).toBe(2.5);
-    expect(panned?.center.x).toBeCloseTo(16.24);
+    expect(panned?.center.x).toBeCloseTo(16.32);
     expect(panned?.center.y).toBe(9);
     expect(fitted).toBeNull();
   });
@@ -1255,9 +1265,12 @@ describe("createGameHost lifecycle", () => {
 
     // The board halves mid-gesture and the next frame draws under it.
     const { map } = createTestGameState();
-    const halfWidth = (map.width * tileSize) / 2;
+    const halfWidth = (map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX) / 2;
     const boardHeight =
-      map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom;
+      map.height * tileSize +
+      2 * BOARD_FRAME_OUTSET_PX +
+      HUD_INSET.top +
+      HUD_INSET.bottom;
     Element.prototype.getBoundingClientRect = vi.fn(
       () =>
         ({
@@ -1564,8 +1577,12 @@ describe("createGameHost lifecycle", () => {
     expect(rebased.retained).toBeFalsy();
     const map = createTestGameState().map;
     const previous = {
-      width: map.width * tileSize,
-      height: map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+      width: map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        map.height * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
     };
     const before = getBoardTransform(previous, map, camera);
     const after = getBoardTransform({ width: 400, height: 300 }, map, rebased);
@@ -1653,10 +1670,15 @@ describe("createGameHost lifecycle", () => {
     const state = createTestGameState();
     expect(observe).toHaveBeenCalledWith(container);
     fireFrame(0);
-    expect(canvas.width).toBe(state.map.width * tileSize);
+    expect(canvas.width).toBe(
+      state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+    );
     expect(renderer.resize).toHaveBeenCalledWith(
-      state.map.width * tileSize,
-      state.map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom,
+      state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      state.map.height * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
     );
 
     // An empty entry list is ignored without scheduling a repaint.
@@ -2021,10 +2043,11 @@ describe("createGameHost passive resize camera", () => {
     const clipY = (worldY: number) =>
       1 - (2 * (fit.offsetY + worldY * fit.scale)) / resized.height;
     const vertices = renderer.frames.at(-1)!.solids[0]!.vertices;
+    // First solid is the board frame's top band: (0, -e) then (W, -e).
     expect(vertices[0]).toBeCloseTo(clipX(0), 6);
-    expect(vertices[1]).toBeCloseTo(clipY(0), 6);
-    expect(vertices[6]).toBeCloseTo(clipX(tileSize), 6);
-    expect(vertices[7]).toBeCloseTo(clipY(0), 6);
+    expect(vertices[1]).toBeCloseTo(clipY(-BOARD_FRAME_OUTSET_PX), 6);
+    expect(vertices[6]).toBeCloseTo(clipX(map.width * tileSize), 6);
+    expect(vertices[7]).toBeCloseTo(clipY(-BOARD_FRAME_OUTSET_PX), 6);
 
     // A wheel landing immediately after the resize anchors the tile the
     // freshly painted Fit shows under the cursor.
@@ -2082,8 +2105,9 @@ describe("createGameHost passive resize camera", () => {
     const clipX = (worldX: number) =>
       (2 * (fit.offsetX + worldX * fit.scale)) / box.width - 1;
     const vertices = renderer.frames.at(-1)!.solids[0]!.vertices;
+    // First solid is the board frame's top band, starting at x=0.
     expect(vertices[0]).toBeCloseTo(clipX(0), 6);
-    expect(vertices[6]).toBeCloseTo(clipX(tileSize), 6);
+    expect(vertices[6]).toBeCloseTo(clipX(map.width * tileSize), 6);
   });
 
   it("replaces a queued one-shot draw when a Fit resize paints immediately", () => {
@@ -2193,17 +2217,18 @@ describe("createGameHost passive resize camera", () => {
       6,
     );
 
-    // The submitted frame uses that same transform: the first scene vertex is
-    // the map origin and the second is one tile over in the empty fixture map.
+    // The submitted frame uses that same transform: the first scene vertex
+    // is the board frame's top-left band corner (0, -e), the second its
+    // top-right counterpart.
     const clipX = (worldX: number) =>
       (2 * (afterDraw.offsetX + worldX * afterDraw.scale)) / resized.width - 1;
     const clipY = (worldY: number) =>
       1 - (2 * (afterDraw.offsetY + worldY * afterDraw.scale)) / resized.height;
     const submittedVertices = renderer.frames.at(-1)!.solids[0]!.vertices;
     expect(submittedVertices[0]).toBeCloseTo(clipX(0), 6);
-    expect(submittedVertices[1]).toBeCloseTo(clipY(0), 6);
-    expect(submittedVertices[6]).toBeCloseTo(clipX(tileSize), 6);
-    expect(submittedVertices[7]).toBeCloseTo(clipY(0), 6);
+    expect(submittedVertices[1]).toBeCloseTo(clipY(-BOARD_FRAME_OUTSET_PX), 6);
+    expect(submittedVertices[6]).toBeCloseTo(clipX(map.width * tileSize), 6);
+    expect(submittedVertices[7]).toBeCloseTo(clipY(-BOARD_FRAME_OUTSET_PX), 6);
   });
 
   it("rebases each resize against the latest rendered size without double-rebasing", () => {
@@ -2917,7 +2942,9 @@ describe("createGameHost observed vehicle history", () => {
 
     const rows = lastVehicleInstances(fx);
     expect(rows.length).toBe(1);
-    const worldX = clipToWorld(rows[0]![0]!, 28 * tileSize);
+    const worldX =
+      clipToWorld(rows[0]![0]!, 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX) -
+      BOARD_FRAME_OUTSET_PX;
     const expectedProgress = previous + (latest - previous) * (100 / 130);
     const expectedX =
       (2 + (5 - 2) * expectedProgress) * tileSize + tileSize / 2;
@@ -2948,7 +2975,9 @@ describe("createGameHost observed vehicle history", () => {
 
     const rows = lastVehicleInstances(fx);
     expect(rows.length).toBe(1);
-    const worldX = clipToWorld(rows[0]![0]!, 28 * tileSize);
+    const worldX =
+      clipToWorld(rows[0]![0]!, 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX) -
+      BOARD_FRAME_OUTSET_PX;
     const latestX = (2 + 3 * 0.8) * tileSize + tileSize / 2;
     expect(worldX).toBeCloseTo(latestX, 3);
 
@@ -2965,7 +2994,9 @@ describe("createGameHost observed vehicle history", () => {
 
     const rows = lastVehicleInstances(fx);
     expect(rows.length).toBe(1);
-    const worldX = clipToWorld(rows[0]![0]!, 28 * tileSize);
+    const worldX =
+      clipToWorld(rows[0]![0]!, 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX) -
+      BOARD_FRAME_OUTSET_PX;
     const latestX = (2 + 3 * 0.5) * tileSize + tileSize / 2;
     expect(worldX).toBeCloseTo(latestX, 3);
     vi.unstubAllGlobals();
@@ -3050,8 +3081,8 @@ describe("createGameHost map target picking", () => {
 
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 170,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 170 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3062,8 +3093,8 @@ describe("createGameHost map target picking", () => {
 
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 116,
-        clientY: 96 + HUD_INSET.top,
+        clientX: 116 + BOARD_FRAME_OUTSET_PX,
+        clientY: 96 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3096,8 +3127,8 @@ describe("createGameHost map target picking", () => {
     );
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3119,8 +3150,8 @@ describe("createGameHost map target picking", () => {
 
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3143,8 +3174,8 @@ describe("createGameHost map target picking", () => {
 
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3168,8 +3199,8 @@ describe("createGameHost map target picking", () => {
 
     canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3194,8 +3225,8 @@ describe("createGameHost map target picking", () => {
     fx.setSceneRevision(2);
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3208,8 +3239,8 @@ describe("createGameHost map target picking", () => {
     fx.fireFrame(16);
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3230,8 +3261,8 @@ describe("createGameHost map target picking", () => {
     // vehicle under it must not reach handleTileClick as a candidate.
     fx.canvas.dispatchEvent(
       new MouseEvent("click", {
-        clientX: 80,
-        clientY: 80 + HUD_INSET.top,
+        clientX: 80 + BOARD_FRAME_OUTSET_PX,
+        clientY: 80 + HUD_INSET.top + BOARD_FRAME_OUTSET_PX,
         bubbles: true,
       }),
     );
@@ -3430,8 +3461,9 @@ describe("createGameHost frame contents", () => {
     // Southbound bus: world tangent (0, 1) -> world angle +π/2, passed
     // through raw (the y-flip lives in the clip factors). Body extents stay
     // world px. The trailing clip factors come from a board at DPR 1 that is
-    // 896x776 px (28x18 tiles plus the HUD insets), where the 896x576 safe
-    // rect fits the map exactly at scale 1: sx = 2/896, sy = -2/776.
+    // 928x808 px (28x18 tiles plus the rim outset and HUD insets), where the
+    // 928x608 safe rect fits the framed map exactly at scale 1:
+    // sx = 2/928, sy = -2/808.
     const fx = createFixture({
       state: unpaused(stateWithVehicleForFrame({ x: 2, y: 5 })),
     });
@@ -3449,8 +3481,8 @@ describe("createGameHost frame contents", () => {
     expect(instances[6]).toBeCloseTo(routeColor[1]!, 7);
     expect(instances[7]).toBeCloseTo(routeColor[2]!, 7);
     expect(instances[8]).toBeCloseTo(1, 7);
-    expect(instances[9]).toBeCloseTo(2 / 896, 9);
-    expect(instances[10]).toBeCloseTo(-2 / 776, 9);
+    expect(instances[9]).toBeCloseTo(2 / 928, 9);
+    expect(instances[10]).toBeCloseTo(-2 / 808, 9);
 
     // Sprite rows share the same one projection loop: the trailing clip
     // slots (offsets 12/13 of the 14-float stride) carry the same factors,
@@ -3462,8 +3494,8 @@ describe("createGameHost frame contents", () => {
       offset < sprites.length;
       offset += SPRITE_INSTANCE_FLOATS
     ) {
-      expect(sprites[offset + 12]).toBeCloseTo(2 / 896, 9);
-      expect(sprites[offset + 13]).toBeCloseTo(-2 / 776, 9);
+      expect(sprites[offset + 12]).toBeCloseTo(2 / 928, 9);
+      expect(sprites[offset + 13]).toBeCloseTo(-2 / 808, 9);
       // Angle and extents pass through raw, like vehicle rows.
       expect(sprites[offset + 2]).toBeCloseTo(0, 9);
       expect(sprites[offset + 3]).toBeGreaterThan(0);

@@ -234,8 +234,8 @@ describe("placeInspectorPopover", () => {
     "keeps a Large-map outer tile inspectable at the docked Fit (%s edge)",
     (_edge, x) => {
       // At 1024×768 with the dock open the stage is 664 px wide and the
-      // 84-column map fills it exactly, so an outer tile's center sits about
-      // 4 px from the stage edge — inside the card's placement margin.
+      // 84-column framed map fills it width-limited, so an outer tile's
+      // center sits inside the card's 8px placement margin.
       const stage = { width: 664, height: 768 };
       const largeMap = { width: 84, height: 54 };
       const transform = getBoardTransform(stage, largeMap);

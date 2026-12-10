@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { MovementKind, RouteLegPath } from "../../src/domain/types";
 import { formatClockDuration } from "../../src/format";
-import { tileSize } from "../../src/render/boardTransform";
+import {
+  BOARD_FRAME_OUTSET_PX,
+  tileSize,
+} from "../../src/render/boardTransform";
+import { colors } from "../../src/render/colors";
 import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
   assertCompositionFits,
@@ -15,11 +19,12 @@ import {
   mapBoardScale,
   mapTileViewportPoint,
   mapWorldViewportPoint,
-  measureDrawnMapBounds,
+  measureDrawnFrameBounds,
   openCommandDestination,
   rebuildRoadTile,
   removeMapTile,
   runtimeSnapshot,
+  sampleWorldPixels,
   selectTool,
   settleLayout,
 } from "./helpers";
@@ -617,26 +622,61 @@ test("a route-path click that opens Lines refits canonical Fit and keeps a zoome
     await mapBoardScale(canvas),
     "refit map shrinks into the docked stage",
   ).toBeLessThan(fitScaleBefore - 1e-6);
-  // The camera-derived corners must agree with the map rectangle the renderer
-  // actually drew in a captured frame, not just with a helper recompute.
-  const drawn = await measureDrawnMapBounds(page);
-  expect(drawn, "refit rendered frame has a measurable map").not.toBeNull();
+  // The camera-derived outer corners (interior ± outset×scale) must agree
+  // with the frame rectangle the renderer actually drew in a captured frame,
+  // not just with a helper recompute.
+  const refitScale = await mapBoardScale(canvas);
+  const outsetPx = BOARD_FRAME_OUTSET_PX * refitScale;
+  const drawn = await measureDrawnFrameBounds(page);
+  expect(drawn, "refit rendered frame has a measurable frame").not.toBeNull();
   expect(
-    Math.abs(drawn!.left - fitTopLeft.x),
-    "drawn refit map left matches the mapped corner",
+    Math.abs(drawn!.left - (fitTopLeft.x - outsetPx)),
+    "drawn refit frame left matches the mapped outer corner",
   ).toBeLessThanOrEqual(2);
   expect(
-    Math.abs(drawn!.top - fitTopLeft.y),
-    "drawn refit map top matches the mapped corner",
+    Math.abs(drawn!.top - (fitTopLeft.y - outsetPx)),
+    "drawn refit frame top matches the mapped outer corner",
   ).toBeLessThanOrEqual(2);
   expect(
-    Math.abs(drawn!.right - fitBottomRight.x),
-    "drawn refit map right matches the mapped corner",
+    Math.abs(drawn!.right - (fitBottomRight.x + outsetPx)),
+    "drawn refit frame right matches the mapped outer corner",
   ).toBeLessThanOrEqual(2);
   expect(
-    Math.abs(drawn!.bottom - fitBottomRight.y),
-    "drawn refit map bottom matches the mapped corner",
+    Math.abs(drawn!.bottom - (fitBottomRight.y + outsetPx)),
+    "drawn refit frame bottom matches the mapped outer corner",
   ).toBeLessThanOrEqual(2);
+  // One representative rim pixel at the top-edge midpoint: the WebGPU
+  // renderer actually paints a frame tone there at canonical Fit.
+  await expect(canvas).toHaveAttribute("data-renderer", "webgpu");
+  const rimPixel = (
+    await sampleWorldPixels(page, [
+      {
+        x: (openedMap.width * tileSize) / 2,
+        y: (-BOARD_FRAME_OUTSET_PX * 3) / 4,
+      },
+    ])
+  )[0];
+  expect(rimPixel, "rim pixel probe returns a colour").not.toBeNull();
+  const rgbOf = (hex: string): [number, number, number] => [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+  const rimDistance = (hex: string): number => {
+    const expected = rgbOf(hex);
+    return Math.hypot(
+      rimPixel![0]! - expected[0]!,
+      rimPixel![1]! - expected[1]!,
+      rimPixel![2]! - expected[2]!,
+    );
+  };
+  expect(
+    Math.min(
+      rimDistance(colors.boardFrame),
+      rimDistance(colors.boardFrameBevel),
+    ),
+    "rim pixel matches a frame tone",
+  ).toBeLessThan(24);
   await expect
     .poll(async () => {
       await hoverMapTile(canvas, pathTile);

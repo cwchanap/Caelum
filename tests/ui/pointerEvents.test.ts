@@ -8,7 +8,11 @@ import type {
 import { createGameRuntime } from "../../src/runtime/createGameRuntime";
 import { createJsdomGameHost } from "../helpers/gameHost";
 import type { RuntimeController } from "../../src/runtime/types";
-import { HUD_INSET, tileSize } from "../../src/render/boardTransform";
+import {
+  BOARD_FRAME_OUTSET_PX,
+  HUD_INSET,
+  tileSize,
+} from "../../src/render/boardTransform";
 import { createTestGameState } from "../helpers/gameState";
 import {
   createPresentationUpdate,
@@ -185,11 +189,15 @@ async function mount() {
     createHost: createJsdomGameHost,
   });
   const map = runtime.getSnapshot().state.map;
-  const boardWidth = map.width * tileSize;
-  const boardHeight = map.height * tileSize + HUD_INSET.top + HUD_INSET.bottom;
+  const boardWidth = map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
+  const boardHeight =
+    map.height * tileSize +
+    2 * BOARD_FRAME_OUTSET_PX +
+    HUD_INSET.top +
+    HUD_INSET.bottom;
 
-  // Map client coords 1:1 onto tiles: clientX = tileX * tileSize + half,
-  // clientY offset by the top HUD band.
+  // Map client coords 1:1 onto tiles: clientX = e + tileX * tileSize + half,
+  // clientY offset by the top HUD band plus the rim outset.
   Element.prototype.getBoundingClientRect = vi.fn(
     () =>
       ({
@@ -218,8 +226,9 @@ async function mount() {
 }
 
 const center = (tile: { x: number; y: number }) => ({
-  clientX: tile.x * tileSize + tileSize / 2,
-  clientY: tile.y * tileSize + tileSize / 2 + HUD_INSET.top,
+  clientX: BOARD_FRAME_OUTSET_PX + tile.x * tileSize + tileSize / 2,
+  clientY:
+    BOARD_FRAME_OUTSET_PX + tile.y * tileSize + tileSize / 2 + HUD_INSET.top,
 });
 
 function dispatch(canvas: HTMLCanvasElement, type: string, init: object) {

@@ -620,29 +620,31 @@ export async function sampleFrameTransform(
   return { scale, offsetX, offsetY, dpr: shot.width / rectWidth };
 }
 
-export interface DrawnMapBounds {
-  /** Viewport CSS px of the drawn map rectangle. */
+export interface DrawnFrameBounds {
+  /** Viewport CSS px of the drawn outer frame rectangle. */
   left: number;
   top: number;
   right: number;
   bottom: number;
 }
 
-// colors.empty — the renderer clears the board to this outside the map, and
-// the map's own edge tiles draw darker (BOARD_EDGE_SHADE), so a captured
-// frame can locate the drawn map rectangle by scanning in from each edge.
+// colors.empty — the renderer clears the board to this outside the frame,
+// and both frame tones contrast well above the scan threshold from it, so a
+// captured frame can locate the drawn outer frame by scanning in from each
+// edge along the centre lines.
 const CLEAR_RGB = [0xc3, 0xd9, 0x9a] as const;
 
 /**
- * Measure the drawn map rectangle from a captured gameplay frame: scan inward
- * from each canvas edge along the centre lines for the first pixel that is not
- * the renderer's clear colour. This reads the actual rendered bounds, so a
- * renderer-only shift or crop disagrees with the camera-derived corners the
- * board-transform helpers compute. Returns null without a canvas or frame.
+ * Measure the drawn outer frame rectangle from a captured gameplay frame:
+ * scan inward from each canvas edge along the centre lines for the first
+ * pixel that is not the renderer's clear colour. This reads the actual
+ * rendered bounds (rim included), so a renderer-only shift or crop disagrees
+ * with the camera-derived outer corners the board-transform helpers compute.
+ * Returns null without a canvas or frame.
  */
-export async function measureDrawnMapBounds(
+export async function measureDrawnFrameBounds(
   page: Page,
-): Promise<DrawnMapBounds | null> {
+): Promise<DrawnFrameBounds | null> {
   return page.evaluate(async (clear) => {
     const canvas = document.querySelector("canvas[data-runtime-canvas='true']");
     if (!(canvas instanceof HTMLCanvasElement)) return null;
@@ -663,8 +665,8 @@ export async function measureDrawnMapBounds(
     if (shot === null || shot === undefined || shot.width === 0) return null;
     const { width, height, pixels } = shot;
     const dpr = width / rect.width;
-    // Map edge tiles mix shades, but every one stays ≥15 RGB units from the
-    // clear fill; interior shades can sit within ~10 of it.
+    // Both frame tones stay far more than 8 RGB units from the clear fill,
+    // so the first matching edge pixel is the rim's outer edge.
     const isMapPixel = (x: number, y: number): boolean => {
       const index = (y * width + x) * 4;
       const dr = pixels[index]! - clear[0];
@@ -798,5 +800,77 @@ export async function sampleTilePixels(
       });
     },
     { points: probes, size: tileSize, width, height, scale, offsetX, offsetY },
+  );
+}
+
+/**
+ * Samples RGB triples from one captured frame at world-pixel points (which
+ * may sit in the rim outset, unlike sampleTilePixels' interior probes).
+ * Off-board probes return null.
+ */
+export async function sampleWorldPixels(
+  page: Page,
+  points: Array<{ x: number; y: number }>,
+): Promise<Array<[number, number, number] | null>> {
+  const box = await page
+    .locator("canvas[data-runtime-canvas='true']")
+    .boundingBox();
+  if (box === null) {
+    return points.map(() => null);
+  }
+  const view = await boardView(page);
+  const { scale, offsetX, offsetY } = getBoardTransform(
+    box,
+    view.map,
+    view.camera,
+  );
+  return page.evaluate(
+    async ({ points: probes, scale, offsetX, offsetY }) => {
+      const canvas = document.querySelector(
+        "canvas[data-runtime-canvas='true']",
+      );
+      if (!(canvas instanceof HTMLCanvasElement)) {
+        throw new Error("Runtime canvas is unavailable");
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        return probes.map(() => null);
+      }
+      const runtime = (
+        window as unknown as {
+          __caelumRuntime?: {
+            debugCaptureFrame?: () => Promise<{
+              width: number;
+              height: number;
+              pixels: Uint8ClampedArray;
+            } | null>;
+          };
+        }
+      ).__caelumRuntime;
+      if (runtime?.debugCaptureFrame === undefined) {
+        throw new Error(
+          "debugCaptureFrame is unavailable on window.__caelumRuntime",
+        );
+      }
+      const shot = await runtime.debugCaptureFrame();
+      if (shot === null || shot.width === 0 || shot.height === 0) {
+        return probes.map(() => null);
+      }
+      const dpr = shot.width / rect.width;
+      return probes.map(({ x, y }) => {
+        const px = Math.round((offsetX + x * scale) * dpr);
+        const py = Math.round((offsetY + y * scale) * dpr);
+        if (px < 0 || py < 0 || px >= shot.width || py >= shot.height) {
+          return null;
+        }
+        const index = (py * shot.width + px) * 4;
+        return [
+          shot.pixels[index],
+          shot.pixels[index + 1],
+          shot.pixels[index + 2],
+        ] as [number, number, number];
+      });
+    },
+    { points, scale, offsetX, offsetY },
   );
 }

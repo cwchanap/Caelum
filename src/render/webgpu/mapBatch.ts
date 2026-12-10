@@ -26,7 +26,7 @@ import {
   ROAD_DIRECTION_OFFSET,
   ROUNDABOUT_DIMENSIONS,
 } from "../../domain/types";
-import { tileSize } from "../boardTransform";
+import { BOARD_FRAME_OUTSET_PX, tileSize } from "../boardTransform";
 import { areaColors, colors } from "../colors";
 import {
   type Rgba,
@@ -80,6 +80,8 @@ const ONE_WAY_ARROW = parseColor(colors.oneWayArrow);
 const ROUNDABOUT_ISLAND = parseColor(colors.roundaboutIsland);
 const BUILDING_SHADOW = parseColor(BUILDING_SHADOW_COLOR);
 const CURB = parseColor(colors.roadCurb);
+const BOARD_FRAME = parseColor(colors.boardFrame);
+const BOARD_FRAME_BEVEL = parseColor(colors.boardFrameBevel);
 
 const areaFills: Record<AreaKind, Rgba> = {
   residential: parseColor(areaColors.residential),
@@ -1609,6 +1611,49 @@ function drawTrees(
 }
 
 /**
+ * Decorative rim outside the playable interior, emitted before terrain so
+ * tiles/roads paint over its inner edge. Two concentric rounded solids (main
+ * band + lighter inner bevel) reach the full outset on every side, including
+ * edge midpoints, with no exterior shadow. Interior bounds are unchanged.
+ */
+function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
+  const outset = BOARD_FRAME_OUTSET_PX;
+  const bevel = Math.max(1, Math.floor((outset * 3) / 8));
+  const width = map.width * tileSize;
+  const height = map.height * tileSize;
+  const rounded = {
+    topLeft: true,
+    topRight: true,
+    bottomLeft: true,
+    bottomRight: true,
+  };
+  drawRoundedBox(
+    g,
+    {
+      left: -outset,
+      top: -outset,
+      right: width + outset,
+      bottom: height + outset,
+      radius: outset,
+      rounded,
+    },
+    BOARD_FRAME,
+  );
+  drawRoundedBox(
+    g,
+    {
+      left: -bevel,
+      top: -bevel,
+      right: width + bevel,
+      bottom: height + bevel,
+      radius: bevel,
+      rounded,
+    },
+    BOARD_FRAME_BEVEL,
+  );
+}
+
+/**
  * Tessellates the structural map scene — tile fills/grid, shaded ground under
  * road silhouettes, vacant-lot perimeters, tree shadows, kerbs, roads,
  * automatic junctions, roundabouts, isolated-track indicators, and building
@@ -1646,6 +1691,7 @@ export function buildMapBatch(
     corners: ReadonlySet<RoadCorner>;
     mode: RoadSilhouetteMode;
   }> = [];
+  drawBoardFrame(g, state.map);
   for (const tile of state.map.tiles) {
     const color = tileFillColor(state.map, tile, islandKeys, tileOwners);
     fillTileRect(g, tile, color);
