@@ -15,6 +15,7 @@ import {
   buildTransitSpriteScene,
   expectFitBadgePixels,
   expectTransitSpriteScene,
+  expectedLargeFitTileCssPx,
 } from "./transitSpriteScene";
 import {
   expectMixedCorridorCuePixels,
@@ -145,8 +146,10 @@ test("transit Fit badge structure holds at DPR 2", async ({ browser }) => {
     expect(fit).not.toBeNull();
     expect(fit!.dpr).toBeCloseTo(2, 5);
     const fitTileCssPx = fit!.scale * tileSize;
-    expect(fitTileCssPx).toBeGreaterThan(13.5);
-    expect(fitTileCssPx).toBeLessThan(14);
+    expect(fitTileCssPx).toBeCloseTo(
+      expectedLargeFitTileCssPx({ width: 1440, height: 900 }),
+      1,
+    );
     await expectFitBadgePixels(page, fitTileCssPx);
   } finally {
     await context.close();

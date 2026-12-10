@@ -443,6 +443,11 @@ function measureRimCenter(
   let right = -Infinity;
   let top = Infinity;
   let bottom = -Infinity;
+  let nearCount = 0;
+  let nearLeft = Infinity;
+  let nearRight = -Infinity;
+  let nearTop = Infinity;
+  let nearBottom = -Infinity;
   for (let y = minY; y <= maxY; y += 1) {
     for (let x = minX; x <= maxX; x += 1) {
       const index = (y * shot.width + x) * 4;
@@ -457,9 +462,32 @@ function measureRimCenter(
         top = Math.min(top, y);
         bottom = Math.max(bottom, y);
       }
+      // Near-white tier for collapsed-axis recovery below (see there): 228
+      // catches a diluted rim row (observed 238,244,229) while staying above
+      // cream centreline paint (215) and body/glass blends.
+      if (red > 228 && green > 228 && blue > 228 && alpha > 240) {
+        nearCount += 1;
+        nearLeft = Math.min(nearLeft, x);
+        nearRight = Math.max(nearRight, x);
+        nearTop = Math.min(nearTop, y);
+        nearBottom = Math.max(nearBottom, y);
+      }
     }
   }
   if (count < 4) return null;
+  // Minified filtering can dilute one rim side below the pure-white tier
+  // (observed a south rim row at 238,244,229 over grass, collapsing the
+  // pure bbox to the north row). Recover only a collapsed axis from the
+  // near-white bbox; intact axes keep the pure extremes, which stray
+  // near-white blends beyond the rim would otherwise bias.
+  if (top === bottom && nearCount >= 4) {
+    top = nearTop;
+    bottom = nearBottom;
+  }
+  if (left === right && nearCount >= 4) {
+    left = nearLeft;
+    right = nearRight;
+  }
   return {
     point: {
       x: (left + right + 1) / 2,

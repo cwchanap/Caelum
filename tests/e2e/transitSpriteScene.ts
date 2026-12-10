@@ -1,5 +1,10 @@
 import { expect, type Page } from "@playwright/test";
-import { tileSize } from "../../src/render/boardTransform";
+import {
+  BOARD_FRAME_OUTSET_PX,
+  HUD_INSET,
+  tileSize,
+} from "../../src/render/boardTransform";
+import { MAP_SIZES } from "../../src/scenario/sandbox";
 import {
   clickMapTile,
   createDefaultCity,
@@ -455,6 +460,27 @@ export async function expectFitBadgePixels(
   expectMetroGlyphPattern(metroCrop, fitTileCssPx);
 }
 
+/** Large-map canonical-Fit tile size at a reference viewport, derived from
+ *  fitScale's outset math instead of a frozen pixel count:
+ *  min(safeW/(W+2e), safeH/(H+2e)) * tileSize, safe = viewport minus the HUD
+ *  insets. This pins the fitted scale (outset included) while badge
+ *  legibility at that scale stays guarded by expectFitBadgePixels' absolute
+ *  CSS-px rim/face/glyph thresholds. */
+export function expectedLargeFitTileCssPx(viewport: {
+  width: number;
+  height: number;
+}): number {
+  const e = BOARD_FRAME_OUTSET_PX;
+  const large = MAP_SIZES.large;
+  const safeHeight = viewport.height - HUD_INSET.top - HUD_INSET.bottom;
+  return (
+    Math.min(
+      viewport.width / (large.width * tileSize + 2 * e),
+      safeHeight / (large.height * tileSize + 2 * e),
+    ) * tileSize
+  );
+}
+
 /** Real UI construction, with the same independent pixel probes in both renderers. */
 export async function expectTransitSpriteScene(
   page: Page,
@@ -462,14 +488,20 @@ export async function expectTransitSpriteScene(
 ): Promise<void> {
   const canvas = await buildTransitSpriteScene(page, renderer);
 
-  // Opaque ballast at the edge of the real 192px straight/corner assets.
+  // Opaque ballast on the joins of the real 192px straight/corner assets.
+  // Probes sit exactly on the tile edges (±16): the ballast band at an asset
+  // edge is ~1.5 world px wide, narrower than one device px at Fit
+  // (1/(scale*dpr) ≈ 2.5–2.9 world px), and sampleTilePixels rounds to the
+  // nearest device px, so a probe 1 world px inside the edge can land on the
+  // neighbouring sleeper texels. On the edge, the sampled pixel straddles
+  // the join and both sides are ballast at every scale.
   const seamProbes: PixelProbe[] = [
-    { tile: { x: 8, y: 6 }, dx: 15, dy: 0 },
-    { tile: { x: 9, y: 6 }, dx: -15, dy: 0 },
-    { tile: { x: 10, y: 6 }, dx: 15, dy: 0 },
-    { tile: { x: 11, y: 6 }, dx: -15, dy: 0 },
-    { tile: { x: 11, y: 6 }, dx: 0, dy: 15 },
-    { tile: { x: 11, y: 7 }, dx: 0, dy: -15 },
+    { tile: { x: 8, y: 6 }, dx: 16, dy: 0 },
+    { tile: { x: 9, y: 6 }, dx: -16, dy: 0 },
+    { tile: { x: 10, y: 6 }, dx: 16, dy: 0 },
+    { tile: { x: 11, y: 6 }, dx: -16, dy: 0 },
+    { tile: { x: 11, y: 6 }, dx: 0, dy: 16 },
+    { tile: { x: 11, y: 7 }, dx: 0, dy: -16 },
     // The south side of the endpoint has no neighbor and no rail.
     { tile: { x: 11, y: 7 }, dx: 0, dy: 13 },
   ];
@@ -489,10 +521,9 @@ export async function expectTransitSpriteScene(
   // Keep the original default-viewport Fit seam oracle before the larger
   // reference viewport resize below.
   await checkSeams();
-  // HPA-979's legibility contract uses the 1440×900 Large-map Fit
-  // (~13.7 CSS px/tile), not the smaller default Playwright viewport. Apply it
-  // only for this measurement so the long interaction flow keeps the cheaper
-  // original canvas size.
+  // HPA-979's legibility contract uses the 1440×900 Large-map Fit, not the
+  // smaller default Playwright viewport. Apply it only for this measurement
+  // so the long interaction flow keeps the cheaper original canvas size.
   const originalViewport = page.viewportSize();
   await page.setViewportSize({ width: 1440, height: 900 });
   await settleLayout(page);
@@ -504,8 +535,10 @@ export async function expectTransitSpriteScene(
   const fit = await sampleFrameTransform(page);
   await checkSeams();
   const fitTileCssPx = fit!.scale * tileSize;
-  expect(fitTileCssPx).toBeGreaterThan(13.5);
-  expect(fitTileCssPx).toBeLessThan(14);
+  expect(fitTileCssPx).toBeCloseTo(
+    expectedLargeFitTileCssPx({ width: 1440, height: 900 }),
+    1,
+  );
   await expectFitBadgePixels(page, fitTileCssPx);
   if (originalViewport !== null) {
     await page.setViewportSize(originalViewport);

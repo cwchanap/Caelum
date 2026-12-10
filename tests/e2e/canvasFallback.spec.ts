@@ -5,6 +5,7 @@ import {
   dragMapTiles,
   openCommandDestination,
   runtimeSnapshot,
+  sampleFrameTransform,
   sampleTilePixels,
   selectBuildLeaf,
   selectTool,
@@ -135,7 +136,8 @@ async function expectNonblankCapture(page: Page): Promise<void> {
 //    into separate fills and leak light-green clear color at fractional zoom.
 // Both sweeps stay inside the narrowed 80% asphalt (t = 0.22..0.78, clear of
 // the inset kerbs) and skip |dx| <= 3 / |dy| <= 3 (centerline band +-2 plus
-// AA margin).
+// AA margin); expectRoadFillAtProbes widens that skip by the scale-dependent
+// sampling uncertainty derived there.
 const SEAM_PROBES: PixelProbe[] = [];
 for (let t = 0.22; t <= 0.7801; t += 0.01) {
   const dy = 32 * t - 16;
@@ -158,8 +160,22 @@ for (let t = 0.22; t <= 0.7801; t += 0.02) {
 SEAM_PROBES.push({ tile: { x: 8, y: STROKE_Y }, dx: 6.4, dy: 6.4 });
 
 async function expectRoadFillAtProbes(page: Page): Promise<void> {
-  const samples = await sampleTilePixels(page, SEAM_PROBES);
-  expect(samples).toHaveLength(SEAM_PROBES.length);
+  // Keep probes clear of the centreline by more than the static skip:
+  // sampleTilePixels rounds css*dpr to the nearest device px (centre shift
+  // <= 0.5 device px) and that pixel spans another +-0.5, so the sampled
+  // pixel can sit up to 1/(scale*dpr) world px from the intended point.
+  // Margin = band edge (2) + AA blend (~1) + that uncertainty. At the
+  // resized 1100x720 fit (scale ~0.86) this drops the |coord| = 3.2 probes
+  // whose pixel straddles the centreline blend.
+  const transform = await sampleFrameTransform(page);
+  const scale = transform?.scale ?? 1;
+  const dpr = transform?.dpr ?? 1;
+  const margin = 3 + 1 / (scale * dpr);
+  const probes = SEAM_PROBES.filter(
+    (probe) => Math.abs(probe.dx) >= margin && Math.abs(probe.dy) >= margin,
+  );
+  const samples = await sampleTilePixels(page, probes);
+  expect(samples).toHaveLength(probes.length);
   samples.forEach((sample, index) => {
     expect(sample, `seam probe ${index}`).not.toBeNull();
     for (let channel = 0; channel < 3; channel += 1) {
