@@ -518,16 +518,17 @@
   }
 
   .build-item__footprint,
-  .build-item__price,
-  .build-item__shortfall {
+  .build-item__price {
     white-space: nowrap;
   }
 
   /* Own row below the price (flex-basis 100%), compact pill capped at its
-     text width; tint/border reuse the armed-row danger tokens. */
+     text width; tint/border reuse the armed-row danger tokens. Long
+     shortfalls (negative budgets) wrap inside the tile, never past it. */
   .build-item__shortfall {
     flex: 0 0 100%;
     max-width: fit-content;
+    overflow-wrap: anywhere;
     padding: 1px 6px;
     border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
     border-radius: 999px;
