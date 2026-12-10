@@ -1085,6 +1085,8 @@
                   roadPreset={currentSnapshot.ui.roadPreset}
                   roundaboutSize={currentSnapshot.ui.roundaboutSize}
                   buildingRotation={currentSnapshot.ui.buildingRotation}
+                  budget={currentSnapshot.state.budget}
+                  economyPreset={currentSnapshot.state.rules.economyPreset}
                   onSetBuildGroup={handleSetBuildGroup}
                   onSelectItem={handleSelectBuildItem}
                   onRotateBuilding={handleRotateBuilding}

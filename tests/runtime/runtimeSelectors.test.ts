@@ -7,7 +7,7 @@ import type {
   RouteLegPath,
 } from "../../src/domain/types";
 import {
-  initialFleetShortfall,
+  budgetShortfall,
   selectRouteFailures,
   selectShellState,
 } from "../../src/runtime/runtimeSelectors";
@@ -946,27 +946,18 @@ describe("route selectors", () => {
     expect(draft?.previewMessage).toBe("Connected");
   });
 
-  it("flags a Standard budget below the quoted fleet price", () => {
-    const state = { ...twoStops(), budget: 15_999 };
-    expect(initialFleetShortfall(state, 16_000)).toBe(true);
+  it("returns the exact missing amount below the quoted fleet price", () => {
+    expect(budgetShortfall("standard", 15_999, 16_000)).toBe(1);
   });
 
-  it("passes affordable and exactly-priced Standard budgets", () => {
-    const state = { ...twoStops(), budget: 16_000 };
-    expect(initialFleetShortfall(state, 16_000)).toBe(false);
-    expect(initialFleetShortfall({ ...state, budget: 20_000 }, 16_000)).toBe(
-      false,
-    );
+  it("returns zero for affordable and exactly-priced Standard budgets", () => {
+    expect(budgetShortfall("standard", 16_000, 16_000)).toBe(0);
+    expect(budgetShortfall("standard", 20_000, 16_000)).toBe(0);
+    expect(budgetShortfall("standard", 0, 0)).toBe(0);
   });
 
   it("never flags Creative nominal prices", () => {
-    const state = twoStops();
-    const creative = {
-      ...state,
-      budget: 0,
-      rules: { ...state.rules, economyPreset: "creative" as const },
-    };
-    expect(initialFleetShortfall(creative, 16_000)).toBe(false);
+    expect(budgetShortfall("creative", 0, 16_000)).toBe(0);
   });
 
   it("projects the quoted initial fleet into new-draft editor views", () => {

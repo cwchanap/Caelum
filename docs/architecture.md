@@ -47,8 +47,8 @@ purchase that re-authorizes the real price at dispatch. Save attempts the
 deployment whenever a quote exists; a null quote saves without deploying. An
 `insufficientBudget` deployment rejection leaves the created line saved. The
 runtime separates the two shortage cases: a shortage the editor already
-warned about before Save (the pure TypeScript `initialFleetShortfall`
-predicate — Standard preset only, current budget below the quoted price —
+warned about before Save (the pure TypeScript `budgetShortfall` amount —
+Standard preset only, current budget below the quoted price —
 drives the editor warning and the Save-click suppression) preserves whatever
 feedback is current at deployment completion instead of flashing an alert,
 while a late shortage (budget changed only after the click) annotates the
@@ -58,7 +58,7 @@ Beyond formatting, cost reaches the UI in the new-draft Save label, the
 "After saving" quote projection (fleet, target, estimated daily cost — actuals
 always come from the saved line's Lines card), and the Lines service row's
 Rust snapshot-derived `estimatedDeploymentCost`; aside from the
-`initialFleetShortfall` warning predicate described above, TypeScript's only
+shared `budgetShortfall` helper described above, TypeScript's only
 direct economy-preset interpretation for affordability or cost behavior
 remains the read-only building-hover helper.
 

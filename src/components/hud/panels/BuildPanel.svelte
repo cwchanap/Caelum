@@ -37,6 +37,7 @@
     type AreaKind,
     type BuildingRotation,
     type BuildingType,
+    type EconomyPreset,
     type RoadPreset,
     type RoundaboutSize,
     type Tool,
@@ -52,7 +53,10 @@
     BUILDING_CATALOG,
     getRotatedFootprintSize,
   } from "../../../domain/catalog/buildings";
-  import { formatBudget } from "../../../runtime/runtimeSelectors";
+  import {
+    budgetShortfall,
+    formatBudget,
+  } from "../../../runtime/runtimeSelectors";
   import CommandPlateGrid from "../CommandPlateGrid.svelte";
   import {
     ROTATE_KEY,
@@ -68,6 +72,8 @@
     roadPreset: RoadPreset;
     roundaboutSize: RoundaboutSize;
     buildingRotation: BuildingRotation;
+    budget: number;
+    economyPreset: EconomyPreset;
     onSetBuildGroup: (group: BuildGroup | null) => void;
     onSelectItem: (action: BuildItemAction) => void;
     onRotateBuilding: () => void;
@@ -81,6 +87,8 @@
     roadPreset,
     roundaboutSize,
     buildingRotation,
+    budget,
+    economyPreset,
     onSetBuildGroup,
     onSelectItem,
     onRotateBuilding,
@@ -197,9 +205,27 @@
     return cost.unit === "each" ? `${amount} each` : `${amount}/tile`;
   }
 
-  function itemMeta(action: BuildItemAction, cost: BuildItemCost): string {
+  function footprintLabel(action: BuildItemAction): string {
     const size = itemFootprint(action);
-    return `${size === null ? "Paint" : `${size.width} × ${size.height}`} · ${costLabel(cost)}`;
+    return size === null ? "Paint" : `${size.width} × ${size.height}`;
+  }
+
+  // Nominal affordability only: per-tile costs count one tile, never a
+  // whole stroke or repair quote. Rust stays authoritative at purchase.
+  function itemShortfall(cost: BuildItemCost): number {
+    return cost === "free"
+      ? 0
+      : budgetShortfall(economyPreset, budget, cost.amount);
+  }
+
+  function affordabilityReason(
+    cost: BuildItemCost,
+    shortfall: number,
+  ): string | null {
+    if (cost === "free" || shortfall <= 0) return null;
+    return cost.unit === "perTile"
+      ? `Needs ${formatBudget(cost.amount)} for one tile; only ${formatBudget(budget)} is available.`
+      : `Needs ${formatBudget(cost.amount)}; only ${formatBudget(budget)} is available.`;
   }
 
   function itemKeyShortcuts(
@@ -257,10 +283,16 @@
                 ?.toUpperCase()
                 .split(" ")
                 .join(" / ")}
+              {@const shortfall = itemShortfall(item.cost)}
+              {@const shortfallReason = affordabilityReason(
+                item.cost,
+                shortfall,
+              )}
               <button
                 type="button"
                 class="build-item"
                 class:active={isItemActive(item.action)}
+                class:unaffordable={shortfall > 0}
                 data-build-item={item.id}
                 data-testid={`build-item-${item.id}`}
                 data-building={item.action.kind === "building"
@@ -268,7 +300,7 @@
                   : undefined}
                 aria-pressed={isItemActive(item.action)}
                 aria-label={item.label}
-                aria-describedby={`build-item-meta-${item.id} build-item-description-${item.id}`}
+                aria-describedby={`build-item-meta-${item.id} build-item-description-${item.id}${shortfallReason === null ? "" : ` build-item-affordability-${item.id}`}`}
                 aria-keyshortcuts={keyShortcuts}
                 title={shortcutLabel === undefined
                   ? undefined
@@ -290,11 +322,25 @@
                 </span>
                 <span class="build-item__label">{item.label}</span>
                 <span id={`build-item-meta-${item.id}`} class="build-item__meta"
-                  >{itemMeta(item.action, item.cost)}</span
+                  ><span class="build-item__footprint"
+                    >{footprintLabel(item.action)}</span
+                  >
+                  ·
+                  <span class="build-item__price">{costLabel(item.cost)}</span
+                  >{#if shortfall > 0}<span class="build-item__shortfall">
+                      · {formatBudget(shortfall)} short</span
+                    >{/if}</span
                 >
+                {#if shortfallReason !== null}
+                  <span
+                    id={`build-item-affordability-${item.id}`}
+                    class="sr-only">{shortfallReason}</span
+                  >
+                {/if}
                 <span
                   id={`build-item-description-${item.id}`}
-                  class="build-item__description">{item.description}</span
+                  class="build-item__description sr-only"
+                  >{item.description}</span
                 >
               </button>
             {/each}
@@ -349,19 +395,29 @@
 </div>
 
 <style>
+  .build-detail {
+    container-type: inline-size;
+    min-width: 0;
+  }
+
   .build-items {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+  }
+
+  @container (max-width: 320px) {
+    .build-items {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .build-item {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
-    grid-template-rows: repeat(3, auto);
+    grid-template-rows: auto auto auto;
     align-content: start;
     align-items: start;
-    gap: 1px 10px;
+    gap: 5px;
     min-width: 0;
     padding: 7px;
     border: 1px solid var(--line);
@@ -376,6 +432,16 @@
       border-color 0.15s ease,
       background 0.15s ease,
       color 0.15s ease;
+  }
+
+  .build-item.unaffordable .build-item__art {
+    filter: grayscale(1);
+    opacity: 0.55;
+  }
+
+  .build-item.unaffordable .build-item__price,
+  .build-item.unaffordable .build-item__shortfall {
+    color: var(--danger-ink);
   }
 
   .build-item:hover {
@@ -398,14 +464,14 @@
 
   .build-item__media {
     position: relative;
-    grid-row: 1 / span 3;
-    width: 52px;
+    width: 100%;
+    min-width: 0;
     height: 52px;
   }
 
   .build-item__art {
     display: block;
-    width: 52px;
+    width: 100%;
     height: 52px;
     border-radius: 4px;
     object-fit: cover;
@@ -437,16 +503,16 @@
   }
 
   .build-item__meta {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-family: var(--font-body);
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
   }
 
-  .build-item__description {
-    font-family: var(--font-body);
-    font-size: 10px;
-    line-height: 1.25;
+  .build-item__shortfall {
+    font-weight: 600;
   }
 
   /* Pins to the dock panel's scroll bottom; offsets match its 16px body padding. */
