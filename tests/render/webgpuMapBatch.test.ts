@@ -283,6 +283,22 @@ describe("buildMapBatch board frame", () => {
           coversPoint(batch, colors.boardFrameBevel, point);
         expect(covered, `${mode} rim at ${point.x},${point.y}`).toBe(true);
       }
+      // The frame bands are strictly outside the playable interior: neither
+      // tone covers an interior tile center or the map center.
+      for (const point of [
+        { x: tileSize / 2, y: tileSize / 2 },
+        { x: width / 2, y: height / 2 },
+        { x: width - tileSize / 2, y: height - tileSize / 2 },
+      ]) {
+        expect(
+          coversPoint(batch, colors.boardFrame, point),
+          `${mode} frame at interior ${point.x},${point.y}`,
+        ).toBe(false);
+        expect(
+          coversPoint(batch, colors.boardFrameBevel, point),
+          `${mode} bevel at interior ${point.x},${point.y}`,
+        ).toBe(false);
+      }
       // A point just outside the declared outset is not frame.
       expect(
         coversPoint(batch, colors.boardFrame, { x: width / 2, y: -e - 1 }),
