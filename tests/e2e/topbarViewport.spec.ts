@@ -494,9 +494,8 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
 }) => {
   const failures: string[] = [];
 
-  for (const viewport of viewports.filter(
-    (candidate) => candidate.width === 1024 || candidate.width === 1440,
-  )) {
+  // All ticket viewports (1024x700, 1280x720, 1440x900), dock open.
+  for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     // Unique per iteration: the runtime refuses a second same-named city.
     await createDefaultCity(
@@ -611,6 +610,37 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
           `${viewport.width}px ${button.id} leaves the viewport: ${JSON.stringify(geometry)}`,
         );
       }
+    }
+    // Hit-testing: every shelf and zoom button centre must resolve to
+    // the button itself (or a descendant), never the shelf/zoom chrome
+    // or the map beneath.
+    const missedHits = await page.evaluate(() => {
+      const isHit = (element: Element): boolean => {
+        const rect = element.getBoundingClientRect();
+        const target = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return target === element || element.contains(target);
+      };
+      const missed: string[] = [];
+      document
+        .querySelectorAll<HTMLButtonElement>(
+          '[data-testid="command-shelf"] button',
+        )
+        .forEach((button) => {
+          if (!isHit(button)) missed.push(button.dataset.testid ?? "shelf");
+        });
+      for (const id of ["map-zoom-in", "map-zoom-out", "map-zoom-fit"]) {
+        const element = document.querySelector(`[data-testid="${id}"]`);
+        if (element === null || !isHit(element)) missed.push(id);
+      }
+      return missed;
+    });
+    for (const id of missedHits) {
+      failures.push(
+        `${viewport.width}px ${id} is not the hit target at its centre`,
+      );
     }
   }
 
