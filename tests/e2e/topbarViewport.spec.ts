@@ -99,6 +99,10 @@ async function topbarGeometry(
         throw new Error(`Metric card is missing a .readout: ${card.outerHTML}`);
       }
       const readoutBox = readout.getBoundingClientRect();
+      const label = readout.querySelector<HTMLElement>(".readout-label");
+      if (label === null) {
+        throw new Error(`Metric card is missing a label: ${card.outerHTML}`);
+      }
       const values = Array.from(
         readout.querySelectorAll<HTMLElement>(".readout-value, .readout-sub"),
       );
@@ -109,22 +113,20 @@ async function topbarGeometry(
         readoutBox.left < box.left - 1 ||
         readoutBox.right > box.right + 1 ||
         readoutBox.bottom > box.bottom + 1 ||
-        values.some((value) => {
-          const valueBox = value.getBoundingClientRect();
+        [label, ...values].some((field) => {
+          const fieldBox = field.getBoundingClientRect();
           return (
-            value.scrollWidth > value.clientWidth + 1 ||
-            value.scrollHeight > value.clientHeight + 1 ||
-            valueBox.left < box.left - 1 ||
-            valueBox.right > box.right + 1 ||
-            valueBox.bottom > box.bottom + 1
+            field.scrollWidth > field.clientWidth + 1 ||
+            field.scrollHeight > field.clientHeight + 1 ||
+            fieldBox.left < box.left - 1 ||
+            fieldBox.right > box.right + 1 ||
+            fieldBox.top < box.top - 1 ||
+            fieldBox.bottom > box.bottom + 1
           );
         });
       return {
         metric: card.dataset.metric ?? null,
-        label:
-          readout
-            .querySelector<HTMLElement>(".readout-label")
-            ?.textContent?.trim() ?? null,
+        label: label.textContent?.trim() ?? null,
         values: values.map((value) => value.textContent?.trim() ?? ""),
         box: {
           left: box.left,
@@ -293,7 +295,7 @@ function collectOverlapFailures(
   for (const card of geometry.cards) {
     if (card.clipped) {
       failures.push(
-        `${viewport.width}px ${card.label} card clips its values ${JSON.stringify(card.values)}: ${JSON.stringify(geometry)}`,
+        `${viewport.width}px ${card.label} card clips its label or values ${JSON.stringify(card.values)}: ${JSON.stringify(geometry)}`,
       );
     }
     if (
