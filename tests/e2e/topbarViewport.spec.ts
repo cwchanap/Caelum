@@ -433,6 +433,7 @@ interface ShelfGeometry {
   dock: ShelfBox;
   buttons: Array<{ id: string; box: ShelfBox; clipped: boolean }>;
   shelfClipped: boolean;
+  zoomButtons: ShelfBox[];
 }
 
 function boxesOverlap(a: ShelfBox, b: ShelfBox): boolean {
@@ -479,6 +480,11 @@ async function shelfGeometry(
       shelfClipped:
         shelf.scrollWidth > shelf.clientWidth + 1 ||
         shelf.scrollHeight > shelf.clientHeight + 1,
+      zoomButtons: [
+        '[data-testid="map-zoom-in"]',
+        '[data-testid="map-zoom-out"]',
+        '[data-testid="map-zoom-fit"]',
+      ].map((selector) => boxOf(required(selector))),
     };
   });
 }
@@ -533,6 +539,45 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
       failures.push(
         `${viewport.width}px expected 6 shelf buttons, got ${geometry.buttons.length}`,
       );
+    }
+    // Bottom HUD band: the shelf sits inside it (above the stage floor,
+    // below the band top) and clear of the vertical zoom stack, whose
+    // buttons run +, −, Fit down one shared left edge inside the band.
+    const bandTop = stage.bottom - HUD_INSET.bottom;
+    if (shelf.top < bandTop - 1 || shelf.bottom > stage.bottom + 1) {
+      failures.push(
+        `${viewport.width}px shelf leaves the bottom HUD band (top ${bandTop}): ${JSON.stringify(geometry)}`,
+      );
+    }
+    if (geometry.zoomButtons.length !== 3) {
+      failures.push(
+        `${viewport.width}px expected 3 zoom buttons, got ${geometry.zoomButtons.length}`,
+      );
+    }
+    for (const [index, zoom] of geometry.zoomButtons.entries()) {
+      if (boxesOverlap(shelf, zoom)) {
+        failures.push(
+          `${viewport.width}px shelf overlaps zoom button ${index}: ${JSON.stringify(geometry)}`,
+        );
+      }
+      if (zoom.top < bandTop - 1 || zoom.bottom > stage.bottom + 1) {
+        failures.push(
+          `${viewport.width}px zoom button ${index} leaves the bottom HUD band: ${JSON.stringify(geometry)}`,
+        );
+      }
+      const previous = geometry.zoomButtons[index - 1];
+      if (previous !== undefined) {
+        if (zoom.top < previous.bottom - 1) {
+          failures.push(
+            `${viewport.width}px zoom buttons are not a vertical stack: ${JSON.stringify(geometry)}`,
+          );
+        }
+        if (Math.abs(zoom.left - geometry.zoomButtons[0]!.left) > 1) {
+          failures.push(
+            `${viewport.width}px zoom buttons do not share one left edge: ${JSON.stringify(geometry)}`,
+          );
+        }
+      }
     }
     for (const button of geometry.buttons) {
       const { box } = button;

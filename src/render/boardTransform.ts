@@ -56,7 +56,7 @@ const MAX_TILE_CSS_PX = 96;
 export const ZOOM_STEP = 1.25;
 const PAN_STEP_FRACTION = 0.2;
 
-export const HUD_INSET = { top: 72, bottom: 88 } as const;
+export const HUD_INSET = { top: 72, bottom: 128 } as const;
 
 interface SafeRect {
   x: number;

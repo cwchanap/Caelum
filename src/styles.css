@@ -453,22 +453,30 @@ body {
   inset: 0;
 }
 
-/* Zoom controls float in the board's bottom-left corner, under panels. */
+/* Zoom controls float in the board's bottom-left corner, under panels.
+ * Vertical stack: 3 × 36px buttons + borders + 12px bottom margin fit
+ * inside the 128px bottom HUD band (HUD_INSET.bottom). */
 .board-zoom {
   position: absolute;
   z-index: 33;
-  left: 16px;
-  bottom: 26px;
+  left: 12px;
+  bottom: 12px;
+  flex-direction: column;
 }
 
 .board-zoom button {
-  min-width: 34px;
-  min-height: 30px;
-  padding: 0 10px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 4px;
   font-size: 13px;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .board-zoom button:last-child {
+  border-bottom: 0;
   font-size: 11px;
   letter-spacing: 0.06em;
 }
@@ -2232,6 +2240,21 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* HUD/map text (topbar, shelf, docks, inspector, map text) is not
+   * selectable; scoped here so .shell-error and menu screens stay copyable. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Editable text inside the workspace opts back in (explicit text so
+ * WKWebView selects field contents too; descendants cover editors that
+ * wrap their text in spans). */
+.game-workspace input,
+.game-workspace textarea,
+.game-workspace [contenteditable],
+.game-workspace [contenteditable] * {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* The dock reserves its own grid column; the stage measures whatever is left,
@@ -2602,7 +2625,6 @@ body {
 }
 
 .command-plate:hover,
-.command-shelf button:hover,
 .command-panel button:hover:not(:disabled) {
   transform: translateY(-1px);
 }
@@ -2666,7 +2688,6 @@ body {
   }
 
   .command-plate:hover,
-  .command-shelf button:hover,
   .command-panel button:hover {
     transform: none !important;
   }

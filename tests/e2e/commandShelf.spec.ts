@@ -853,6 +853,26 @@ for (const viewport of desktopViewports) {
       expect(shelfBox).not.toBeNull();
       const boardBottom = boardBox!.y + boardBox!.height;
       const safeBandTop = boardBottom - HUD_INSET.bottom;
+      // The zoom group is a vertical bottom-left stack (+, −, Fit top to
+      // bottom at one left edge), entirely inside the bottom HUD band.
+      const zoomBoxes = await Promise.all(
+        zoomControls.map((control) => control.boundingBox()),
+      );
+      for (const box of zoomBoxes) {
+        expect(box, "zoom button has a bounding box").not.toBeNull();
+      }
+      for (let index = 1; index < zoomBoxes.length; index += 1) {
+        expect(
+          zoomBoxes[index]!.y,
+          "zoom buttons stack vertically in order",
+        ).toBeGreaterThanOrEqual(
+          zoomBoxes[index - 1]!.y + zoomBoxes[index - 1]!.height - 1,
+        );
+        expect(
+          Math.abs(zoomBoxes[index]!.x - zoomBoxes[0]!.x),
+          "zoom buttons share one left edge",
+        ).toBeLessThanOrEqual(1);
+      }
       for (const button of zoomControls) {
         const testid = await button.getAttribute("data-testid");
         const box = await button.boundingBox();
@@ -1679,4 +1699,51 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
       Promise.all([12, 13, 15, 16].map((x) => hasTrack({ x, y: 10 }))),
     )
     .toEqual([false, false, false, false]);
+});
+
+test("Ctrl+A selects no HUD text but still selects editable field text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createDefaultCity(page, "Selection Scope", "blankGrid");
+  await expect(page.getByTestId("command-shelf")).toBeVisible();
+
+  // Reproduced HUD-selection regression (L9): Select All over the
+  // non-selectable workspace must produce no document selection.
+  await page.getByTestId("topbar-city-name").click();
+  await page.keyboard.press("Control+A");
+  expect(
+    await page.evaluate(() => {
+      const selection = window.getSelection();
+      return {
+        text: selection?.toString() ?? "",
+        ranges: selection?.rangeCount ?? 0,
+      };
+    }),
+    "Ctrl+A over HUD text selects nothing",
+  ).toEqual({ text: "", ranges: 0 });
+
+  // The inline city-name editor inside the workspace stays editable:
+  // its input still selects all of its text.
+  await openCommandDestination(page, "city");
+  await page.getByRole("button", { name: "Rename Selection Scope" }).click();
+  const input = page.getByTestId("active-city-name");
+  await expect(input).toBeVisible();
+  await input.press("Control+A");
+  expect(
+    await input.evaluate((element) => {
+      const field = element as HTMLInputElement;
+      return {
+        start: field.selectionStart,
+        end: field.selectionEnd,
+        value: field.value,
+      };
+    }),
+    "Ctrl+A inside the name editor selects the field text",
+  ).toEqual({
+    start: 0,
+    end: "Selection Scope".length,
+    value: "Selection Scope",
+  });
+  await page.keyboard.press("Escape");
 });

@@ -97,18 +97,17 @@
           <path d={destination.path} />
         </svg>
         <span class="command-shelf__label">
-          {destination.label}{#if destination.id === "build"}<kbd
-              class="command-shelf__shortcut"
-              aria-hidden="true">{BUILD_KEY.toUpperCase()}</kbd
-            >{:else if destination.id === "lines"}<span
-              class="chip command-shelf__badge"
-              aria-label={`${command.lineCount} lines`}
-              >{command.lineCount}</span
-            >{:else if destination.id === "data" && command.activeOverlayLabel !== null}<span
+          {destination.label}{#if destination.id === "data" && command.activeOverlayLabel !== null}<span
               class="chip command-shelf__badge command-shelf__badge--overlay"
               >{command.activeOverlayLabel}</span
             >{/if}
-        </span>
+        </span>{#if destination.id === "build"}<kbd
+            class="command-shelf__shortcut command-shelf__corner-badge"
+            aria-hidden="true">{BUILD_KEY.toUpperCase()}</kbd
+          >{:else if destination.id === "lines"}<span
+            class="chip command-shelf__badge command-shelf__corner-badge"
+            aria-label={`${command.lineCount} lines`}>{command.lineCount}</span
+          >{/if}
       </button>
     {/each}
   </div>
@@ -128,10 +127,23 @@
       data-testid="command-tool-select"
       onclick={() => activateTool("inspect")}
     >
-      <span class="command-shelf__tool-mark" aria-hidden="true">⌖</span>
+      <svg
+        class="command-shelf__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M6 3l13 9-7 1-2.5 7z" />
+      </svg>
       <span class="command-shelf__tool-label">Select</span>
-      <kbd class="command-shelf__shortcut" aria-hidden="true"
-        >{SELECT_KEY.toUpperCase()}</kbd
+      <kbd
+        class="command-shelf__shortcut command-shelf__corner-badge"
+        aria-hidden="true">{SELECT_KEY.toUpperCase()}</kbd
       >
     </button>
     <button
@@ -148,10 +160,23 @@
       data-testid="command-tool-demolish"
       onclick={() => activateTool("remove")}
     >
-      <span class="command-shelf__tool-mark" aria-hidden="true">⌫</span>
+      <svg
+        class="command-shelf__icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />
+      </svg>
       <span class="command-shelf__tool-label">Demolish</span>
-      <kbd class="command-shelf__shortcut" aria-hidden="true"
-        >{DEMOLISH_KEY.toUpperCase()}</kbd
+      <kbd
+        class="command-shelf__shortcut command-shelf__corner-badge"
+        aria-hidden="true">{DEMOLISH_KEY.toUpperCase()}</kbd
       >
     </button>
     <div class="command-shelf__mode" data-testid="command-active-mode">
@@ -219,9 +244,13 @@
   .command-shelf__tool {
     position: relative;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 4px;
+    min-width: 44px;
     min-height: 44px;
+    padding: 6px 10px;
     border: 1px solid transparent;
     border-radius: 6px;
     color: var(--shelf-muted);
@@ -234,33 +263,35 @@
       color 150ms ease,
       background-color 150ms ease,
       border-color 150ms ease,
-      opacity 150ms ease,
-      transform 150ms ease;
+      opacity 150ms ease;
   }
 
-  .command-shelf__destination {
-    gap: 7px;
-    padding: 7px 12px;
-  }
-
-  .command-shelf__label {
+  .command-shelf__label,
+  .command-shelf__tool-label {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
+    white-space: nowrap;
   }
 
-  .command-shelf__destination:hover,
-  .command-shelf__tool:hover {
+  /* Inactive hover is a light neutral fill only: no accent border/icon
+   * and no lift. The :not(.is-active) keeps an active button accented
+   * while hovered. */
+  .command-shelf__destination:hover:not(.is-active),
+  .command-shelf__tool:hover:not(.is-active) {
     color: var(--shelf-ink);
-    background: color-mix(in srgb, var(--shelf-signal) 8%, transparent);
-    border-color: color-mix(in srgb, var(--shelf-signal) 24%, transparent);
-    transform: translateY(-1px);
+    background: color-mix(in srgb, var(--shelf-ink) 6%, transparent);
+    border-color: transparent;
   }
 
   .command-shelf__destination:focus-visible,
   .command-shelf__tool:focus-visible {
     outline: 2px solid var(--shelf-signal);
     outline-offset: 2px;
+  }
+
+  .command-shelf__tool--danger:focus-visible {
+    outline-color: var(--shelf-danger);
   }
 
   .command-shelf__destination.is-active,
@@ -295,31 +326,30 @@
   .command-shelf__shortcut {
     display: inline-grid;
     place-items: center;
-    min-width: 18px;
-    padding: 1px 4px;
+    min-width: 16px;
+    padding: 0 3px;
     border: 1px solid var(--shelf-line);
     border-radius: 4px;
     color: var(--shelf-muted);
     font-family: var(--font-body, system-ui, sans-serif);
-    font-size: 10px;
-    line-height: 1.2;
+    font-size: 9px;
+    line-height: 1.4;
     text-align: center;
   }
 
-  .command-shelf__tool {
-    gap: 6px;
-    padding: 7px 10px;
+  /* Shortcut/count badges sit at the button's top-right corner;
+   * absolute so they never widen the icon-over-label column. */
+  .command-shelf__corner-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: var(--shelf-surface);
   }
 
   .command-shelf__tool--danger.is-active {
     color: var(--shelf-danger);
     background: color-mix(in srgb, var(--shelf-danger) 12%, transparent);
     border-color: color-mix(in srgb, var(--shelf-danger) 42%, transparent);
-  }
-
-  .command-shelf__tool-mark {
-    font-size: 18px;
-    line-height: 1;
   }
 
   .command-shelf__mode {
@@ -354,6 +384,10 @@
     white-space: nowrap;
   }
 
+  /* Stage-width compaction (the shelf lives in .game-stage): supplementary
+   * badges/readout shrink first, labels stay, and only the smallest stage
+   * falls back to icon-only. Every step keeps >=44px targets and the
+   * centred shelf clear of the bottom-left vertical zoom stack. */
   @container (max-width: 1199px) {
     .command-shelf {
       gap: 10px;
@@ -369,17 +403,9 @@
       padding-left: 10px;
     }
 
-    .command-shelf__destination {
-      gap: 6px;
-      padding: 7px 9px;
-    }
-
-    .command-shelf__label {
-      gap: 6px;
-    }
-
+    .command-shelf__destination,
     .command-shelf__tool {
-      padding: 7px 8px;
+      padding: 6px 8px;
     }
 
     .command-shelf__mode {
@@ -403,17 +429,57 @@
     }
   }
 
-  @container (max-width: 1020px) {
-    /* Icon-only single row: a text row pair would rise above the 88px bottom
-     * HUD safe band, and shrinking the row to leave the zoom controls would
-     * clip labels. Labels and the active-mode readout stay in the
-     * accessibility tree; active tool state is conveyed by the pressed button.
-     * From a 1021px stage the widest labelled shelf (Data's overlay badge plus
-     * a three-digit line count) still clears the bottom-left Fit column by at
-     * least 8px; below that the centred shelf covers Fit's right edge. */
-    .command-shelf__label,
-    .command-shelf__tool-label,
+  @container (max-width: 820px) {
+    /* Narrow dock-open stage (e.g. 664px at a 1024px viewport): the
+     * active-mode readout is supplementary, so it leaves visual flow
+     * while staying in the accessibility tree. Icon-over-label buttons
+     * stay, tighter and smaller. */
+    .command-shelf {
+      gap: 8px;
+      padding: 8px 10px;
+    }
+
+    .command-shelf__destinations,
+    .command-shelf__tools {
+      gap: 5px;
+    }
+
+    .command-shelf__tools {
+      padding-left: 8px;
+    }
+
+    .command-shelf__destination,
+    .command-shelf__tool {
+      padding: 6px 7px;
+      font-size: 12px;
+    }
+
+    .command-shelf__label {
+      gap: 4px;
+    }
+
+    .command-shelf__badge--overlay {
+      max-width: 48px;
+    }
+
     .command-shelf__mode {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+  }
+
+  @container (max-width: 560px) {
+    /* Smallest stage: icon-only fallback (labels stay accessible),
+     * still >=44px targets clear of the zoom stack. */
+    .command-shelf__label,
+    .command-shelf__tool-label {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -429,6 +495,7 @@
     .command-shelf__tool {
       gap: 0;
       min-width: 44px;
+      padding: 6px 8px;
     }
   }
 
@@ -436,11 +503,6 @@
     .command-shelf__destination,
     .command-shelf__tool {
       transition: none;
-    }
-
-    .command-shelf__destination:hover,
-    .command-shelf__tool:hover {
-      transform: none;
     }
   }
 </style>

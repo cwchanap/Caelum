@@ -3430,8 +3430,8 @@ describe("createGameHost frame contents", () => {
     // Southbound bus: world tangent (0, 1) -> world angle +π/2, passed
     // through raw (the y-flip lives in the clip factors). Body extents stay
     // world px. The trailing clip factors come from a board at DPR 1 that is
-    // 896x736 px (28x18 tiles plus the HUD insets), where the 896x576 safe
-    // rect fits the map exactly at scale 1: sx = 2/896, sy = -2/736.
+    // 896x776 px (28x18 tiles plus the HUD insets), where the 896x576 safe
+    // rect fits the map exactly at scale 1: sx = 2/896, sy = -2/776.
     const fx = createFixture({
       state: unpaused(stateWithVehicleForFrame({ x: 2, y: 5 })),
     });
@@ -3450,7 +3450,7 @@ describe("createGameHost frame contents", () => {
     expect(instances[7]).toBeCloseTo(routeColor[2]!, 7);
     expect(instances[8]).toBeCloseTo(1, 7);
     expect(instances[9]).toBeCloseTo(2 / 896, 9);
-    expect(instances[10]).toBeCloseTo(-2 / 736, 9);
+    expect(instances[10]).toBeCloseTo(-2 / 776, 9);
 
     // Sprite rows share the same one projection loop: the trailing clip
     // slots (offsets 12/13 of the 14-float stride) carry the same factors,
@@ -3463,7 +3463,7 @@ describe("createGameHost frame contents", () => {
       offset += SPRITE_INSTANCE_FLOATS
     ) {
       expect(sprites[offset + 12]).toBeCloseTo(2 / 896, 9);
-      expect(sprites[offset + 13]).toBeCloseTo(-2 / 736, 9);
+      expect(sprites[offset + 13]).toBeCloseTo(-2 / 776, 9);
       // Angle and extents pass through raw, like vehicle rows.
       expect(sprites[offset + 2]).toBeCloseTo(0, 9);
       expect(sprites[offset + 3]).toBeGreaterThan(0);

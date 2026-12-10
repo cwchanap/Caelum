@@ -63,6 +63,14 @@ describe("CommandShelf", () => {
       demolish.querySelector(".command-shelf__shortcut"),
     ).toHaveTextContent("D");
 
+    // All six buttons carry inline SVG icons; Select/Demolish must not
+    // fall back to platform font glyphs.
+    for (const control of [build, select, demolish]) {
+      expect(control.querySelector("svg")).not.toBeNull();
+      expect(control.textContent).not.toContain("⌖");
+      expect(control.textContent).not.toContain("⌫");
+    }
+
     expect(screen.getByTestId("command-destination-lines")).not.toHaveAttribute(
       "aria-keyshortcuts",
     );

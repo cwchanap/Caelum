@@ -300,7 +300,7 @@ describe("camera", () => {
       ),
     ).toEqual({ zoom: 2, center: { x: 30.5, y: 20.5 } });
     expect(
-      applyCameraAction({ width: 8064, height: 5360 }, map, null, {
+      applyCameraAction({ width: 8064, height: 5400 }, map, null, {
         kind: "centerOn",
         point,
       }),
@@ -489,7 +489,7 @@ describe("passive dock resize", () => {
       center: { x: map.width / 2 + 0.3, y: map.height / 2 },
       retained: true,
     };
-    const anchor = { x: 640, y: 392 };
+    const anchor = { x: 640, y: 372 };
     const before = getBoardTransform(full, map, retained);
     const worldUnder = {
       x: (anchor.x - before.offsetX) / before.scale,
