@@ -326,9 +326,8 @@
                     >{footprintLabel(item.action)}</span
                   >
                   ·
-                  <span class="build-item__price">{costLabel(item.cost)}</span
-                  >{#if shortfall > 0}
-                    ·
+                  <span class="build-item__price">{costLabel(item.cost)}</span>
+                  {#if shortfall > 0}
                     <span class="build-item__shortfall"
                       >{formatBudget(shortfall)} short</span
                     >
@@ -524,8 +523,17 @@
     white-space: nowrap;
   }
 
+  /* Own row below the price (flex-basis 100%), compact pill capped at its
+     text width; tint/border reuse the armed-row danger tokens. */
   .build-item__shortfall {
+    flex: 0 0 100%;
+    max-width: fit-content;
+    padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
     font-weight: 600;
+    line-height: 1.35;
   }
 
   /* Pins to the dock panel's scroll bottom; offsets match its 16px body padding. */
