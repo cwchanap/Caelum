@@ -996,6 +996,7 @@
       <div class="game-workspace">
         <Topbar
           shell={snapshot.shell.topbar}
+          command={snapshot.shell.command}
           cityName={snapshot.persistence.activeCity?.name ?? ""}
           busy={snapshot.persistence.busy}
           {status}
@@ -1004,6 +1005,7 @@
           onTogglePause={handleTogglePause}
           onSetSpeed={handleSetSpeed}
           onRetrySave={() => void handleSaveCity()}
+          onOpenData={() => handleSetCommandDestination("data")}
         />
 
         <div

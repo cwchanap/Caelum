@@ -225,11 +225,45 @@ body {
 
 .topbar-cluster--stats {
   justify-self: end;
+  align-items: stretch;
   min-width: 0;
   max-width: 100%;
-  gap: 12px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 0;
   animation-delay: 0.1s;
+}
+
+.metrics-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+}
+
+.metrics-card__icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.metrics-card--button {
+  color: inherit;
+  text-align: left;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.metrics-card--button:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--surface);
+}
+
+.metrics-card--button[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
 .topbar-city {
@@ -264,19 +298,6 @@ body {
   padding: 0;
   text-decoration: underline;
   cursor: pointer;
-}
-
-.topbar-trip-issues {
-  display: inline-block;
-  flex-shrink: 1;
-  min-width: 0;
-  padding: 1px 6px;
-  font-size: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--line));
-  color: var(--warning);
 }
 
 .readout {
@@ -314,6 +335,14 @@ body {
   text-overflow: ellipsis;
 }
 
+.metrics-card .readout-label {
+  letter-spacing: 0.16em;
+}
+
+.metrics-card .readout-value {
+  font-size: 15px;
+}
+
 .readout--warn .readout-value {
   color: var(--warning);
 }
@@ -322,6 +351,23 @@ body {
 }
 .readout--ok .readout-value {
   color: var(--accent);
+}
+
+.readout-sub {
+  font-family: var(--font-body);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--ink-mid);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.readout-sub.is-warning,
+.readout-value.is-warning {
+  /* --warning-ink holds 4.5:1 on the raised card, unlike --warning. */
+  color: var(--warning-ink);
 }
 
 .ctrl-pause {
@@ -2227,7 +2273,7 @@ body {
   min-width: 44px;
 }
 
-@media (max-width: 1199px) {
+@media (max-width: 1399px) {
   .topbar {
     gap: 8px;
     padding: 0 12px;
@@ -2239,8 +2285,17 @@ body {
   }
 
   .topbar-cluster--stats {
-    gap: 8px;
-    padding: 8px 10px;
+    gap: 6px;
+    padding: 0;
+  }
+
+  .metrics-card {
+    gap: 0;
+    padding: 5px 6px;
+  }
+
+  .metrics-card__icon {
+    display: none;
   }
 
   .topbar-city-name {
@@ -2255,11 +2310,15 @@ body {
 
   .topbar .readout-label {
     font-size: 8px;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.1em;
   }
 
   .topbar .readout-value {
-    font-size: 13px;
+    font-size: 12px;
+  }
+
+  .readout-sub {
+    font-size: 8px;
   }
 }
 

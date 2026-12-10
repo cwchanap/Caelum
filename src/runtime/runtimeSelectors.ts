@@ -1009,14 +1009,6 @@ export function selectShellState(
     0,
   );
   const networkSummary = `${state.metrics.lateTrips} late · ${state.metrics.unservedTrips} unserved`;
-  const tripIssueParts = [
-    state.metrics.lateTrips > 0 ? `${state.metrics.lateTrips} late` : "",
-    state.metrics.unservedTrips > 0
-      ? `${state.metrics.unservedTrips} unserved`
-      : "",
-  ].filter((part) => part !== "");
-  const tripIssues =
-    tripIssueParts.length === 0 ? null : tripIssueParts.join(" · ");
   const routeDraft = selectRouteEditorView(state, ui, rejection);
 
   const command: ShellCommandState = {
@@ -1041,7 +1033,6 @@ export function selectShellState(
       late: `${state.metrics.lateTrips}`,
       unserved: `${state.metrics.unservedTrips}`,
       avgWait: formatClockDuration(state.metrics.averageWaitSeconds),
-      tripIssues,
     },
     command,
     city: {

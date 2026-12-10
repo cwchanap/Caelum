@@ -13,9 +13,8 @@ import {
 } from "./helpers";
 
 const viewports = [
-  { width: 1024, height: 768 },
+  { width: 1024, height: 700 },
   { width: 1280, height: 720 },
-  { width: 1280, height: 800 },
   { width: 1440, height: 900 },
 ] as const;
 
@@ -42,19 +41,22 @@ interface RetryGeometry {
   clipped: boolean;
 }
 
+interface MetricCardGeometry {
+  metric: string | null;
+  label: string | null;
+  values: string[];
+  box: ClusterBox;
+  iconVisible: boolean;
+  clipped: boolean;
+}
+
 interface TopbarGeometry {
   city: ClusterBox;
   clock: ClusterBox;
   stats: ClusterBox;
   clockCenterX: number;
   topbarCenterX: number;
-  readouts: Array<{
-    label?: string;
-    value?: string;
-    left: number;
-    right: number;
-    clipped: boolean;
-  }>;
+  cards: MetricCardGeometry[];
   cityNameWidth: number;
   cityNameRight: number;
   cityNameTitle: string | null;
@@ -86,28 +88,61 @@ async function topbarGeometry(
       };
     };
 
-    const readouts = Array.from(
-      topbar.querySelectorAll<HTMLElement>(".topbar-cluster--stats .readout"),
-    )
-      .filter((readout) => getComputedStyle(readout).display !== "none")
-      .map((readout) => {
-        const value = readout.querySelector<HTMLElement>(".readout-value");
-        if (value === null) {
-          throw new Error(
-            `Readout is missing a .readout-value child: ${readout.outerHTML}`,
+    const cards = Array.from(
+      topbar.querySelectorAll<HTMLElement>(
+        ".topbar-cluster--stats .metrics-card",
+      ),
+    ).map((card) => {
+      const box = card.getBoundingClientRect();
+      const readout = card.querySelector<HTMLElement>(".readout");
+      if (readout === null) {
+        throw new Error(`Metric card is missing a .readout: ${card.outerHTML}`);
+      }
+      const readoutBox = readout.getBoundingClientRect();
+      const values = Array.from(
+        readout.querySelectorAll<HTMLElement>(".readout-value, .readout-sub"),
+      );
+      if (values.length === 0) {
+        throw new Error(`Metric card has no values: ${card.outerHTML}`);
+      }
+      const clipped =
+        readoutBox.left < box.left - 1 ||
+        readoutBox.right > box.right + 1 ||
+        readoutBox.bottom > box.bottom + 1 ||
+        values.some((value) => {
+          const valueBox = value.getBoundingClientRect();
+          return (
+            value.scrollWidth > value.clientWidth + 1 ||
+            value.scrollHeight > value.clientHeight + 1 ||
+            valueBox.left < box.left - 1 ||
+            valueBox.right > box.right + 1 ||
+            valueBox.bottom > box.bottom + 1
           );
-        }
-        const box = readout.getBoundingClientRect();
-        return {
-          label: readout
+        });
+      return {
+        metric: card.dataset.metric ?? null,
+        label:
+          readout
             .querySelector<HTMLElement>(".readout-label")
-            ?.textContent?.trim(),
-          value: value.textContent?.trim(),
+            ?.textContent?.trim() ?? null,
+        values: values.map((value) => value.textContent?.trim() ?? ""),
+        box: {
           left: box.left,
           right: box.right,
-          clipped: value.scrollWidth > value.clientWidth + 1,
-        };
-      });
+          top: box.top,
+          bottom: box.bottom,
+        },
+        iconVisible: (() => {
+          const icon = card.querySelector<SVGElement>(".metrics-card__icon");
+          return (
+            icon !== null &&
+            getComputedStyle(icon).display !== "none" &&
+            icon.getBoundingClientRect().width > 0
+          );
+        })(),
+        clipped,
+      };
+    });
 
     const cityName = topbar.querySelector<HTMLElement>(
       '[data-testid="topbar-city-name"]',
@@ -135,7 +170,7 @@ async function topbarGeometry(
       stats: clusterBox(".topbar-cluster--stats"),
       clockCenterX: clockBox.left + clockBox.width / 2,
       topbarCenterX: topbarBox.left + topbarBox.width / 2,
-      readouts,
+      cards,
       cityNameWidth: cityNameBox.width,
       cityNameRight: cityNameBox.right,
       cityNameTitle: cityName.getAttribute("title"),
@@ -169,43 +204,43 @@ async function topbarGeometry(
   });
 }
 
+async function setMetricText(
+  page: import("@playwright/test").Page,
+  metric: "money" | "population" | "wait" | "trips",
+  selector: string,
+  value: string,
+): Promise<void> {
+  await page.evaluate(
+    ({ metric, selector, value }) => {
+      const card = document.querySelector<HTMLElement>(
+        `[data-testid="topbar"] [data-metric="${metric}"]`,
+      );
+      const target = card?.querySelector<HTMLElement>(selector);
+      if (target === undefined || target === null) {
+        throw new Error(`${metric} ${selector} is missing`);
+      }
+      target.textContent = value;
+    },
+    { metric, selector, value },
+  );
+}
+
 async function applyLongValueFixture(
   page: import("@playwright/test").Page,
 ): Promise<void> {
   await debugSetBudget(page, -120_000);
   await expect(page.getByTestId("topbar").getByText("$-120,000")).toBeVisible();
-  const setReadoutValue = async (
-    label: string,
-    value: string,
-  ): Promise<void> => {
-    await page.evaluate(
-      ({ label, value }) => {
-        const readout = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            '[data-testid="topbar"] .readout',
-          ),
-        ).find(
-          (candidate) =>
-            candidate.querySelector<HTMLElement>(".readout-label")
-              ?.textContent === label,
-        );
-        const valueEl = readout?.querySelector<HTMLElement>(".readout-value");
-        if (valueEl === undefined || valueEl === null) {
-          throw new Error(`${label} readout is missing`);
-        }
-        valueEl.textContent = value;
-      },
-      { label, value },
-    );
-  };
   // DOM fixtures verify layout only; the formatter and the real-WASM drift
   // assertion verify actual values.
-  await setReadoutValue("Daily cost", "$20,000");
-  await setReadoutValue("Avg Wait", "1 h 12 min");
-  await expect(page.getByTestId("topbar").getByText("$20,000")).toBeVisible();
-  await expect(
-    page.getByTestId("topbar").getByText("1 h 12 min"),
-  ).toBeVisible();
+  await setMetricText(page, "money", ".readout-sub", "Daily cost $20,000");
+  await setMetricText(page, "wait", ".readout-value", "1 h 12 min");
+  await setMetricText(page, "trips", ".readout-value", "1000 unserved");
+  await setMetricText(page, "trips", ".readout-sub", "3000 late");
+  const topbar = page.getByTestId("topbar");
+  await expect(topbar.getByText("$20,000")).toBeVisible();
+  await expect(topbar.getByText("1 h 12 min")).toBeVisible();
+  await expect(topbar.getByText("1000 unserved")).toBeVisible();
+  await expect(topbar.getByText("3000 late")).toBeVisible();
 }
 
 async function applyDirtyFixture(
@@ -221,26 +256,6 @@ async function applyDirtyFixture(
   await expect(page.getByTestId("topbar-save-status")).toHaveText(
     "Unsaved changes",
   );
-}
-
-async function injectTripWarningChip(
-  page: import("@playwright/test").Page,
-): Promise<void> {
-  await page.evaluate(() => {
-    const stats = document.querySelector<HTMLElement>(
-      '[data-testid="topbar"] .topbar-cluster--stats',
-    );
-    if (stats === null) throw new Error("Stats cluster is missing");
-    if (stats.querySelector('[data-testid="topbar-trip-issues"]') === null) {
-      const chip = document.createElement("span");
-      chip.className = "chip topbar-trip-issues";
-      chip.dataset.testid = "topbar-trip-issues";
-      chip.title = "3000 late · 1000 unserved";
-      chip.textContent = "3000 late · 1000 unserved";
-      stats.appendChild(chip);
-    }
-  });
-  await expect(page.getByTestId("topbar-trip-issues")).toBeVisible();
 }
 
 function collectOverlapFailures(
@@ -263,20 +278,44 @@ function collectOverlapFailures(
       `${viewport.width}px city name overflows the city cluster: ${JSON.stringify(geometry)}`,
     );
   }
-  for (const readout of geometry.readouts) {
-    if (readout.clipped === true) {
+
+  const metrics = geometry.cards.map((card) => card.metric);
+  if (
+    metrics.length !== 4 ||
+    !["money", "population", "wait", "trips"].every((metric) =>
+      metrics.includes(metric),
+    )
+  ) {
+    failures.push(
+      `${viewport.width}px expected four distinct metric cards, got ${JSON.stringify(metrics)}`,
+    );
+  }
+  for (const card of geometry.cards) {
+    if (card.clipped) {
       failures.push(
-        `${viewport.width}px ${readout.label} value ${readout.value} is clipped: ${JSON.stringify(geometry)}`,
+        `${viewport.width}px ${card.label} card clips its values ${JSON.stringify(card.values)}: ${JSON.stringify(geometry)}`,
+      );
+    }
+    if (
+      card.box.left < geometry.stats.left - 1 ||
+      card.box.right > geometry.stats.right + 1 ||
+      card.box.top < -1 ||
+      card.box.bottom > HUD_INSET.top + 1
+    ) {
+      failures.push(
+        `${viewport.width}px ${card.label} card leaves the stats cluster or top HUD band: ${JSON.stringify(geometry)}`,
       );
     }
   }
-
-  const lastReadout = geometry.readouts.at(-1);
-  if (lastReadout === undefined) throw new Error("No visible topbar readouts");
-  if (lastReadout.right > geometry.stats.right + 1) {
-    failures.push(
-      `${viewport.width}px last readout overflows the stats cluster: ${JSON.stringify(geometry)}`,
-    );
+  for (let index = 1; index < geometry.cards.length; index += 1) {
+    if (
+      geometry.cards[index - 1]!.box.right >
+      geometry.cards[index]!.box.left + 1
+    ) {
+      failures.push(
+        `${viewport.width}px metric cards overlap: ${JSON.stringify(geometry.cards)}`,
+      );
+    }
   }
 
   for (const [name, box] of [
@@ -531,7 +570,7 @@ test("shelf buttons stay unclipped inside the map column and clear of the open d
   expect(failures).toEqual([]);
 });
 
-test("topbar clusters and readouts stay readable at supported desktop widths", async ({
+test("topbar clusters and metric cards stay readable at supported desktop widths", async ({
   page,
 }) => {
   // Four real city creations per run; the clock-cluster sibling carries the
@@ -551,6 +590,12 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
     );
 
     const geometry = await topbarGeometry(page);
+    if (viewport.width === 1440) {
+      expect(
+        geometry.cards.map((card) => card.iconVisible),
+        "1440px keeps the decorative metric icons",
+      ).toEqual([true, true, true, true]);
+    }
     failures.push(...collectOverlapFailures(viewport, geometry));
     failures.push(
       ...collectCenteringFailures(viewport, geometry, "long city name"),
@@ -559,15 +604,22 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
 
     await applyDirtyFixture(page);
     await applyLongValueFixture(page);
-    await injectTripWarningChip(page);
     const stressed = await topbarGeometry(page);
-    expect(stressed.readouts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ label: "Money", value: "$-120,000" }),
-        expect.objectContaining({ label: "Daily cost", value: "$20,000" }),
-        expect.objectContaining({ label: "Avg Wait", value: "1 h 12 min" }),
-      ]),
-    );
+    expect(stressed.cards.map((card) => card.metric)).toEqual([
+      "money",
+      "population",
+      "wait",
+      "trips",
+    ]);
+    expect(
+      stressed.cards.find((card) => card.metric === "money")?.values,
+    ).toEqual(expect.arrayContaining(["$-120,000", "Daily cost $20,000"]));
+    expect(
+      stressed.cards.find((card) => card.metric === "wait")?.values,
+    ).toEqual(["1 h 12 min"]);
+    expect(
+      stressed.cards.find((card) => card.metric === "trips")?.values,
+    ).toEqual(["1000 unserved", "3000 late"]);
     expect(stressed.saveStatus).toBe("Unsaved changes");
     failures.push(...collectOverlapFailures(viewport, stressed));
     failures.push(
@@ -581,6 +633,17 @@ test("topbar clusters and readouts stay readable at supported desktop widths", a
       stressed.cityNameWidth,
       `${viewport.width}px city name keeps a usable ellipsized width: ${JSON.stringify(stressed)}`,
     ).toBeGreaterThanOrEqual(40);
+
+    // The topbar is viewport-wide while the dock overlays the map below it;
+    // the four cards must still fit with the dock open.
+    if (viewport.width === 1440) {
+      await page.getByTestId("topbar-metric-trips").click();
+      await expect(page.getByTestId("workspace-dock")).toBeVisible();
+      const docked = await topbarGeometry(page);
+      failures.push(...collectOverlapFailures(viewport, docked));
+      failures.push(...collectCenteringFailures(viewport, docked, "dock open"));
+      await page.getByRole("button", { name: "Close Data" }).click();
+    }
   }
 
   expect(failures).toEqual([]);

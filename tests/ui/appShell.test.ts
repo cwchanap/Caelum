@@ -2201,6 +2201,9 @@ describe("App command shell", () => {
     const topbar = screen.getByTestId("topbar");
     const clusters = topbar.querySelectorAll(".topbar-cluster");
     expect(clusters).toHaveLength(3);
+    expect(
+      topbar.querySelectorAll(".topbar-cluster--stats .metrics-card"),
+    ).toHaveLength(4);
 
     const cityName = screen.getByTestId("topbar-city-name");
     expect(cityName).toHaveTextContent("Harbour City");
@@ -2217,12 +2220,17 @@ describe("App command shell", () => {
     expect(screen.getByRole("button", { name: "4x" })).toBeVisible();
 
     expect(screen.getByText("Money")).toBeVisible();
-    expect(screen.getByText("Daily cost")).toBeVisible();
-    expect(screen.getByText("$2,900")).toBeVisible();
+    expect(
+      within(screen.getByTestId("topbar-metric-money")).getByText("$120,000"),
+    ).toBeVisible();
+    expect(screen.getByText("Daily cost $2,900")).toBeVisible();
     expect(screen.getByText("Population")).toBeVisible();
     expect(screen.getByText("Avg Wait")).toBeVisible();
-    expect(screen.getByTestId("topbar-trip-issues")).toHaveTextContent(
-      "4 late · 2 unserved",
+    expect(screen.getByTestId("topbar-metric-trips")).toHaveTextContent(
+      "2 unserved",
+    );
+    expect(screen.getByTestId("topbar-metric-trips")).toHaveTextContent(
+      "4 late",
     );
     expect(
       topbar.querySelector(".readout-label") !== null &&
@@ -2419,11 +2427,75 @@ describe("App command shell", () => {
     }
   });
 
-  it("hides the trip warning chip when no trips are late or unserved", () => {
+  it("always shows both trip counts and warns only on nonzero ones", () => {
+    const lateOnly = createTestGameState();
+    lateOnly.metrics = { ...lateOnly.metrics, lateTrips: 3 };
+    const { runtime } = createRuntimeHarness({ state: lateOnly });
+    render(App, { props: { runtime } });
+
+    const trips = screen.getByTestId("topbar-metric-trips");
+    const unserved = within(trips).getByText("0 unserved");
+    const late = within(trips).getByText("3 late");
+    expect(unserved).not.toHaveClass("is-warning");
+    expect(late).toHaveClass("is-warning");
+  });
+
+  it("opens Data from the trips card and a second click leaves it open", async () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
 
-    expect(screen.queryByTestId("topbar-trip-issues")).toBeNull();
+    const card = screen.getByTestId("topbar-metric-trips");
+    expect(card.tagName).toBe("BUTTON");
+    expect(card).toHaveAttribute("aria-expanded", "false");
+    expect(card).toHaveAttribute("aria-controls", "command-panel-data");
+
+    await fireEvent.click(card);
+    expect(runtime.setCommandDestination).toHaveBeenCalledTimes(1);
+    expect(runtime.setCommandDestination).toHaveBeenCalledWith("data");
+    expect(screen.getByTestId("command-panel")).toHaveAttribute(
+      "data-command-panel",
+      "data",
+    );
+    expect(card).toHaveAttribute("aria-expanded", "true");
+
+    await fireEvent.click(card);
+    expect(runtime.setCommandDestination).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("command-panel")).toHaveAttribute(
+      "data-command-panel",
+      "data",
+    );
+    expect(card).toHaveAttribute("aria-expanded", "true");
+    expect(runtime.getSnapshot().ui.activeOverlay).toBeNull();
+  });
+
+  it("forwards the trips card while drafting and points at the shared gate", async () => {
+    const { runtime } = createRuntimeHarness({
+      ui: {
+        ...createUiState(),
+        activeTool: "busRoute",
+        activeCommandDestination: "lines",
+        routeDraft: createDraft("bus", 1),
+      },
+    });
+    render(App, { props: { runtime } });
+
+    const card = screen.getByTestId("topbar-metric-trips");
+    expect(card).toHaveAttribute("aria-disabled", "true");
+    expect(card).toHaveAttribute("aria-describedby", "route-draft-shelf-gate");
+    expect(card).not.toHaveAttribute("disabled");
+    expect(document.querySelectorAll("#route-draft-shelf-gate")).toHaveLength(
+      1,
+    );
+
+    await fireEvent.click(card);
+    expect(runtime.setCommandDestination).toHaveBeenCalledWith("data");
+    expect(screen.getByTestId("route-draft-blocked-notice")).toHaveTextContent(
+      "Save or cancel this line before changing commands",
+    );
+    expect(screen.getByTestId("command-panel")).toHaveAttribute(
+      "data-command-panel",
+      "lines",
+    );
   });
 
   it("pins the HUD band constants on the shell for CSS and camera to share", () => {

@@ -55,7 +55,6 @@ export interface ShellTopbarState {
   late: string;
   unserved: string;
   avgWait: string;
-  tripIssues: string | null;
 }
 
 export interface ShellCommandState {
