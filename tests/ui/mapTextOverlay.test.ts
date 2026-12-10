@@ -157,7 +157,9 @@ describe("MapTextOverlay", () => {
   });
 
   it("follows the camera and flips on the top visible row", async () => {
-    // Zoom 2 on the pinned 28x18 box: 64px tiles, view top at world row 2.
+    // Zoom 2 on the pinned 28x18 box: 64px tiles; the framed safe height
+    // puts the view top at world row 1.75, so row 3's top lands e + one
+    // zoomed tile below HUD_INSET.top.
     await renderOverlay(
       createTestGameState(),
       { activeTool: "road", hoverTile: { x: 2, y: 3 } },

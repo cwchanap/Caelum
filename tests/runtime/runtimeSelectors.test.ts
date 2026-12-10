@@ -948,6 +948,9 @@ describe("route selectors", () => {
 
   it("returns the exact missing amount below the quoted fleet price", () => {
     expect(budgetShortfall("standard", 15_999, 16_000)).toBe(1);
+    // Zero-valued quote at a negative budget is still short by 1; this is
+    // distinct from the literal-"free" bypass in BuildPanel.
+    expect(budgetShortfall("standard", -1, 0)).toBe(1);
   });
 
   it("returns zero for affordable and exactly-priced Standard budgets", () => {
