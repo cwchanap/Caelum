@@ -450,6 +450,22 @@ describe("sunny diorama visual foundation", () => {
     expect(badgeZ).toBeLessThan(zoomZ);
   });
 
+  it("scopes HUD text nonselection to the game workspace with editable opt-out", () => {
+    expect(blockFor(".game-workspace")).toContain("-webkit-user-select: none");
+    expect(blockFor(".game-workspace")).toContain("user-select: none");
+    // The fatal shell error lives on .shell outside .game-workspace and
+    // must stay copyable: neither block may opt into nonselection.
+    expect(blockFor(".shell")).not.toContain("user-select");
+    expect(blockFor(".shell-error")).not.toContain("user-select");
+    // Editable fields inside the workspace opt back in, both prefixed
+    // and unprefixed (WKWebView needs the explicit text value).
+    const editable = styles.match(
+      /\.game-workspace input,[^{]*{\s*([^}]*)}/,
+    )?.[1];
+    expect(editable).toContain("-webkit-user-select: text");
+    expect(editable).toContain("user-select: text");
+  });
+
   it("centres the topbar clock cluster on symmetric grid tracks", () => {
     const topbar = blockFor(".topbar");
     expect(topbar).toContain("display: grid");
