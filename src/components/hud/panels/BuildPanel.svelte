@@ -327,9 +327,12 @@
                   >
                   ·
                   <span class="build-item__price">{costLabel(item.cost)}</span
-                  >{#if shortfall > 0}<span class="build-item__shortfall">
-                      · {formatBudget(shortfall)} short</span
-                    >{/if}</span
+                  >{#if shortfall > 0}
+                    ·
+                    <span class="build-item__shortfall"
+                      >{formatBudget(shortfall)} short</span
+                    >
+                  {/if}</span
                 >
                 {#if shortfallReason !== null}
                   <span
@@ -503,12 +506,22 @@
   }
 
   .build-item__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 4px;
+    row-gap: 1px;
     min-width: 0;
-    overflow-wrap: anywhere;
     font-family: var(--font-body);
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
+  }
+
+  .build-item__footprint,
+  .build-item__price,
+  .build-item__shortfall {
+    white-space: nowrap;
   }
 
   .build-item__shortfall {
