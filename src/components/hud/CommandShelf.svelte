@@ -250,7 +250,9 @@
     gap: 4px;
     min-width: 44px;
     min-height: 44px;
-    padding: 6px 10px;
+    /* The 18px top padding reserves the corner-badge row (badge bottom
+     * edge) for every button, so badges never sit over the SVG icon. */
+    padding: 18px 10px 6px;
     border: 1px solid transparent;
     border-radius: 6px;
     color: var(--shelf-muted);
@@ -308,8 +310,10 @@
   }
 
   .command-shelf__badge {
-    min-width: 20px;
-    padding: 1px 5px;
+    min-width: 18px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 1.4;
     border-color: color-mix(in srgb, var(--shelf-signal) 45%, transparent);
     color: var(--shelf-signal);
     font-variant-numeric: tabular-nums;
@@ -338,7 +342,8 @@
   }
 
   /* Shortcut/count badges sit at the button's top-right corner;
-   * absolute so they never widen the icon-over-label column. */
+   * absolute so they never widen the icon-over-label column, and the
+   * buttons' reserved top padding keeps them clear of the icon. */
   .command-shelf__corner-badge {
     position: absolute;
     top: 2px;
@@ -405,7 +410,7 @@
 
     .command-shelf__destination,
     .command-shelf__tool {
-      padding: 6px 8px;
+      padding: 18px 8px 6px;
     }
 
     .command-shelf__mode {
@@ -424,16 +429,16 @@
       max-width: 64px;
     }
 
-    .command-shelf__shortcut {
-      display: none;
-    }
+    /* Shortcut badges are absolutely positioned and never widen the
+     * shelf, so they stay visible at this width; they are only hidden
+     * when the narrower stage below actually compacts. */
   }
 
   @container (max-width: 820px) {
     /* Narrow dock-open stage (e.g. 664px at a 1024px viewport): the
-     * active-mode readout is supplementary, so it leaves visual flow
-     * while staying in the accessibility tree. Icon-over-label buttons
-     * stay, tighter and smaller. */
+     * active-mode readout and shortcut badges are supplementary, so they
+     * leave visual flow (the readout stays in the accessibility tree).
+     * Icon-over-label buttons stay, tighter and smaller. */
     .command-shelf {
       gap: 8px;
       padding: 8px 10px;
@@ -450,8 +455,12 @@
 
     .command-shelf__destination,
     .command-shelf__tool {
-      padding: 6px 7px;
+      padding: 18px 7px 6px;
       font-size: 12px;
+    }
+
+    .command-shelf__shortcut {
+      display: none;
     }
 
     .command-shelf__label {
@@ -495,7 +504,7 @@
     .command-shelf__tool {
       gap: 0;
       min-width: 44px;
-      padding: 6px 8px;
+      padding: 18px 8px 6px;
     }
   }
 
