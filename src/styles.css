@@ -2240,8 +2240,10 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+
   /* HUD/map text (topbar, shelf, docks, inspector, map text) is not
    * selectable; scoped here so .shell-error and menu screens stay copyable. */
+  /* stylelint-disable-next-line property-no-vendor-prefix -- D5 requires -webkit- prefix for WKWebView */
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2253,6 +2255,7 @@ body {
 .game-workspace textarea,
 .game-workspace [contenteditable],
 .game-workspace [contenteditable] * {
+  /* stylelint-disable-next-line property-no-vendor-prefix -- D5 requires -webkit- prefix for WKWebView */
   -webkit-user-select: text;
   user-select: text;
 }
