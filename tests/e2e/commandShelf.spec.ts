@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { HUD_INSET, tileSize } from "../../src/render/boardTransform";
+import {
+  BOARD_FRAME_OUTSET_PX,
+  HUD_INSET,
+  tileSize,
+} from "../../src/render/boardTransform";
 import { MAP_SIZES } from "../../src/scenario/sandbox";
 import {
   clickMapTile,
@@ -11,7 +15,7 @@ import {
   mapBoardScale,
   mapTileViewportPoint,
   mapWorldViewportPoint,
-  measureDrawnMapBounds,
+  measureDrawnFrameBounds,
   openCommandDestination,
   runtimeSnapshot,
   selectBuildLeaf,
@@ -132,28 +136,30 @@ for (const viewport of desktopViewports) {
         `${label}: map is centred vertically in the safe stage`,
       ).toBeLessThanOrEqual(1);
       if (rendered) {
-        // Corroborate the camera-derived corners against the map rectangle the
-        // renderer actually drew in a captured frame (not a helper recompute).
-        const drawn = await measureDrawnMapBounds(page);
+        // Corroborate the camera-derived outer corners (interior ±
+        // outset×scale) against the frame rectangle the renderer actually
+        // drew in a captured frame (not a helper recompute).
+        const outsetPx = BOARD_FRAME_OUTSET_PX * (await mapBoardScale(canvas));
+        const drawn = await measureDrawnFrameBounds(page);
         expect(
           drawn,
-          `${label}: rendered frame has a measurable map`,
+          `${label}: rendered frame has a measurable frame`,
         ).not.toBeNull();
         expect(
-          Math.abs(drawn!.left - topLeft.x),
-          `${label}: drawn map left matches the mapped corner`,
+          Math.abs(drawn!.left - (topLeft.x - outsetPx)),
+          `${label}: drawn frame left matches the mapped outer corner`,
         ).toBeLessThanOrEqual(2);
         expect(
-          Math.abs(drawn!.top - topLeft.y),
-          `${label}: drawn map top matches the mapped corner`,
+          Math.abs(drawn!.top - (topLeft.y - outsetPx)),
+          `${label}: drawn frame top matches the mapped outer corner`,
         ).toBeLessThanOrEqual(2);
         expect(
-          Math.abs(drawn!.right - bottomRight.x),
-          `${label}: drawn map right matches the mapped corner`,
+          Math.abs(drawn!.right - (bottomRight.x + outsetPx)),
+          `${label}: drawn frame right matches the mapped outer corner`,
         ).toBeLessThanOrEqual(2);
         expect(
-          Math.abs(drawn!.bottom - bottomRight.y),
-          `${label}: drawn map bottom matches the mapped corner`,
+          Math.abs(drawn!.bottom - (bottomRight.y + outsetPx)),
+          `${label}: drawn frame bottom matches the mapped outer corner`,
         ).toBeLessThanOrEqual(2);
       }
     };

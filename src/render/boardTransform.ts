@@ -58,6 +58,14 @@ const PAN_STEP_FRACTION = 0.2;
 
 export const HUD_INSET = { top: 72, bottom: 128 } as const;
 
+/**
+ * World-px thickness of the decorative board rim drawn outside the playable
+ * interior on all four sides (outer visual bounds are [-e, W+e] x [-e, H+e]).
+ * Camera fit reserves it; interior clamp/picking stay interior-based.
+ * Tuned from Small and Large Fit screenshots (16 world px).
+ */
+export const BOARD_FRAME_OUTSET_PX = 16;
+
 interface SafeRect {
   x: number;
   y: number;
@@ -143,8 +151,8 @@ export function fitScale(board: BoardSize, map: MapSize): number {
     return 0;
   }
   return Math.min(
-    safe.width / (map.width * tileSize),
-    safe.height / (map.height * tileSize),
+    safe.width / (map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX),
+    safe.height / (map.height * tileSize + 2 * BOARD_FRAME_OUTSET_PX),
   );
 }
 

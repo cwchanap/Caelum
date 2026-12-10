@@ -38,7 +38,11 @@ import {
   type Rgba,
 } from "../../src/render/webgpu/primitives";
 import { colors } from "../../src/render/colors";
-import { fitScale, tileSize } from "../../src/render/boardTransform";
+import {
+  BOARD_FRAME_OUTSET_PX,
+  fitScale,
+  tileSize,
+} from "../../src/render/boardTransform";
 import { coversPoint } from "../helpers/vertexCoverage";
 import {
   addTestBusStop,
@@ -218,6 +222,91 @@ describe("buildMapBatch tile layer", () => {
     // Grid strokes run along the tile boundary (lineWidth 1, centered).
     expect(hasVertexNear(batch, colors.grid, 64.5, 0)).toBe(true);
     expect(hasVertexNear(batch, colors.grid, 0, 96.5)).toBe(true);
+  });
+});
+
+describe("buildMapBatch board frame", () => {
+  function firstRowIndex(data: Float32Array, css: string): number {
+    const rows = rowsOf(data);
+    const index = rows.findIndex((row) =>
+      row
+        .slice(2, 6)
+        .every((value, i) => Math.abs(value - parseColor(css)[i]!) < EPSILON),
+    );
+    return index;
+  }
+
+  function lastRowIndex(data: Float32Array, css: string): number {
+    const rows = rowsOf(data);
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      if (
+        rows[index]!.slice(2, 6).every(
+          (value, i) => Math.abs(value - parseColor(css)[i]!) < EPSILON,
+        )
+      ) {
+        return index;
+      }
+    }
+    return -1;
+  }
+
+  it("draws an opaque contrasting rim outside the terrain on all sides, before terrain and edge roads", () => {
+    const e = BOARD_FRAME_OUTSET_PX;
+    // Contrast: both frame tones sit well above the >8 RGB scan threshold
+    // from the clear colour colors.empty.
+    const empty = parseColor(colors.empty);
+    for (const css of [colors.boardFrame, colors.boardFrameBevel] as const) {
+      const rgb = parseColor(css);
+      const distance = Math.hypot(
+        rgb[0]! * 255 - empty[0]! * 255,
+        rgb[1]! * 255 - empty[1]! * 255,
+        rgb[2]! * 255 - empty[2]! * 255,
+      );
+      expect(distance, css).toBeGreaterThan(8);
+      expect(rgb[3]).toBe(1);
+    }
+
+    for (const mode of ["hidden", "faint", "normal"] as const) {
+      const state = withRoads(createTestGameState(), [{ x: 0, y: 4 }]);
+      const batch = buildMapBatch(state, mode).vertices;
+      const width = state.map.width * tileSize;
+      const height = state.map.height * tileSize;
+      const midpoints = [
+        { x: width / 2, y: -e / 2 },
+        { x: width / 2, y: height + e / 2 },
+        { x: -e / 2, y: height / 2 },
+        { x: width + e / 2, y: height / 2 },
+      ];
+      for (const point of midpoints) {
+        const covered =
+          coversPoint(batch, colors.boardFrame, point) ||
+          coversPoint(batch, colors.boardFrameBevel, point);
+        expect(covered, `${mode} rim at ${point.x},${point.y}`).toBe(true);
+      }
+      // A point just outside the declared outset is not frame.
+      expect(
+        coversPoint(batch, colors.boardFrame, { x: width / 2, y: -e - 1 }),
+      ).toBe(false);
+
+      // Draw order: every frame solid precedes the (0,0) terrain fill, which
+      // in turn precedes the edge-road asphalt — so the rim never paints
+      // over playable ground or its roads.
+      const frameEnd = Math.max(
+        lastRowIndex(batch, colors.boardFrame),
+        lastRowIndex(batch, colors.boardFrameBevel),
+      );
+      expect(frameEnd).toBeGreaterThan(0);
+      // The (0,0) terrain fill (exact shaded grass) starts after the frame.
+      const grass = expectedGrass(state.map, { x: 0, y: 0 });
+      const firstTerrain = rowsOf(batch).findIndex((row) =>
+        row
+          .slice(2, 6)
+          .every((value, i) => Math.abs(value - grass[i]!) < EPSILON),
+      );
+      expect(firstTerrain).toBeGreaterThan(frameEnd);
+      const roadStart = firstRowIndex(batch, colors.road);
+      expect(roadStart).toBeGreaterThan(frameEnd);
+    }
   });
 });
 
