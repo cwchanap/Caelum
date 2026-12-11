@@ -1625,24 +1625,23 @@ function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
   const main = outset - bevel;
   const width = map.width * tileSize;
   const height = map.height * tileSize;
-  // Main straight bands, spanning between the corner squares.
-  g.rect(0, -outset, width, main, BOARD_FRAME);
-  g.rect(0, height + bevel, width, main, BOARD_FRAME);
-  g.rect(-outset, 0, main, height, BOARD_FRAME);
-  g.rect(width + bevel, 0, main, height, BOARD_FRAME);
-  // Bevel straight bands, adjacent to the interior edge.
-  g.rect(0, -bevel, width, bevel, BOARD_FRAME_BEVEL);
-  g.rect(0, height, width, bevel, BOARD_FRAME_BEVEL);
-  g.rect(-bevel, 0, bevel, height, BOARD_FRAME_BEVEL);
-  g.rect(width, 0, bevel, height, BOARD_FRAME_BEVEL);
-  // Rounded corners centered on the interior corners: main annulus from
-  // radius `bevel` to `outset`, bevel quarter disk inside it.
+  // Emit every piece of one colour consecutively (straight bands, then
+  // corner annuli/disks): the Canvas2D fallback merges only consecutive
+  // same-colour shapes into one fill path, so interleaving colours left
+  // AA seams at the joins. Bands never overlap, so reordering is safe.
   const corners: Array<{ center: Point; start: number }> = [
     { center: { x: 0, y: 0 }, start: Math.PI },
     { center: { x: width, y: 0 }, start: Math.PI * 1.5 },
     { center: { x: width, y: height }, start: 0 },
     { center: { x: 0, y: height }, start: Math.PI / 2 },
   ];
+  // Main straight bands, spanning between the corner squares.
+  g.rect(0, -outset, width, main, BOARD_FRAME);
+  g.rect(0, height + bevel, width, main, BOARD_FRAME);
+  g.rect(-outset, 0, main, height, BOARD_FRAME);
+  g.rect(width + bevel, 0, main, height, BOARD_FRAME);
+  // Rounded corner annuli centered on the interior corners, from radius
+  // `bevel` to `outset`.
   for (const { center, start } of corners) {
     const segments = 6;
     for (let index = 0; index < segments; index += 1) {
@@ -1667,6 +1666,14 @@ function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
       g.triangle(inner0, inner1, outer1, BOARD_FRAME);
       g.triangle(inner0, outer1, outer0, BOARD_FRAME);
     }
+  }
+  // Bevel straight bands, adjacent to the interior edge.
+  g.rect(0, -bevel, width, bevel, BOARD_FRAME_BEVEL);
+  g.rect(0, height, width, bevel, BOARD_FRAME_BEVEL);
+  g.rect(-bevel, 0, bevel, height, BOARD_FRAME_BEVEL);
+  g.rect(width, 0, bevel, height, BOARD_FRAME_BEVEL);
+  // Bevel quarter disks inside each corner annulus.
+  for (const { center, start } of corners) {
     quarterDisk(g, center, bevel, start, Math.PI / 2, BOARD_FRAME_BEVEL);
   }
 }

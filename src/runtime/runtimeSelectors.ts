@@ -95,7 +95,7 @@ function selectInitialFleetView(
     estimatedDailyOperatingCost,
     shortfall,
     shortfallReason: shortfall
-      ? `Needs ${formatBudget(cost)}; only ${formatBudget(state.budget)} is available.`
+      ? `Needs ${formatBudget(cost)}; only ${formatBudget(Math.max(0, state.budget))} is available.`
       : null,
   };
 }
@@ -817,7 +817,7 @@ function selectServiceState(
         state.budget,
         estimatedDeploymentCost,
       ) > 0
-        ? `Needs ${formatBudget(estimatedDeploymentCost)}; only ${formatBudget(state.budget)} is available. Replenish your budget, then deploy.`
+        ? `Needs ${formatBudget(estimatedDeploymentCost)}; only ${formatBudget(Math.max(0, state.budget))} is available. Replenish your budget, then deploy.`
         : null,
   };
 }
@@ -1041,6 +1041,8 @@ export function selectShellState(
       population: `${state.populationCount}`,
       late: `${state.metrics.lateTrips}`,
       unserved: `${state.metrics.unservedTrips}`,
+      lateWarning: state.metrics.lateTrips > 0,
+      unservedWarning: state.metrics.unservedTrips > 0,
       avgWait: formatClockDuration(state.metrics.averageWaitSeconds),
     },
     command,

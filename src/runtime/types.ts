@@ -54,6 +54,10 @@ export interface ShellTopbarState {
   population: string;
   late: string;
   unserved: string;
+  /** Numeric >0 flags selected from the raw counters; the UI never parses
+   *  the display strings above (they may gain thousands separators). */
+  lateWarning: boolean;
+  unservedWarning: boolean;
   avgWait: string;
 }
 

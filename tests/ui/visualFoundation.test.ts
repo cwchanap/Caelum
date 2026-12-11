@@ -525,6 +525,16 @@ describe("sunny diorama visual foundation", () => {
     expect(indexHtml).not.toContain("vite.svg");
   });
 
+  it("lets the overlay badge ellipsize instead of clipping mid-word", () => {
+    // .chip is inline-flex, where text-overflow never engages; the overlay
+    // badge must be a block container for its capped widths to ellipsize.
+    const block =
+      shelfSource.match(/\.command-shelf__badge--overlay\s*{([^}]*)}/)?.[1] ??
+      "";
+    expect(block).toContain("display: block");
+    expect(block).toContain("text-overflow: ellipsis");
+  });
+
   it("keeps the selected segmented option styled while hovered", () => {
     const hover = styles.match(
       /\.segmented button:hover:not\(:disabled, \.active\)\s*{([^}]*)}/,

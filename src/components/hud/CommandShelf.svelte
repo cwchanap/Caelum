@@ -99,6 +99,7 @@
         <span class="command-shelf__label">
           {destination.label}{#if destination.id === "data" && command.activeOverlayLabel !== null}<span
               class="chip command-shelf__badge command-shelf__badge--overlay"
+              title={command.activeOverlayLabel}
               >{command.activeOverlayLabel}</span
             >{/if}
         </span>{#if destination.id === "build"}<kbd
@@ -320,7 +321,10 @@
     text-align: center;
   }
 
+  /* display:block overrides .chip's inline-flex: ellipsis only engages on
+   * a block container, otherwise the capped text clips mid-word. */
   .command-shelf__badge--overlay {
+    display: block;
     max-width: 100px;
     overflow: hidden;
     text-overflow: ellipsis;

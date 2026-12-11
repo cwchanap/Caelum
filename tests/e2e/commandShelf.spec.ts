@@ -1707,7 +1707,7 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
     .toEqual([false, false, false, false]);
 });
 
-test("Ctrl+A selects no HUD text but still selects editable field text", async ({
+test("Select-all selects no HUD text but still selects editable field text", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1716,8 +1716,9 @@ test("Ctrl+A selects no HUD text but still selects editable field text", async (
 
   // Reproduced HUD-selection regression (L9): Select All over the
   // non-selectable workspace must produce no document selection.
+  // ControlOrMeta resolves to Cmd on macOS, Ctrl elsewhere.
   await page.getByTestId("topbar-city-name").click();
-  await page.keyboard.press("Control+A");
+  await page.keyboard.press("ControlOrMeta+A");
   expect(
     await page.evaluate(() => {
       const selection = window.getSelection();
@@ -1726,7 +1727,7 @@ test("Ctrl+A selects no HUD text but still selects editable field text", async (
         ranges: selection?.rangeCount ?? 0,
       };
     }),
-    "Ctrl+A over HUD text selects nothing",
+    "Select-all over HUD text selects nothing",
   ).toEqual({ text: "", ranges: 0 });
 
   // The inline city-name editor inside the workspace stays editable:
@@ -1735,7 +1736,7 @@ test("Ctrl+A selects no HUD text but still selects editable field text", async (
   await page.getByRole("button", { name: "Rename Selection Scope" }).click();
   const input = page.getByTestId("active-city-name");
   await expect(input).toBeVisible();
-  await input.press("Control+A");
+  await input.press("ControlOrMeta+A");
   expect(
     await input.evaluate((element) => {
       const field = element as HTMLInputElement;
@@ -1745,11 +1746,47 @@ test("Ctrl+A selects no HUD text but still selects editable field text", async (
         value: field.value,
       };
     }),
-    "Ctrl+A inside the name editor selects the field text",
+    "Select-all inside the name editor selects the field text",
   ).toEqual({
     start: 0,
     end: "Selection Scope".length,
     value: "Selection Scope",
   });
   await page.keyboard.press("Escape");
+});
+
+test("overlay badge ellipsizes at 1024px with the dock open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await createDefaultCity(page, "Badge Ellipsis", "blankGrid");
+  await openCommandDestination(page, "data");
+  await page.locator('[data-overlay="coverage"]').click();
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.activeOverlay)
+    .toBe("coverage");
+
+  // At this stage width the badge is capped at 48px: the label must
+  // ellipsize (block container with text-overflow) instead of clipping
+  // mid-word, which was broken while .chip's inline-flex applied.
+  const badge = page.locator(
+    '[data-testid="command-destination-data"] .command-shelf__badge--overlay',
+  );
+  await expect(badge).toBeVisible();
+  await expect(badge).toContainText("Coverage");
+  const metrics = await badge.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      display: style.display,
+      textOverflow: style.textOverflow,
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    };
+  });
+  expect(metrics.display, "badge is a block container").toBe("block");
+  expect(metrics.textOverflow, "badge ellipsizes overflow").toBe("ellipsis");
+  expect(
+    metrics.scrollWidth,
+    "badge content overflows its cap (truncated, not clipped bare)",
+  ).toBeGreaterThan(metrics.clientWidth);
 });

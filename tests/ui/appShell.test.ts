@@ -2133,6 +2133,53 @@ describe("App command shell", () => {
     expect(dataButton).toHaveFocus();
   });
 
+  it("returns focus to the trips card after closing Data opened from it", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    const card = screen.getByTestId("topbar-metric-trips");
+    await fireEvent.click(card);
+    expect(screen.getByTestId("command-panel")).toHaveAttribute(
+      "data-command-panel",
+      "data",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Close Data" }));
+    await tick();
+
+    expect(screen.queryByTestId("command-panel")).toBeNull();
+    expect(card).toHaveFocus();
+  });
+
+  it("returns focus to the trips card after Escape closes Data opened from it", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    const card = screen.getByTestId("topbar-metric-trips");
+    await fireEvent.click(card);
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await tick();
+
+    expect(screen.queryByTestId("command-panel")).toBeNull();
+    expect(card).toHaveFocus();
+  });
+
+  it("returns focus to the Data shelf button for a later shelf-opened Data close", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    await fireEvent.click(screen.getByTestId("topbar-metric-trips"));
+    await fireEvent.click(screen.getByRole("button", { name: "Close Data" }));
+    await tick();
+
+    const dataButton = screen.getByTestId("command-destination-data");
+    await fireEvent.click(dataButton);
+    await fireEvent.click(screen.getByRole("button", { name: "Close Data" }));
+    await tick();
+
+    expect(screen.queryByTestId("command-panel")).toBeNull();
+    expect(dataButton).toHaveFocus();
+  });
+
   it("returns focus to the City shelf button after closing City", async () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
@@ -2224,6 +2271,10 @@ describe("App command shell", () => {
       within(screen.getByTestId("topbar-metric-money")).getByText("$120,000"),
     ).toBeVisible();
     expect(screen.getByText("Daily cost $2,900")).toBeVisible();
+    expect(screen.getByText("Daily cost $2,900")).toHaveAttribute(
+      "title",
+      "Daily cost $2,900",
+    );
     expect(screen.getByText("Population")).toBeVisible();
     expect(screen.getByText("Avg Wait")).toBeVisible();
     expect(screen.getByTestId("topbar-metric-trips")).toHaveTextContent(
@@ -2438,6 +2489,10 @@ describe("App command shell", () => {
     const late = within(trips).getByText("3 late");
     expect(unserved).not.toHaveClass("is-warning");
     expect(late).toHaveClass("is-warning");
+    // Tooltips carry the full visible text, not just the bare number, so a
+    // truncated readout still reveals its label on hover.
+    expect(unserved).toHaveAttribute("title", "0 unserved");
+    expect(late).toHaveAttribute("title", "3 late");
   });
 
   it("opens Data from the trips card and a second click leaves it open", async () => {
@@ -2448,6 +2503,7 @@ describe("App command shell", () => {
     expect(card.tagName).toBe("BUTTON");
     expect(card).toHaveAttribute("aria-expanded", "false");
     expect(card).toHaveAttribute("aria-controls", "command-panel-data");
+    expect(card).toHaveTextContent("Open Data");
 
     await fireEvent.click(card);
     expect(runtime.setCommandDestination).toHaveBeenCalledTimes(1);
@@ -2457,6 +2513,10 @@ describe("App command shell", () => {
       "data",
     );
     expect(card).toHaveAttribute("aria-expanded", "true");
+    // While open the card no longer advertises an "Open Data" action the
+    // click cannot perform (it only ever opens, never toggles closed).
+    expect(card).toHaveTextContent("Data panel open");
+    expect(card.textContent).not.toContain("Open Data");
 
     await fireEvent.click(card);
     expect(runtime.setCommandDestination).toHaveBeenCalledTimes(1);

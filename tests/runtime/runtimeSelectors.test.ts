@@ -2557,6 +2557,8 @@ describe("ShellCommandState and ShellCityState", () => {
     expect(selectShellState(state, createUiState()).topbar).toMatchObject({
       late: "4",
       unserved: "2",
+      lateWarning: true,
+      unservedWarning: true,
     });
     expect(selectShellState(state, createUiState()).topbar).not.toHaveProperty(
       "networkSummary",
