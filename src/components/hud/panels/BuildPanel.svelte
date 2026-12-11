@@ -224,9 +224,15 @@
   ): string | null {
     if (cost === "free" || shortfall <= 0) return null;
     const available = formatBudget(Math.max(0, budget));
-    return cost.unit === "perTile"
-      ? `Needs ${formatBudget(cost.amount)} for one tile; only ${available} is available.`
-      : `Needs ${formatBudget(cost.amount)}; only ${available} is available.`;
+    const reason =
+      cost.unit === "perTile"
+        ? `Needs ${formatBudget(cost.amount)} for one tile; only ${available} is available`
+        : `Needs ${formatBudget(cost.amount)}; only ${available} is available`;
+    // Clamping available to $0 would hide the true gap at a negative
+    // balance; state the shortfall the aria-hidden pill shows sighted users.
+    return budget < 0
+      ? `${reason} (${formatBudget(shortfall)} short).`
+      : `${reason}.`;
   }
 
   function itemKeyShortcuts(

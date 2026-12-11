@@ -297,8 +297,9 @@ describe("BuildPanel affordability", () => {
     const view = renderView({ activeBuildGroup: "buildings", budget: -1_000 });
     const card = screen.getByTestId("build-item-smallHouse");
     expect(card).toHaveClass("unaffordable");
+    expect(card).toHaveTextContent("$5,000 short");
     expect(card).toHaveAccessibleDescription(
-      /Needs \$4,000; only \$0 is available\./,
+      /Needs \$4,000; only \$0 is available \(\$5,000 short\)\./,
     );
     expect(card).not.toHaveAccessibleDescription(/only \$-/);
     view.unmount();
