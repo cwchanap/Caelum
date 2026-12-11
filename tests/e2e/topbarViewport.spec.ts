@@ -230,8 +230,12 @@ async function setMetricText(
 async function applyLongValueFixture(
   page: import("@playwright/test").Page,
 ): Promise<void> {
-  await debugSetBudget(page, -120_000);
-  await expect(page.getByTestId("topbar").getByText("$-120,000")).toBeVisible();
+  // i32::MIN: the widest legal Standard budget, reached via saturating
+  // daily costs; the layout must fit it unclipped.
+  await debugSetBudget(page, -2_147_483_648);
+  await expect(
+    page.getByTestId("topbar").getByText("$-2,147,483,648"),
+  ).toBeVisible();
   // DOM fixtures verify layout only; the formatter and the real-WASM drift
   // assertion verify actual values.
   await setMetricText(page, "money", ".readout-sub", "Daily cost $20,000");
@@ -690,7 +694,9 @@ test("topbar clusters and metric cards stay readable at supported desktop widths
     ]);
     expect(
       stressed.cards.find((card) => card.metric === "money")?.values,
-    ).toEqual(expect.arrayContaining(["$-120,000", "Daily cost $20,000"]));
+    ).toEqual(
+      expect.arrayContaining(["$-2,147,483,648", "Daily cost $20,000"]),
+    );
     expect(
       stressed.cards.find((card) => card.metric === "wait")?.values,
     ).toEqual(["1 h 12 min"]);

@@ -228,7 +228,7 @@ body {
   align-items: stretch;
   min-width: 0;
   max-width: 100%;
-  gap: 8px;
+  gap: 6px;
   padding: 0;
   animation-delay: 0.1s;
 }
@@ -238,7 +238,7 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 5px 8px;
+  padding: 5px 6px;
   border-radius: 10px;
 }
 
@@ -340,7 +340,7 @@ body {
 }
 
 .metrics-card .readout-value {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .readout--warn .readout-value {
@@ -2311,13 +2311,13 @@ body {
   }
 
   .topbar-cluster--stats {
-    gap: 6px;
+    gap: 4px;
     padding: 0;
   }
 
   .metrics-card {
     gap: 0;
-    padding: 5px 6px;
+    padding: 5px 4px;
   }
 
   .metrics-card__icon {
@@ -2340,7 +2340,7 @@ body {
   }
 
   .topbar .readout-value {
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .readout-sub {
