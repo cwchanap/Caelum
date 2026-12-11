@@ -82,6 +82,22 @@ describe("CommandShelf", () => {
     );
   });
 
+  it("tooltips the full overlay name on the ellipsized Data badge", () => {
+    render(CommandShelf, {
+      props: {
+        command: { ...command, activeOverlayLabel: "Coverage" },
+        onSetDestination: vi.fn(),
+        onSetTool: vi.fn(),
+      },
+    });
+
+    const badge = screen
+      .getByTestId("command-destination-data")
+      .querySelector(".command-shelf__badge--overlay");
+    expect(badge).toHaveTextContent("Coverage");
+    expect(badge).toHaveAttribute("title", "Coverage");
+  });
+
   it("keeps Lines operable while gating every other command during a route draft", async () => {
     const onSetDestination = vi.fn();
     const onSetTool = vi.fn();

@@ -322,6 +322,30 @@ describe("buildMapBatch board frame", () => {
       expect(firstTerrain).toBeGreaterThan(frameEnd);
       const roadStart = firstRowIndex(batch, colors.road);
       expect(roadStart).toBeGreaterThan(frameEnd);
+
+      // Each rim colour forms one consecutive run (main bands + annuli,
+      // then bevel bands + disks): the Canvas2D fallback only merges
+      // consecutive same-colour shapes into one fill, so interleaving
+      // colours would leave AA seams at the straight/corner joins.
+      const rows = rowsOf(batch);
+      const runOf = (css: string): number[] => {
+        const rgb = parseColor(css);
+        return rows.flatMap((row, index) =>
+          row
+            .slice(2, 6)
+            .every((value, i) => Math.abs(value - rgb[i]!) < EPSILON)
+            ? [index]
+            : [],
+        );
+      };
+      for (const css of [colors.boardFrame, colors.boardFrameBevel] as const) {
+        const run = runOf(css);
+        expect(run.length, css).toBeGreaterThan(0);
+        expect(run.at(-1)! - run[0]! + 1, `${css} single run`).toBe(run.length);
+      }
+      expect(runOf(colors.boardFrameBevel)[0]).toBeGreaterThan(
+        runOf(colors.boardFrame).at(-1)!,
+      );
     }
   });
 });

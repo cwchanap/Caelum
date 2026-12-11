@@ -241,6 +241,13 @@ describe("BuildPanel affordability", () => {
     expect(belowCard).toHaveAccessibleDescription(
       /Needs \$4,000; only \$3,000 is available\./,
     );
+    // The visible shortfall pill is decorative for AT: its amount is already
+    // stated by the affordability description, so it must not announce twice.
+    expect(belowCard.querySelector(".build-item__shortfall")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(belowCard).not.toHaveAccessibleDescription(/\$1,000 short/);
     below.unmount();
 
     for (const budget of [4_000, 4_001]) {
@@ -284,6 +291,17 @@ describe("BuildPanel affordability", () => {
       kind: "area",
       area: "residential",
     });
+  });
+
+  it("states $0 available, not a negative balance, for a paid tile at a negative budget", () => {
+    const view = renderView({ activeBuildGroup: "buildings", budget: -1_000 });
+    const card = screen.getByTestId("build-item-smallHouse");
+    expect(card).toHaveClass("unaffordable");
+    expect(card).toHaveAccessibleDescription(
+      /Needs \$4,000; only \$0 is available\./,
+    );
+    expect(card).not.toHaveAccessibleDescription(/only \$-/);
+    view.unmount();
   });
 
   it("never marks Creative tiles at a low budget", () => {

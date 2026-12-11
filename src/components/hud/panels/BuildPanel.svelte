@@ -223,9 +223,10 @@
     shortfall: number,
   ): string | null {
     if (cost === "free" || shortfall <= 0) return null;
+    const available = formatBudget(Math.max(0, budget));
     return cost.unit === "perTile"
-      ? `Needs ${formatBudget(cost.amount)} for one tile; only ${formatBudget(budget)} is available.`
-      : `Needs ${formatBudget(cost.amount)}; only ${formatBudget(budget)} is available.`;
+      ? `Needs ${formatBudget(cost.amount)} for one tile; only ${available} is available.`
+      : `Needs ${formatBudget(cost.amount)}; only ${available} is available.`;
   }
 
   function itemKeyShortcuts(
@@ -328,7 +329,9 @@
                   ·
                   <span class="build-item__price">{costLabel(item.cost)}</span>
                   {#if shortfall > 0}
-                    <span class="build-item__shortfall"
+                    <!-- Visual only: the affordability description below
+                         already states the shortfall for AT users. -->
+                    <span class="build-item__shortfall" aria-hidden="true"
                       >{formatBudget(shortfall)} short</span
                     >
                   {/if}</span

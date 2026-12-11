@@ -64,6 +64,7 @@
   let commandShelf: {
     focusDestination: (destination: CommandDestination) => void;
   } | null = $state(null);
+  let topbar: { focusTrips: () => void } | null = $state(null);
   let cities = $state<CitySummary[] | null>(null);
   let cityListError = $state<string | null>(null);
   let cityActionError = $state<string | null>(null);
@@ -86,6 +87,10 @@
   }
 
   let closeEscape: CloseCityVersion | null = null;
+
+  // True only while Data was opened from the topbar trips card, so closing
+  // it (× or Escape) returns focus to that card instead of the shelf.
+  let dataOpenedFromTopbar = false;
 
   function sameCityVersion(
     expected: CloseCityVersion,
@@ -343,9 +348,18 @@
   function handleSetCommandDestination(
     destination: CommandDestination | null,
   ): void {
+    // Every shelf-driven change clears any topbar-DATA return focus; the
+    // topbar opener below re-arms it only if Data actually opened (a
+    // draft-blocked attempt leaves the destination on Lines).
+    dataOpenedFromTopbar = false;
     if (runtime !== null) {
       setSnapshot(runtime.setCommandDestination(destination));
     }
+  }
+
+  function handleOpenDataFromTopbar(): void {
+    handleSetCommandDestination("data");
+    dataOpenedFromTopbar = snapshot?.ui.activeCommandDestination === "data";
   }
 
   function focusCanvasAfterCommit(): void {
@@ -356,10 +370,20 @@
     void tick().then(() => commandShelf?.focusDestination(destination));
   }
 
+  function focusAfterCommandClose(destination: CommandDestination): void {
+    const returnToTopbar = destination === "data" && dataOpenedFromTopbar;
+    dataOpenedFromTopbar = false;
+    if (returnToTopbar) {
+      void tick().then(() => topbar?.focusTrips());
+    } else {
+      focusShelfAfterClose(destination);
+    }
+  }
+
   function handleCloseCommandPanel(destination: CommandDestination): void {
     if (runtime === null) return;
     setSnapshot(runtime.setCommandDestination(null));
-    focusShelfAfterClose(destination);
+    focusAfterCommandClose(destination);
   }
 
   function handleTogglePause(): void {
@@ -652,7 +676,7 @@
       previousSnapshot?.ui.routeDraft === null &&
       nextSnapshot.ui.activeCommandDestination === null
     ) {
-      focusShelfAfterClose(previousDestination);
+      focusAfterCommandClose(previousDestination);
     }
   }
 
@@ -765,7 +789,7 @@
     if (key === BUILD_KEY) {
       const next =
         snapshot?.ui.activeCommandDestination === "build" ? null : "build";
-      setSnapshot(runtime.setCommandDestination(next));
+      handleSetCommandDestination(next);
       return;
     }
     if (key === ROTATE_KEY) {
@@ -995,6 +1019,7 @@
       {@const currentSnapshot = snapshot}
       <div class="game-workspace">
         <Topbar
+          bind:this={topbar}
           shell={snapshot.shell.topbar}
           command={snapshot.shell.command}
           cityName={snapshot.persistence.activeCity?.name ?? ""}
@@ -1005,7 +1030,7 @@
           onTogglePause={handleTogglePause}
           onSetSpeed={handleSetSpeed}
           onRetrySave={() => void handleSaveCity()}
-          onOpenData={() => handleSetCommandDestination("data")}
+          onOpenData={handleOpenDataFromTopbar}
         />
 
         <div

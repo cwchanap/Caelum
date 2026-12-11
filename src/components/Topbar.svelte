@@ -39,11 +39,17 @@
     trips: "M12 4 3 20h18L12 4ZM12 10v4M12 17h.01",
   } as const;
 
+  let tripsButton: HTMLButtonElement | null = $state(null);
+
   function openData(): void {
     // The runtime toggles a repeated same destination closed, but this card
     // must only ever open Data. Blocked draft attempts still forward so the
     // runtime commits its existing blocked-by-draft notice.
     if (command.activeDestination !== "data") onOpenData();
+  }
+
+  export function focusTrips(): void {
+    tripsButton?.focus();
   }
 </script>
 
@@ -150,7 +156,9 @@
       <div class="readout">
         <span class="readout-label">Money</span>
         <span class="readout-value" title={shell.budget}>{shell.budget}</span>
-        <span class="readout-sub" title={shell.dailyOperatingCost}
+        <span
+          class="readout-sub"
+          title={`Daily cost ${shell.dailyOperatingCost}`}
           >Daily cost {shell.dailyOperatingCost}</span
         >
       </div>
@@ -217,6 +225,7 @@
       aria-describedby={command.routeDraftActive
         ? "route-draft-shelf-gate"
         : undefined}
+      bind:this={tripsButton}
       onclick={openData}
     >
       <svg
@@ -235,17 +244,18 @@
       <span class="readout">
         <span class="readout-label">Trips</span>
         <span
-          class={[
-            "readout-value",
-            { "is-warning": Number(shell.unserved) > 0 },
-          ]}
-          title={shell.unserved}>{shell.unserved} unserved</span
+          class={["readout-value", { "is-warning": shell.unservedWarning }]}
+          title={`${shell.unserved} unserved`}>{shell.unserved} unserved</span
         >
         <span
-          class={["readout-sub", { "is-warning": Number(shell.late) > 0 }]}
-          title={shell.late}>{shell.late} late</span
+          class={["readout-sub", { "is-warning": shell.lateWarning }]}
+          title={`${shell.late} late`}>{shell.late} late</span
         >
-        <span class="sr-only">Open Data</span>
+        <span class="sr-only"
+          >{command.activeDestination === "data"
+            ? "Data panel open"
+            : "Open Data"}</span
+        >
       </span>
     </button>
   </div>
