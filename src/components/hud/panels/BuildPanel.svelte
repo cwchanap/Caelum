@@ -201,6 +201,14 @@
     return null;
   }
 
+  // The caller derives the quote so the domain catalog never imports the
+  // runtime layer; the item's own cost keeps the wording and price in step.
+  function itemQuote(item: BuildMenuItem): string | null {
+    return item.cost === "free"
+      ? null
+      : formatQuote(economyPreset, item.cost.amount);
+  }
+
   function costLabel(cost: BuildItemCost): string {
     if (cost === "free") return "Free";
     // Creative hides quotes; a paid tile reads as free to place.
@@ -355,7 +363,7 @@
                 <span
                   id={`build-item-description-${item.id}`}
                   class="build-item__description sr-only"
-                  >{itemDescription(item, economyPreset)}</span
+                  >{itemDescription(item, itemQuote(item))}</span
                 >
               </button>
             {/each}
@@ -366,7 +374,7 @@
       <footer class="build-footer" data-testid="build-footer">
         {#if activeItem !== null}
           <p class="footer-description" data-testid="active-item-description">
-            {itemDescription(activeItem, economyPreset)}
+            {itemDescription(activeItem, itemQuote(activeItem))}
           </p>
         {/if}
 

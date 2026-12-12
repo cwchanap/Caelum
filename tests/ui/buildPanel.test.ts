@@ -339,6 +339,24 @@ describe("BuildPanel affordability", () => {
     expect(screen.getByTestId("panel-build").textContent).not.toContain("$");
   });
 
+  it("describes the dual-lane road with its catalog quote in Standard across card and footer", () => {
+    renderView({
+      activeBuildGroup: "roads",
+      activeTool: "road",
+      roadPreset: "dualBidirectional",
+    });
+    const dual = screen.getByTestId("build-item-road-dual");
+    // The quoted text is substituted from the item's own cost, so the
+    // description can never drift from the price badge or the central
+    // formatQuote policy.
+    expect(dual).toHaveAccessibleDescription(
+      "1 × 1 · $200/tile Divided road; up to $200 per stroke tile when both lanes need building.",
+    );
+    expect(screen.getByTestId("active-item-description")).toHaveTextContent(
+      "Divided road; up to $200 per stroke tile when both lanes need building.",
+    );
+  });
+
   it("recomputes marking live when the budget changes", async () => {
     const view = renderView({ activeBuildGroup: "buildings", budget: 3_000 });
     expect(screen.getByTestId("build-item-smallHouse")).toHaveClass(

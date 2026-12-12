@@ -5,6 +5,7 @@ import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
 import {
   BUILD_GROUPS,
   type BuildMenuGroup,
+  itemDescription,
 } from "../../src/domain/catalog/buildGroups";
 import { ROAD_PRESET_KEYS, buildGroupShortcuts } from "../../src/ui/shortcuts";
 
@@ -227,6 +228,40 @@ describe("buildGroupShortcuts", () => {
       );
       expect(entry).toBeDefined();
       expect(shortcuts[entry!.id]).toBe(ROAD_PRESET_KEYS[preset]);
+    }
+  });
+});
+
+describe("itemDescription", () => {
+  it("substitutes the Standard quote into the priced dual-lane wording", () => {
+    // The caller passes the item's own formatQuote text; "$200" here mirrors
+    // that wiring so this pin stays about the catalog contract.
+    expect(itemDescription(item("road-dual"), "$200")).toBe(
+      "Divided road; up to $200 per stroke tile when both lanes need building.",
+    );
+  });
+
+  it("falls back to the nonfinancial wording when the quote is null", () => {
+    expect(itemDescription(item("road-dual"), null)).toBe(
+      "Divided road; builds one or both lanes as the stroke needs.",
+    );
+    // Nonfinancial descriptions are mode-stable in both directions.
+    expect(itemDescription(item("busStop"), null)).toBe(
+      item("busStop").description,
+    );
+    expect(itemDescription(item("busStop"), "$100")).toBe(
+      item("busStop").description,
+    );
+  });
+
+  it("gives every priced description slot a Creative wording", () => {
+    // A {price} slot without a Creative fallback would leak the placeholder
+    // into Creative whenever the caller passes a null quote.
+    for (const entry of items()) {
+      if (entry.description.includes("{price}")) {
+        expect(entry.creativeDescription).toBeDefined();
+        expect(entry.cost).not.toBe("free");
+      }
     }
   });
 });
