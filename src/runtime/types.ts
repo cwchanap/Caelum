@@ -47,9 +47,38 @@ export type {
 } from "../ui/uiState";
 export type { ServicePattern, TransitMode } from "../domain/types";
 
+/** Direction of the money card's signed net line; the tone selects the
+ *  ink-safe color and every tone also carries a +/−/none sign so color is
+ *  never the only signal. */
+export type ShellMoneyNetTone = "negative" | "positive" | "neutral";
+
+/** Standard money card: unchanged `formatBudget` balance plus the net line —
+ *  `Daily cost $X` before the first close, yesterday's signed `fares −
+ *  runningCosts` per day after it. */
+export interface ShellStandardMoneyView {
+  kind: "standard";
+  balance: string;
+  netLabel: string;
+  netTone: ShellMoneyNetTone;
+  /** Names the closed day (1-based, like formatSnapshotClock) and both
+   *  posted amounts; a zero net is a real summary, not a missing sentinel. */
+  netTitle: string;
+}
+
+/** Creative money card: no currency, money label, or amounts in visible or
+ *  accessible text. */
+export interface ShellCreativeMoneyView {
+  kind: "creative";
+  label: "Creative";
+  hint: "building is free";
+}
+
+export type ShellMoneyCardView =
+  | ShellStandardMoneyView
+  | ShellCreativeMoneyView;
+
 export interface ShellTopbarState {
-  budget: string;
-  dailyOperatingCost: string;
+  money: ShellMoneyCardView;
   time: string;
   population: string;
   late: string;

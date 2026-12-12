@@ -35,6 +35,7 @@ import { roadMutationForUi, roadMutationIsPrefix } from "./roadMutations";
 import type {
   ShellCommandState,
   ShellInspectorState,
+  ShellMoneyCardView,
   ShellPlatform,
   RouteFailureRow,
   RouteEditorInitialFleetView,
@@ -55,6 +56,17 @@ const budgetFormat = new Intl.NumberFormat("en-US");
 
 export function formatBudget(budget: number): string {
   return `$${budgetFormat.format(budget)}`;
+}
+
+/**
+ * Signed money for the money-card net line and the day-end notice amounts:
+ * `+$4,600`, `−$3,300` (U+2212 minus), `−$0` for a negative-zero debit so
+ * notice costs keep their sign; magnitude uses the same grouping digits as
+ * {@link formatBudget}.
+ */
+export function formatSignedMoney(amount: number): string {
+  const negative = amount < 0 || Object.is(amount, -0);
+  return `${negative ? "−" : "+"}$${budgetFormat.format(Math.abs(amount))}`;
 }
 
 /**
@@ -999,6 +1011,43 @@ function selectActionFeedback(
   return null;
 }
 
+/** Money card view: Creative swaps the whole card for the free-building
+ *  notice; Standard keeps the HPA-984 Money layout and derives the net line
+ *  from the last closed day once one exists, never from the current fleet. */
+function buildMoneyCard(
+  state: GameState,
+  fallbackDailyCost: number,
+): ShellMoneyCardView {
+  if (state.rules.economyPreset === "creative") {
+    return { kind: "creative", label: "Creative", hint: "building is free" };
+  }
+  const balance = formatBudget(state.budget);
+  const closed = state.lastClosedDay;
+  if (closed === null) {
+    const label = `Daily cost ${formatBudget(fallbackDailyCost)}`;
+    return {
+      kind: "standard",
+      balance,
+      netLabel: label,
+      netTone: "neutral",
+      netTitle: label,
+    };
+  }
+  const net = closed.fares - closed.runningCosts;
+  const netTone = net < 0 ? "negative" : net > 0 ? "positive" : "neutral";
+  // A zero net is a real summary and stays unsigned; only nonzero nets are
+  // signed (CP3 reuses formatSignedMoney for notice amounts).
+  const netAmount = net === 0 ? formatBudget(net) : formatSignedMoney(net);
+  return {
+    kind: "standard",
+    balance,
+    netLabel: `${netAmount} / day`,
+    netTone,
+    // Stored day is 0-based; the HUD adds 1 like formatSnapshotClock.
+    netTitle: `Day ${closed.day + 1} closed: fares ${formatBudget(closed.fares)}, running costs ${formatBudget(closed.runningCosts)}`,
+  };
+}
+
 export function selectShellState(
   state: GameState,
   ui: UiState,
@@ -1035,8 +1084,7 @@ export function selectShellState(
 
   return {
     topbar: {
-      budget: formatBudget(state.budget),
-      dailyOperatingCost: formatBudget(dailyOperatingCost),
+      money: buildMoneyCard(state, dailyOperatingCost),
       time: formatSnapshotClock(state),
       population: `${state.populationCount}`,
       late: `${state.metrics.lateTrips}`,

@@ -237,13 +237,14 @@ async function applyLongValueFixture(
     page.getByTestId("topbar").getByText("$-2,147,483,648"),
   ).toBeVisible();
   // DOM fixtures verify layout only; the formatter and the real-WASM drift
-  // assertion verify actual values.
-  await setMetricText(page, "money", ".readout-sub", "Daily cost $20,000");
+  // assertion verify actual values. u32::MAX fares against zero costs is
+  // the widest signed net the selector can post.
+  await setMetricText(page, "money", ".readout-sub", "−$4,294,967,295 / day");
   await setMetricText(page, "wait", ".readout-value", "1 h 12 min");
   await setMetricText(page, "trips", ".readout-value", "1000 unserved");
   await setMetricText(page, "trips", ".readout-sub", "3000 late");
   const topbar = page.getByTestId("topbar");
-  await expect(topbar.getByText("$20,000")).toBeVisible();
+  await expect(topbar.getByText("−$4,294,967,295 / day")).toBeVisible();
   await expect(topbar.getByText("1 h 12 min")).toBeVisible();
   await expect(topbar.getByText("1000 unserved")).toBeVisible();
   await expect(topbar.getByText("3000 late")).toBeVisible();
@@ -695,7 +696,7 @@ test("topbar clusters and metric cards stay readable at supported desktop widths
     expect(
       stressed.cards.find((card) => card.metric === "money")?.values,
     ).toEqual(
-      expect.arrayContaining(["$-2,147,483,648", "Daily cost $20,000"]),
+      expect.arrayContaining(["$-2,147,483,648", "−$4,294,967,295 / day"]),
     );
     expect(
       stressed.cards.find((card) => card.metric === "wait")?.values,

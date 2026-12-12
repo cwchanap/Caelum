@@ -2293,6 +2293,25 @@ describe("App command shell", () => {
     expect(screen.queryByText("Hold")).toBeNull();
   });
 
+  it("replaces the money card with the Creative sparkle and no money text", () => {
+    const base = createTestGameState();
+    const state = {
+      ...base,
+      rules: { ...base.rules, economyPreset: "creative" as const },
+      lastClosedDay: { day: 0, fares: 5_400, runningCosts: 800 },
+    };
+    const { runtime } = createRuntimeHarness({ state });
+    render(App, { props: { runtime } });
+
+    const card = screen.getByTestId("topbar-metric-money");
+    expect(card).toHaveTextContent("Creative");
+    expect(card).toHaveTextContent("building is free");
+    // No currency, money label, or amounts in visible or accessible text.
+    expect(card.textContent).not.toMatch(/\$|Money|120,000|4,600/);
+    expect(card.querySelector(".metrics-card__icon--creative")).not.toBeNull();
+    expect(screen.queryByText("Money")).toBeNull();
+  });
+
   it("keeps the paused action label free of a conflicting pressed state", () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
