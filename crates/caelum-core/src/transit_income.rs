@@ -184,10 +184,14 @@ mod tests {
 
         apply_transit_income(&mut state, 200);
         assert_eq!(state.budget, 100);
+        assert_eq!(state.day_fares, 200);
 
         state.budget = i32::MAX - 50;
         apply_transit_income(&mut state, 200);
         assert_eq!(state.budget, i32::MAX);
+        // The saturated credit posts only $50; the ledger must record the
+        // posted amount, not the nominal fare.
+        assert_eq!(state.day_fares, 250);
     }
 
     #[test]

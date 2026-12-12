@@ -223,6 +223,21 @@ mod tests {
         apply_day_boundary_charge(&mut state, 0);
         assert_eq!(state.budget, -1);
 
+        // Saturated debit: only $100 of the nominal $400 cost fits; the
+        // closed-day ledger must record the posted amount.
+        state.day = 2;
+        state.budget = i32::MIN + 100;
+        apply_day_boundary_charge(&mut state, 1);
+        assert_eq!(state.budget, i32::MIN);
+        assert_eq!(
+            state.last_closed_day,
+            Some(ClosedDayEconomy {
+                day: 1,
+                fares: 0,
+                running_costs: 100,
+            })
+        );
+
         state.budget = 399;
         state.rules.economy_preset = EconomyPreset::Creative;
         apply_day_boundary_charge(&mut state, 0);

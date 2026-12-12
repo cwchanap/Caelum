@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { WaitingLocationView } from "../../src/domain/types";
+import type {
+  ClosedDayEconomy,
+  WaitingLocationView,
+} from "../../src/domain/types";
 import { applyPresentationUpdate } from "../../src/runtime/presentationView";
 import {
   createPresentationUpdate,
@@ -17,6 +20,28 @@ function location(lineId: string, platformId: string): WaitingLocationView {
 }
 
 describe("applyPresentationUpdate", () => {
+  it("forwards a closed-day summary and normalizes an omitted one to null", () => {
+    const summary = { day: 3, fares: 800, runningCosts: 1_200 };
+    const initialUpdate = createPresentationUpdate(createRustSnapshot(), true);
+
+    const withSummary = applyPresentationUpdate(null, {
+      ...initialUpdate,
+      frame: { ...initialUpdate.frame, lastClosedDay: summary },
+    });
+    expect(withSummary.lastClosedDay).toEqual(summary);
+
+    const afterRollover = applyPresentationUpdate(withSummary, {
+      scene: null,
+      frame: {
+        ...initialUpdate.frame,
+        // serde-wasm-bindgen omits a Rust `None` at runtime; the wire type
+        // declares the normalized shape, so cast to simulate the omission.
+        lastClosedDay: undefined as unknown as ClosedDayEconomy | null,
+      },
+    });
+    expect(afterRollover.lastClosedDay).toBeNull();
+  });
+
   it("replaces waiting locations on frame-only updates instead of accumulating", () => {
     const initialUpdate = createPresentationUpdate(createRustSnapshot(), true);
     const initial = applyPresentationUpdate(null, {

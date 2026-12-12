@@ -943,6 +943,26 @@ mod tests {
     }
 
     #[test]
+    fn frame_forwards_present_closed_day_summary() {
+        let mut snapshot = create_initial_snapshot();
+        assert_eq!(snapshot.last_closed_day, None);
+        let closed = ClosedDayEconomy {
+            day: 3,
+            fares: 800,
+            running_costs: 1_200,
+        };
+        snapshot.last_closed_day = Some(closed);
+
+        let frame = project_update(
+            &snapshot,
+            &population_aggregates_from_snapshot(&snapshot),
+            false,
+        )
+        .frame;
+        assert_eq!(frame.last_closed_day, Some(closed));
+    }
+
+    #[test]
     fn frame_has_no_row_per_latent_sim_growth() {
         let small = fixture_with_sims(0);
         let large = fixture_with_sims(200_000);
