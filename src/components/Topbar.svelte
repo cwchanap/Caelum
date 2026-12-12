@@ -140,28 +140,53 @@
       data-testid="topbar-metric-money"
       data-metric="money"
     >
-      <svg
-        class="metrics-card__icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d={iconPaths.money} />
-      </svg>
-      <div class="readout">
-        <span class="readout-label">Money</span>
-        <span class="readout-value" title={shell.budget}>{shell.budget}</span>
-        <span
-          class="readout-sub"
-          title={`Daily cost ${shell.dailyOperatingCost}`}
-          >Daily cost {shell.dailyOperatingCost}</span
+      {#if shell.money.kind === "creative"}
+        <!-- Creative: no currency, money label, or amounts in visible or
+             accessible text — a sparkle icon and the free-building notice. -->
+        <svg
+          class="metrics-card__icon metrics-card__icon--creative"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+          focusable="false"
         >
-      </div>
+          <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z" />
+        </svg>
+        <div class="readout">
+          <span class="readout-value">{shell.money.label}</span>
+          <span class="readout-sub">{shell.money.hint}</span>
+        </div>
+      {:else}
+        <svg
+          class="metrics-card__icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d={iconPaths.money} />
+        </svg>
+        <div class="readout">
+          <span class="readout-label">Money</span>
+          <span class="readout-value" title={shell.money.balance}
+            >{shell.money.balance}</span
+          >
+          <span
+            class={[
+              "readout-sub",
+              {
+                "is-negative": shell.money.netTone === "negative",
+                "is-positive": shell.money.netTone === "positive",
+              },
+            ]}
+            title={shell.money.netTitle}>{shell.money.netLabel}</span
+          >
+        </div>
+      {/if}
     </div>
 
     <div

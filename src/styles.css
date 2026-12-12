@@ -249,6 +249,12 @@ body {
   color: var(--accent);
 }
 
+/* Creative money-card sparkle: decorative only (aria-hidden); the purple
+   comes from the HPA-985 mockup chip. */
+.metrics-card__icon--creative {
+  color: #7c4dff;
+}
+
 .metrics-card--button {
   color: inherit;
   text-align: left;
@@ -368,6 +374,17 @@ body {
 .readout-value.is-warning {
   /* --warning-ink holds 4.5:1 on the raised card, unlike --warning. */
   color: var(--warning-ink);
+}
+
+/* Money-card signed net line: the sign plus an ink-safe color carries the
+   direction (--danger/--accent only reach ~3.9/4.2:1 on the raised card;
+   measured 7.1/5.2/5.3:1 here). Zero keeps the neutral ink above. */
+.readout-sub.is-negative {
+  color: var(--danger-ink);
+}
+
+.readout-sub.is-positive {
+  color: var(--accent-deep);
 }
 
 .ctrl-pause {

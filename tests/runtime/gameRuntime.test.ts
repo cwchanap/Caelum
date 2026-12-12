@@ -3115,7 +3115,9 @@ describe("Game Runtime", () => {
 
     expect(snapshot.ui.activeTool).toBe("busStop");
     expect(snapshot.state.paused).toBe(false);
-    expect(snapshot.shell.topbar.budget).toBe("$120,000");
+    expect(snapshot.shell.topbar.money).toMatchObject({
+      balance: "$120,000",
+    });
     expect(snapshot.shell.city.title).toBe("Standard Sandbox");
   });
 

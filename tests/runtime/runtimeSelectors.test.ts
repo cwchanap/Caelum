@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
 import type {
+  ClosedDayEconomy,
   GameState,
   ServiceMetrics,
   LegFailureReason,
@@ -8,6 +9,7 @@ import type {
 } from "../../src/domain/types";
 import {
   budgetShortfall,
+  formatSignedMoney,
   selectRouteFailures,
   selectShellState,
 } from "../../src/runtime/runtimeSelectors";
@@ -554,6 +556,124 @@ describe("selectShellState inspector", () => {
     expect(
       selectShellState(state, inspectVehicle("vehicle-999")).inspector,
     ).toBeNull();
+  });
+});
+
+describe("selectShellState money card", () => {
+  function stateWithClosedDay(closed: ClosedDayEconomy): GameState {
+    return { ...createTestGameState(), lastClosedDay: closed };
+  }
+
+  it("falls back to the live daily-cost sum until the first close", () => {
+    // No routes and no closed day yet: the live sum (0 here; the nonzero
+    // aggregation is covered above) is the honest neutral fallback.
+    const state = createTestGameState();
+
+    expect(selectShellState(state, createUiState()).topbar.money).toEqual({
+      kind: "standard",
+      balance: "$120,000",
+      netLabel: "Daily cost $0",
+      netTone: "neutral",
+      netTitle: "Daily cost $0",
+    });
+  });
+
+  it("posts the prior day's negative net with the danger tone and a day title", () => {
+    const money = selectShellState(
+      stateWithClosedDay({ day: 1, fares: 2_100, runningCosts: 5_400 }),
+      createUiState(),
+    ).topbar.money;
+
+    expect(money).toEqual({
+      kind: "standard",
+      balance: "$120,000",
+      netLabel: "−$3,300 / day",
+      netTone: "negative",
+      netTitle: "Day 2 closed: fares $2,100, running costs $5,400",
+    });
+  });
+
+  it("posts the prior day's positive net with the accent tone", () => {
+    const money = selectShellState(
+      stateWithClosedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      createUiState(),
+    ).topbar.money;
+
+    expect(money).toMatchObject({
+      netLabel: "+$4,600 / day",
+      netTone: "positive",
+      netTitle: "Day 1 closed: fares $5,400, running costs $800",
+    });
+  });
+
+  it("posts a zero net as a neutral real summary", () => {
+    const money = selectShellState(
+      stateWithClosedDay({ day: 3, fares: 800, runningCosts: 800 }),
+      createUiState(),
+    ).topbar.money;
+
+    expect(money).toMatchObject({
+      netLabel: "$0 / day",
+      netTone: "neutral",
+      netTitle: "Day 4 closed: fares $800, running costs $800",
+    });
+  });
+
+  it("keeps yesterday's net fixed through current-day fleet and balance changes", () => {
+    const closed = stateWithClosedDay({
+      day: 1,
+      fares: 2_100,
+      runningCosts: 5_400,
+    });
+    const before = selectShellState(closed, createUiState()).topbar.money;
+    const moved = selectShellState(
+      {
+        ...closed,
+        budget: 45_000,
+        transit: {
+          ...closed.transit,
+          routes: closed.transit.routes.map((route) => ({
+            ...route,
+            serviceMetrics: createTestServiceMetrics({
+              assignedFleet: 3,
+              requiredFleet: 3,
+              dailyOperatingCost: 9_000,
+            }),
+          })),
+        },
+      },
+      createUiState(),
+    ).topbar.money;
+
+    if (before.kind !== "standard" || moved.kind !== "standard") {
+      throw new Error("expected standard money views");
+    }
+    // Yesterday's figure stays fixed; only the balance line moves.
+    expect(moved.netLabel).toBe(before.netLabel);
+    expect(moved.netTitle).toBe(before.netTitle);
+    expect(moved.netTone).toBe(before.netTone);
+  });
+
+  it("replaces the money card with the free-building notice in Creative", () => {
+    const base = createTestGameState();
+    const state: GameState = {
+      ...stateWithClosedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      rules: { ...base.rules, economyPreset: "creative" },
+    };
+
+    expect(selectShellState(state, createUiState()).topbar.money).toEqual({
+      kind: "creative",
+      label: "Creative",
+      hint: "building is free",
+    });
+  });
+
+  it("signs notice amounts and keeps negative-zero debits signed", () => {
+    expect(formatSignedMoney(5_400)).toBe("+$5,400");
+    expect(formatSignedMoney(800)).toBe("+$800");
+    expect(formatSignedMoney(-800)).toBe("−$800");
+    expect(formatSignedMoney(0)).toBe("+$0");
+    expect(formatSignedMoney(-0)).toBe("−$0");
   });
 });
 
@@ -1404,7 +1524,10 @@ describe("route selectors", () => {
 
     const shell = selectShellState(state, createUiState());
 
-    expect(shell.topbar.dailyOperatingCost).toBe("$2,900");
+    expect(shell.topbar.money).toMatchObject({
+      kind: "standard",
+      netLabel: "Daily cost $2,900",
+    });
     expect(
       shell.routes.find((route) => route.id === "setup")?.service,
     ).toMatchObject({
