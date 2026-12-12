@@ -9411,6 +9411,57 @@ describe("day-end notice", () => {
     vi.advanceTimersByTime(1);
     expect(runtime.getSnapshot().ui.dayEndNotice).toBeNull();
   });
+
+  it("replaces an active notice with a newer closed day for a full four seconds", async () => {
+    const { backend, setRepostDay } = rolloverBackend();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    setRepostDay(0);
+    await runtime.tick(1);
+    const firstNotice = runtime.getSnapshot().ui.dayEndNotice;
+    expect(firstNotice).toEqual(CLOSED_DAY);
+
+    vi.advanceTimersByTime(1_000);
+    setRepostDay(1);
+    await runtime.tick(1);
+    const secondNotice = runtime.getSnapshot().ui.dayEndNotice;
+    expect(secondNotice).toEqual({ ...CLOSED_DAY, day: 1 });
+    expect(secondNotice).not.toBe(firstNotice);
+
+    vi.advanceTimersByTime(3_999);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBe(secondNotice);
+    vi.advanceTimersByTime(1);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBeNull();
+  });
+
+  it("cancels an active notice timer on stop and resumes a fresh lifetime on start", async () => {
+    const { backend, setRepostDay } = rolloverBackend();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    setRepostDay(0);
+    await runtime.tick(1);
+    const notice = runtime.getSnapshot().ui.dayEndNotice;
+    expect(notice).toEqual(CLOSED_DAY);
+
+    vi.advanceTimersByTime(1_000);
+    runtime.stop();
+    vi.advanceTimersByTime(10_000);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBe(notice);
+
+    runtime.start();
+    vi.advanceTimersByTime(3_999);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBe(notice);
+    vi.advanceTimersByTime(1);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBeNull();
+  });
 });
 
 describe("runtime area drag", () => {

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type {
-  ClosedDayEconomy,
-  WaitingLocationView,
-} from "../../src/domain/types";
+import type { WaitingLocationView } from "../../src/domain/types";
 import { applyPresentationUpdate } from "../../src/runtime/presentationView";
 import {
   createPresentationUpdate,
@@ -34,9 +31,8 @@ describe("applyPresentationUpdate", () => {
       scene: null,
       frame: {
         ...initialUpdate.frame,
-        // serde-wasm-bindgen omits a Rust `None` at runtime; the wire type
-        // declares the normalized shape, so cast to simulate the omission.
-        lastClosedDay: undefined as unknown as ClosedDayEconomy | null,
+        // serde-wasm-bindgen omits a Rust `None` at runtime.
+        lastClosedDay: undefined,
       },
     });
     expect(afterRollover.lastClosedDay).toBeNull();
