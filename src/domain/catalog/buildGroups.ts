@@ -1,6 +1,7 @@
 import type {
   AreaKind,
   BuildingType,
+  EconomyPreset,
   RoadPreset,
   RoundaboutSize,
   Tool,
@@ -22,6 +23,9 @@ export interface BuildMenuItem {
   id: string;
   label: string;
   description: string;
+  /** Creative wording for descriptions that quote a price in Standard;
+   *  absent when the description is already nonfinancial. */
+  creativeDescription?: string;
   /** Display-only nominal hint; Rust and the cursor preview stay authoritative. */
   cost: BuildItemCost;
   action: BuildItemAction;
@@ -130,6 +134,8 @@ export const BUILD_GROUPS: BuildMenuGroup[] = [
             label: "2-Lane",
             description:
               "Divided road; up to $200 per stroke tile when both lanes need building.",
+            creativeDescription:
+              "Divided road; builds one or both lanes as the stroke needs.",
             cost: { amount: 200, unit: "perTile" },
             action: { kind: "road", roadPreset: "dualBidirectional" },
           },
@@ -202,4 +208,16 @@ export function findBuildGroup(id: BuildGroup | null): BuildMenuGroup | null {
 
 export function buildGroupItems(group: BuildMenuGroup): BuildMenuItem[] {
   return group.sections.flatMap((section) => section.items);
+}
+
+/** Mode-aware item description shared by the selected footer and the card's
+ *  aria description, so the priced dual-lane quote never leaks into Creative
+ *  and the two surfaces never diverge. */
+export function itemDescription(
+  item: BuildMenuItem,
+  economyPreset: EconomyPreset,
+): string {
+  return economyPreset === "creative" && item.creativeDescription !== undefined
+    ? item.creativeDescription
+    : item.description;
 }

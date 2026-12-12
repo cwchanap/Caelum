@@ -9,6 +9,7 @@ import type {
 } from "../../src/domain/types";
 import {
   budgetShortfall,
+  buildRoadMutationPreview,
   formatSignedMoney,
   selectRouteFailures,
   selectShellState,
@@ -1172,6 +1173,10 @@ describe("route selectors", () => {
       estimatedDailyOperatingCost: 800,
       shortfall: true,
       shortfallReason: "Needs $16,000; only $12,000 is available.",
+      costLabel: "$16,000",
+      runningCostLabel: "$0/day",
+      qualifierLabel:
+        "Estimate from the current quote — actual fleet and cost depend on your budget when you save and show on the line's card.",
     });
   });
 
@@ -1201,6 +1206,10 @@ describe("route selectors", () => {
       estimatedDailyOperatingCost: 800,
       shortfall: false,
       shortfallReason: null,
+      costLabel: "$16,000",
+      runningCostLabel: "$800/day",
+      qualifierLabel:
+        "Estimate from the current quote — actual fleet and cost depend on your budget when you save and show on the line's card.",
     });
   });
 
@@ -1510,6 +1519,11 @@ describe("route selectors", () => {
           ...createTestServiceMetrics(),
           roundTripSeconds: null,
           deployShortfallReason: null,
+          nextVehicleCostLabel: null,
+          dailyOperatingCostLabel: "$0/day",
+          estimatedDeploymentCostLabel: "—",
+          estimatedDailyOperatingCostLabel: null,
+          retireRefundLabel: "no refund",
         },
         waitLocations: [],
         failures: [],
@@ -1529,6 +1543,11 @@ describe("route selectors", () => {
           ...createTestServiceMetrics(),
           roundTripSeconds: null,
           deployShortfallReason: null,
+          nextVehicleCostLabel: null,
+          dailyOperatingCostLabel: "$0/day",
+          estimatedDeploymentCostLabel: "—",
+          estimatedDailyOperatingCostLabel: null,
+          retireRefundLabel: "no refund",
         },
         waitLocations: [],
         failures: [],
@@ -2426,6 +2445,100 @@ describe("route selectors", () => {
     );
     expect(draft?.canSave).toBe(false);
     expect(draft?.canReload).toBe(true);
+  });
+
+  it("keeps Creative quotes nominal while every presentation label is null", () => {
+    const base = {
+      ...busRouteWithMetrics(
+        createTestServiceMetrics({
+          requiredFleet: 2,
+          estimatedDeploymentCost: 16_000,
+          estimatedDailyOperatingCost: 800,
+          dailyOperatingCost: 0,
+          nextVehicleCost: 8_000,
+        }),
+      ),
+      budget: 0,
+      rules: {
+        ...twoStops().rules,
+        economyPreset: "creative" as const,
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      activeTool: "busRoute" as const,
+      routeDraft: {
+        ...busDraft(["stop-001", "stop-002"], true),
+        preview: {
+          ...routePreview(["stop-001", "stop-002"]),
+          initialFleet: {
+            vehicles: 2,
+            targetHeadwaySeconds: 600,
+            cost: 16_000,
+            estimatedDailyOperatingCost: 800,
+          },
+        },
+      },
+      roadMutationPreview: {
+        generation: 3,
+        changedTiles: [{ x: 9, y: 8 }],
+        skippedTiles: [],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 300,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+
+    const shell = selectShellState(base, ui);
+    // Money card is the Creative free-building notice.
+    expect(shell.topbar.money).toEqual({
+      kind: "creative",
+      label: "Creative",
+      hint: "building is free",
+    });
+    // Route editor: numerics and gates intact, price labels null.
+    expect(shell.routeDraft?.initialFleet).toEqual({
+      vehicles: 2,
+      targetHeadwaySeconds: 600,
+      cost: 16_000,
+      estimatedDailyOperatingCost: 800,
+      shortfall: false,
+      shortfallReason: null,
+      costLabel: null,
+      runningCostLabel: null,
+      qualifierLabel:
+        "Estimate from the current quote — the actual fleet is chosen when you save and shows on the line's card.",
+    });
+    // Lines card: numerics and gates intact, labels null, no shortfall.
+    expect(shell.routes[0]?.status.primary).toBe("noFleet");
+    expect(shell.routes[0]?.service).toEqual({
+      targetHeadwaySeconds: null,
+      roundTripSeconds: 600,
+      assignedFleet: 0,
+      requiredFleet: 2,
+      estimatedDeploymentCost: 16_000,
+      dailyOperatingCost: 0,
+      estimatedDailyOperatingCost: 800,
+      nextVehicleCost: 8_000,
+      nominalHeadwaySeconds: null,
+      waitingAtRiskCount: 0,
+      longestWaitSeconds: null,
+      canRetireVehicle: false,
+      deployShortfallReason: null,
+      nextVehicleCostLabel: null,
+      dailyOperatingCostLabel: null,
+      estimatedDeploymentCostLabel: null,
+      estimatedDailyOperatingCostLabel: null,
+      retireRefundLabel: null,
+    });
+    // Road preview keeps its numeric cost; only the label goes null.
+    expect(buildRoadMutationPreview(base, ui)).toMatchObject({
+      cost: 300,
+      costLabel: null,
+    });
   });
 });
 

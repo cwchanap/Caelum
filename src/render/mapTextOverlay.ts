@@ -10,7 +10,7 @@ import { AREA_LABELS } from "../domain/catalog/areas";
 import { BUILDING_CATALOG } from "../domain/catalog/buildings";
 import {
   buildRoadMutationPreview,
-  formatBudget,
+  formatQuote,
   selectRouteEditorView,
   selectRouteFailures,
   staleHeldRoadPreview,
@@ -92,8 +92,7 @@ function pricedPlacementBadge(
   state: GameState,
   ok: boolean,
 ): CursorBadge {
-  const price =
-    state.rules.economyPreset === "creative" ? "Free" : formatBudget(cost);
+  const price = formatQuote(state.rules.economyPreset, cost) ?? "Free";
   return {
     text: `${label} · ${price}${ok ? "" : " ⊘"}`,
     a11yText: `${a11yLabel(label)}, ${price}${ok ? "" : ", cannot place"}`,
@@ -152,7 +151,7 @@ function previewBadge(
     .map(warningMessage);
   const warningText = warnings.join(" · ");
   const cost =
-    preview.cost === 0 || state.rules.economyPreset === "creative"
+    preview.cost === 0 || preview.costLabel === null
       ? "Free"
       : preview.costLabel;
   return {

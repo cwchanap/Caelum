@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { formatBudget } from "../../../runtime/runtimeSelectors";
   import type { RouteEditorView } from "../../../runtime/types";
 
   let {
@@ -39,7 +38,9 @@
         : editor.initialFleet !== null && editor.initialFleet.shortfall
           ? "Save without fleet"
           : editor.initialFleet !== null
-            ? `Save & run · ${formatBudget(editor.initialFleet.cost)}`
+            ? editor.initialFleet.costLabel === null
+              ? "Save & run"
+              : `Save & run · ${editor.initialFleet.costLabel}`
             : "Save & run"}</button
   >
   <button type="button" class="route-cancel" onclick={onCancel}>Cancel</button>
