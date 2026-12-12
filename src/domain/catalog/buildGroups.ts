@@ -1,7 +1,6 @@
 import type {
   AreaKind,
   BuildingType,
-  EconomyPreset,
   RoadPreset,
   RoundaboutSize,
   Tool,
@@ -133,7 +132,7 @@ export const BUILD_GROUPS: BuildMenuGroup[] = [
             id: "road-dual",
             label: "2-Lane",
             description:
-              "Divided road; up to $200 per stroke tile when both lanes need building.",
+              "Divided road; up to {price} per stroke tile when both lanes need building.",
             creativeDescription:
               "Divided road; builds one or both lanes as the stroke needs.",
             cost: { amount: 200, unit: "perTile" },
@@ -212,12 +211,16 @@ export function buildGroupItems(group: BuildMenuGroup): BuildMenuItem[] {
 
 /** Mode-aware item description shared by the selected footer and the card's
  *  aria description, so the priced dual-lane quote never leaks into Creative
- *  and the two surfaces never diverge. */
+ *  and the two surfaces never diverge. `price` is the item's own
+ *  `formatQuote` text passed by the caller (`null` in Creative); Standard
+ *  descriptions embed it as `{price}` so the wording can never drift from the
+ *  catalog cost or the central formatting policy. */
 export function itemDescription(
   item: BuildMenuItem,
-  economyPreset: EconomyPreset,
+  price: string | null,
 ): string {
-  return economyPreset === "creative" && item.creativeDescription !== undefined
-    ? item.creativeDescription
-    : item.description;
+  if (price === null) {
+    return item.creativeDescription ?? item.description;
+  }
+  return item.description.replace("{price}", price);
 }

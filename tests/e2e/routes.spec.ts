@@ -1268,6 +1268,37 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
   );
   expect(savedRoute?.serviceMetrics?.nextVehicleCost ?? 0).toBeGreaterThan(0);
 
+  // Exercise the real fleet controls at a zero budget. Rust floors the
+  // retire offer at one vehicle ("never the last vehicle") and Creative
+  // defers no initial deployment, so the assignedFleet === 0 Deploy row is
+  // unreachable by retiring; Add from that floor is the closest real action
+  // that puts a vehicle back on the line for free.
+  const fleetCount = async (): Promise<number> => {
+    const transit = await readRuntimeTransit(page);
+    return (
+      transit.routes.find((route) => route.id === "route-001")?.vehicleIds
+        .length ?? 0
+    );
+  };
+  const fleetBefore = await fleetCount();
+  await add.click();
+  await expect.poll(fleetCount).toBe(fleetBefore + 1);
+  expect(await service.textContent()).not.toContain("$");
+  let fleet = fleetBefore + 1;
+  while (fleet > 1) {
+    await retire.click();
+    fleet -= 1;
+    await expect.poll(fleetCount).toBe(fleet);
+  }
+  // The floor is real selector-to-panel behavior: one assigned vehicle
+  // disables Retire, the card stays usable, and no price text ever shows.
+  await expect(retire).toBeDisabled();
+  await expect(service.locator(".route-fleet-count")).toContainText(/1 bus/);
+  expect(await service.textContent()).not.toContain("$");
+  await add.click();
+  await expect.poll(fleetCount).toBe(2);
+  expect(await service.textContent()).not.toContain("$");
+
   // The build catalog describes the dual-lane road without its Standard
   // price, in both the card's aria description and the panel text.
   await openCommandDestination(page, "build");
