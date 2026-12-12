@@ -596,6 +596,17 @@ describe("BuildPanel armed-building facts", () => {
     );
   });
 
+  it("hides the price of an armed paid building in Creative", () => {
+    renderPanel({
+      activeBuildGroup: "buildings",
+      selectedBuilding: "smallHouse",
+      economyPreset: "creative",
+    });
+    const facts = screen.getByTestId("armed-building-facts");
+    expect(facts).toHaveTextContent("2 × 1 · Free · 4 residents");
+    expect(facts.textContent).not.toContain("$");
+  });
+
   it("summarizes office jobs and the standard shift pattern", () => {
     renderPanel({
       activeBuildGroup: "buildings",

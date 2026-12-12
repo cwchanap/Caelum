@@ -257,8 +257,8 @@ export interface PresentationFrame {
   speed: 0 | 1 | 2 | 4;
   paused: boolean;
   budget: number;
-  /** Rust `Option`; the reducer normalizes an omitted `None` to `null`. */
-  lastClosedDay: ClosedDayEconomy | null;
+  /** Rust `Option`: Tauri emits `null`, serde-wasm-bindgen omits `None`. */
+  lastClosedDay?: ClosedDayEconomy | null;
   metrics: PresentationMetrics;
   populationCount: number;
   buildingOccupancy: BuildingOccupancyView[];
