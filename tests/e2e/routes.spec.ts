@@ -4,13 +4,17 @@ import {
   DATABASE_VERSION,
   DEFAULT_DATABASE_NAME,
 } from "../../src/persistence/indexedDbCitySaveStore";
-import { formatClockDuration } from "../../src/format";
+import { formatClockDuration, GAME_DAY_SECONDS } from "../../src/format";
 import {
   BOARD_FRAME_OUTSET_PX,
   tileSize,
 } from "../../src/render/boardTransform";
 import { colors } from "../../src/render/colors";
-import { formatBudget } from "../../src/runtime/runtimeSelectors";
+import {
+  formatBudget,
+  formatDayEndNotice,
+  formatSignedMoney,
+} from "../../src/runtime/runtimeSelectors";
 import {
   assertCompositionFits,
   selectBuildLeaf,
@@ -988,6 +992,87 @@ async function createCityWithEconomy(
   ).toBeVisible();
 }
 
+/** Resume the paused fresh sandbox at speed 1, advance past the next 1,200-s
+ *  game-day boundary through the runtime tick seam, and pause again — all in
+ *  one evaluate, so background rAF ticks cannot interleave between the
+ *  resume, the boundary tick, and the pause. Returns the money facts read
+ *  before and after the rollover for the callers' assertions. */
+async function rollAcrossNextDayBoundary(
+  page: import("@playwright/test").Page,
+): Promise<{
+  dayBefore: number;
+  budgetBefore: number;
+  fleetCost: number;
+  closedBefore: { day: number; fares: number; runningCosts: number } | null;
+  dayAfter: number;
+  timeAfter: number;
+  budgetAfter: number;
+  closedAfter: { day: number; fares: number; runningCosts: number } | null;
+  pausedAfter: boolean;
+}> {
+  return page.evaluate(async (daySeconds) => {
+    type ClosedDay = { day: number; fares: number; runningCosts: number };
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime?: {
+          getSnapshot: () => {
+            state: {
+              time: number;
+              day: number;
+              budget: number;
+              paused: boolean;
+              lastClosedDay: ClosedDay | null;
+              transit: {
+                routes: {
+                  serviceMetrics: { dailyOperatingCost: number } | null;
+                }[];
+                metroLines: {
+                  serviceMetrics: { dailyOperatingCost: number } | null;
+                }[];
+              };
+            };
+          };
+          togglePause: () => Promise<unknown>;
+          setSpeed: (speed: 1) => Promise<unknown>;
+          tick: (deltaSeconds: number) => Promise<unknown>;
+        };
+      }
+    ).__caelumRuntime;
+    if (!runtime) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
+    await runtime.setSpeed(1);
+    let snapshot = runtime.getSnapshot();
+    if (snapshot.state.paused) await runtime.togglePause();
+    snapshot = runtime.getSnapshot();
+    const transit = snapshot.state.transit;
+    const before = {
+      dayBefore: snapshot.state.day,
+      budgetBefore: snapshot.state.budget,
+      fleetCost: [...transit.routes, ...transit.metroLines].reduce(
+        (total, line) => total + (line.serviceMetrics?.dailyOperatingCost ?? 0),
+        0,
+      ),
+      closedBefore: snapshot.state.lastClosedDay,
+    };
+    const boundary =
+      (Math.floor(snapshot.state.time / daySeconds) + 1) * daySeconds;
+    // Five seconds past the boundary: never a floating-point early stop,
+    // never a second crossed day.
+    await runtime.tick(boundary - snapshot.state.time + 5);
+    snapshot = runtime.getSnapshot();
+    const after = {
+      dayAfter: snapshot.state.day,
+      timeAfter: snapshot.state.time,
+      budgetAfter: snapshot.state.budget,
+      closedAfter: snapshot.state.lastClosedDay,
+    };
+    if (!snapshot.state.paused) await runtime.togglePause();
+    snapshot = runtime.getSnapshot();
+    return { ...before, ...after, pausedAfter: snapshot.state.paused };
+  }, GAME_DAY_SECONDS);
+}
+
 test("operates the route editor with the keyboard", async ({ page }) => {
   await createDefaultCity(page, "Keyboard Drafting");
   await expect(page.getByTestId("game-shell")).toBeVisible();
@@ -1213,6 +1298,69 @@ test("tags a save-path late shortage when the budget drains before deployment", 
     .toBeGreaterThan(0);
 });
 
+test("closes a real Standard day and posts the fleet charge once", async ({
+  page,
+}) => {
+  // Blank Grid keeps the ledger pure: no zones or residents, so the only
+  // money flow at the boundary is the operating fleet's daily charge.
+  await createDefaultCity(page, "Rollover Ledger", "blankGrid");
+  await expect(page.getByTestId("game-shell")).toBeVisible();
+
+  await draftTwoStopBusRoute(page);
+  await page.getByRole("button", { name: /^Save & run/ }).click();
+  await drainGameplayQueue(page);
+  await expect
+    .poll(
+      async () =>
+        (await readRuntimeTransit(page)).routes.find(
+          (route) => route.id === "route-001",
+        )?.vehicleIds.length ?? 0,
+    )
+    .toBeGreaterThan(0);
+
+  // Resume at speed 1, cross the next 1,200-s boundary with the runtime
+  // tick seam, and pause again — one evaluate, no wall-clock wait.
+  const rollover = await rollAcrossNextDayBoundary(page);
+  expect(rollover.closedBefore).toBeNull();
+  expect(rollover.dayBefore).toBe(0);
+  expect(rollover.fleetCost).toBeGreaterThan(0);
+  expect(rollover.dayAfter).toBe(1);
+  expect(rollover.timeAfter).toBeGreaterThanOrEqual(GAME_DAY_SECONDS);
+  expect(rollover.pausedAfter).toBe(true);
+  // The posted debit is exactly the known fleet charge, with no fares.
+  expect(rollover.closedAfter).toEqual({
+    day: rollover.dayBefore,
+    fares: 0,
+    runningCosts: rollover.fleetCost,
+  });
+  expect(rollover.budgetAfter).toBe(rollover.budgetBefore - rollover.fleetCost);
+
+  // A single day-end note, asserted inside its four-second real-time
+  // lifetime (pausing does not suspend the timer).
+  const notice = page.getByTestId("day-end-notice");
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(
+    formatDayEndNotice({
+      day: 0,
+      fares: 0,
+      runningCosts: rollover.fleetCost,
+    }),
+  );
+  // The money card's negative net matches the closed-day summary.
+  const money = page.getByTestId("topbar-metric-money");
+  const netLine = money.locator(".readout-sub");
+  await expect(netLine).toHaveText(
+    `${formatSignedMoney(-rollover.fleetCost)} / day`,
+  );
+  await expect(netLine).toHaveAttribute(
+    "title",
+    `Day 1 closed: fares ${formatBudget(0)}, running costs ${formatBudget(rollover.fleetCost)}`,
+  );
+  await expect(money).not.toContainText("Daily cost");
+  // The timer keeps running under pause: the note expires on its own.
+  await expect(notice).toBeHidden({ timeout: 6_000 });
+});
+
 test("creative sandbox prices the fleet nominally and never warns", async ({
   page,
 }) => {
@@ -1313,6 +1461,28 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
     /Divided road; builds one or both lanes as the stroke needs\./,
   );
   await expect(page.getByTestId("panel-build")).not.toContainText("$");
+
+  // The real rollover: explicitly resume, cross midnight once, pause again.
+  // Creative waives the boundary charge — no posted summary, no notice, no
+  // currency anywhere — while the day advances and service stays usable.
+  const rollover = await rollAcrossNextDayBoundary(page);
+  expect(rollover.closedBefore).toBeNull();
+  expect(rollover.fleetCost).toBeGreaterThan(0);
+  expect(rollover.dayAfter).toBe(rollover.dayBefore + 1);
+  expect(rollover.closedAfter).toBeNull();
+  expect(rollover.budgetAfter).toBe(0);
+  expect(rollover.pausedAfter).toBe(true);
+  await expect(page.getByTestId("day-end-notice")).toHaveCount(0);
+  expect(
+    await page.getByTestId("topbar-metric-money").textContent(),
+  ).not.toContain("$");
+  await openCommandDestination(page, "lines");
+  await expect(service).toBeVisible();
+  expect(await service.textContent()).not.toContain("$");
+  const fleetAfterRollover = await fleetCount();
+  await add.click();
+  await expect.poll(fleetCount).toBe(fleetAfterRollover + 1);
+  expect(await service.textContent()).not.toContain("$");
 });
 
 test("loads a saved Creative no-fleet line and deploys from its control-only row", async ({
