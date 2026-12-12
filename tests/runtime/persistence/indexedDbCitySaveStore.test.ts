@@ -34,8 +34,9 @@ const summary = {
 defineCitySaveStoreContract("IndexedDbCitySaveStore", () => createStore());
 
 describe("IndexedDbCitySaveStore persistence", () => {
-  it("uses a fresh v9 namespace instead of reading the prior v8 database", async () => {
-    // A v8-era record has no templateId; it must stay unread and untouched.
+  it("uses a fresh v10 namespace instead of reading the prior v9 database", async () => {
+    // A v9-era record (schema v14) has no day ledger; it must stay unread and
+    // untouched.
     const legacyRecord = {
       city: {
         id: summary.id,
@@ -43,9 +44,9 @@ describe("IndexedDbCitySaveStore persistence", () => {
         createdAt: summary.createdAt,
       },
       savedAt: summary.savedAt,
-      snapshot: { schemaVersion: 4 },
+      snapshot: { schemaVersion: 14 },
     };
-    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v8", 8);
+    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v9", 9);
     const legacyDatabase = await new Promise<IDBDatabase>((resolve, reject) => {
       legacyRequest.onupgradeneeded = () => {
         legacyRequest.result.createObjectStore("cities");
@@ -66,16 +67,16 @@ describe("IndexedDbCitySaveStore persistence", () => {
     const store = createIndexedDbCitySaveStore({ indexedDB: fakeIndexedDB });
     expect(await expectCitySaveStoreOk(store.listCities())).toEqual([]);
 
-    // The default adapter opened the v9 database at version 9 (literal values,
-    // so a constant regression on either side fails here).
+    // The default adapter opened the v10 database at version 10 (literal
+    // values, so a constant regression on either side fails here).
     expect(await fakeIndexedDB.databases()).toContainEqual({
-      name: "caelum-city-saves-v9",
-      version: 9,
+      name: "caelum-city-saves-v10",
+      version: 10,
     });
 
-    // The legacy v8 record is still present in its own database.
+    // The legacy v9 record is still present in its own database.
     const legacyReopened = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = fakeIndexedDB.open("caelum-city-saves-v8", 8);
+      const request = fakeIndexedDB.open("caelum-city-saves-v9", 9);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

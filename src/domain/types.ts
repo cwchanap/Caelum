@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road";
-export const SNAPSHOT_SCHEMA_VERSION = 14 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 15 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId = "blankGrid" | "crossroads" | "smallTown";
 export type SandboxMapSize = "small" | "medium" | "large";
@@ -453,6 +453,16 @@ export interface PresentationMetrics {
   averageWaitSeconds: number;
 }
 
+/** One closed game day's posted money flow, copied from the Rust snapshot. */
+export interface ClosedDayEconomy {
+  /** Zero-based closed day; the HUD adds 1 like formatSnapshotClock. */
+  day: number;
+  /** Nonnegative posted fare total. */
+  fares: number;
+  /** Nonnegative posted boundary debit. */
+  runningCosts: number;
+}
+
 export interface BuildingOccupancyView {
   buildingId: string;
   occupancy: number;
@@ -499,6 +509,7 @@ export interface GameState {
   speed: 0 | 1 | 2 | 4;
   paused: boolean;
   budget: number;
+  lastClosedDay: ClosedDayEconomy | null;
   map: GameMap;
   buildings: PlacedBuilding[];
   transit: TransitNetwork;

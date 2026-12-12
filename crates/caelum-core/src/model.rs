@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 14;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -255,6 +255,18 @@ pub struct ScheduledActivity {
     pub due_time: f64,
 }
 
+/// One closed game day's posted money flow: the day index (zero-based) plus
+/// the fare total credited and the operational-fleet debit charged at its
+/// midnight boundary. Amounts are isolated posted budget deltas, so they stay
+/// nonnegative and exclude construction, purchases, and debug adjustments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedDayEconomy {
+    pub day: u32,
+    pub fares: u32,
+    pub running_costs: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameSnapshot {
@@ -265,6 +277,11 @@ pub struct GameSnapshot {
     pub speed: u8,
     pub paused: bool,
     pub budget: i32,
+    /// Current day's posted fare total (saturating; reset at each boundary).
+    pub day_fares: u32,
+    /// Summary of the most recently closed day; `None` until the first
+    /// midnight boundary (day zero has no prior day to close).
+    pub last_closed_day: Option<ClosedDayEconomy>,
     pub rules: GameRules,
     pub map: GameMap,
     pub buildings: Vec<PlacedBuilding>,

@@ -1,8 +1,8 @@
 use caelum_core::clock::{GAME_DAY_SECONDS, MINUTES_PER_DAY};
 use caelum_core::commute::departure_minute_for_sim;
 use caelum_core::model::{
-    CitizenRoutine, GameSnapshot, Point, ScheduledActivity, ScheduledActivityKind, ServicePattern,
-    Sim, TransitMode, TripStatus, SNAPSHOT_SCHEMA_VERSION,
+    CitizenRoutine, ClosedDayEconomy, GameSnapshot, Point, ScheduledActivity,
+    ScheduledActivityKind, ServicePattern, Sim, TransitMode, TripStatus, SNAPSHOT_SCHEMA_VERSION,
 };
 use caelum_core::{check_schema_version, GameEngine, GameIntent, RoadPreset, SnapshotLoadError};
 
@@ -139,7 +139,7 @@ fn previous_schema_12_rejects_with_expected_current_actual_12() {
     match GameEngine::from_snapshot(snapshot) {
         Err(SnapshotLoadError::UnsupportedSchema { expected, actual }) => {
             assert_eq!(expected, SNAPSHOT_SCHEMA_VERSION);
-            assert_eq!(expected, 14);
+            assert_eq!(expected, 15);
             assert_eq!(actual, 12);
         }
         Err(error) => panic!("schema 12 must be rejected as unsupported, got {error:?}"),
@@ -282,5 +282,86 @@ fn schema_v11_snapshot_missing_next_citizen_ordinal_is_rejected() {
     assert!(
         serde_json::from_value::<GameSnapshot>(value).is_err(),
         "schema-v11 snapshot missing nextCitizenOrdinal must fail deserialization"
+    );
+}
+
+#[test]
+fn day_economy_ledger_round_trips_through_save_and_restore() {
+    let mut snapshot = paused_snapshot();
+    snapshot.time = 2.0 * GAME_DAY_SECONDS;
+    snapshot.day_fares = 350;
+    snapshot.last_closed_day = Some(ClosedDayEconomy {
+        day: 1,
+        fares: 400,
+        running_costs: 2_500,
+    });
+
+    let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
+    let restored = GameEngine::from_snapshot(engine.snapshot_for_save()).unwrap();
+
+    assert_eq!(restored.snapshot().day_fares, 350);
+    assert_eq!(
+        restored.snapshot().last_closed_day,
+        Some(ClosedDayEconomy {
+            day: 1,
+            fares: 400,
+            running_costs: 2_500,
+        })
+    );
+}
+
+#[test]
+fn negative_amount_json_fails_deserialization() {
+    let mut value = serde_json::to_value(paused_snapshot()).expect("snapshot serializes");
+    value["lastClosedDay"] = serde_json::json!({
+        "day": 0,
+        "fares": -200,
+        "runningCosts": 0,
+    });
+
+    assert!(
+        serde_json::from_value::<GameSnapshot>(value).is_err(),
+        "negative fare JSON must fail u32 deserialization"
+    );
+}
+
+#[test]
+fn closed_day_summary_on_or_after_the_normalized_day_is_rejected() {
+    fn expect_invalid_summary(snapshot: GameSnapshot) {
+        match GameEngine::from_snapshot(snapshot) {
+            Err(SnapshotLoadError::InvalidSnapshot(diagnostic)) => {
+                assert!(
+                    diagnostic.contains("lastClosedDay"),
+                    "diagnostic must name the offending field: {diagnostic}"
+                );
+            }
+            Err(error) => panic!("summary must be rejected, got {error:?}"),
+            Ok(_) => panic!("summary must be rejected"),
+        }
+    }
+
+    fn summary_with_day(day: u32) -> serde_json::Value {
+        serde_json::json!({
+            "day": day,
+            "fares": 0,
+            "runningCosts": 0,
+        })
+    }
+
+    // Day zero has no valid prior day: a present summary at day zero fails.
+    let mut day_zero = serde_json::to_value(paused_snapshot()).expect("snapshot serializes");
+    day_zero["lastClosedDay"] = summary_with_day(0);
+    expect_invalid_summary(
+        serde_json::from_value::<GameSnapshot>(day_zero)
+            .expect("valid u32 summary must deserialize"),
+    );
+
+    // A summary closing the current (normalized) day is also rejected.
+    let mut future = paused_snapshot();
+    future.time = 2.0 * GAME_DAY_SECONDS;
+    let mut value = serde_json::to_value(future).expect("snapshot serializes");
+    value["lastClosedDay"] = summary_with_day(2);
+    expect_invalid_summary(
+        serde_json::from_value::<GameSnapshot>(value).expect("valid u32 summary must deserialize"),
     );
 }

@@ -517,6 +517,8 @@ fn snapshot_shell(validated: ValidatedSandboxCreationRequest, map: GameMap) -> G
         speed: 1,
         paused: true,
         budget: validated.starting_capital.value(),
+        day_fares: 0,
+        last_closed_day: None,
         rules: GameRules {
             economy_preset: validated.economy_preset,
             sandbox: sandbox_settings_from_validated(&validated),

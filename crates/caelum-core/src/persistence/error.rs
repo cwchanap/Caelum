@@ -144,6 +144,7 @@ pub enum SnapshotField {
     Speed,
     Paused,
     Budget,
+    LastClosedDay,
     EconomyPreset,
     SandboxTemplateId,
     StartingCapital,

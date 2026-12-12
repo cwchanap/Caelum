@@ -4,6 +4,8 @@
     "counters": {
       "clockMinutes": 0,
       "day": 0,
+      "dayFares": 0,
+      "lastClosedDay": null,
       "metrics": {
         "averageWaitSeconds": 0.0,
         "completedTrips": 0,
@@ -14,7 +16,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 14,
+      "schemaVersion": 15,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -556,6 +558,8 @@
     "counters": {
       "clockMinutes": 0,
       "day": 0,
+      "dayFares": 0,
+      "lastClosedDay": null,
       "metrics": {
         "averageWaitSeconds": 0.0,
         "completedTrips": 0,
@@ -566,7 +570,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 14,
+      "schemaVersion": 15,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -2166,6 +2170,8 @@
     "counters": {
       "clockMinutes": 0,
       "day": 0,
+      "dayFares": 0,
+      "lastClosedDay": null,
       "metrics": {
         "averageWaitSeconds": 0.0,
         "completedTrips": 0,
@@ -2176,7 +2182,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 14,
+      "schemaVersion": 15,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0

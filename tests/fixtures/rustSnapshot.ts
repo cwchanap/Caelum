@@ -61,6 +61,8 @@ export function createRustSnapshot(
     speed: 1,
     paused: true,
     budget: 120_000,
+    dayFares: 0,
+    lastClosedDay: null,
     map: {
       width: MAP_SIZES.small.width,
       height: MAP_SIZES.small.height,
@@ -127,6 +129,7 @@ export function createPresentationUpdate(
       speed: snapshot.speed,
       paused: snapshot.paused,
       budget: snapshot.budget,
+      lastClosedDay: snapshot.lastClosedDay ?? null,
       metrics: {
         lateTrips: snapshot.metrics.lateTrips,
         unservedTrips: snapshot.metrics.unservedTrips,
