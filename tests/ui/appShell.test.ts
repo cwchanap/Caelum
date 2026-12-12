@@ -3230,7 +3230,7 @@ describe("App command shell", () => {
       screen.getByTestId("day-end-notice-slot"),
     );
     expect(screen.getByTestId("day-end-notice")).toHaveTextContent(
-      "Day 2 closed. Fares +$5,400 · running costs −$800",
+      /^Day 2 closed\. Fares \+\$5,400 · running costs −\$800$/,
     );
     const announce = screen.getByTestId("day-end-notice-announce");
     expect(announce).toHaveAttribute("role", "status");

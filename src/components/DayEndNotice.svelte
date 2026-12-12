@@ -53,7 +53,6 @@
       <span class="day-end-notice-message">
         <b>{lead}</b>{rest}
       </span>
-      <span class="day-end-notice-tag">day rollover</span>
     </div>
   {/if}
 </aside>
