@@ -2341,6 +2341,14 @@ body {
     display: none;
   }
 
+  /* Creative's sparkle is the card's identity, not decoration: it stays
+     visible at compact widths, sized down to preserve the four-card layout. */
+  .metrics-card__icon--creative {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+
   .topbar-city-name {
     max-width: 150px;
     font-size: 15px;

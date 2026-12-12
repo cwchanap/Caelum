@@ -207,6 +207,7 @@ export async function createDefaultCity(
   templateId: SandboxTemplateId = "crossroads",
   expectedRenderer: "webgpu" | "canvas2d" = "webgpu",
   mapSize: "small" | "large" = "small",
+  economy: "standard" | "creative" = "standard",
 ): Promise<void> {
   await page.goto("/");
   const newCityScreen = page.getByTestId("new-city-screen");
@@ -227,6 +228,12 @@ export async function createDefaultCity(
     .check();
   if (mapSize === "large") {
     await page.getByRole("radio", { name: "Large 84×54" }).check();
+  }
+  if (economy === "creative") {
+    await page
+      .getByRole("group", { name: "Economy" })
+      .getByRole("radio", { name: "Creative" })
+      .check();
   }
   await page.getByRole("button", { name: /^Create city\b/i }).click();
   await expect(page.getByTestId("game-canvas-host")).toBeVisible();
