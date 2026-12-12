@@ -2452,9 +2452,9 @@ body {
   pointer-events: none;
 }
 
-/* Day-end notice (D3): teal coin icon, the shell-derived money-flow line and
- * a muted rollover tag; pointer-transparent like the draft hint, and capped
- * at the same 640px band width. */
+/* Day-end notice (D3): teal coin icon and the shell-derived money-flow line;
+ * pointer-transparent like the draft hint, and capped at the same 640px band
+ * width. */
 .day-end-notice-slot {
   display: flex;
   justify-content: center;
