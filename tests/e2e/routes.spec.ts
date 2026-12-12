@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { MovementKind, RouteLegPath } from "../../src/domain/types";
+import {
+  DATABASE_VERSION,
+  DEFAULT_DATABASE_NAME,
+} from "../../src/persistence/indexedDbCitySaveStore";
 import { formatClockDuration } from "../../src/format";
 import {
   BOARD_FRAME_OUTSET_PX,
@@ -1309,6 +1313,172 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
     /Divided road; builds one or both lanes as the stroke needs\./,
   );
   await expect(page.getByTestId("panel-build")).not.toContainText("$");
+});
+
+test("loads a saved Creative no-fleet line and deploys from its control-only row", async ({
+  page,
+}) => {
+  // Creative's live UI cannot reach a zero fleet (retire floors at one
+  // vehicle, Save & run always deploys), so this test reaches the
+  // assignedFleet === 0 / noFleet state through the real save-restore path:
+  // a saved Creative v15 record whose line owns no vehicles, loaded through
+  // the City library — no Rust policy change, no fixture.
+  test.setTimeout(90_000);
+  await createCityWithEconomy(page, "Creative No-Fleet Load", "Creative");
+  await expect(page.getByTestId("game-shell")).toBeVisible();
+
+  await debugSetBudget(page, 0);
+  await draftTwoStopBusRoute(page);
+  const save = page.getByRole("button", { name: "Save & run", exact: true });
+  await expect(save).toBeVisible();
+  await save.click();
+  await expect(page.getByTestId("route-name-route-001")).toBeVisible();
+  await drainGameplayQueue(page);
+  await expect
+    .poll(
+      async () =>
+        (await readRuntimeTransit(page)).routes.find(
+          (route) => route.id === "route-001",
+        )?.vehicleIds.length ?? 0,
+    )
+    .toBeGreaterThan(0);
+
+  // Ensure no tick can re-dirty the save before the record rewrite: route
+  // drafting already auto-pauses, so only click Pause when still running.
+  // The Lines card stays open, so scope to the topbar clock (the card's own
+  // toggle names "Resume Bus 1").
+  const topbarClock = page.getByTestId("topbar-clock");
+  const resume = topbarClock.getByRole("button", { name: "Resume" });
+  if (!(await resume.isVisible())) {
+    await topbarClock.getByRole("button", { name: "Pause" }).click();
+  }
+  await expect(resume).toBeVisible();
+  await openCommandDestination(page, "city");
+  const cityPanel = page.getByTestId("panel-city");
+  await cityPanel.getByRole("button", { name: "Save Now" }).click();
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "saved",
+  );
+
+  // Empty only the two fleet fields in the stored record. Everything the
+  // Rust restore validates stays the real saved snapshot.
+  await page.evaluate(
+    async ({ databaseName, databaseVersion }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName, databaseVersion);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const transaction = database.transaction("cities", "readwrite");
+          const store = transaction.objectStore("cities");
+          const keysRequest = store.getAllKeys();
+          keysRequest.onsuccess = () => {
+            const valuesRequest = store.getAll();
+            valuesRequest.onsuccess = () => {
+              const key = keysRequest.result[0];
+              const record = valuesRequest.result[0] as {
+                snapshot: {
+                  transit: {
+                    vehicles: unknown[];
+                    routes: { id: string; vehicleIds: string[] }[];
+                  };
+                };
+              };
+              if (key === undefined || record === undefined) {
+                reject(new Error("no saved city record to modify"));
+                return;
+              }
+              record.snapshot.transit.vehicles = [];
+              const bus = record.snapshot.transit.routes.find(
+                (route) => route.id === "route-001",
+              );
+              if (bus === undefined) {
+                reject(
+                  new Error("route-001 missing from the saved Creative record"),
+                );
+                return;
+              }
+              bus.vehicleIds = [];
+              const write = store.put(record, key);
+              write.onerror = () => reject(write.error);
+            };
+          };
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error);
+        });
+      } finally {
+        database.close();
+      }
+    },
+    { databaseName: DEFAULT_DATABASE_NAME, databaseVersion: DATABASE_VERSION },
+  );
+
+  // Load the city back through the real library flow: WASM restore, real
+  // selector, real panel.
+  await page.reload();
+  const library = page.getByTestId("city-library-screen");
+  await expect(library).toBeVisible();
+  await library.getByRole("button", { name: /Continue/ }).click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const transit = await readRuntimeTransit(page);
+      return {
+        vehicles: transit.vehicles.length,
+        fleet:
+          transit.routes.find((route) => route.id === "route-001")?.vehicleIds
+            .length ?? -1,
+      };
+    })
+    .toEqual({ vehicles: 0, fleet: 0 });
+
+  // Selector → panel: the Creative no-fleet card renders the control-only
+  // Deploy row — no price label/value, an enabled Deploy whose
+  // aria-describedby target is the rendered note, and no currency anywhere.
+  await openCommandDestination(page, "lines");
+  const service = page.getByTestId("route-service-route-001");
+  await expect(service).toBeVisible();
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "No fleet",
+  );
+  await expect(service.locator(".route-fleet-count")).toHaveText("0 buses");
+  const deploy = page.getByTestId("route-deploy-route-001");
+  await expect(deploy).toBeVisible();
+  await expect(deploy).toBeEnabled();
+  await expect(deploy).toHaveAttribute(
+    "aria-describedby",
+    "route-deploy-shortfall-route-001",
+  );
+  await expect(page.getByTestId("route-deploy-shortfall-route-001")).toHaveText(
+    "Ready to deploy.",
+  );
+  await expect(service).not.toContainText("Est. deploy cost");
+  await expect(service).not.toContainText("Est. daily cost");
+  expect(await service.textContent()).not.toContain("$");
+
+  // Deploy from that row at the restored zero budget: Rust authorizes the
+  // Creative quote, the fleet lands, and the budget never moves.
+  expect((await runtimeSnapshot(page)).state.budget).toBe(0);
+  await deploy.click();
+  await expect
+    .poll(
+      async () =>
+        (await readRuntimeTransit(page)).routes.find(
+          (route) => route.id === "route-001",
+        )?.vehicleIds.length ?? 0,
+    )
+    .toBeGreaterThan(0);
+  expect((await runtimeSnapshot(page)).state.budget).toBe(0);
+  await expect(page.getByTestId("route-deploy-route-001")).toHaveCount(0);
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "Running",
+  );
+  await expect(service.locator(".route-fleet-count")).toContainText(/bus/);
+  expect(await service.textContent()).not.toContain("$");
 });
 
 test("starts a bus service and recovers fleet after a route edit", async ({
