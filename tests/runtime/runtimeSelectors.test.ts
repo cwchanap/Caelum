@@ -710,6 +710,36 @@ describe("selectShellState money card", () => {
   });
 });
 
+describe("selectShellState day-end notice", () => {
+  it("formats the closed-day line from the stored record", () => {
+    const ui = {
+      ...createUiState(),
+      dayEndNotice: { day: 1, fares: 5_400, runningCosts: 800 },
+    };
+
+    expect(selectShellState(createTestGameState(), ui).dayEndNotice).toBe(
+      "Day 2 closed. Fares +$5,400 · running costs −$800",
+    );
+  });
+
+  it("keeps a quiet day's zero amounts signed", () => {
+    const ui = {
+      ...createUiState(),
+      dayEndNotice: { day: 0, fares: 0, runningCosts: 0 },
+    };
+
+    expect(selectShellState(createTestGameState(), ui).dayEndNotice).toBe(
+      "Day 1 closed. Fares +$0 · running costs −$0",
+    );
+  });
+
+  it("is null while no notice is armed", () => {
+    expect(
+      selectShellState(createTestGameState(), createUiState()).dayEndNotice,
+    ).toBeNull();
+  });
+});
+
 describe("route selectors", () => {
   function routePreview(waypointIds: string[]): RoutePreviewResponse {
     return {

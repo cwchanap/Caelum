@@ -493,12 +493,51 @@ export async function createGameRuntime(
     }, FEEDBACK_VISIBLE_MS);
   };
 
+  // The day-end notice owns one independent lifetime, synced against the
+  // stored closed-day record (not the freshly formatted view): a new notice
+  // identity re-arms, the same record never restarts or extends the interval,
+  // and expiry clears only its own still-current object without touching the
+  // save dirty state or gameplay feedback. Cancellation shares only the
+  // stop/start suspension with the feedback timer — never its rearm/expiry.
+  let dayEndNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let dayEndNoticeTimerTarget: UiState["dayEndNotice"] = null;
+
+  const cancelDayEndNoticeTimer = (): void => {
+    if (dayEndNoticeTimer !== null) {
+      clearTimeout(dayEndNoticeTimer);
+      dayEndNoticeTimer = null;
+    }
+    dayEndNoticeTimerTarget = null;
+  };
+
+  const syncDayEndNoticeTimer = (snapshot: RuntimeSnapshot): void => {
+    if (feedbackLifetimeSuspended) return;
+    const notice = snapshot.ui.dayEndNotice;
+    if (notice === null) {
+      cancelDayEndNoticeTimer();
+      return;
+    }
+    if (dayEndNoticeTimer !== null && dayEndNoticeTimerTarget === notice) {
+      return;
+    }
+    cancelDayEndNoticeTimer();
+    dayEndNoticeTimerTarget = notice;
+    dayEndNoticeTimer = setTimeout(() => {
+      dayEndNoticeTimer = null;
+      dayEndNoticeTimerTarget = null;
+      if (dead) return;
+      if (ui.dayEndNotice !== notice) return;
+      commit(state, { ...ui, dayEndNotice: null });
+    }, FEEDBACK_VISIBLE_MS);
+  };
+
   const publish = (): RuntimeSnapshot => {
     const snapshot = getSnapshot();
     if (!dead) {
       // Sync before notifying listeners: a listener that dismisses feedback
       // re-enters publish and must own the newest timer state.
       syncFeedbackTimer(snapshot);
+      syncDayEndNoticeTimer(snapshot);
       // Sync the animation loop BEFORE rendering: on a running→paused (or
       // speed-0) transition the loop must cancel its pending rAF first, or
       // render() coalesces into that rAF and the sync then cancels it — the
@@ -589,6 +628,16 @@ export async function createGameRuntime(
       workingSave.markDirty();
     }
     const nextState = acceptPresentationUpdate(state, result.update);
+    // Live day rollover on the accepted tick path only (intent-less commit;
+    // dispatches never close a day). Compare by `day`, not the freshly
+    // allocated record, so re-derived frames with an equal summary never
+    // re-arm the notice; a multi-day tick leaves only the latest record.
+    if (intent === undefined && result.applied) {
+      const closed = nextState.lastClosedDay;
+      if (closed !== null && closed.day !== state.lastClosedDay?.day) {
+        nextUi = { ...nextUi, dayEndNotice: closed };
+      }
+    }
     if (intent !== undefined) {
       const notice =
         result.applied && intent.type === "cycleRoadDirection"
@@ -739,6 +788,7 @@ export async function createGameRuntime(
   const stopRuntime = (): void => {
     feedbackLifetimeSuspended = true;
     cancelFeedbackTimer();
+    cancelDayEndNoticeTimer();
     if (autosaveTimer !== null) {
       clearInterval(autosaveTimer);
       autosaveTimer = null;
@@ -1754,6 +1804,7 @@ export async function createGameRuntime(
 
   const installRestoredGameplay = (update: PresentationUpdate): void => {
     cancelFeedbackTimer();
+    cancelDayEndNoticeTimer();
     previewRuntimeEpoch += 1;
     previewCoordinator.invalidateRoute();
     invalidateRoadPreview();
@@ -1848,6 +1899,7 @@ export async function createGameRuntime(
       // screen; feedback that surfaced while stopped arms its full interval.
       feedbackLifetimeSuspended = false;
       syncFeedbackTimer(getSnapshot());
+      syncDayEndNoticeTimer(getSnapshot());
       gameHost.start();
       if (autosaveTimer !== null) return;
       autosaveTimer = setInterval(() => {

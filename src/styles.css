@@ -2408,15 +2408,33 @@ body {
   background: transparent;
 }
 
-.action-feedback-slot {
+.stage-notices {
   position: absolute;
   z-index: 34;
   top: calc(var(--hud-top) + 6px);
   left: 16px;
   right: 16px;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   pointer-events: none;
+}
+
+/* Ordinary full-width row in .stage-notices: an empty slot has zero height
+ * (the sr-only live region is absolutely positioned), so the first visible
+ * card keeps the band's original top position. */
+.action-feedback-slot {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+/* Space only between visible cards: a slot that is showing a card reserves
+ * the gap before whatever renders below it; empty slots stay zero-height. */
+.stage-notices > .action-feedback-slot:has(> .card),
+.stage-notices > .day-end-notice-slot:has(> .card) {
+  margin-bottom: 8px;
 }
 
 /* Draft-blocked hint shares the top-centre band; never intercepts map
@@ -2432,6 +2450,52 @@ body {
   font-family: var(--font-body);
   font-size: 13px;
   pointer-events: none;
+}
+
+/* Day-end notice (D3): teal coin icon, the shell-derived money-flow line and
+ * a muted rollover tag; pointer-transparent like the draft hint, and capped
+ * at the same 640px band width. */
+.day-end-notice-slot {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.day-end-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: min(640px, 100%);
+  padding: 10px 14px;
+  border-color: var(--accent);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.day-end-notice-icon {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.day-end-notice-message {
+  min-width: 0;
+}
+
+.day-end-notice-tag {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-dim);
 }
 
 .action-feedback {

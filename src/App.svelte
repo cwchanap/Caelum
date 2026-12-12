@@ -12,6 +12,7 @@
   import GameCanvas from "./components/GameCanvas.svelte";
   import Topbar from "./components/Topbar.svelte";
   import ActionFeedback from "./components/ActionFeedback.svelte";
+  import DayEndNotice from "./components/DayEndNotice.svelte";
   import NewCityScreen from "./components/NewCityScreen.svelte";
   import CityLibraryScreen from "./components/city/CityLibraryScreen.svelte";
   import type {
@@ -1063,26 +1064,36 @@
             />
           {/if}
 
-          <ActionFeedback
-            feedback={snapshot.shell.actionFeedback}
-            onDismiss={handleDismissRejection}
-          />
+          <!-- Shared stage-local notification stack: ActionFeedback, the
+               draft-blocked hint and the day-end notice (last) stack in one
+               top-centre band. The wrapper owns the band coordinates; the
+               slots are ordinary full-width rows, so an empty slot adds zero
+               vertical space and a visible card keeps the band's original
+               top position. -->
+          <div class="stage-notices">
+            <ActionFeedback
+              feedback={snapshot.shell.actionFeedback}
+              onDismiss={handleDismissRejection}
+            />
 
-          <!-- Draft-blocked command hint: permanently mounted polite live
-               region in the same top-centre band as ActionFeedback (which is
-               suppressed while a draft is open). Text renders only while a
-               blocked attempt is outstanding, even with the dock closed. -->
-          <div
-            class="action-feedback-slot"
-            role="status"
-            aria-live="polite"
-            data-testid="route-draft-blocked-notice"
-          >
-            {#if snapshot.shell.routeDraft?.commandBlocked === true}
-              <span class="card route-draft-blocked"
-                >Save or cancel this line before changing commands</span
-              >
-            {/if}
+            <!-- Draft-blocked command hint: permanently mounted polite live
+                 region in the same top-centre band as ActionFeedback (which is
+                 suppressed while a draft is open). Text renders only while a
+                 blocked attempt is outstanding, even with the dock closed. -->
+            <div
+              class="action-feedback-slot"
+              role="status"
+              aria-live="polite"
+              data-testid="route-draft-blocked-notice"
+            >
+              {#if snapshot.shell.routeDraft?.commandBlocked === true}
+                <span class="card route-draft-blocked"
+                  >Save or cancel this line before changing commands</span
+                >
+              {/if}
+            </div>
+
+            <DayEndNotice message={snapshot.shell.dayEndNotice} />
           </div>
 
           <CommandShelf

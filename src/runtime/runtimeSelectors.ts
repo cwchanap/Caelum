@@ -1,4 +1,5 @@
 import type {
+  ClosedDayEconomy,
   EconomyPreset,
   GameMap,
   GameState,
@@ -67,6 +68,16 @@ export function formatBudget(budget: number): string {
 export function formatSignedMoney(amount: number): string {
   const negative = amount < 0 || Object.is(amount, -0);
   return `${negative ? "−" : "+"}$${budgetFormat.format(Math.abs(amount))}`;
+}
+
+/**
+ * Day-end notice line: the stored day is 0-based and the HUD adds 1 like
+ * {@link formatSnapshotClock}; fares post signed `+$0` and running costs
+ * signed `−$0` (via {@link formatSignedMoney}'s negative-zero handling) so
+ * a quiet day still reads as a real money flow.
+ */
+export function formatDayEndNotice(closed: ClosedDayEconomy): string {
+  return `Day ${closed.day + 1} closed. Fares ${formatSignedMoney(closed.fares)} · running costs ${formatSignedMoney(-closed.runningCosts)}`;
 }
 
 /**
@@ -1120,5 +1131,7 @@ export function selectShellState(
           ui.roadDirectionNotice,
           ui.trackTapNotice,
         ),
+    dayEndNotice:
+      ui.dayEndNotice === null ? null : formatDayEndNotice(ui.dayEndNotice),
   };
 }
