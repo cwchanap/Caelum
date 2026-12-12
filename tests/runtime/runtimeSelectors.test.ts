@@ -619,13 +619,45 @@ describe("selectShellState money card", () => {
     });
   });
 
+  // A seeded route whose real operating cost feeds the live daily-cost sum.
+  function seededRouteState(): GameState {
+    let state = createTestGameState();
+    state = withRoads(state, pointsOnRow(8, 7, 15));
+    state = addTestBusStop(state, { x: 7, y: 8 });
+    state = addTestBusStop(state, { x: 15, y: 8 });
+    state = addTestBusRoute(state, ["stop-001", "stop-002"]);
+    return {
+      ...state,
+      transit: {
+        ...state.transit,
+        routes: state.transit.routes.map((route) => ({
+          ...route,
+          serviceMetrics: createTestServiceMetrics({
+            assignedFleet: 1,
+            requiredFleet: 1,
+            dailyOperatingCost: 800,
+          }),
+        })),
+      },
+    };
+  }
+
   it("keeps yesterday's net fixed through current-day fleet and balance changes", () => {
-    const closed = stateWithClosedDay({
-      day: 1,
-      fares: 2_100,
-      runningCosts: 5_400,
-    });
+    // The seeded route is real: its cost is the pre-close fallback.
+    expect(
+      selectShellState(seededRouteState(), createUiState()).topbar.money,
+    ).toMatchObject({ netLabel: "Daily cost $800" });
+
+    const closed: GameState = {
+      ...seededRouteState(),
+      lastClosedDay: { day: 1, fares: 2_100, runningCosts: 5_400 },
+    };
     const before = selectShellState(closed, createUiState()).topbar.money;
+    if (before.kind !== "standard") {
+      throw new Error("expected a standard money view");
+    }
+    expect(before.netLabel).toBe("−$3,300 / day");
+
     const moved = selectShellState(
       {
         ...closed,
@@ -645,13 +677,14 @@ describe("selectShellState money card", () => {
       createUiState(),
     ).topbar.money;
 
-    if (before.kind !== "standard" || moved.kind !== "standard") {
-      throw new Error("expected standard money views");
+    if (moved.kind !== "standard") {
+      throw new Error("expected a standard money view");
     }
     // Yesterday's figure stays fixed; only the balance line moves.
     expect(moved.netLabel).toBe(before.netLabel);
     expect(moved.netTitle).toBe(before.netTitle);
     expect(moved.netTone).toBe(before.netTone);
+    expect(moved.balance).toBe("$45,000");
   });
 
   it("replaces the money card with the free-building notice in Creative", () => {

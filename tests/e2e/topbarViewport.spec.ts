@@ -99,10 +99,9 @@ async function topbarGeometry(
         throw new Error(`Metric card is missing a .readout: ${card.outerHTML}`);
       }
       const readoutBox = readout.getBoundingClientRect();
+      // Creative's money card has no .readout-label: the sparkle icon and the
+      // free-building notice replace the Standard label layout.
       const label = readout.querySelector<HTMLElement>(".readout-label");
-      if (label === null) {
-        throw new Error(`Metric card is missing a label: ${card.outerHTML}`);
-      }
       const values = Array.from(
         readout.querySelectorAll<HTMLElement>(".readout-value, .readout-sub"),
       );
@@ -113,7 +112,7 @@ async function topbarGeometry(
         readoutBox.left < box.left - 1 ||
         readoutBox.right > box.right + 1 ||
         readoutBox.bottom > box.bottom + 1 ||
-        [label, ...values].some((field) => {
+        [...(label === null ? [] : [label]), ...values].some((field) => {
           const fieldBox = field.getBoundingClientRect();
           return (
             field.scrollWidth > field.clientWidth + 1 ||
@@ -126,7 +125,7 @@ async function topbarGeometry(
         });
       return {
         metric: card.dataset.metric ?? null,
-        label: label.textContent?.trim() ?? null,
+        label: label?.textContent?.trim() ?? null,
         values: values.map((value) => value.textContent?.trim() ?? ""),
         box: {
           left: box.left,
@@ -728,6 +727,46 @@ test("topbar clusters and metric cards stay readable at supported desktop widths
       failures.push(...collectCenteringFailures(viewport, docked, "dock open"));
       await page.getByRole("button", { name: "Close Data" }).click();
     }
+  }
+
+  expect(failures).toEqual([]);
+});
+
+test("creative money card keeps its sparkle visible and unclipped at supported widths", async ({
+  page,
+}) => {
+  // Three real city creations; each width exercises a different compact tier
+  // (1024/1280 hide the Standard icons, 1440 shows them all).
+  test.setTimeout(180_000);
+  const failures: string[] = [];
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await createDefaultCity(
+      page,
+      `Creative City ${viewport.width}x${viewport.height}`,
+      "crossroads",
+      "webgpu",
+      "small",
+      "creative",
+    );
+    const geometry = await topbarGeometry(page);
+    const money = geometry.cards.find((card) => card.metric === "money");
+    expect(money?.label).toBeNull();
+    expect(money?.values).toEqual(["Creative", "building is free"]);
+    expect(
+      money?.iconVisible,
+      `${viewport.width}px creative sparkle stays visible`,
+    ).toBe(true);
+    if (viewport.width < 1400) {
+      expect(
+        geometry.cards
+          .filter((card) => card.metric !== "money")
+          .map((card) => card.iconVisible),
+        `${viewport.width}px compact siblings keep their icons hidden`,
+      ).toEqual([false, false, false]);
+    }
+    failures.push(...collectOverlapFailures(viewport, geometry));
   }
 
   expect(failures).toEqual([]);
