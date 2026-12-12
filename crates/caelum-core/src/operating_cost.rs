@@ -1,4 +1,4 @@
-use crate::model::{EconomyPreset, GameSnapshot, RouteLegPath, TransitMode};
+use crate::model::{ClosedDayEconomy, EconomyPreset, GameSnapshot, RouteLegPath, TransitMode};
 use crate::route_lifecycle::is_route_operational;
 
 pub(crate) const BUS_DAILY_OPERATING_COST: i32 = 400;
@@ -69,9 +69,19 @@ pub(crate) fn apply_day_boundary_charge(state: &mut GameSnapshot, previous_day: 
         return;
     }
     let total = city_daily_operating_cost(state);
+    let before = state.budget;
     if total > 0 {
         state.budget = state.budget.saturating_sub(total);
     }
+    // Posted debit = isolated budget delta at this mutation site; a zero-cost
+    // day still closes a real summary so the ledger never skips a day.
+    let posted = i64::from(before) - i64::from(state.budget);
+    state.last_closed_day = Some(ClosedDayEconomy {
+        day: previous_day,
+        fares: state.day_fares,
+        running_costs: u32::try_from(posted).unwrap_or(0),
+    });
+    state.day_fares = 0;
 }
 
 #[cfg(test)]

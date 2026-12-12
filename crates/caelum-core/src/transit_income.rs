@@ -23,7 +23,14 @@ pub(crate) fn apply_transit_income(state: &mut GameSnapshot, amount: i32) {
         return;
     }
 
+    let before = state.budget;
     state.budget = state.budget.saturating_add(amount);
+    // Posted fare = isolated budget delta at this mutation site, so a
+    // saturated credit still records what actually arrived.
+    let posted = i64::from(state.budget) - i64::from(before);
+    state.day_fares = state
+        .day_fares
+        .saturating_add(u32::try_from(posted).unwrap_or(0));
 }
 
 #[cfg(test)]

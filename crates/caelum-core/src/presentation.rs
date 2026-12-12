@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::building_catalog::building_definition;
 use crate::model::{
-    CitizenRoutine, GameMap, GameRules, GameSnapshot, PlacedBuilding, Point, RouteLegPath,
-    ServiceMetrics, ServicePattern, Station, Stop, TransitMode, TripPosition,
+    CitizenRoutine, ClosedDayEconomy, GameMap, GameRules, GameSnapshot, PlacedBuilding, Point,
+    RouteLegPath, ServiceMetrics, ServicePattern, Station, Stop, TransitMode, TripPosition,
 };
 use crate::platforms::platform_waiting_occupancy;
 use crate::service_control::{service_metrics_by_line, waiting_location_health};
@@ -136,6 +136,7 @@ pub struct PresentationFrame {
     pub speed: u8,
     pub paused: bool,
     pub budget: i32,
+    pub last_closed_day: Option<ClosedDayEconomy>,
     pub metrics: PresentationMetrics,
     pub population_count: u32,
     pub building_occupancy: Vec<BuildingOccupancyPresentation>,
@@ -292,6 +293,7 @@ fn project_frame(snapshot: &GameSnapshot, population: &PopulationAggregates) -> 
         speed: snapshot.speed,
         paused: snapshot.paused,
         budget: snapshot.budget,
+        last_closed_day: snapshot.last_closed_day,
         metrics: PresentationMetrics {
             late_trips: snapshot.metrics.late_trips,
             unserved_trips: snapshot.metrics.unserved_trips,

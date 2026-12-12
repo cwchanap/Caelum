@@ -59,6 +59,21 @@ fn validate_scalar_state(snapshot: &GameSnapshot) -> PersistenceResult<()> {
             reason: ModeError::UnsupportedSpeed,
         });
     }
+    // `normalize_shell` already derived the authoritative day from time, so a
+    // present summary must close a strictly earlier day (day zero has none).
+    if let Some(closed) = &snapshot.last_closed_day {
+        if closed.day >= snapshot.day {
+            return Err(PersistenceError::InvalidNumericValue {
+                entity: None,
+                field: SnapshotField::LastClosedDay,
+                reason: NumericError::OutOfRange {
+                    minimum: 0.0,
+                    maximum: f64::from(snapshot.day) - 1.0,
+                    actual: f64::from(closed.day),
+                },
+            });
+        }
+    }
     Ok(())
 }
 

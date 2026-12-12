@@ -102,7 +102,7 @@ fn cut_corridor_reports_road_cut_until_the_gap_is_rebuilt() {
 
     // No schema change: the derived reason is a wire enum value the save
     // carries, and a restore re-derives it from the map.
-    assert_eq!(cut.schema_version, 14);
+    assert_eq!(cut.schema_version, 15);
     assert!(serde_json::to_string(&cut)
         .expect("cut snapshot serializes")
         .contains("\"roadCut\""));

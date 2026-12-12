@@ -18,7 +18,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v14 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v15 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -91,7 +91,7 @@ required Rust-owned `GameRules`.
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v14 content,
+supplying any other malformed schema-v15 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
 14—including every older schema; development saves are disposable and are
 cleared rather than migrated.
@@ -168,7 +168,7 @@ no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v9` IndexedDB database (version `9`), one `cities` object
+`caelum-city-saves-v10` IndexedDB database (version `10`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -182,7 +182,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v9/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v10/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -213,7 +213,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v9/city-<hex-id>.json
+       -> <app_data_dir>/cities-v10/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 

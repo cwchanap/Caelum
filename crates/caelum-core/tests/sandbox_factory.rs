@@ -645,6 +645,8 @@ fn template_review(template_id: &str) -> Value {
             "clockMinutes": snapshot.clock_minutes,
             "speed": snapshot.speed,
             "paused": snapshot.paused,
+            "dayFares": snapshot.day_fares,
+            "lastClosedDay": snapshot_json["lastClosedDay"].clone(),
             "tripSequenceDay": snapshot.trip_sequence_day,
             "nextTripSequence": snapshot.next_trip_sequence,
             "metrics": snapshot_json["metrics"].clone(),
