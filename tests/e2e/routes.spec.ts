@@ -10,11 +10,7 @@ import {
   tileSize,
 } from "../../src/render/boardTransform";
 import { colors } from "../../src/render/colors";
-import {
-  formatBudget,
-  formatDayEndNotice,
-  formatSignedMoney,
-} from "../../src/runtime/runtimeSelectors";
+import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
   assertCompositionFits,
   selectBuildLeaf,
@@ -1298,7 +1294,7 @@ test("tags a save-path late shortage when the budget drains before deployment", 
     .toBeGreaterThan(0);
 });
 
-test("closes a real Standard day and posts the fleet charge once", async ({
+test("rolls over a real Standard day and posts the fleet charge once", async ({
   page,
 }) => {
   // Blank Grid keeps the ledger pure: no zones or residents, so the only
@@ -1339,22 +1335,21 @@ test("closes a real Standard day and posts the fleet charge once", async ({
   // lifetime (pausing does not suspend the timer).
   const notice = page.getByTestId("day-end-notice");
   await expect(notice).toHaveCount(1);
+  await expect(notice).toBeVisible();
+  // Expected money text is built here from the rollover numbers, not from
+  // the production formatters, so a formatter regression cannot satisfy
+  // its own expectation.
+  const formattedCost = `$${rollover.fleetCost.toLocaleString("en-US")}`;
   await expect(notice).toContainText(
-    formatDayEndNotice({
-      day: 0,
-      fares: 0,
-      runningCosts: rollover.fleetCost,
-    }),
+    `Day ${rollover.dayBefore + 1} closed. Fares +$0 · running costs \u2212${formattedCost}`,
   );
   // The money card's negative net matches the closed-day summary.
   const money = page.getByTestId("topbar-metric-money");
   const netLine = money.locator(".readout-sub");
-  await expect(netLine).toHaveText(
-    `${formatSignedMoney(-rollover.fleetCost)} / day`,
-  );
+  await expect(netLine).toHaveText(`\u2212${formattedCost} / day`);
   await expect(netLine).toHaveAttribute(
     "title",
-    `Day 1 closed: fares ${formatBudget(0)}, running costs ${formatBudget(rollover.fleetCost)}`,
+    `Day ${rollover.dayBefore + 1} closed: fares $0, running costs ${formattedCost}`,
   );
   await expect(money).not.toContainText("Daily cost");
   // The timer keeps running under pause: the note expires on its own.
@@ -1470,9 +1465,14 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
   expect(rollover.fleetCost).toBeGreaterThan(0);
   expect(rollover.dayAfter).toBe(rollover.dayBefore + 1);
   expect(rollover.closedAfter).toBeNull();
+  expect(rollover.budgetBefore).toBe(0);
   expect(rollover.budgetAfter).toBe(0);
   expect(rollover.pausedAfter).toBe(true);
   await expect(page.getByTestId("day-end-notice")).toHaveCount(0);
+  // No currency anywhere in the visible gameplay shell after rollover —
+  // the per-card checks below are narrower than this whole-shell scan.
+  const shellText = await page.evaluate(() => document.body.innerText);
+  expect(shellText).not.toContain("$");
   expect(
     await page.getByTestId("topbar-metric-money").textContent(),
   ).not.toContain("$");
