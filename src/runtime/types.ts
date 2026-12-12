@@ -329,6 +329,11 @@ export interface ShellState {
   routeDraft: RouteEditorView | null;
   routes: ShellRouteListState;
   actionFeedback: ShellActionFeedback | null;
+  /** Human-readable day-end notice derived from the stored closed-day
+   *  record; null while no notice is armed. Independent from
+   *  `actionFeedback`: a day-end note can coexist with rejection/draft
+   *  feedback. */
+  dayEndNotice: string | null;
 }
 
 export interface RuntimeSnapshot {

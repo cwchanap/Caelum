@@ -9280,6 +9280,139 @@ describe("gameplay feedback lifetime", () => {
   });
 });
 
+describe("day-end notice", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const CLOSED_DAY = { day: 0, fares: 5_400, runningCosts: 800 };
+
+  /** Tick backend whose applied ticks re-post the armed day as a fresh
+   *  closed-day record, like the engine's per-frame record allocation. */
+  function rolloverBackend() {
+    const base = backendSpy(fullRustSnapshot({ paused: false }));
+    let repostDay: number | null = null;
+    const backend: BackendSpy = {
+      ...base,
+      async tick(deltaSeconds) {
+        const result = await base.tick(deltaSeconds);
+        if (result.applied && repostDay !== null) {
+          base.setSnapshot({
+            ...base.snapshotInternal(),
+            lastClosedDay: {
+              day: repostDay,
+              fares: CLOSED_DAY.fares,
+              runningCosts: CLOSED_DAY.runningCosts,
+            },
+          });
+          return {
+            update: createPresentationUpdate(base.snapshotInternal(), false),
+            applied: true,
+            rejection: null,
+          };
+        }
+        return result;
+      },
+    };
+    return { backend, setRepostDay: (day: number | null) => (repostDay = day) };
+  }
+
+  it("announces one live rollover, ignores re-posted frames, expires after four seconds, and never replays a restored summary", async () => {
+    const { backend, setRepostDay } = rolloverBackend();
+    const store = createMemoryCitySaveStore();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: null,
+    });
+    const listener = vi.fn();
+    runtime.subscribe(listener);
+
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBeNull();
+
+    // A live tick that closes day 0 (zero-based) arms exactly one notice.
+    setRepostDay(0);
+    await runtime.tick(1);
+    const noticed = runtime.getSnapshot();
+    expect(noticed.state.lastClosedDay).toEqual(CLOSED_DAY);
+    expect(noticed.ui.dayEndNotice).toEqual(CLOSED_DAY);
+    expect(noticed.shell.dayEndNotice).toBe(
+      "Day 1 closed. Fares +$5,400 · running costs −$800",
+    );
+
+    // Re-posted frames allocate a fresh equal-day record; identity is the
+    // day, so the notice object and its remaining lifetime never restart.
+    listener.mockClear();
+    vi.advanceTimersByTime(1_000);
+    await runtime.tick(1);
+    expect(runtime.getSnapshot().state.lastClosedDay).not.toBe(
+      noticed.state.lastClosedDay,
+    );
+    expect(runtime.getSnapshot().state.lastClosedDay).toEqual(CLOSED_DAY);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBe(noticed.ui.dayEndNotice);
+
+    vi.advanceTimersByTime(2_999);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBe(noticed.ui.dayEndNotice);
+
+    const beforeExpiry = listener.mock.calls.length;
+    const dirtyBeforeExpiry = runtime.getSnapshot().persistence.dirty;
+    vi.advanceTimersByTime(1);
+    const expired = runtime.getSnapshot();
+    expect(expired.ui.dayEndNotice).toBeNull();
+    expect(expired.shell.dayEndNotice).toBeNull();
+    // Expiry is UI-only: it neither dirties nor cleans the save.
+    expect(expired.persistence.dirty).toBe(dirtyBeforeExpiry);
+    expect(listener).toHaveBeenCalledTimes(beforeExpiry + 1);
+    expect(listener.mock.calls.at(-1)?.[0].ui.dayEndNotice).toBeNull();
+
+    // A persisted summary restored from a save never replays the notice:
+    // restore installs fresh UI through createUiState().
+    await store.createCity({
+      city: {
+        id: "city-closed",
+        name: "Closed City",
+        createdAt: "2026-12-11T09:00:00.000Z",
+        templateId: "crossroads",
+      },
+      savedAt: "2026-12-11T10:00:00.000Z",
+      snapshot: fullRustSnapshot({ lastClosedDay: CLOSED_DAY }),
+    });
+    await runtime.persistence.load("city-closed");
+    const restored = runtime.getSnapshot();
+    expect(restored.state.lastClosedDay).toEqual(CLOSED_DAY);
+    expect(restored.ui.dayEndNotice).toBeNull();
+    expect(restored.shell.dayEndNotice).toBeNull();
+
+    // A tick admitted after stop still applies and publishes its new closed
+    // day, but the suspended lifetime cannot arm until start() resumes it;
+    // the surfaced notice then receives its full four seconds.
+    runtime.stop();
+    setRepostDay(1);
+    await runtime.tick(1);
+    const stopped = runtime.getSnapshot();
+    expect(stopped.state.lastClosedDay?.day).toBe(1);
+    expect(stopped.ui.dayEndNotice).toEqual({
+      day: 1,
+      fares: CLOSED_DAY.fares,
+      runningCosts: CLOSED_DAY.runningCosts,
+    });
+    vi.advanceTimersByTime(10_000);
+    expect(runtime.getSnapshot().ui.dayEndNotice).not.toBeNull();
+
+    runtime.start();
+    vi.advanceTimersByTime(3_999);
+    expect(runtime.getSnapshot().ui.dayEndNotice).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(runtime.getSnapshot().ui.dayEndNotice).toBeNull();
+  });
+});
+
 describe("runtime area drag", () => {
   function areaAt(runtime: RuntimeController, x: number, y: number) {
     return runtime

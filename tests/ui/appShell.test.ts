@@ -3211,6 +3211,44 @@ describe("App command shell", () => {
     );
   });
 
+  it("renders the day-end notice as the stage stack's last slot", () => {
+    const { runtime } = createRuntimeHarness({
+      ui: {
+        ...createUiState(),
+        dayEndNotice: { day: 1, fares: 5_400, runningCosts: 800 },
+      },
+    });
+    render(App, { props: { runtime } });
+
+    const stack = screen
+      .getByTestId("game-stage")
+      .querySelector(".stage-notices");
+    expect(stack).not.toBeNull();
+    // Day-end follows ActionFeedback and the draft-blocked hint in the one
+    // shared top-centre band.
+    expect(stack!.lastElementChild).toBe(
+      screen.getByTestId("day-end-notice-slot"),
+    );
+    expect(screen.getByTestId("day-end-notice")).toHaveTextContent(
+      "Day 2 closed. Fares +$5,400 · running costs −$800",
+    );
+    const announce = screen.getByTestId("day-end-notice-announce");
+    expect(announce).toHaveAttribute("role", "status");
+    expect(announce).toHaveAttribute("aria-live", "polite");
+    expect(announce).toHaveTextContent(
+      "Day 2 closed. Fares +$5,400 · running costs −$800",
+    );
+  });
+
+  it("keeps the day-end notice slot mounted but silent without a notice", () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    expect(screen.getByTestId("day-end-notice-slot")).toBeInTheDocument();
+    expect(screen.queryByTestId("day-end-notice")).toBeNull();
+    expect(screen.getByTestId("day-end-notice-announce")).toHaveTextContent("");
+  });
+
   it("renders a fatal shell error without game chrome", async () => {
     const { runtime } = createRuntimeHarness();
     runtime.togglePause = vi.fn(async () => ({

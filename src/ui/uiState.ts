@@ -2,6 +2,7 @@ import type {
   AreaKind,
   BuildingRotation,
   BuildingType,
+  ClosedDayEconomy,
   Overlay,
   Point,
   RoadDirection,
@@ -115,6 +116,12 @@ export interface UiState {
   } | null;
   /** Local Track tap guidance; null when absent. */
   trackTapNotice: TrackTapNotice | null;
+  /** The closed-day record behind the live day-end notice, armed only by an
+   *  accepted tick that closed a new day; null when absent. The record is the
+   *  notice identity, so the expiry timer can tell its own notice from a
+   *  replacement; restore/reset install fresh UI and never replay a saved
+   *  summary. Independent from gameplay feedback and its timer. */
+  dayEndNotice: ClosedDayEconomy | null;
   selectedRouteId: string | null;
   routeFailureFocus: { routeId: string; legIndex: number } | null;
   activeCommandDestination: CommandDestination | null;
@@ -175,6 +182,7 @@ export function createUiState(): UiState {
     roadMutationPreviewPending: false,
     roadDirectionNotice: null,
     trackTapNotice: null,
+    dayEndNotice: null,
     selectedRouteId: null,
     routeFailureFocus: null,
     activeCommandDestination: null,
