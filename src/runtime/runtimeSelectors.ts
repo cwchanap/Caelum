@@ -60,6 +60,29 @@ export function formatBudget(budget: number): string {
 }
 
 /**
+ * Price text for active gameplay: `null` in Creative, where no price, daily
+ * cost or budget figure may render (the numeric quote stays available for
+ * actions and gates); otherwise the shared {@link formatBudget} text. Null
+ * labels never authorize anything — Rust gates stay numeric.
+ */
+export function formatQuote(
+  economyPreset: EconomyPreset,
+  amount: number,
+): string | null {
+  return economyPreset === "creative" ? null : formatBudget(amount);
+}
+
+/** {@link formatQuote} with a unit suffix (`/day`); `null` in Creative. */
+function quoteLabel(
+  economyPreset: EconomyPreset,
+  amount: number,
+  suffix: string,
+): string | null {
+  const quote = formatQuote(economyPreset, amount);
+  return quote === null ? null : `${quote}${suffix}`;
+}
+
+/**
  * Signed money for the money-card net line and the day-end notice amounts:
  * `+$4,600`, `−$3,300` (U+2212 minus), `−$0` for a negative-zero debit so
  * notice costs keep their sign; magnitude uses the same grouping digits as
@@ -109,8 +132,9 @@ function selectInitialFleetView(
   }
   const { vehicles, targetHeadwaySeconds, cost, estimatedDailyOperatingCost } =
     draft.preview.initialFleet;
-  const shortfall =
-    budgetShortfall(state.rules.economyPreset, state.budget, cost) > 0;
+  const preset = state.rules.economyPreset;
+  const shortfall = budgetShortfall(preset, state.budget, cost) > 0;
+  const runningQuote = quoteLabel(preset, estimatedDailyOperatingCost, "/day");
   return {
     vehicles,
     targetHeadwaySeconds,
@@ -120,6 +144,15 @@ function selectInitialFleetView(
     shortfallReason: shortfall
       ? `Needs ${formatBudget(cost)}; only ${formatBudget(Math.max(0, state.budget))} is available.`
       : null,
+    costLabel: formatQuote(preset, cost),
+    // Standard's shortfall keeps its $0/day placeholder; Creative shows no
+    // running-cost figure at all.
+    runningCostLabel:
+      runningQuote === null ? null : shortfall ? "$0/day" : runningQuote,
+    qualifierLabel:
+      preset === "creative"
+        ? "Estimate from the current quote — the actual fleet is chosen when you save and shows on the line's card."
+        : "Estimate from the current quote — actual fleet and cost depend on your budget when you save and show on the line's card.",
   };
 }
 
@@ -815,6 +848,10 @@ function selectServiceState(
 ): ShellServiceState {
   const estimatedDeploymentCost =
     route.serviceMetrics?.estimatedDeploymentCost ?? null;
+  const preset = state.rules.economyPreset;
+  const nextVehicleCost = route.serviceMetrics?.nextVehicleCost ?? null;
+  const estimatedDailyOperatingCost =
+    route.serviceMetrics?.estimatedDailyOperatingCost ?? null;
   return {
     targetHeadwaySeconds: route.targetHeadwaySeconds,
     roundTripSeconds: route.serviceMetrics?.roundTripSeconds ?? null,
@@ -822,9 +859,28 @@ function selectServiceState(
     requiredFleet: route.serviceMetrics?.requiredFleet ?? null,
     estimatedDeploymentCost,
     dailyOperatingCost: route.serviceMetrics?.dailyOperatingCost ?? 0,
-    estimatedDailyOperatingCost:
-      route.serviceMetrics?.estimatedDailyOperatingCost ?? null,
+    estimatedDailyOperatingCost,
     nextVehicleCost: route.serviceMetrics?.nextVehicleCost ?? null,
+    nextVehicleCostLabel:
+      nextVehicleCost === null ? null : formatQuote(preset, nextVehicleCost),
+    dailyOperatingCostLabel: quoteLabel(
+      preset,
+      route.serviceMetrics?.dailyOperatingCost ?? 0,
+      "/day",
+    ),
+    // Standard's missing deploy estimate keeps its em dash; `null` is the
+    // Creative hidden-price signal only.
+    estimatedDeploymentCostLabel:
+      estimatedDeploymentCost === null
+        ? preset === "creative"
+          ? null
+          : "—"
+        : formatQuote(preset, estimatedDeploymentCost),
+    estimatedDailyOperatingCostLabel:
+      estimatedDailyOperatingCost === null
+        ? null
+        : formatQuote(preset, estimatedDailyOperatingCost),
+    retireRefundLabel: preset === "creative" ? null : "no refund",
     nominalHeadwaySeconds: route.serviceMetrics?.nominalHeadwaySeconds ?? null,
     waitingAtRiskCount: route.serviceMetrics?.waitingAtRiskCount ?? 0,
     longestWaitSeconds: route.serviceMetrics?.longestWaitSeconds ?? null,
@@ -955,7 +1011,7 @@ export function buildRoadMutationPreview(
     authoredTiles: preview.authoredTiles,
     generatedStructures: preview.generatedStructures,
     cost: preview.cost,
-    costLabel: formatBudget(preview.cost),
+    costLabel: formatQuote(state.rules.economyPreset, preview.cost),
     routeImpacts: preview.routeImpacts.map((impact) => ({
       ...impact,
       routeName: routeNameAndColor(state, impact.routeId).name,

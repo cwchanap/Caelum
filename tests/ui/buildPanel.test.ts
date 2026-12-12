@@ -316,6 +316,27 @@ describe("BuildPanel affordability", () => {
     expect(card.getAttribute("aria-describedby")).not.toContain(
       "affordability",
     );
+    // Paid tiles read as free to place; no price text survives.
+    expect(card).toHaveTextContent("Free");
+    expect(card.textContent).not.toContain("$");
+  });
+
+  it("describes the dual-lane road nonfinancially in Creative across card and footer", () => {
+    renderView({
+      activeBuildGroup: "roads",
+      activeTool: "road",
+      economyPreset: "creative",
+      roadPreset: "dualBidirectional",
+    });
+    const dual = screen.getByTestId("build-item-road-dual");
+    expect(dual).not.toHaveClass("unaffordable");
+    expect(dual).toHaveAccessibleDescription(
+      "1 × 1 · Free Divided road; builds one or both lanes as the stroke needs.",
+    );
+    expect(screen.getByTestId("active-item-description")).toHaveTextContent(
+      "Divided road; builds one or both lanes as the stroke needs.",
+    );
+    expect(screen.getByTestId("panel-build").textContent).not.toContain("$");
   });
 
   it("recomputes marking live when the budget changes", async () => {

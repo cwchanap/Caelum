@@ -600,4 +600,21 @@ describe("RouteEditorFooter", () => {
     });
     expect(screen.getByRole("button", { name: "Save & run" })).toBeEnabled();
   });
+
+  it("drops the price from Save & run on a Creative quote", () => {
+    render(RouteEditorFooter, {
+      props: footerProps(
+        createDraftView({
+          initialFleet: {
+            ...FLEET_QUOTE,
+            costLabel: null,
+            runningCostLabel: null,
+            qualifierLabel:
+              "Estimate from the current quote — the actual fleet is chosen when you save and shows on the line's card.",
+          },
+        }),
+      ),
+    });
+    expect(screen.getByRole("button", { name: "Save & run" })).toBeEnabled();
+  });
 });

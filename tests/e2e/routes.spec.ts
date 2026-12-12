@@ -1217,28 +1217,29 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
 
   await debugSetBudget(page, 0);
   const quote = await draftTwoStopBusRoute(page);
+  // The nominal quote was produced internally (draftTwoStopBusRoute throws
+  // otherwise); nothing below may render it as currency.
+  expect(quote).toBeGreaterThan(0);
 
   // Creative shows the nominal projection even at zero budget: no shortfall,
-  // no Save-without-fleet relabel.
+  // no Save-without-fleet relabel, and no price text anywhere in the editor.
   await expect(page.getByTestId("route-after-save-fleet")).toHaveText(
     /\d+ bus(es)?/,
   );
-  await expect(page.getByTestId("route-after-save-running")).toHaveText(
-    /\$[\d,]+\/day/,
-  );
-  await expect(page.getByTestId("route-shortfall-reason")).toHaveCount(0);
+  await expect(page.getByTestId("route-after-save-running")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: `Save & run · ${formatBudget(quote)}` }),
-  ).toBeVisible();
-
-  await page
-    .getByRole("button", { name: `Save & run · ${formatBudget(quote)}` })
-    .click();
+    page.getByTestId("route-after-save-qualifier"),
+  ).not.toContainText("$");
+  await expect(page.getByTestId("route-shortfall-reason")).toHaveCount(0);
+  const save = page.getByRole("button", { name: "Save & run", exact: true });
+  await expect(save).toBeVisible();
+  await save.click();
 
   await expect(page.getByTestId("route-name-route-001")).toBeVisible();
   // Drain the deferred deployment before claiming no feedback at all.
   await drainGameplayQueue(page);
   await expect(page.getByTestId("action-feedback")).toHaveCount(0);
+  // Save & run deploys at a zero budget; the fleet stays visible.
   await expect
     .poll(
       async () =>
@@ -1247,6 +1248,36 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
         )?.vehicleIds.length ?? 0,
     )
     .toBeGreaterThan(0);
+
+  // The Lines card keeps usable fleet controls with no monetary display in
+  // visible text, titles or aria labels.
+  const service = page.getByTestId("route-service-route-001");
+  await expect(service).toBeVisible();
+  await expect(service.locator(".route-fleet-count")).toContainText("bus");
+  expect(await service.textContent()).not.toContain("$");
+  const add = page.getByTestId("route-add-vehicle-route-001");
+  await expect(add).toHaveAttribute("title", "Add bus");
+  expect(await add.getAttribute("aria-label")).toBe("Add bus on Bus 1");
+  const retire = page.getByTestId("route-retire-vehicle-route-001");
+  await expect(retire).toHaveAttribute("title", "Retire bus");
+  expect(await retire.getAttribute("aria-label")).toBe("Retire bus on Bus 1");
+  // Nominal quotes survive internally for actions even though nothing
+  // renders them.
+  const savedRoute = (await runtimeSnapshot(page)).state.transit.routes.find(
+    (candidate) => candidate.id === "route-001",
+  );
+  expect(savedRoute?.serviceMetrics?.nextVehicleCost ?? 0).toBeGreaterThan(0);
+
+  // The build catalog describes the dual-lane road without its Standard
+  // price, in both the card's aria description and the panel text.
+  await openCommandDestination(page, "build");
+  await page.getByTestId("build-group-roads").click();
+  await expect(
+    page.getByTestId("build-item-road-dual"),
+  ).toHaveAccessibleDescription(
+    /Divided road; builds one or both lanes as the stroke needs\./,
+  );
+  await expect(page.getByTestId("panel-build")).not.toContainText("$");
 });
 
 test("starts a bus service and recovers fleet after a route edit", async ({

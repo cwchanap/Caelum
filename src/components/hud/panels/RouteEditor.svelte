@@ -1,6 +1,5 @@
 <script lang="ts">
   import { formatClockDuration } from "../../../format";
-  import { formatBudget } from "../../../runtime/runtimeSelectors";
   import type {
     RouteDraft,
     RouteEditorView,
@@ -274,21 +273,20 @@
           Every {formatClockDuration(editor.initialFleet.targetHeadwaySeconds)}
         </dd>
       </div>
-      <div class="route-after-save-row">
-        <dt>Running cost</dt>
-        <dd data-testid="route-after-save-running">
-          {editor.initialFleet.shortfall
-            ? "$0/day"
-            : `${formatBudget(editor.initialFleet.estimatedDailyOperatingCost)}/day`}
-        </dd>
-      </div>
+      {#if editor.initialFleet.runningCostLabel !== null}
+        <div class="route-after-save-row">
+          <dt>Running cost</dt>
+          <dd data-testid="route-after-save-running">
+            {editor.initialFleet.runningCostLabel}
+          </dd>
+        </div>
+      {/if}
     </dl>
     <p
       class="route-after-save-qualifier"
       data-testid="route-after-save-qualifier"
     >
-      Estimate from the current quote — actual fleet and cost depend on your
-      budget when you save and show on the line's card.
+      {editor.initialFleet.qualifierLabel}
     </p>
     {#if editor.initialFleet.shortfall}
       <p class="route-shortfall" data-testid="route-shortfall-reason">

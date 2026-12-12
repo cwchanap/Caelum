@@ -45,6 +45,7 @@
   import {
     buildGroupItems,
     findBuildGroup,
+    itemDescription,
     type BuildItemAction,
     type BuildItemCost,
     type BuildMenuItem,
@@ -56,6 +57,7 @@
   import {
     budgetShortfall,
     formatBudget,
+    formatQuote,
   } from "../../../runtime/runtimeSelectors";
   import CommandPlateGrid from "../CommandPlateGrid.svelte";
   import {
@@ -136,7 +138,7 @@
           : null;
     return [
       `${size.width} × ${size.height}`,
-      formatBudget(armedDefinition.cost),
+      formatQuote(economyPreset, armedDefinition.cost) ?? "Free",
       ...(capacity === null ? [] : [capacity]),
     ].join(" · ");
   });
@@ -201,8 +203,10 @@
 
   function costLabel(cost: BuildItemCost): string {
     if (cost === "free") return "Free";
-    const amount = formatBudget(cost.amount);
-    return cost.unit === "each" ? `${amount} each` : `${amount}/tile`;
+    // Creative hides quotes; a paid tile reads as free to place.
+    const quote = formatQuote(economyPreset, cost.amount);
+    if (quote === null) return "Free";
+    return cost.unit === "each" ? `${quote} each` : `${quote}/tile`;
   }
 
   function footprintLabel(action: BuildItemAction): string {
@@ -351,7 +355,7 @@
                 <span
                   id={`build-item-description-${item.id}`}
                   class="build-item__description sr-only"
-                  >{item.description}</span
+                  >{itemDescription(item, economyPreset)}</span
                 >
               </button>
             {/each}
@@ -362,7 +366,7 @@
       <footer class="build-footer" data-testid="build-footer">
         {#if activeItem !== null}
           <p class="footer-description" data-testid="active-item-description">
-            {activeItem.description}
+            {itemDescription(activeItem, economyPreset)}
           </p>
         {/if}
 

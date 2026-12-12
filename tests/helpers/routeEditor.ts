@@ -8,6 +8,10 @@ export const FLEET_QUOTE: NonNullable<RouteEditorView["initialFleet"]> = {
   estimatedDailyOperatingCost: 800,
   shortfall: false,
   shortfallReason: null,
+  costLabel: "$16,000",
+  runningCostLabel: "$800/day",
+  qualifierLabel:
+    "Estimate from the current quote — actual fleet and cost depend on your budget when you save and show on the line's card.",
 };
 
 /**

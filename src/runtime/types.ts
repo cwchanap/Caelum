@@ -205,6 +205,14 @@ export interface RouteEditorInitialFleetView {
   shortfall: boolean;
   /** Inline reason when `shortfall`: needs/available phrasing. */
   shortfallReason: string | null;
+  /** Quoted price text; `null` in Creative, where no price may render. */
+  costLabel: string | null;
+  /** Daily running-cost text including the `/day` suffix; `null` in
+   *  Creative. Standard's shortfall keeps its `$0/day` placeholder. */
+  runningCostLabel: string | null;
+  /** Estimate qualifier: Standard cost/budget wording or Creative
+   *  nonfinancial estimate. */
+  qualifierLabel: string;
 }
 
 export interface RouteEditorView {
@@ -246,6 +254,19 @@ export interface ShellServiceState {
   dailyOperatingCost: number;
   estimatedDailyOperatingCost: number | null;
   nextVehicleCost: number | null;
+  /** Quoted add-vehicle price text; `null` in Creative or without a
+   *  Rust quote (button titles then omit the price). */
+  nextVehicleCostLabel: string | null;
+  /** Fleet row daily cost text (`$X/day`); `null` in Creative. */
+  dailyOperatingCostLabel: string | null;
+  /** Deploy-row price text; Standard's missing estimate keeps its em
+   *  dash. `null` only in Creative, which hides the price spans entirely
+   *  while keeping the Deploy button and its note. */
+  estimatedDeploymentCostLabel: string | null;
+  /** Estimated daily cost row text; `null` when unavailable or Creative. */
+  estimatedDailyOperatingCostLabel: string | null;
+  /** Retire note suffix (`no refund`); `null` in Creative. */
+  retireRefundLabel: string | null;
   nominalHeadwaySeconds: number | null;
   waitingAtRiskCount: number;
   longestWaitSeconds: number | null;
@@ -278,7 +299,9 @@ export interface RoadMutationPreviewView {
   authoredTiles: AuthoredRoadTilePreview[];
   generatedStructures: RoadStructure[];
   cost: number;
-  costLabel: string;
+  /** Quoted stroke price; `null` in Creative (overlays fall back to
+   *  `Free`). */
+  costLabel: string | null;
   routeImpacts: Array<{
     routeId: string;
     routeName: string;

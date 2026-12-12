@@ -8,7 +8,6 @@
   import type { RouteDraft, RouteEditorView } from "../../../runtime/types";
   import type { ShellRouteListState } from "../../../runtime/types";
   import { formatClockDuration } from "../../../format";
-  import { formatBudget } from "../../../runtime/runtimeSelectors";
   import {
     nextHeadwaySeconds,
     previousHeadwaySeconds,
@@ -501,8 +500,8 @@
                         disabled={busy ||
                           !route.service.canRetireVehicle ||
                           pendingServiceActions[route.id] === true}
-                        aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name} · no refund`}
-                        title={`Retire ${vehicleNoun(route.mode)} · no refund`}
+                        aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
+                        title={`Retire ${vehicleNoun(route.mode)}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
                         onclick={() => retireVehicle(route)}
                       >
                         −
@@ -517,20 +516,20 @@
                         disabled={busy ||
                           route.service.nextVehicleCost === null ||
                           pendingServiceActions[route.id] === true}
-                        aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCost === null ? "" : ` · ${formatBudget(route.service.nextVehicleCost)}`}`}
-                        title={route.service.nextVehicleCost === null
+                        aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCostLabel === null ? "" : ` · ${route.service.nextVehicleCostLabel}`}`}
+                        title={route.service.nextVehicleCostLabel === null
                           ? `Add ${vehicleNoun(route.mode)}`
-                          : `Add ${vehicleNoun(route.mode)} · ${formatBudget(route.service.nextVehicleCost)}`}
+                          : `Add ${vehicleNoun(route.mode)} · ${route.service.nextVehicleCostLabel}`}
                         onclick={() => addVehicle(route)}
                       >
                         +
                       </button>
                     </span>
-                    <span class="route-fleet-cost"
-                      >{formatBudget(
-                        route.service.dailyOperatingCost,
-                      )}/day</span
-                    >
+                    {#if route.service.dailyOperatingCostLabel !== null}
+                      <span class="route-fleet-cost"
+                        >{route.service.dailyOperatingCostLabel}</span
+                      >
+                    {/if}
                     <span class="route-item-actions">
                       <button
                         type="button"
@@ -597,38 +596,38 @@
                         >
                       </div>
                     {/if}
-                    <div class="route-service-row">
-                      <span class="route-service-label">Est. deploy cost</span>
-                      <span class="route-service-value"
-                        >{route.service.estimatedDeploymentCost === null
-                          ? "—"
-                          : formatBudget(
-                              route.service.estimatedDeploymentCost,
-                            )}</span
-                      >
-                      {#if route.status.primary === "noFleet"}
-                        <button
-                          type="button"
-                          class="route-toggle route-deploy"
-                          data-testid={`route-deploy-${route.id}`}
-                          aria-describedby={`route-deploy-shortfall-${route.id}`}
-                          disabled={busy ||
-                            pendingServiceActions[route.id] === true ||
-                            route.service.estimatedDeploymentCost === null ||
-                            route.service.deployShortfallReason !== null}
-                          onclick={() => deployFleet(route)}
-                        >
-                          Deploy fleet
-                        </button>
-                      {/if}
-                    </div>
-                    {#if route.service.estimatedDailyOperatingCost !== null}
+                    {#if route.service.estimatedDeploymentCostLabel !== null || route.status.primary === "noFleet"}
+                      <div class="route-service-row">
+                        {#if route.service.estimatedDeploymentCostLabel !== null}
+                          <span class="route-service-label"
+                            >Est. deploy cost</span
+                          >
+                          <span class="route-service-value"
+                            >{route.service.estimatedDeploymentCostLabel}</span
+                          >
+                        {/if}
+                        {#if route.status.primary === "noFleet"}
+                          <button
+                            type="button"
+                            class="route-toggle route-deploy"
+                            data-testid={`route-deploy-${route.id}`}
+                            aria-describedby={`route-deploy-shortfall-${route.id}`}
+                            disabled={busy ||
+                              pendingServiceActions[route.id] === true ||
+                              route.service.estimatedDeploymentCost === null ||
+                              route.service.deployShortfallReason !== null}
+                            onclick={() => deployFleet(route)}
+                          >
+                            Deploy fleet
+                          </button>
+                        {/if}
+                      </div>
+                    {/if}
+                    {#if route.service.estimatedDailyOperatingCostLabel !== null}
                       <div class="route-service-row">
                         <span class="route-service-label">Est. daily cost</span>
                         <span class="route-service-value">
-                          {formatBudget(
-                            route.service.estimatedDailyOperatingCost,
-                          )}
+                          {route.service.estimatedDailyOperatingCostLabel}
                         </span>
                       </div>
                     {/if}
