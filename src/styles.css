@@ -2491,13 +2491,6 @@ body {
   min-width: 0;
 }
 
-.day-end-notice-tag {
-  flex: 0 0 auto;
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--ink-dim);
-}
-
 .action-feedback {
   display: flex;
   align-items: center;

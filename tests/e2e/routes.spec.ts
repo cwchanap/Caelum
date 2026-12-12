@@ -1340,7 +1340,7 @@ test("rolls over a real Standard day and posts the fleet charge once", async ({
   // the production formatters, so a formatter regression cannot satisfy
   // its own expectation.
   const formattedCost = `$${rollover.fleetCost.toLocaleString("en-US")}`;
-  await expect(notice).toContainText(
+  await expect(notice).toHaveText(
     `Day ${rollover.dayBefore + 1} closed. Fares +$0 · running costs \u2212${formattedCost}`,
   );
   // The money card's negative net matches the closed-day summary.
