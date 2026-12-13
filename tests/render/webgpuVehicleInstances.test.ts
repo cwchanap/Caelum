@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type {
   GameState,
+  Heading,
   PathGeometry,
   RoadPathStep,
   RouteLegPath,
+  TrackPathStep,
   TransitPath,
   Vehicle,
 } from "../../src/domain/types";
@@ -64,6 +66,42 @@ function legWithSteps(steps: TransitPath["steps"]): RouteLegPath[] {
   ];
 }
 
+function trackLeg(
+  fromStationId: string,
+  toStationId: string,
+  steps: TrackPathStep[],
+): RouteLegPath {
+  const totalTravelSeconds = steps.reduce(
+    (total, step) => total + step.travelSeconds,
+    0,
+  );
+  return {
+    fromWaypointId: fromStationId,
+    toWaypointId: toStationId,
+    direction: "loop",
+    kind: "service",
+    status: "connected",
+    currentPath: { kind: "track", steps, totalTravelSeconds },
+    lastValidPath: null,
+    estimatedSeconds: totalTravelSeconds,
+    failureReason: null,
+  };
+}
+
+function trackStep(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  heading: Heading,
+  travelSeconds = 4,
+): TrackPathStep {
+  return {
+    position: from,
+    heading,
+    geometry: { kind: "line", from, to },
+    travelSeconds,
+  };
+}
+
 function busVehicle(overrides: Partial<Vehicle> = {}): Vehicle {
   return {
     id: "vehicle-001",
@@ -79,14 +117,23 @@ function busVehicle(overrides: Partial<Vehicle> = {}): Vehicle {
   };
 }
 
-const DEFAULT_METRO_LEGS = legWithSteps([
-  lineStep({ x: 0, y: 6 }, { x: 1, y: 6 }),
-]);
+const DEFAULT_METRO_LEGS: RouteLegPath[] = [
+  trackLeg("s1", "s2", [trackStep({ x: 0, y: 6 }, { x: 1, y: 6 }, "east")]),
+];
+
+const DEFAULT_METRO_STATIONS = [
+  { id: "s1", position: { x: 0, y: 6 } },
+  { id: "s2", position: { x: 1, y: 6 } },
+];
 
 function stateWithVehicles(
   legs: RouteLegPath[],
   vehicles: Vehicle[],
   metroLegs: RouteLegPath[] = DEFAULT_METRO_LEGS,
+  metroStations: {
+    id: string;
+    position: { x: number; y: number };
+  }[] = DEFAULT_METRO_STATIONS,
 ): GameState {
   // Disjoint metro geometry: the metro corridor then holds a single line
   // (zero offset), so the route-leg assertions below pin interpolation at the
@@ -103,10 +150,10 @@ function stateWithVehicles(
         position: { x: index, y: 0 },
         platforms: [],
       })),
-      stations: ["s1", "s2"].map((id, index) => ({
-        id,
+      stations: metroStations.map((station) => ({
+        id: station.id,
         status: "present" as const,
-        position: { x: index, y: 6 },
+        position: station.position,
         platforms: [],
       })),
       routes: [
@@ -130,7 +177,7 @@ function stateWithVehicles(
           id: "metro-001",
           name: "Metro 1",
           color: "#2867b2",
-          stationIds: ["s1", "s2"],
+          stationIds: metroStations.map((station) => station.id),
           vehicleIds: [],
           active: true,
           pattern: "loop" as const,
@@ -647,11 +694,19 @@ describe("emphasis, culling, and instance encoding", () => {
   });
 
   it("encodes metro heading from a genuine vertical track in snap and interpolated samples", () => {
-    // Two directional legs over one vertical track: downward (+pi/2) and
-    // upward (-pi/2) in y-down world space.
-    const metroLegs = [
-      ...legWithSteps([lineStep({ x: 0, y: 6 }, { x: 0, y: 7 })]),
-      ...legWithSteps([lineStep({ x: 0, y: 7 }, { x: 0, y: 6 })]),
+    // Two directional legs over one vertical track between real stations:
+    // southbound (+pi/2) and northbound (-pi/2) in y-down world space.
+    const metroStations = [
+      { id: "s1", position: { x: 0, y: 6 } },
+      { id: "s3", position: { x: 0, y: 7 } },
+    ];
+    const metroLegs: RouteLegPath[] = [
+      trackLeg("s1", "s3", [
+        trackStep({ x: 0, y: 6 }, { x: 0, y: 7 }, "south"),
+      ]),
+      trackLeg("s3", "s1", [
+        trackStep({ x: 0, y: 7 }, { x: 0, y: 6 }, "north"),
+      ]),
     ];
     const legs = legWithSteps([quadraticStep()]);
     const metroDown = {
@@ -674,6 +729,7 @@ describe("emphasis, culling, and instance encoding", () => {
         busVehicle({ ...metroUp, stepProgress: 0.5 }),
       ],
       metroLegs,
+      metroStations,
     );
 
     // Snap: the latest cursor sampled on its own keeps the tangent heading.
@@ -691,6 +747,7 @@ describe("emphasis, culling, and instance encoding", () => {
         busVehicle({ ...metroUp, stepProgress: 0.25 }),
       ],
       metroLegs,
+      metroStations,
     );
     const interpolated = instancesOf(encode({ previous, latest, alpha: 0.5 }));
     expect(interpolated).toHaveLength(3);
