@@ -1,6 +1,6 @@
 # HPA-986 — Vehicle readability, selected-line cues and keyboard navigation
 
-Linear: [HPA-986](https://linear.app/cwchanap/issue/HPA-986/make-vehicles-and-the-selected-line-easier-to-read) (UAT L2, L5, L13). Baseline main `c3bf5b70`, after HPA-985 (#95). Revised following [design review](https://github.com/cwchanap/Caelum/pull/96#pullrequestreview-6316643557). One PR for design and implementation. No Rust, save schema, backend/wire, new art, renderer selection or dependency changes.
+Linear: [HPA-986](https://linear.app/cwchanap/issue/HPA-986/make-vehicles-and-the-selected-line-easier-to-read) (UAT L2, L5, L13). Baseline main `c3bf5b70`, after HPA-985 (#95). Revised following [design review](https://github.com/cwchanap/Caelum/pull/96#pullrequestreview-6316643557) and [round 2](https://github.com/cwchanap/Caelum/pull/96#pullrequestreview-6317315613). One PR for design and implementation. No Rust, save schema, backend/wire, new art, renderer selection or dependency changes.
 
 ## Outcome and references
 
@@ -39,7 +39,7 @@ One correction to review F4: nextToolUiState clears selection when switching too
 
 Use the existing mounted game host's window key handlers. Keep spaceHeld, cursor and Space+primary-drag behavior. Add one local spaceTap flag:
 
-- On the first eligible non-repeat Space keydown, reuse isSpaceTarget (input, textarea, select, button, link and contenteditable exclusion); ignore composing, modified or already-prevented keydown. Set spaceHeld and spaceTap, prevent scroll. Repeat while held preserves the flag; it never re-arms a consumed tap.
+- On every eligible Space keydown, reuse isSpaceTarget (input, textarea, select, button, link and contenteditable exclusion); ignore composing, modified or already-prevented keydown. Call event.preventDefault() before checking repeat so eligible auto-repeat events cannot scroll the viewport. Only if !spaceHeld && !event.repeat, set spaceHeld and spaceTap and update the existing grab cursor. Repeat while held preserves the flag; it never re-arms a consumed tap.
 - Clear spaceTap at the start of the existing canvas pointerdown handler whenever Space is held, even if the pointer never moves; preserve pan/click suppression and existing build gestures. Blur clears both flags. Mount-local state is discarded on detach. No timer, scene/gesture cancellation matrix or global keyboard manager.
 - On Space keyup take and clear spaceTap/spaceHeld, restore the existing cursor and toggle once iff the tap was armed and isSpaceTarget still accepts the event target (reuse the same focus predicate, so native button/field keyup isn't stolen). Releasing during a preexisting build gesture may pause; no extra cancellation state.
 
