@@ -1229,8 +1229,11 @@ describe("buildTransitBatch selected-line markers", () => {
 
   it("marks the selected line sparsely: spacing, gates, and no broken or duplicate glyph", () => {
     // One itinerary: an 8-tile run mirrored by a same-centerline reverse
-    // twin (deduped to one glyph), a too-short 3-tile run, a broken gap,
-    // then a resumed 5-tile run.
+    // twin (deduped to one glyph), two consecutive individually too-short
+    // legs that only emit once concatenated, a return run whose only sample
+    // sits exactly one tile below an accepted marker (inclusive dedupe), a
+    // broken leg with last-valid geometry (no marker), then a resumed
+    // 5-tile run.
     const legs = [
       routeLeg(
         "a",
@@ -1246,19 +1249,45 @@ describe("buildTransitBatch selected-line markers", () => {
         roadRun({ x: 9, y: 1 }, { x: 1, y: 1 }),
         "return",
       ),
+      // 4 tiles and 2 tiles: neither leg samples alone; concatenated into
+      // one 6-tile run their shared sample lands on the junction (8,1).
       routeLeg(
-        "a",
         "c",
+        "d",
         "connected",
-        roadRun({ x: 1, y: 1 }, { x: 4, y: 1 }),
+        roadRun({ x: 4, y: 1 }, { x: 8, y: 1 }),
         "outbound",
       ),
-      routeLeg("c", "d", "networkDisconnected", null, "outbound"),
       routeLeg(
         "d",
         "e",
         "connected",
-        roadRun({ x: 5, y: 2 }, { x: 10, y: 2 }),
+        roadRun({ x: 8, y: 1 }, { x: 10, y: 1 }),
+        "outbound",
+      ),
+      // Direction change flushes the run; this return run's only candidate
+      // (8,2) is exactly one tile below accepted (8,1), so the inclusive
+      // dedupe skips it.
+      routeLeg(
+        "f",
+        "g",
+        "connected",
+        roadRun({ x: 12, y: 2 }, { x: 4, y: 2 }),
+        "return",
+      ),
+      // Broken leg with sampleable last-valid geometry: still no marker.
+      routeLeg(
+        "g",
+        "h",
+        "networkDisconnected",
+        roadRun({ x: 4, y: 2 }, { x: 12, y: 2 }),
+        "outbound",
+      ),
+      routeLeg(
+        "h",
+        "i",
+        "connected",
+        roadRun({ x: 5, y: 3 }, { x: 10, y: 3 }),
         "outbound",
       ),
     ];
@@ -1268,10 +1297,14 @@ describe("buildTransitBatch selected-line markers", () => {
         { x: 1, y: 1 },
         { x: 9, y: 1 },
         { x: 4, y: 1 },
-        { x: 5, y: 2 },
-        { x: 10, y: 2 },
+        { x: 8, y: 1 },
+        { x: 10, y: 1 },
+        { x: 12, y: 2 },
+        { x: 4, y: 2 },
+        { x: 12, y: 2 },
+        { x: 5, y: 3 },
       ],
-      ["a", "b", "c", "d", "e"],
+      ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
     );
 
     const selected = buildTransitBatch(
@@ -1280,13 +1313,16 @@ describe("buildTransitBatch selected-line markers", () => {
       1,
     ).vertices;
     // Markers land at the 4-tile samples with run-end clearance: (5,1) from
-    // the long run and (9,2) after the gap. The mirrored reverse twin's
-    // candidate lands on the exact same (5,1) center and is deduped; the
-    // short run and the broken gap produce none.
+    // the long run, (8,1) only via concatenation of the two short legs, and
+    // (9,3) after the gap. The mirrored reverse twin's candidate lands on
+    // the exact same (5,1) center and is deduped; the return run's (8,2)
+    // candidate is exactly one tile from (8,1) and is deduped inclusively;
+    // the broken leg's last-valid path produces none.
     const centers = markerCentersOf(selected, "#e04f39");
     expect(centers).toEqual([
       { x: 176, y: 48 },
-      { x: 304, y: 80 },
+      { x: 272, y: 48 },
+      { x: 304, y: 112 },
     ]);
     for (let left = 0; left < centers.length; left += 1) {
       for (let right = left + 1; right < centers.length; right += 1) {

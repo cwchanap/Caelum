@@ -348,20 +348,22 @@ export function createGameHostWithRenderer(
 
   /** One-way arrows with the selected route's own tiles removed, cached
    *  beside the route batch under the same emphasis key: selection and scene
-   *  revision are exactly what the exclusion set derives from. */
+   *  revision are exactly what the exclusion set derives from. A selection
+   *  that covers no road tiles — a metro, or a pathless route — keeps the
+   *  original scene buffer: no second tessellation, no separate buffer. */
   const filteredArrowBatch = (
     state: GameState,
     ui: UiState,
     revision: number,
+    sceneArrows: Float32Array<ArrayBuffer>,
   ): Float32Array<ArrayBuffer> => {
+    const exclude = selectedRouteRoadTileKeys(state, ui.selectedRouteId);
+    if (exclude.size === 0) return sceneArrows;
     const key = routeStyleKeyFor(ui, revision);
     if (filteredArrowsCache === null || filteredArrowsCache.key !== key) {
       filteredArrowsCache = {
         key,
-        arrows: buildDirectionArrows(
-          state,
-          selectedRouteRoadTileKeys(state, ui.selectedRouteId),
-        ),
+        arrows: buildDirectionArrows(state, exclude),
       };
     }
     return filteredArrowsCache.arrows;
@@ -605,12 +607,12 @@ export function createGameHostWithRenderer(
     const scene = sceneBatch(latest, revision, gridMode);
     const route = routeBatch(latest, ui, revision);
     // Select mode with a selected bus route hides only the one-way glyphs its
-    // own path covers; every other tool — even with a retained selection —
-    // keeps the unfiltered scene arrows. A metro selection yields an empty
-    // exclusion set, so its filtered buffer equals the scene's.
+    // own path covers; a metro (any selection with no road tiles) and every
+    // other tool — even with a retained selection — keep the unfiltered
+    // scene arrows.
     const structuralArrows =
       isSelectMode(ui) && ui.selectedRouteId !== null
-        ? filteredArrowBatch(latest, ui, revision)
+        ? filteredArrowBatch(latest, ui, revision, scene.directionArrows)
         : scene.directionArrows;
     const { instances, vehicleIds } = encodeVehicleInstances({
       previous,
