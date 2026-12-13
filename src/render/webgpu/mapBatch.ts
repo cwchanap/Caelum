@@ -1712,6 +1712,7 @@ export function selectedRouteRoadTileKeys(
   );
   if (route === undefined) return keys;
   for (const leg of route.legs) {
+    if (leg.status !== "connected") continue;
     const path = leg.currentPath;
     if (path === null || path.kind !== "road") continue;
     for (const step of path.steps) keys.add(keyOf(step.position));
