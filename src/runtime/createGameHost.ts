@@ -1141,6 +1141,7 @@ export function createGameHostWithRenderer(
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
+        event.shiftKey ||
         event.defaultPrevented
       ) {
         return;
