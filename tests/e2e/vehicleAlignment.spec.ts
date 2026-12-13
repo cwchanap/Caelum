@@ -1,8 +1,29 @@
 import { expect, test } from "@playwright/test";
+import { VEHICLE_OUTLINE_COLOR } from "../../src/render/gameplayRenderer";
 import type {
   AlignmentProbeRequest,
   AlignmentProbeResult,
 } from "./vehicleAlignment";
+
+const OUTLINE_RGB = (() => {
+  const digits = /^#([0-9a-f]{6})$/i.exec(VEHICLE_OUTLINE_COLOR)![1]!;
+  return [
+    Number.parseInt(digits.slice(0, 2), 16),
+    Number.parseInt(digits.slice(2, 4), 16),
+    Number.parseInt(digits.slice(4, 6), 16),
+  ] as [number, number, number];
+})();
+
+function rgbDistance(
+  rgb: [number, number, number],
+  expected: [number, number, number],
+): number {
+  return Math.hypot(
+    rgb[0] - expected[0],
+    rgb[1] - expected[1],
+    rgb[2] - expected[2],
+  );
+}
 
 const REQUESTS: AlignmentProbeRequest[] = [
   { renderer: "webgpu", motion: "paused" },
@@ -62,6 +83,42 @@ test("paints vehicle centers on their presented samples and pick targets", async
         `${result.renderer}/${result.motion}/${vehicle.id} pick target`,
       ).toBe(vehicle.id);
     }
+
+    // Dark-outline evidence on the turn fixture (rotated heading): the outer
+    // band pixels at the expected rotated geometry must be near the shared
+    // outline color and distinct from the adjacent white rim and line-color
+    // body sampled at their own expected coordinates.
+    const label = `${result.renderer}/${result.motion}`;
+    const evidence = result.outlineEvidence;
+    expect(evidence.vehicleId, `${label} dark-outline evidence vehicle`).toBe(
+      "vehicle-turn",
+    );
+    for (const sample of evidence.outline) {
+      const toOutline = rgbDistance(sample.rgb, OUTLINE_RGB);
+      // The 0.75-world-px band is ~1 capture px at the fit scale, so Canvas2D
+      // edge antialiasing can bleed a neighbour colour into the sampled
+      // pixel; the distinctness checks below keep the tolerance honest.
+      expect(
+        toOutline,
+        `${label} outline band pixel is near ${VEHICLE_OUTLINE_COLOR}`,
+      ).toBeLessThanOrEqual(96);
+      expect(
+        toOutline,
+        `${label} outline band is distinct from the white rim`,
+      ).toBeLessThan(rgbDistance(sample.rgb, [255, 255, 255]));
+      expect(
+        toOutline,
+        `${label} outline band is distinct from the line-color body`,
+      ).toBeLessThan(rgbDistance(sample.rgb, evidence.lineColor));
+    }
+    expect(
+      rgbDistance(evidence.rim.rgb, [255, 255, 255]),
+      `${label} adjacent rim sample stays white`,
+    ).toBeLessThanOrEqual(40);
+    expect(
+      rgbDistance(evidence.body.rgb, evidence.lineColor),
+      `${label} adjacent body sample stays the line color`,
+    ).toBeLessThanOrEqual(40);
 
     const sharedA = result.vehicles[0]!;
     const sharedB = result.vehicles[1]!;

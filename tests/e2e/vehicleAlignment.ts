@@ -11,6 +11,8 @@ import { getBoardTransform } from "../../src/render/boardTransform";
 import { createCanvas2dRenderer } from "../../src/render/canvas2d/renderer";
 import {
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_OUTLINE_PX,
+  VEHICLE_RIM_PX,
   type CapturedFrame,
   type GameplayRenderer,
   type RenderFrame,
@@ -48,11 +50,30 @@ export interface AlignmentVehicleResult {
   pickedId: string | null;
 }
 
+export interface OutlineSample {
+  /** Expected band point in world px. */
+  world: Point;
+  /** Sampled capture pixel (pixel-grid coordinates). */
+  pixel: Point;
+  rgb: [number, number, number];
+}
+
+export interface OutlineEvidence {
+  vehicleId: string;
+  lineColor: [number, number, number];
+  /** Dark-outline band samples at the four rotated silhouette midpoints. */
+  outline: OutlineSample[];
+  /** Adjacent white-rim and line-color body samples for distinctness. */
+  rim: OutlineSample;
+  body: OutlineSample;
+}
+
 export interface AlignmentProbeResult {
   renderer: AlignmentRenderer;
   motion: AlignmentMotion;
   vehicles: AlignmentVehicleResult[];
   routeOverChevronRgb: [number, number, number];
+  outlineEvidence: OutlineEvidence;
 }
 
 declare global {
@@ -173,6 +194,20 @@ const VEHICLE_BASE_PROGRESS = new Map([
   ["vehicle-dual-west", 0.5],
   ["vehicle-turn", 0.25],
 ]);
+
+/** Dark-outline evidence is sampled on the turn fixture: the only vehicle
+ *  with a rotated heading, so band samples sit at genuinely rotated geometry
+ *  coordinates while every renderer consumes the same angle. */
+const EVIDENCE_VEHICLE_ID = "vehicle-turn";
+
+function hexToRgb(css: string): [number, number, number] {
+  const digits = /^#([0-9a-f]{6})$/i.exec(css)![1]!;
+  return [
+    Number.parseInt(digits.slice(0, 2), 16),
+    Number.parseInt(digits.slice(2, 4), 16),
+    Number.parseInt(digits.slice(4, 6), 16),
+  ];
+}
 
 function alignmentState(paused: boolean, progressOffset: number): GameState {
   const base = createTestGameState();
@@ -498,6 +533,157 @@ function measureRimCenter(
   };
 }
 
+function sampleBand(
+  shot: CapturedFrame,
+  worldOrigin: Point,
+  deviceCenter: Point,
+  angle: number,
+  halfLength: number,
+  halfWidth: number,
+  local: Point,
+  alongAxis: "x" | "y",
+  alongSlack: number,
+  minEdge: number,
+  maxEdge: number,
+  devicePerWorld: number,
+): OutlineSample {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const world = {
+    x: worldOrigin.x + local.x * cos - local.y * sin,
+    y: worldOrigin.y + local.x * sin + local.y * cos,
+  };
+  const expected = {
+    x: deviceCenter.x + (local.x * cos - local.y * sin) * devicePerWorld,
+    y: deviceCenter.y + (local.x * sin + local.y * cos) * devicePerWorld,
+  };
+  // Capture pixel whose *centre* sits deepest inside the requested band
+  // (edge distance from the silhouette, both renderers' shared band math)
+  // within `alongSlack` world px of the expected point along the band —
+  // ordinary raster tolerance without straying to arbitrary dark background
+  // pixels. Depth (not proximity) scoring dodges the antialiased boundary
+  // pixels of the ~1-device-px outline band; Canvas2D blends those, WebGPU
+  // is exact.
+  const baseX = Math.round(expected.x);
+  const baseY = Math.round(expected.y);
+  let best: {
+    x: number;
+    y: number;
+    depth: number;
+    distance: number;
+  } | null = null;
+  const slackPx = Math.ceil(alongSlack * devicePerWorld) + 1;
+  for (let dy = -slackPx; dy <= slackPx; dy += 1) {
+    for (let dx = -slackPx; dx <= slackPx; dx += 1) {
+      const x = baseX + dx;
+      const y = baseY + dy;
+      if (x < 0 || y < 0 || x >= shot.width || y >= shot.height) continue;
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const offsetX = px - deviceCenter.x;
+      const offsetY = py - deviceCenter.y;
+      const lx = (offsetX * cos + offsetY * sin) / devicePerWorld;
+      const ly = (-offsetX * sin + offsetY * cos) / devicePerWorld;
+      const edge = Math.min(
+        halfLength - Math.abs(lx),
+        halfWidth - Math.abs(ly),
+      );
+      if (edge < minEdge || edge >= maxEdge) continue;
+      const along = alongAxis === "x" ? lx : ly;
+      const expectedAlong = alongAxis === "x" ? local.x : local.y;
+      if (Math.abs(along - expectedAlong) > alongSlack) continue;
+      const depth = Math.min(
+        edge - minEdge,
+        Number.isFinite(maxEdge) ? maxEdge - edge : Infinity,
+      );
+      const distance = Math.hypot(px - expected.x, py - expected.y);
+      if (
+        best === null ||
+        depth > best.depth ||
+        (depth === best.depth && distance < best.distance)
+      ) {
+        best = { x, y, depth, distance };
+      }
+    }
+  }
+  if (best === null) {
+    throw new Error("no in-band pixel at the expected rotated geometry");
+  }
+  const index = (best.y * shot.width + best.x) * 4;
+  return {
+    world,
+    pixel: { x: best.x, y: best.y },
+    rgb: [
+      shot.pixels[index]!,
+      shot.pixels[index + 1]!,
+      shot.pixels[index + 2]!,
+    ],
+  };
+}
+
+function buildOutlineEvidence(
+  shot: CapturedFrame,
+  worldOrigin: Point,
+  deviceCenter: Point,
+  angle: number,
+  halfLength: number,
+  halfWidth: number,
+  lineColor: [number, number, number],
+  devicePerWorld: number,
+): OutlineEvidence {
+  const sample = (
+    local: Point,
+    alongAxis: "x" | "y",
+    alongSlack: number,
+    minEdge: number,
+    maxEdge: number,
+  ): OutlineSample =>
+    sampleBand(
+      shot,
+      worldOrigin,
+      deviceCenter,
+      angle,
+      halfLength,
+      halfWidth,
+      local,
+      alongAxis,
+      alongSlack,
+      minEdge,
+      maxEdge,
+      devicePerWorld,
+    );
+  const bodyInset = VEHICLE_OUTLINE_PX + VEHICLE_RIM_PX;
+  return {
+    vehicleId: EVIDENCE_VEHICLE_ID,
+    lineColor,
+    outline: [
+      { x: halfLength - VEHICLE_OUTLINE_PX / 2, y: 0 },
+      { x: -(halfLength - VEHICLE_OUTLINE_PX / 2), y: 0 },
+    ]
+      .map((local) => sample(local, "y", 3, 0, VEHICLE_OUTLINE_PX))
+      .concat(
+        [
+          { x: 0, y: halfWidth - VEHICLE_OUTLINE_PX / 2 },
+          { x: 0, y: -(halfWidth - VEHICLE_OUTLINE_PX / 2) },
+        ].map((local) => sample(local, "x", 7, 0, VEHICLE_OUTLINE_PX)),
+      ),
+    rim: sample(
+      { x: halfLength - bodyInset + VEHICLE_RIM_PX / 2, y: 0 },
+      "y",
+      3,
+      VEHICLE_OUTLINE_PX,
+      bodyInset,
+    ),
+    body: sample(
+      { x: halfLength - bodyInset - 2.25, y: 0 },
+      "y",
+      3,
+      bodyInset,
+      Infinity,
+    ),
+  };
+}
+
 async function probe(
   request: AlignmentProbeRequest,
 ): Promise<AlignmentProbeResult> {
@@ -570,6 +756,8 @@ async function probe(
     );
   }
 
+  const devicePerWorld = board.scale * dpr;
+  let outlineEvidence: OutlineEvidence | null = null;
   const results: AlignmentVehicleResult[] = rows.map((row, index) => {
     const vehicle = vehicles[index]!;
     const clipX = row[0]!;
@@ -589,7 +777,7 @@ async function probe(
     const radius = Math.ceil(13 * board.scale * dpr);
     const measured = measureRimCenter(shot, device, radius);
     const measuredPoint = measured?.point ?? null;
-    return {
+    const result: AlignmentVehicleResult = {
       id: vehicle.id,
       expectedWorld: world,
       angle: row[2]!,
@@ -602,7 +790,26 @@ async function probe(
       rimPixels: measured?.count ?? 0,
       pickedId: null,
     };
+    if (vehicle.id === EVIDENCE_VEHICLE_ID) {
+      outlineEvidence = buildOutlineEvidence(
+        shot,
+        world,
+        device,
+        result.angle,
+        row[3]!,
+        row[4]!,
+        hexToRgb(
+          state.transit.routes.find((route) => route.id === vehicle.lineId)!
+            .color,
+        ),
+        devicePerWorld,
+      );
+    }
+    return result;
   });
+  if (outlineEvidence === null) {
+    throw new Error("dark-outline evidence vehicle is missing from the scene");
+  }
 
   const canvas = hostElement.querySelector("canvas");
   if (!(canvas instanceof HTMLCanvasElement)) {
@@ -631,6 +838,7 @@ async function probe(
     motion: request.motion,
     vehicles: results,
     routeOverChevronRgb,
+    outlineEvidence,
   };
 }
 
