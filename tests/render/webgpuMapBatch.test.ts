@@ -3,7 +3,9 @@ import type {
   GameState,
   Heading,
   Point,
+  RoadPathStep,
   RoadStructure,
+  Route,
 } from "../../src/domain/types";
 import {
   GRID_FAINT_ALPHA,
@@ -16,9 +18,11 @@ import {
   TREE_MIN_RADIUS,
   TREE_RADIUS_SPAN,
   TRACK_PIECES,
+  buildDirectionArrows,
   buildMapBatch,
   gridModeForTool,
   gridModeForUi,
+  selectedRouteRoadTileKeys,
 } from "../../src/render/webgpu/mapBatch";
 import { SPRITE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
 import { TREE_SPRITE_URLS } from "../../src/render/webgpu/spriteAtlas";
@@ -1232,6 +1236,75 @@ describe("buildMapBatch one-way layer", () => {
     expect(
       hasVertexNear(arrows, colors.oneWayArrow, 280 - head, 272 - head, 2),
     ).toBe(true);
+  });
+
+  it("filters only the selected bus route's own tiles, keeping unrelated arrows", () => {
+    const step: RoadPathStep = {
+      position: { x: 8, y: 8 },
+      enteringHeading: "east",
+      leavingHeading: "east",
+      movement: "straight",
+      geometry: { kind: "line", from: { x: 8, y: 8 }, to: { x: 9, y: 8 } },
+      travelSeconds: 5,
+    };
+    const route: Route = {
+      id: "route-001",
+      name: "Route 1",
+      color: "#e04f39",
+      stopIds: ["a"],
+      vehicleIds: [],
+      active: true,
+      pattern: "loop",
+      revision: 1,
+      legs: [
+        {
+          fromWaypointId: "a",
+          toWaypointId: "a",
+          direction: "loop",
+          kind: "service",
+          status: "connected",
+          currentPath: {
+            kind: "road",
+            steps: [step],
+            totalTravelSeconds: 5,
+          },
+          lastValidPath: null,
+          estimatedSeconds: 5,
+          failureReason: null,
+        },
+      ],
+      pathBroken: false,
+      targetHeadwaySeconds: null,
+      serviceMetrics: null,
+    };
+    const base = withOneWayRoads(createTestGameState(), [
+      { x: 8, y: 8, oneWay: "east" },
+      { x: 3, y: 3, oneWay: "west" },
+    ]);
+    const state: GameState = {
+      ...base,
+      transit: { ...base.transit, routes: [route] },
+    };
+
+    // Default scene output stays unfiltered.
+    const full = buildMapBatch(state).directionArrows;
+    expect(hasVertexNear(full, colors.oneWayArrow, 264, 271)).toBe(true);
+    expect(hasVertexNear(full, colors.oneWayArrow, 120, 111)).toBe(true);
+
+    // Selecting the bus route excludes only its own path tiles.
+    const keys = selectedRouteRoadTileKeys(state, "route-001");
+    expect([...keys]).toEqual(["8,8"]);
+    const filtered = buildDirectionArrows(state, keys);
+    expect(hasVertexNear(filtered, colors.oneWayArrow, 264, 271)).toBe(false);
+    expect(hasVertexNear(filtered, colors.oneWayArrow, 280, 273)).toBe(false);
+    expect(hasVertexNear(filtered, colors.oneWayArrow, 120, 111)).toBe(true);
+
+    // A metro (or unknown) selection never filters road arrows.
+    const metroKeys = selectedRouteRoadTileKeys(state, "metro-001");
+    expect(metroKeys.size).toBe(0);
+    const unfiltered = buildDirectionArrows(state, metroKeys);
+    expect(hasVertexNear(unfiltered, colors.oneWayArrow, 264, 271)).toBe(true);
+    expect(hasVertexNear(unfiltered, colors.oneWayArrow, 120, 111)).toBe(true);
   });
 });
 

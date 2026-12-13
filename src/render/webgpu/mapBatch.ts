@@ -1678,6 +1678,47 @@ function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
   }
 }
 
+/** Structural one-way arrows as their own solid range, skipping any tile in
+ *  the optional exclusion set ("x,y" tile keys). Camera moves and ticks never
+ *  invalidate this geometry: it derives only from the committed map. */
+export function buildDirectionArrows(
+  state: GameState,
+  excludeTileKeys?: ReadonlySet<string>,
+): Float32Array<ArrayBuffer> {
+  const arrows = new SolidGeometry();
+  for (const tile of state.map.tiles) {
+    if (
+      tile.kind === "road" &&
+      tile.oneWay !== undefined &&
+      !excludeTileKeys?.has(keyOf(tile))
+    ) {
+      directionArrow(arrows, tile, tile.oneWay, ONE_WAY_ARROW);
+    }
+  }
+  return arrows.toFloat32Array();
+}
+
+/** Tile keys covered by the selected route's connected current road paths —
+ *  the one-way glyphs its markers replace. A metro or unknown id yields an
+ *  empty set, so road arrows never filter for it. */
+export function selectedRouteRoadTileKeys(
+  state: GameState,
+  selectedRouteId: string | null,
+): Set<string> {
+  const keys = new Set<string>();
+  if (selectedRouteId === null) return keys;
+  const route = state.transit.routes.find(
+    (candidate) => candidate.id === selectedRouteId,
+  );
+  if (route === undefined) return keys;
+  for (const leg of route.legs) {
+    const path = leg.currentPath;
+    if (path === null || path.kind !== "road") continue;
+    for (const step of path.steps) keys.add(keyOf(step.position));
+  }
+  return keys;
+}
+
 /**
  * Tessellates the structural map scene — tile fills/grid, shaded ground under
  * road silhouettes, vacant-lot perimeters, tree shadows, kerbs, roads,
@@ -1696,7 +1737,6 @@ export function buildMapBatch(
   sprites: Float32Array<ArrayBuffer>;
 } {
   const g = new SolidGeometry();
-  const arrows = new SolidGeometry();
   const sprites: number[] = [];
   const islandKeys = protectedIslandKeys(state);
   const tileOwners = occupiedTileOwners(state);
@@ -1830,12 +1870,6 @@ export function buildMapBatch(
 
   drawTracks(g, sprites, state);
 
-  for (const tile of state.map.tiles) {
-    if (tile.kind === "road" && tile.oneWay !== undefined) {
-      directionArrow(arrows, tile, tile.oneWay, ONE_WAY_ARROW);
-    }
-  }
-
   // One footprint shadow per sprite-bearing building (rotated size, same
   // +3/+3 offset as before). Flat roofs and outlines are gone — the textured
   // sprite pass draws the buildings — and busStop/metroStation are skipped
@@ -1854,7 +1888,7 @@ export function buildMapBatch(
 
   return {
     vertices: g.toFloat32Array(),
-    directionArrows: arrows.toFloat32Array(),
+    directionArrows: buildDirectionArrows(state),
     sprites: new Float32Array(sprites) as Float32Array<ArrayBuffer>,
   };
 }

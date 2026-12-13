@@ -22,8 +22,10 @@ import {
 } from "../render/webgpu/primitives";
 import {
   type GridMode,
+  buildDirectionArrows,
   buildMapBatch,
   gridModeForUi,
+  selectedRouteRoadTileKeys,
 } from "../render/webgpu/mapBatch";
 import {
   createSpriteAtlasTexture,
@@ -234,6 +236,10 @@ export function createGameHostWithRenderer(
   // to clip space are applied per draw.
   let sceneCache: SceneBatch | null = null;
   let routeCache: BatchCache | null = null;
+  let filteredArrowsCache: {
+    key: string;
+    arrows: Float32Array<ArrayBuffer>;
+  } | null = null;
   type ProjectedSprites = {
     source: Float32Array<ArrayBuffer>;
     sx: number;
@@ -338,6 +344,27 @@ export function createGameHostWithRenderer(
       routeCache = { key, vertices, sprites };
     }
     return routeCache;
+  };
+
+  /** One-way arrows with the selected route's own tiles removed, cached
+   *  beside the route batch under the same emphasis key: selection and scene
+   *  revision are exactly what the exclusion set derives from. */
+  const filteredArrowBatch = (
+    state: GameState,
+    ui: UiState,
+    revision: number,
+  ): Float32Array<ArrayBuffer> => {
+    const key = routeStyleKeyFor(ui, revision);
+    if (filteredArrowsCache === null || filteredArrowsCache.key !== key) {
+      filteredArrowsCache = {
+        key,
+        arrows: buildDirectionArrows(
+          state,
+          selectedRouteRoadTileKeys(state, ui.selectedRouteId),
+        ),
+      };
+    }
+    return filteredArrowsCache.arrows;
   };
 
   const sameDevicePixelSize = (
@@ -577,6 +604,14 @@ export function createGameHostWithRenderer(
     const map = latest.map;
     const scene = sceneBatch(latest, revision, gridMode);
     const route = routeBatch(latest, ui, revision);
+    // Select mode with a selected bus route hides only the one-way glyphs its
+    // own path covers; every other tool — even with a retained selection —
+    // keeps the unfiltered scene arrows. A metro selection yields an empty
+    // exclusion set, so its filtered buffer equals the scene's.
+    const structuralArrows =
+      isSelectMode(ui) && ui.selectedRouteId !== null
+        ? filteredArrowBatch(latest, ui, revision)
+        : scene.directionArrows;
     const { instances, vehicleIds } = encodeVehicleInstances({
       previous,
       latest,
@@ -613,7 +648,7 @@ export function createGameHostWithRenderer(
           instances: transformSpriteInstances(scene.sprites, 0),
         },
         overSprites: [
-          solidBatch("structural", scene.directionArrows),
+          solidBatch("structural", structuralArrows),
           solidBatch("dynamic", overlays.underRoutes),
           solidBatch("route", route.vertices),
         ],
