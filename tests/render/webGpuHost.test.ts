@@ -12,6 +12,7 @@ import type {
   GameMap,
   GameState,
   RoadPathStep,
+  Route,
   RouteLegPath,
   TransitPath,
   Vehicle,
@@ -40,7 +41,10 @@ import {
   tileSize,
   type Camera,
 } from "../../src/render/boardTransform";
-import { buildMapBatch } from "../../src/render/webgpu/mapBatch";
+import {
+  buildDirectionArrows,
+  buildMapBatch,
+} from "../../src/render/webgpu/mapBatch";
 import { parseColor } from "../../src/render/webgpu/primitives";
 import {
   createSpriteAtlasTexture,
@@ -55,7 +59,12 @@ import { createFakeDevice, type FakeHarness } from "../helpers/fakeWebGpu";
 vi.mock("../../src/render/webgpu/mapBatch", async (importOriginal) => {
   const mod =
     await importOriginal<typeof import("../../src/render/webgpu/mapBatch")>();
-  return { ...mod, buildMapBatch: vi.fn(mod.buildMapBatch) };
+  return {
+    ...mod,
+    buildMapBatch: vi.fn(mod.buildMapBatch),
+    // Spied only to assert when the host does (not) re-tessellate arrows.
+    buildDirectionArrows: vi.fn(mod.buildDirectionArrows),
+  };
 });
 
 // jsdom ships no image decode; the real production host factory loads the
@@ -3593,6 +3602,73 @@ describe("createGameHost frame contents", () => {
     expect(
       Array.from(editing.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
+
+    // Selecting a real metro line instead keeps the original scene arrow
+    // buffer: identical unfiltered vertices, and no filtered re-tessellation
+    // of the same arrows runs for it.
+    const metroRoute: Route = {
+      id: "metro-001",
+      name: "Metro 1",
+      color: "#3f7fe0",
+      stopIds: ["a", "b"],
+      vehicleIds: [],
+      active: true,
+      pattern: "loop",
+      revision: 1,
+      legs: [
+        {
+          fromWaypointId: "a",
+          toWaypointId: "b",
+          direction: "loop",
+          kind: "service",
+          status: "connected",
+          currentPath: {
+            kind: "track",
+            totalTravelSeconds: 1,
+            steps: [
+              {
+                position: { x: 3, y: 2 },
+                heading: "east",
+                travelSeconds: 1,
+                geometry: {
+                  kind: "line",
+                  from: { x: 3, y: 2 },
+                  to: { x: 4, y: 2 },
+                },
+              },
+            ],
+          } as TransitPath,
+          lastValidPath: null,
+          estimatedSeconds: 1,
+          failureReason: null,
+        },
+      ],
+      pathBroken: false,
+      targetHeadwaySeconds: null,
+      serviceMetrics: null,
+    };
+    const stateWithMetro: GameState = {
+      ...state,
+      transit: {
+        ...state.transit,
+        routes: [...state.transit.routes, metroRoute],
+      },
+    };
+    const arrowCallsBeforeMetro =
+      vi.mocked(buildDirectionArrows).mock.calls.length;
+    fx.setState(stateWithMetro);
+    fx.setUi({ activeTool: "inspect", selectedRouteId: "metro-001" });
+    fx.fireFrame(50);
+    const metroSelected = fx.renderer.frames.at(-1)!;
+    expect(metroSelected.overSprites![0]!.vertices).toEqual(
+      editing.overSprites![0]!.vertices,
+    );
+    expect(
+      Array.from(metroSelected.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(vi.mocked(buildDirectionArrows).mock.calls.length).toBe(
+      arrowCallsBeforeMetro,
+    );
 
     fx.host.stop();
   });

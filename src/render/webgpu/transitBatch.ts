@@ -486,11 +486,13 @@ function drawSelectedLineMarkers(
       MARKER_SPACING_TILES,
     )) {
       // One glyph per tile: opposite directions on a shared centerline and
-      // revisited loop tiles keep only the first marker.
-      const deduped = accepted.some(
-        (center) =>
-          Math.hypot(center.x - arrow.point.x, center.y - arrow.point.y) < 1,
-      );
+      // revisited loop tiles keep only the first marker. Inclusive radius
+      // (squared, epsilon-guarded) so exactly one tile apart also dedupes.
+      const deduped = accepted.some((center) => {
+        const dx = center.x - arrow.point.x;
+        const dy = center.y - arrow.point.y;
+        return dx * dx + dy * dy <= 1 + 1e-9;
+      });
       if (deduped) continue;
       accepted.push(arrow.point);
       drawDirectionMarker(
