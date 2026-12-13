@@ -11,8 +11,8 @@ import {
 import type {
   GameMap,
   GameState,
+  MetroLine,
   RoadPathStep,
-  Route,
   RouteLegPath,
   TransitPath,
   Vehicle,
@@ -3732,11 +3732,11 @@ describe("createGameHost frame contents", () => {
     // Selecting a real metro line instead keeps the original scene arrow
     // buffer: identical unfiltered vertices, and no filtered re-tessellation
     // of the same arrows runs for it.
-    const metroRoute: Route = {
+    const metroLine: MetroLine = {
       id: "metro-001",
       name: "Metro 1",
       color: "#3f7fe0",
-      stopIds: ["a", "b"],
+      stationIds: ["a", "b"],
       vehicleIds: [],
       active: true,
       pattern: "loop",
@@ -3777,7 +3777,7 @@ describe("createGameHost frame contents", () => {
       ...state,
       transit: {
         ...state.transit,
-        routes: [...state.transit.routes, metroRoute],
+        metroLines: [...state.transit.metroLines, metroLine],
       },
     };
     const arrowCallsBeforeMetro =

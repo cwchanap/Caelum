@@ -241,7 +241,7 @@ export function createGameHostWithRenderer(
   let routeCache: BatchCache | null = null;
   let filteredArrowsCache: {
     key: string;
-    arrows: Float32Array<ArrayBuffer>;
+    arrows: Float32Array<ArrayBuffer> | null;
   } | null = null;
   type ProjectedSprites = {
     source: Float32Array<ArrayBuffer>;
@@ -360,16 +360,16 @@ export function createGameHostWithRenderer(
     revision: number,
     sceneArrows: Float32Array<ArrayBuffer>,
   ): Float32Array<ArrayBuffer> => {
-    const exclude = selectedRouteRoadTileKeys(state, ui.selectedRouteId);
-    if (exclude.size === 0) return sceneArrows;
     const key = routeStyleKeyFor(ui, revision);
-    if (filteredArrowsCache === null || filteredArrowsCache.key !== key) {
-      filteredArrowsCache = {
-        key,
-        arrows: buildDirectionArrows(state, exclude),
-      };
+    if (filteredArrowsCache !== null && filteredArrowsCache.key === key) {
+      return filteredArrowsCache.arrows ?? sceneArrows;
     }
-    return filteredArrowsCache.arrows;
+    const exclude = selectedRouteRoadTileKeys(state, ui.selectedRouteId);
+    filteredArrowsCache = {
+      key,
+      arrows: exclude.size === 0 ? null : buildDirectionArrows(state, exclude),
+    };
+    return filteredArrowsCache.arrows ?? sceneArrows;
   };
 
   const sameDevicePixelSize = (

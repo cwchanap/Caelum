@@ -3192,6 +3192,7 @@ describe("Game Runtime", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(detached.getSnapshot().state.paused).toBe(true);
+    runtime.dispose();
     detached.dispose();
   });
 
