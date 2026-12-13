@@ -6,6 +6,7 @@ import type {
   PathGeometry,
   Route,
   RouteLegPath,
+  ServiceDirection,
   TransitPath,
 } from "../../src/domain/types";
 import {
@@ -258,6 +259,32 @@ function alphasOfColor(data: Float32Array, css: string): number[] {
   return [...new Set(alphas)];
 }
 
+/** Centers of line-colored circle markers: each disc fans 24 triangles from
+ *  its center, so exactly 24 rows share the center coordinate. */
+function markerCentersOf(
+  data: Float32Array,
+  css: string,
+): Array<{ x: number; y: number }> {
+  const rgb = colorOf(css).slice(0, 3);
+  const counts = new Map<string, { x: number; y: number; count: number }>();
+  for (const row of rowsOf(data)) {
+    if (
+      !row
+        .slice(2, 5)
+        .every((value, index) => Math.abs(value - rgb[index]) < EPSILON)
+    ) {
+      continue;
+    }
+    const key = `${row[0]!.toFixed(6)},${row[1]!.toFixed(6)}`;
+    const entry = counts.get(key) ?? { x: row[0]!, y: row[1]!, count: 0 };
+    entry.count += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.values()]
+    .filter((entry) => entry.count === 24)
+    .map(({ x, y }) => ({ x, y }));
+}
+
 /** Straight tile-space road path along y=1 from (1,1) to (5,1). */
 function linePath(): TransitPath {
   return {
@@ -281,11 +308,12 @@ function routeLeg(
   toWaypointId: string,
   status: RouteLegPath["status"],
   path: TransitPath | null,
+  direction: ServiceDirection = "loop",
 ): RouteLegPath {
   return {
     fromWaypointId,
     toWaypointId,
-    direction: "loop",
+    direction,
     kind: "service",
     status,
     currentPath: status === "connected" ? path : null,
@@ -301,17 +329,18 @@ function stateWithLegs(
     { x: 1, y: 1 },
     { x: 2, y: 1 },
   ],
+  stopIds: string[] = ["a", "b"],
 ): GameState {
   const base = createTestGameState();
   return {
     ...base,
     transit: {
       ...base.transit,
-      stops: ["a", "b"].map((id, index) => ({
+      stops: stopIds.map((id, index) => ({
         id,
         kind: "busStop" as const,
         status: "present" as const,
-        position: stopPositions[index],
+        position: stopPositions[index]!,
         platforms: [],
       })),
       routes: [
@@ -319,7 +348,7 @@ function stateWithLegs(
           id: "route-001",
           name: "Route 1",
           color: "#e04f39",
-          stopIds: ["a", "b"],
+          stopIds,
           vehicleIds: [],
           active: true,
           pattern: "loop" as const,
@@ -1034,7 +1063,7 @@ describe("buildTransitBatch committed legs", () => {
     expect(hasVertexNear(vertices, "#e04f39", 80, 48)).toBe(false);
   });
 
-  it("emits no arrowheads for a pathless failed leg", () => {
+  it("emits no direction markers for a pathless failed leg", () => {
     const state = stateWithLegs([
       routeLeg("a", "b", "networkDisconnected", null),
     ]);
@@ -1046,9 +1075,8 @@ describe("buildTransitBatch committed legs", () => {
 
     // The emphasized leg still draws its dashed endpoint fallback…
     expect(hasVertexNear(vertices, "#e04f39", 48, 48, 3)).toBe(true);
-    // …but with no path there is nothing to sample arrows along: the first
-    // arrow tip would have landed 6px past (96,48).
-    expect(hasVertexNear(vertices, "#e04f39", 102, 48, 1)).toBe(false);
+    // …but with no current path there is no run to sample markers along.
+    expect(markerCentersOf(vertices, "#e04f39")).toEqual([]);
   });
 
   it("uses a direct dotted fallback when no last-valid geometry exists", () => {
@@ -1174,20 +1202,119 @@ describe("buildTransitBatch emphasis", () => {
     expect(dimmedAlphas).toHaveLength(1);
     expect(dimmedAlphas[0]).toBeCloseTo(UNRELATED_ROUTE_OPACITY, 5);
   });
+});
 
-  it("draws direction arrows only for emphasized routes", () => {
-    const state = stateWithLegs([routeLeg("a", "b", "connected", linePath())]);
+describe("buildTransitBatch selected-line markers", () => {
+  /** Straight road run along one row, one step per leg. */
+  function roadRun(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+  ): TransitPath {
+    const heading = to.x >= from.x ? "east" : "west";
+    return {
+      kind: "road",
+      steps: [
+        {
+          position: from,
+          enteringHeading: heading,
+          leavingHeading: heading,
+          movement: "straight",
+          geometry: { kind: "line", from, to },
+          travelSeconds: 8,
+        },
+      ],
+      totalTravelSeconds: 8,
+    };
+  }
+
+  it("marks the selected line sparsely: spacing, gates, and no broken or duplicate glyph", () => {
+    // One itinerary: an 8-tile run mirrored by a same-centerline reverse
+    // twin (deduped to one glyph), a too-short 3-tile run, a broken gap,
+    // then a resumed 5-tile run.
+    const legs = [
+      routeLeg(
+        "a",
+        "b",
+        "connected",
+        roadRun({ x: 1, y: 1 }, { x: 9, y: 1 }),
+        "outbound",
+      ),
+      routeLeg(
+        "b",
+        "a",
+        "connected",
+        roadRun({ x: 9, y: 1 }, { x: 1, y: 1 }),
+        "return",
+      ),
+      routeLeg(
+        "a",
+        "c",
+        "connected",
+        roadRun({ x: 1, y: 1 }, { x: 4, y: 1 }),
+        "outbound",
+      ),
+      routeLeg("c", "d", "networkDisconnected", null, "outbound"),
+      routeLeg(
+        "d",
+        "e",
+        "connected",
+        roadRun({ x: 5, y: 2 }, { x: 10, y: 2 }),
+        "outbound",
+      ),
+    ];
+    const state = stateWithLegs(
+      legs,
+      [
+        { x: 1, y: 1 },
+        { x: 9, y: 1 },
+        { x: 4, y: 1 },
+        { x: 5, y: 2 },
+        { x: 10, y: 2 },
+      ],
+      ["a", "b", "c", "d", "e"],
+    );
 
     const selected = buildTransitBatch(
       state,
       { ...createUiState(), selectedRouteId: "route-001" },
       1,
     ).vertices;
-    // First arrow tip sits 6px ahead of the sample at tile (2.5,1).
-    expect(hasVertexNear(selected, "#e04f39", 96 + 6, 48)).toBe(true);
+    // Markers land at the 4-tile samples with run-end clearance: (5,1) from
+    // the long run and (9,2) after the gap. The mirrored reverse twin's
+    // candidate lands on the exact same (5,1) center and is deduped; the
+    // short run and the broken gap produce none.
+    const centers = markerCentersOf(selected, "#e04f39");
+    expect(centers).toEqual([
+      { x: 176, y: 48 },
+      { x: 304, y: 80 },
+    ]);
+    for (let left = 0; left < centers.length; left += 1) {
+      for (let right = left + 1; right < centers.length; right += 1) {
+        expect(
+          Math.hypot(
+            centers[left]!.x - centers[right]!.x,
+            centers[left]!.y - centers[right]!.y,
+          ),
+        ).toBeGreaterThanOrEqual(tileSize);
+      }
+    }
 
+    // Unselected and edited-but-unselected lines carry no markers.
     const unselected = buildTransitBatch(state, createUiState(), 1).vertices;
-    expect(hasVertexNear(unselected, "#e04f39", 96 + 6, 48)).toBe(false);
+    expect(markerCentersOf(unselected, "#e04f39")).toEqual([]);
+    const editing = {
+      ...createUiState(),
+      routeDraft: {
+        ...emptyLineDraft(),
+        source: {
+          kind: "edit" as const,
+          routeId: "route-001",
+          expectedRevision: 1,
+        },
+      },
+    };
+    const edited = buildTransitBatch(state, editing, 1).vertices;
+    expect(markerCentersOf(edited, "#e04f39")).toEqual([]);
   });
 });
 

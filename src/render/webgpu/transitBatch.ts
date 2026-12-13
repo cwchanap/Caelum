@@ -1,7 +1,10 @@
 import type {
   GameState,
   PathGeometry,
+  RoadPathStep,
   RouteLegPath,
+  ServiceDirection,
+  TrackPathStep,
   TransitPath,
   TripPosition,
 } from "../../domain/types";
@@ -34,7 +37,12 @@ import {
 export const UNRELATED_ROUTE_OPACITY = 0.42;
 
 const SHARED_CORRIDOR_GAP_PX = 4;
-const DIRECTION_ARROW_SPACING_TILES = 1.5;
+// Sparse selected-line markers: 4-tile sampling, deduped to one glyph per
+// tile so shared centerlines keep a single marker.
+const MARKER_SPACING_TILES = 4;
+const MARKER_RADIUS_PX = 5;
+const MARKER_RING_PX = 1;
+const MARKER_RING_COLOR = parseColor("#ffffff");
 const BROKEN_LEG_DASH = { dash: 6, gap: 5 };
 const DRAFT_DASH = { dash: 6, gap: 6 };
 const DRAFT_COLOR = parseColor("#f4d35e");
@@ -390,37 +398,107 @@ function drawLegs(
   }
 }
 
-function drawArrowhead(
+/** Consecutive connected legs sharing one direction and path kind
+ *  concatenate into a run; a broken/missing path, a direction change or a
+ *  kind change flushes it. Road and track steps never mix inside one run. */
+function committedRuns(line: RenderableLine): TransitPath[] {
+  const runs: TransitPath[] = [];
+  let direction: ServiceDirection | null = null;
+  let roadSteps: RoadPathStep[] = [];
+  let trackSteps: TrackPathStep[] = [];
+  let totalSeconds = 0;
+  const flush = (): void => {
+    if (roadSteps.length > 0) {
+      runs.push({
+        kind: "road",
+        steps: roadSteps,
+        totalTravelSeconds: totalSeconds,
+      });
+    } else if (trackSteps.length > 0) {
+      runs.push({
+        kind: "track",
+        steps: trackSteps,
+        totalTravelSeconds: totalSeconds,
+      });
+    }
+    roadSteps = [];
+    trackSteps = [];
+    totalSeconds = 0;
+  };
+  for (const leg of line.legs) {
+    const path = leg.status === "connected" ? leg.currentPath : null;
+    const runKind =
+      roadSteps.length > 0 ? "road" : trackSteps.length > 0 ? "track" : null;
+    if (
+      path === null ||
+      leg.direction !== direction ||
+      (runKind !== null && path.kind !== runKind)
+    ) {
+      flush();
+    }
+    direction = path === null ? null : leg.direction;
+    if (path === null) continue;
+    if (path.kind === "road") roadSteps.push(...path.steps);
+    else trackSteps.push(...path.steps);
+    totalSeconds += path.totalTravelSeconds;
+  }
+  flush();
+  return runs;
+}
+
+/** Sparse committed-line marker: line-colored disc with a thin white ring
+ *  and a white chevron aligned to the presented tangent. */
+function drawDirectionMarker(
   g: SolidGeometry,
   point: TripPosition,
   angleRadians: number,
   color: Rgba,
 ): void {
   const pixel = tileCenter(point);
+  g.circle(pixel, MARKER_RADIUS_PX, color);
+  g.ring(pixel, MARKER_RADIUS_PX, MARKER_RING_PX, MARKER_RING_COLOR);
   const cos = Math.cos(angleRadians);
   const sin = Math.sin(angleRadians);
-  g.triangle(
-    { x: pixel.x + 6 * cos, y: pixel.y + 6 * sin },
-    { x: pixel.x - 4 * cos + 4 * sin, y: pixel.y - 4 * sin - 4 * cos },
-    { x: pixel.x - 4 * cos - 4 * sin, y: pixel.y - 4 * sin + 4 * cos },
-    color,
-  );
+  const tip = { x: pixel.x + 2.5 * cos, y: pixel.y + 2.5 * sin };
+  for (const side of [1, -1] as const) {
+    g.thickLine(
+      tip,
+      {
+        x: tip.x - 4 * cos - 2.5 * side * sin,
+        y: tip.y - 4 * sin + 2.5 * side * cos,
+      },
+      1.5,
+      MARKER_RING_COLOR,
+    );
+  }
 }
 
-function drawLineDirectionArrows(
+function drawSelectedLineMarkers(
   g: SolidGeometry,
   line: RenderableLine,
   corridors: CorridorGroups,
 ): void {
-  for (const leg of line.legs) {
-    const path = presentationPath(leg);
-    if (path === null) continue;
-    const presentation = offsetPath(path, line.id, corridors);
+  const accepted: TripPosition[] = [];
+  for (const run of committedRuns(line)) {
+    const presentation = offsetPath(run, line.id, corridors);
     for (const arrow of directionArrowSamples(
       presentation,
-      DIRECTION_ARROW_SPACING_TILES,
+      MARKER_SPACING_TILES,
     )) {
-      drawArrowhead(g, arrow.point, arrow.angleRadians, parseColor(line.color));
+      // One glyph per tile: opposite directions on a shared centerline and
+      // revisited loop tiles keep only the first marker.
+      const deduped = accepted.some(
+        (center) =>
+          Math.hypot(center.x - arrow.point.x, center.y - arrow.point.y) < 1,
+      );
+      if (deduped) continue;
+      accepted.push(arrow.point);
+      drawDirectionMarker(
+        g,
+        arrow.point,
+        arrow.angleRadians,
+        parseColor(line.color),
+      );
     }
   }
 }
@@ -719,8 +797,9 @@ export function routeStyleKeyFor(ui: UiState, sceneRevision: number): string {
 
 /**
  * Tessellates committed transit presentation — emphasis halos, route legs
- * with corridor offsets, direction arrows, stop access indicators, stop and
- * station markers, and route node cues — in the same painter order as
+ * with corridor offsets, selected-line direction markers, stop access
+ * indicators, stop and station markers, and route node cues — in the same
+ * painter order as
  * renderTransit (minus vehicles and the draft, which are separate ranges).
  */
 export function buildTransitBatch(
@@ -768,10 +847,11 @@ export function buildTransitBatch(
     drawLegs(g, nodes, line.legs, color, line.lineWidth, line.id, corridors);
   }
 
+  // Direction markers mark the selected committed route only — an
+  // edited-but-unselected route keeps its dashed geometry without markers.
   for (const line of lines) {
-    if (emphasizedIds.has(line.id)) {
-      drawLineDirectionArrows(g, line, corridors);
-    }
+    if (line.id !== ui.selectedRouteId) continue;
+    drawSelectedLineMarkers(g, line, corridors);
   }
   drawStopAccessIndicators(g, state);
   drawRouteNodeCues(g, state, lines, corridors, emphasizedIds);

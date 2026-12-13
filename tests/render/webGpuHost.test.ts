@@ -48,7 +48,7 @@ import {
 } from "../../src/render/webgpu/spriteAtlas";
 import { createUiState, type UiState } from "../../src/ui/uiState";
 import { createTestGameState } from "../helpers/gameState";
-import { withRoads, withTracks } from "../helpers/mapFixtures";
+import { withOneWayRoads, withRoads, withTracks } from "../helpers/mapFixtures";
 import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import { createFakeDevice, type FakeHarness } from "../helpers/fakeWebGpu";
 
@@ -3553,6 +3553,46 @@ describe("createGameHost frame contents", () => {
     expect(last.solids[0]!.vertices).not.toEqual(
       emphasized.solids[0]!.vertices,
     );
+
+    fx.host.stop();
+  });
+
+  it("hides only the selected bus route's own one-way glyphs while in Select mode", () => {
+    // route-001's committed path steps over tiles (2,2)..(5,2); one-way the
+    // covered tile (3,2) plus an unrelated tile (10,6). Frame solid batches
+    // carry clip-space vertices, so the raw-vertex-derived shape triangle
+    // counts are the oracle: one arrow = shaft + two chevron strokes.
+    const state = unpaused(
+      withOneWayRoads(
+        withRoads(stateWithVehicleForFrame(), [
+          { x: 3, y: 2 },
+          { x: 10, y: 6 },
+        ]),
+        [
+          { x: 3, y: 2, oneWay: "east" },
+          { x: 10, y: 6, oneWay: "west" },
+        ],
+      ),
+    );
+
+    // Select mode with the bus route retained: its covered glyph hides, the
+    // unrelated one stays.
+    const fx = createFixture({ state, ui: { selectedRouteId: "route-001" } });
+    fx.host.start();
+    fx.fireFrame(16);
+    const selected = fx.renderer.frames.at(-1)!;
+    expect(
+      Array.from(selected.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2]);
+
+    // Leaving Select with the selection retained (e.g. the route editor)
+    // restores the unfiltered scene arrows.
+    fx.setUi({ activeTool: "road" });
+    fx.fireFrame(33);
+    const editing = fx.renderer.frames.at(-1)!;
+    expect(
+      Array.from(editing.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2, 2, 2, 2]);
 
     fx.host.stop();
   });
