@@ -3,6 +3,8 @@ import { SOLID_VERTEX_FLOATS, parseColor } from "./primitives";
 import {
   SPRITE_INSTANCE_FLOATS,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_OUTLINE_COLOR,
+  VEHICLE_OUTLINE_PX,
   VEHICLE_RIM_PX,
   type BatchRole,
   type CapturedFrame,
@@ -28,6 +30,8 @@ const CAPTURE_TEXTURE_USAGE = 0x10 | 0x01;
 const READBACK_BUFFER_USAGE = 0x01 | 0x08;
 // GPUMapMode.READ for mapAsync.
 const MAP_READ_MODE = 0x0001;
+
+const [outlineR, outlineG, outlineB] = parseColor(VEHICLE_OUTLINE_COLOR);
 // copyTextureToBuffer requires each row padded to a 256-byte multiple.
 const COPY_BYTES_PER_ROW_ALIGNMENT = 256;
 
@@ -107,7 +111,12 @@ fn fsMain(output: VertexOutput) -> @location(0) vec4f {
     output.extents.x - abs(output.quad.x),
     output.extents.y - abs(output.quad.y),
   );
-  if (edge < ${wgslFloat(VEHICLE_RIM_PX)}) {
+  // Disjoint bands inside the existing extents, all at the instance alpha:
+  // dark outline first, white rim next, then the line-color body.
+  if (edge < ${wgslFloat(VEHICLE_OUTLINE_PX)}) {
+    return vec4f(${wgslFloat(outlineR)}, ${wgslFloat(outlineG)}, ${wgslFloat(outlineB)}, output.color.a);
+  }
+  if (edge < ${wgslFloat(VEHICLE_OUTLINE_PX + VEHICLE_RIM_PX)}) {
     return vec4f(1.0, 1.0, 1.0, output.color.a);
   }
   return output.color;

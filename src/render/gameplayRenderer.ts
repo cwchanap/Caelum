@@ -110,3 +110,10 @@ export const SPRITE_INSTANCE_FLOATS = 14;
 
 /** White outline width (world px) around each vehicle body. */
 export const VEHICLE_RIM_PX = 1.5;
+
+/** Thin dark outline width (world px) at the vehicle silhouette edge;
+ *  initial value, tuned against the mockup in CP4. Occupies the outermost
+ *  band inside the existing extents, disjoint from the white rim and body. */
+export const VEHICLE_OUTLINE_PX = 0.75;
+/** Shared dark outline color for the WebGPU fragment and Canvas2D fills. */
+export const VEHICLE_OUTLINE_COLOR = "#263746";
