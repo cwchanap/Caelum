@@ -428,12 +428,16 @@ function pressSpace(
   target: EventTarget,
   type: "keydown" | "keyup",
   repeat = false,
+  modifiers: Partial<
+    Pick<KeyboardEventInit, "altKey" | "ctrlKey" | "metaKey" | "shiftKey">
+  > = {},
 ): KeyboardEvent {
   const event = new KeyboardEvent(type, {
     key: " ",
     bubbles: true,
     cancelable: true,
     repeat,
+    ...modifiers,
   });
   target.dispatchEvent(event);
   return event;
@@ -782,6 +786,19 @@ describe("createGameHost lifecycle", () => {
     // A stray release with no fresh press behind it toggles nothing.
     pressSpace(document.body, "keyup");
     expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a modified Shift+Space chord end to end", () => {
+    const { callbacks } = createFixture();
+
+    // The modifier chord is left for other consumers: not prevented, never
+    // armed, and the release toggles nothing.
+    const keydown = pressSpace(document.body, "keydown", false, {
+      shiftKey: true,
+    });
+    expect(keydown.defaultPrevented).toBe(false);
+    pressSpace(document.body, "keyup", false, { shiftKey: true });
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
   });
 
   it("keeps repeats prevented without re-arming a consumed Space tap", () => {
