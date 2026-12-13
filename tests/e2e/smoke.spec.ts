@@ -7,6 +7,7 @@ import {
   runtimeSnapshot,
   openCommandDestination,
   selectTool,
+  centerAtMaxZoom,
 } from "./helpers";
 
 test("loads the svelte shell and supports area painting and zoned buildings", async ({
@@ -155,4 +156,83 @@ test("demolishes an inclusive rectangle in Blank Grid", async ({ page }) => {
       outsideTop: "road",
       outsideBottom: "road",
     });
+});
+
+test("Space toggles pause and Space+drag pans without building roads", async ({
+  page,
+}) => {
+  await createDefaultCity(page);
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  const timeReadout = page
+    .getByTestId("topbar")
+    .locator(".readout", { hasText: "Time" });
+  const clockValue = timeReadout.locator(".readout-value");
+  const pauseButton = page.getByRole("button", { name: "Pause" });
+  const resumeButton = page.getByRole("button", { name: "Resume" });
+
+  // A new city starts paused. Focus the map with a plain select click on an
+  // empty tile first: Space belongs to whatever has focus, and the canvas
+  // click leaves it on the body.
+  await selectTool(page, "select");
+  await clickMapTile(canvas, { x: 2, y: 2 });
+  await expect(resumeButton).toBeVisible();
+
+  // Space tap 1: the city runs and the clock actually advances.
+  await page.keyboard.press("Space");
+  await expect(pauseButton).toBeVisible();
+  expect((await runtimeSnapshot(page)).state.paused).toBe(false);
+  await expect
+    .poll(async () => (await clockValue.textContent())?.trim() ?? "")
+    .toMatch(/^Day 1 (?!00:00$)\d{2}:\d{2}$/);
+
+  // Space tap 2: back to paused.
+  await page.keyboard.press("Space");
+  await expect(resumeButton).toBeVisible();
+  expect((await runtimeSnapshot(page)).state.paused).toBe(true);
+
+  // Space+drag under the road tool on a zoomed map pans; it must neither
+  // toggle pause nor build the previewed road stroke. The click on the
+  // topbar readout returns focus to the body after the tool buttons.
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await timeReadout.click();
+  await centerAtMaxZoom(page, { x: 14, y: 9 });
+  const camera = async () => (await runtimeSnapshot(page)).camera;
+  await expect.poll(camera).not.toBeNull();
+  const roadKeys = async () =>
+    (await runtimeSnapshot(page)).state.map.tiles
+      .filter((tile) => tile.kind === "road")
+      .map((tile) => `${tile.x},${tile.y}`)
+      .sort();
+  const roadsBefore = await roadKeys();
+  const cameraBefore = (await camera())!;
+
+  const box = await canvas.boundingBox();
+  expect(box, "game canvas has a bounding box").not.toBeNull();
+  const centerX = box!.x + box!.width / 2;
+  const centerY = box!.y + box!.height / 2;
+  await page.keyboard.down("Space");
+  await page.mouse.move(centerX, centerY);
+  await page.mouse.down();
+  await page.mouse.move(centerX + 160, centerY + 120, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+
+  await expect
+    .poll(async () => {
+      const current = await camera();
+      if (current === null) return 0;
+      return Math.hypot(
+        current.center.x - cameraBefore.center.x,
+        current.center.y - cameraBefore.center.y,
+      );
+    }, "Space+drag pans the camera")
+    .toBeGreaterThan(0.5);
+  expect(await roadKeys(), "Space+drag builds no road tiles").toEqual(
+    roadsBefore,
+  );
+  expect(
+    (await runtimeSnapshot(page)).state.paused,
+    "Space+drag leaves the paused state unchanged",
+  ).toBe(true);
+  await expect(resumeButton).toBeVisible();
 });
