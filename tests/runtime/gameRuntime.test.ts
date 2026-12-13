@@ -3161,6 +3161,40 @@ describe("Game Runtime", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("wires the host Space-tap callback through the active-city guard", async () => {
+    const identity = {
+      id: "city-space-tap",
+      name: "Space City",
+      createdAt: "2026-08-01T09:00:00.000Z",
+      templateId: "crossroads" as const,
+      savedAt: "2026-08-01T09:30:00.000Z",
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+      initialCity: identity,
+    });
+
+    // Same semantics as the Topbar pause button: one togglePause dispatch.
+    lastFakeHost()!.context.onTogglePause();
+    await vi.waitFor(() => {
+      expect(runtime.getSnapshot().state.paused).toBe(false);
+    });
+
+    // With no active city (New City/library scope) nothing is dispatched.
+    const detached = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+    });
+    lastFakeHost()!.context.onTogglePause();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(detached.getSnapshot().state.paused).toBe(true);
+    detached.dispose();
+  });
+
   it("resets through the backend and resets UI state", async () => {
     const backend = backendSpy();
     const identity = {

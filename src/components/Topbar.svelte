@@ -85,6 +85,8 @@
       class="btn ctrl-pause"
       data-action="pause"
       aria-label={paused ? "Resume" : "Pause"}
+      title={paused ? "Resume (Space)" : "Pause (Space)"}
+      aria-keyshortcuts="Space"
       data-paused={paused}
       onclick={onTogglePause}
     >

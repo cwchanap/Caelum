@@ -154,6 +154,7 @@ const benchContext: GameHostContext = {
   onCameraChange: () => {},
   getSceneRevision: () => sceneRevision,
   onTick: () => {},
+  onTogglePause: () => {},
   onTileClick: () => {},
   onHoverTile: () => {},
   onRouteDraftContextMenu: () => false,
