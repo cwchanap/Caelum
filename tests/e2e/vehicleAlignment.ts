@@ -7,7 +7,11 @@ import type {
   TransitPath,
   Vehicle,
 } from "../../src/domain/types";
-import { getBoardTransform } from "../../src/render/boardTransform";
+import {
+  getBoardTransform,
+  tileSize,
+  type Camera,
+} from "../../src/render/boardTransform";
 import { createCanvas2dRenderer } from "../../src/render/canvas2d/renderer";
 import {
   VEHICLE_INSTANCE_FLOATS,
@@ -299,6 +303,7 @@ const spriteTexture = createSpriteAtlasTexture(device, spriteImages);
 
 let state = alignmentState(true, 0);
 let sceneRevision = 0;
+let camera: Camera | null = null;
 const ui = createUiState();
 let lastPick: MapPick | null | undefined = null;
 const readLastPick = (): MapPick | null | undefined => lastPick;
@@ -306,7 +311,7 @@ const readLastPick = (): MapPick | null | undefined => lastPick;
 const hostContext: GameHostContext = {
   getState: () => state,
   getUi: () => ui,
-  getCamera: () => null,
+  getCamera: () => camera,
   onCameraChange: () => {},
   getSceneRevision: () => sceneRevision,
   onTick: () => {},
@@ -589,6 +594,8 @@ function sampleBand(
         halfWidth - Math.abs(ly),
       );
       if (edge < minEdge || edge >= maxEdge) continue;
+      if (local.x !== 0 && Math.sign(lx) !== Math.sign(local.x)) continue;
+      if (local.y !== 0 && Math.sign(ly) !== Math.sign(local.y)) continue;
       const along = alongAxis === "x" ? lx : ly;
       const expectedAlong = alongAxis === "x" ? local.x : local.y;
       if (Math.abs(along - expectedAlong) > alongSlack) continue;
@@ -691,8 +698,14 @@ async function probe(
   // Let the mount-time real rAF settle before replacing the page clock.
   await nextFrame();
   const clock = installControlledClock();
-  let shot: CapturedFrame | null = null;
+  let shot: CapturedFrame | null;
+  let frame: RenderFrame | null;
+  let outlineShot: CapturedFrame | null = null;
+  let outlineFrame: RenderFrame | null = null;
+  let outlineCamera: Camera | null = null;
+  const rect = hostElement.getBoundingClientRect();
   try {
+    camera = null;
     sceneRevision += 1;
     const moving = request.motion === "moving";
     state = alignmentState(!moving, moving ? 0 : 0.1);
@@ -711,15 +724,49 @@ async function probe(
 
     rig.inputFrame = null;
     shot = await rig.gameHost.captureFrame();
-    // Repaint at the same frozen timestamp. WebGPU picks are recorded by the
-    // repaint path, so this makes the click targets the exact frame just
-    // captured; Canvas2D capture already records the same targets itself.
+    frame = rig.inputFrame;
+
+    // Capture a 3x zoomed frame centered on the rotated evidence vehicle at
+    // the exact same frozen timestamp so the 0.75-world-px outer band is
+    // >2 device px wide — guaranteeing full-coverage interior pixels on both
+    // WebGPU and MSAA/antialiased Canvas2D without changing the Fit oracles.
+    if (shot !== null && frame !== null) {
+      const fitBoard = getBoardTransform(
+        { width: rect.width, height: rect.height },
+        state.map,
+        null,
+      );
+      const fitDpr = shot.width / rect.width;
+      const fitClipOx = (2 * fitBoard.offsetX * fitDpr) / shot.width - 1;
+      const fitClipOy = 1 - (2 * fitBoard.offsetY * fitDpr) / shot.height;
+      const turnIndex = state.transit.vehicles.findIndex(
+        (vehicle) => vehicle.id === EVIDENCE_VEHICLE_ID,
+      );
+      const turnRow = vehicleRows(frame)[turnIndex];
+      if (turnRow !== undefined) {
+        const turnWorldX = (turnRow[0]! - fitClipOx) / turnRow[9]!;
+        const turnWorldY = (turnRow[1]! - fitClipOy) / turnRow[10]!;
+        outlineCamera = {
+          zoom: 3,
+          center: { x: turnWorldX / tileSize, y: turnWorldY / tileSize },
+        };
+        camera = outlineCamera;
+        rig.inputFrame = null;
+        outlineShot = await rig.gameHost.captureFrame();
+        outlineFrame = rig.inputFrame;
+      }
+    }
+
+    // Restore Fit and repaint at the same frozen timestamp. WebGPU picks are
+    // recorded by the repaint path, so this makes the click targets match the
+    // Fit frame captured above.
+    camera = null;
     rig.gameHost.render();
     clock.flushAnimationFrame();
   } finally {
+    camera = null;
     clock.restore();
   }
-  const frame = rig.inputFrame;
   if (shot === null || frame === null) {
     throw new Error(`${request.renderer} capture produced no frame`);
   }
@@ -727,7 +774,6 @@ async function probe(
     await device.queue.onSubmittedWorkDone();
   }
 
-  const rect = hostElement.getBoundingClientRect();
   const board = getBoardTransform(
     { width: rect.width, height: rect.height },
     state.map,
@@ -756,8 +802,6 @@ async function probe(
     );
   }
 
-  const devicePerWorld = board.scale * dpr;
-  let outlineEvidence: OutlineEvidence | null = null;
   const results: AlignmentVehicleResult[] = rows.map((row, index) => {
     const vehicle = vehicles[index]!;
     const clipX = row[0]!;
@@ -777,7 +821,7 @@ async function probe(
     const radius = Math.ceil(13 * board.scale * dpr);
     const measured = measureRimCenter(shot, device, radius);
     const measuredPoint = measured?.point ?? null;
-    const result: AlignmentVehicleResult = {
+    return {
       id: vehicle.id,
       expectedWorld: world,
       angle: row[2]!,
@@ -790,23 +834,65 @@ async function probe(
       rimPixels: measured?.count ?? 0,
       pickedId: null,
     };
-    if (vehicle.id === EVIDENCE_VEHICLE_ID) {
+  });
+
+  let outlineEvidence: OutlineEvidence | null = null;
+  if (outlineShot !== null && outlineFrame !== null && outlineCamera !== null) {
+    const outlineBoard = getBoardTransform(
+      { width: rect.width, height: rect.height },
+      state.map,
+      outlineCamera,
+    );
+    const outlineDpr = outlineShot.width / rect.width;
+    const outlineClipOx =
+      (2 * outlineBoard.offsetX * outlineDpr) / outlineShot.width - 1;
+    const outlineClipOy =
+      1 - (2 * outlineBoard.offsetY * outlineDpr) / outlineShot.height;
+    const turnVehicle = vehicles.find(
+      (vehicle) => vehicle.id === EVIDENCE_VEHICLE_ID,
+    );
+    const turnFit = results.find(
+      (vehicle) => vehicle.id === EVIDENCE_VEHICLE_ID,
+    );
+    // Viewport culling drops off-screen vehicles from the zoomed frame, so
+    // match the evidence vehicle by its identical frozen-timestamp world center.
+    const turnRow =
+      turnFit === undefined
+        ? undefined
+        : vehicleRows(outlineFrame).find((row) => {
+            const wx = (row[0]! - outlineClipOx) / row[9]!;
+            const wy = (row[1]! - outlineClipOy) / row[10]!;
+            return (
+              Math.hypot(
+                wx - turnFit.expectedWorld.x,
+                wy - turnFit.expectedWorld.y,
+              ) < 0.5
+            );
+          });
+    if (turnVehicle !== undefined && turnRow !== undefined) {
+      const world = {
+        x: (turnRow[0]! - outlineClipOx) / turnRow[9]!,
+        y: (turnRow[1]! - outlineClipOy) / turnRow[10]!,
+      };
+      const deviceCenter = {
+        x: (outlineBoard.offsetX + world.x * outlineBoard.scale) * outlineDpr,
+        y: (outlineBoard.offsetY + world.y * outlineBoard.scale) * outlineDpr,
+      };
       outlineEvidence = buildOutlineEvidence(
-        shot,
+        outlineShot,
         world,
-        device,
-        result.angle,
-        row[3]!,
-        row[4]!,
+        deviceCenter,
+        turnRow[2]!,
+        turnRow[3]!,
+        turnRow[4]!,
         hexToRgb(
-          state.transit.routes.find((route) => route.id === vehicle.lineId)!
+          state.transit.routes.find((route) => route.id === turnVehicle.lineId)!
             .color,
         ),
-        devicePerWorld,
+        outlineBoard.scale * outlineDpr,
       );
     }
-    return result;
-  });
+  }
   if (outlineEvidence === null) {
     throw new Error("dark-outline evidence vehicle is missing from the scene");
   }

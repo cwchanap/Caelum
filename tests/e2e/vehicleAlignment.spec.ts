@@ -88,15 +88,20 @@ test("paints vehicle centers on their presented samples and pick targets", async
     expect(evidence.vehicleId, `${label} dark-outline evidence vehicle`).toBe(
       "vehicle-turn",
     );
+    expect(
+      new Set(
+        evidence.outline.map((sample) => `${sample.pixel.x},${sample.pixel.y}`),
+      ).size,
+      `${label} samples four distinct rotated outline edges`,
+    ).toBe(4);
     for (const sample of evidence.outline) {
       const toOutline = rgbDistance(sample.rgb, OUTLINE_RGB);
-      // The 0.75-world-px band is ~1 capture px at the fit scale, so Canvas2D
-      // edge antialiasing can bleed a neighbour colour into the sampled
-      // pixel; the distinctness checks below keep the tolerance honest.
+      // Sampled on the 3x zoomed capture (~2.2 device px wide), so interior
+      // band pixels receive full coverage on both WebGPU and MSAA Canvas2D.
       expect(
         toOutline,
         `${label} outline band pixel is near ${OUTLINE_COLOR}`,
-      ).toBeLessThanOrEqual(96);
+      ).toBeLessThanOrEqual(24);
       expect(
         toOutline,
         `${label} outline band is distinct from the white rim`,
