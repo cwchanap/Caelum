@@ -141,19 +141,7 @@ function latestSample(
           ).translatePoint(vehicle.parkedPosition);
     return { point: tileCenter(point), angle: null };
   }
-  const presented = presentationForRoute(
-    step.geometry,
-    vehicle.lineId,
-    corridors,
-  ).geometry;
-  const sample = pointAndTangentAt(presented, vehicle.stepProgress);
-  return {
-    point: tileCenter(sample.point),
-    angle:
-      vehicle.mode === "bus"
-        ? Math.atan2(sample.tangent.y, sample.tangent.x)
-        : null,
-  };
+  return sampleStep(vehicle, step.geometry, vehicle.stepProgress, corridors);
 }
 
 /** Terminal/road-access anchor for a zero-step terminal reversal: the bus
@@ -456,9 +444,6 @@ function sampleStep(
   const sample = pointAndTangentAt(presented, clamped);
   return {
     point: tileCenter(sample.point),
-    angle:
-      vehicle.mode === "bus"
-        ? Math.atan2(sample.tangent.y, sample.tangent.x)
-        : null,
+    angle: Math.atan2(sample.tangent.y, sample.tangent.x),
   };
 }

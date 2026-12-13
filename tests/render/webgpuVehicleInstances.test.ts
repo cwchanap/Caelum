@@ -79,14 +79,18 @@ function busVehicle(overrides: Partial<Vehicle> = {}): Vehicle {
   };
 }
 
+const DEFAULT_METRO_LEGS = legWithSteps([
+  lineStep({ x: 0, y: 6 }, { x: 1, y: 6 }),
+]);
+
 function stateWithVehicles(
   legs: RouteLegPath[],
   vehicles: Vehicle[],
+  metroLegs: RouteLegPath[] = DEFAULT_METRO_LEGS,
 ): GameState {
   // Disjoint metro geometry: the metro corridor then holds a single line
   // (zero offset), so the route-leg assertions below pin interpolation at the
   // centerline while dedicated corridor tests pin lane offsets.
-  const metroLegs = legWithSteps([lineStep({ x: 0, y: 6 }, { x: 1, y: 6 })]);
   const base = createTestGameState();
   return {
     ...base,
@@ -642,25 +646,56 @@ describe("emphasis, culling, and instance encoding", () => {
     expect(dimmed[0][8]).toBeCloseTo(UNRELATED_ROUTE_OPACITY);
   });
 
-  it("encodes bus angle from the tangent and leaves metro unrotated", () => {
+  it("encodes metro heading from a genuine vertical track in snap and interpolated samples", () => {
+    // Two directional legs over one vertical track: downward (+pi/2) and
+    // upward (-pi/2) in y-down world space.
+    const metroLegs = [
+      ...legWithSteps([lineStep({ x: 0, y: 6 }, { x: 0, y: 7 })]),
+      ...legWithSteps([lineStep({ x: 0, y: 7 }, { x: 0, y: 6 })]),
+    ];
     const legs = legWithSteps([quadraticStep()]);
-    const latest = stateWithVehicles(legs, [
-      busVehicle({ stepProgress: 0.5 }),
-      busVehicle({
-        id: "vehicle-002",
-        mode: "metro",
-        lineId: "metro-001",
-        stepProgress: 0.5,
-      }),
-    ]);
-    const instances = instancesOf(encode({ latest, alpha: 1 }));
-    expect(instances).toHaveLength(2);
-    const tangent = pointAndTangentAt(
-      legs[0].currentPath!.steps[0].geometry,
-      0.5,
-    ).tangent;
-    expectNear(instances[0][2], Math.atan2(tangent.y, tangent.x));
-    expect(instances[1][2]).toBe(0);
+    const metroDown = {
+      id: "vehicle-002",
+      mode: "metro",
+      lineId: "metro-001",
+      itineraryIndex: 0,
+    } as const;
+    const metroUp = {
+      id: "vehicle-003",
+      mode: "metro",
+      lineId: "metro-001",
+      itineraryIndex: 1,
+    } as const;
+    const latest = stateWithVehicles(
+      legs,
+      [
+        busVehicle({ stepProgress: 0.5 }),
+        busVehicle({ ...metroDown, stepProgress: 0.5 }),
+        busVehicle({ ...metroUp, stepProgress: 0.5 }),
+      ],
+      metroLegs,
+    );
+
+    // Snap: the latest cursor sampled on its own keeps the tangent heading.
+    const snapped = instancesOf(encode({ latest, alpha: 1 }));
+    expect(snapped).toHaveLength(3);
+    expectNear(snapped[1][2], Math.PI / 2);
+    expectNear(snapped[2][2], -Math.PI / 2);
+
+    // Interpolated active samples keep the track heading too.
+    const previous = stateWithVehicles(
+      legs,
+      [
+        busVehicle({ stepProgress: 0.25 }),
+        busVehicle({ ...metroDown, stepProgress: 0.25 }),
+        busVehicle({ ...metroUp, stepProgress: 0.25 }),
+      ],
+      metroLegs,
+    );
+    const interpolated = instancesOf(encode({ previous, latest, alpha: 0.5 }));
+    expect(interpolated).toHaveLength(3);
+    expectNear(interpolated[1][2], Math.PI / 2);
+    expectNear(interpolated[2][2], -Math.PI / 2);
   });
 
   it("encodes the enlarged body half-extents per instance", () => {
@@ -1333,7 +1368,7 @@ describe("same-step fallback and metro sampling", () => {
     expect(instances).toHaveLength(0);
   });
 
-  it("encodes a metro vehicle unrotated through interpolation", () => {
+  it("encodes a metro vehicle's track heading through interpolation", () => {
     const metroLegs: RouteLegPath[] = [
       {
         fromWaypointId: "s1",
@@ -1402,7 +1437,8 @@ describe("same-step fallback and metro sampling", () => {
     );
     expectNear(instances[0][0], expected.x);
     expectNear(instances[0][1], expected.y);
-    // Metro vehicles never rotate to the tangent.
+    // Eastward track: the tangent heading is exactly 0 (±pi/2 covered by
+    // the vertical-track fixture above).
     expect(instances[0][2]).toBe(0);
     const line = parseColor("#12aa66");
     expectNear(instances[0][5], line[0]);

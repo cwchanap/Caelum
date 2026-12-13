@@ -804,7 +804,7 @@ describe("createCanvas2dRenderer", () => {
     }
   });
 
-  it("draws vehicles as a disjoint even-odd white ring plus same-alpha body and resets before overVehicles", () => {
+  it("draws vehicles as disjoint dark band, white rim, and same-alpha body and resets before overVehicles", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 200;
     canvas.height = 100;
@@ -862,18 +862,29 @@ describe("createCanvas2dRenderer", () => {
 
     const context = contexts[0]!;
     const solidFills = fills([context]);
-    // Ring + body for the dimmed bus, white-only tiny bus, ring + body for
-    // the rotated bus, then the overVehicles run.
-    expect(solidFills).toHaveLength(6);
+    // Dark band + white rim + body for the dimmed bus, dark band + solid
+    // white inset for the tiny bus, the same three fills for the rotated
+    // bus, then the overVehicles run.
+    expect(solidFills).toHaveLength(9);
 
-    const [busRing, busBody, tiny, rotatedRing, rotatedBody, after] =
-      solidFills;
+    const [
+      busBand,
+      busRim,
+      busBody,
+      tinyBand,
+      tinyRim,
+      rotatedBand,
+      rotatedRim,
+      rotatedBody,
+      after,
+    ] = solidFills;
 
-    // White ring as an even-odd outer-minus-inner rectangle (1.5px rim).
-    expect(busRing!.rule).toBe("evenodd");
-    expect(busRing!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(busRing!.state.globalAlpha).toBe(0.5);
-    expect(busRing!.subpaths).toEqual([
+    // Dark outer band as an even-odd outer-minus-inset rectangle (0.75px
+    // band), disjoint from the rim and body.
+    expect(busBand!.rule).toBe("evenodd");
+    expect(busBand!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(busBand!.state.globalAlpha).toBe(0.5);
+    expect(busBand!.subpaths).toEqual([
       [
         { x: -9, y: -5 },
         { x: 9, y: -5 },
@@ -881,49 +892,90 @@ describe("createCanvas2dRenderer", () => {
         { x: -9, y: 5 },
       ],
       [
-        { x: -7.5, y: -3.5 },
-        { x: 7.5, y: -3.5 },
-        { x: 7.5, y: 3.5 },
-        { x: -7.5, y: 3.5 },
+        { x: -8.25, y: -4.25 },
+        { x: 8.25, y: -4.25 },
+        { x: 8.25, y: 4.25 },
+        { x: -8.25, y: 4.25 },
       ],
     ]);
 
-    // Interior body: disjoint from the ring, same per-instance alpha.
+    // White inner rim as an even-odd band-minus-inset ring (1.5px rim),
+    // disjoint from the outline and body, same per-instance alpha.
+    expect(busRim!.rule).toBe("evenodd");
+    expect(busRim!.state.fillStyle).toBe("rgb(255,255,255)");
+    expect(busRim!.state.globalAlpha).toBe(0.5);
+    expect(busRim!.subpaths).toEqual([
+      [
+        { x: -8.25, y: -4.25 },
+        { x: 8.25, y: -4.25 },
+        { x: 8.25, y: 4.25 },
+        { x: -8.25, y: 4.25 },
+      ],
+      [
+        { x: -6.75, y: -2.75 },
+        { x: 6.75, y: -2.75 },
+        { x: 6.75, y: 2.75 },
+        { x: -6.75, y: 2.75 },
+      ],
+    ]);
+
+    // Interior body: disjoint from the band and rim, same per-instance alpha.
     expect(busBody!.rule).toBeUndefined();
     expect(busBody!.state.fillStyle).toBe("rgb(51,102,204)");
     expect(busBody!.state.globalAlpha).toBe(0.5);
     expect(busBody!.subpaths).toEqual([
       [
-        { x: -7.5, y: -3.5 },
-        { x: 7.5, y: -3.5 },
-        { x: 7.5, y: 3.5 },
-        { x: -7.5, y: 3.5 },
+        { x: -6.75, y: -2.75 },
+        { x: 6.75, y: -2.75 },
+        { x: 6.75, y: 2.75 },
+        { x: -6.75, y: 2.75 },
       ],
     ]);
 
-    // Both half-extents must exceed the rim: half-width 1 <= 1.5 draws only
-    // the white outline, with no inner rect and no body fill.
-    expect(tiny!.rule).toBe("evenodd");
-    expect(tiny!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(tiny!.state.globalAlpha).toBe(1);
-    expect(tiny!.subpaths).toEqual([
+    // Half-width 1 exceeds the 0.75 outline but stops inside the
+    // outline+rim edge (2.25): dark band plus a solid white inset, with no
+    // body fill.
+    expect(tinyBand!.rule).toBe("evenodd");
+    expect(tinyBand!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(tinyBand!.state.globalAlpha).toBe(1);
+    expect(tinyBand!.subpaths).toEqual([
       [
         { x: -1, y: -5 },
         { x: 1, y: -5 },
         { x: 1, y: 5 },
         { x: -1, y: 5 },
       ],
+      [
+        { x: -0.25, y: -4.25 },
+        { x: 0.25, y: -4.25 },
+        { x: 0.25, y: 4.25 },
+        { x: -0.25, y: 4.25 },
+      ],
     ]);
-    expect(tiny!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
+    expect(tinyRim!.rule).toBe("evenodd");
+    expect(tinyRim!.state.fillStyle).toBe("rgb(255,255,255)");
+    expect(tinyRim!.state.globalAlpha).toBe(1);
+    expect(tinyRim!.subpaths).toEqual([
+      [
+        { x: -0.25, y: -4.25 },
+        { x: 0.25, y: -4.25 },
+        { x: 0.25, y: 4.25 },
+        { x: -0.25, y: 4.25 },
+      ],
+    ]);
+    expect(tinyBand!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
 
     // No extra lane offset applies in the rotated frame: the rotated bus's
     // transform origin is exactly its sampled center (float32-stored, hence
     // the loose precision).
-    const m = rotatedRing!.state.ctm;
+    const m = rotatedBand!.state.ctm;
     expect(m[4]).toBeCloseTo(150, 4);
     expect(m[5]).toBeCloseTo(25, 4);
 
-    // The rotated bus's interior body keeps its own full alpha.
+    // The rotated bus's rim and interior body keep their own full alpha.
+    expect(rotatedRim!.rule).toBe("evenodd");
+    expect(rotatedRim!.state.fillStyle).toBe("rgb(255,255,255)");
+    expect(rotatedRim!.state.globalAlpha).toBe(1);
     expect(rotatedBody!.rule).toBeUndefined();
     expect(rotatedBody!.state.fillStyle).toBe("rgb(51,102,204)");
     expect(rotatedBody!.state.globalAlpha).toBe(1);

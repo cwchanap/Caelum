@@ -4,6 +4,8 @@ import {
   SPRITE_CLIP_OFFSET,
   SPRITE_TINT_OFFSET,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_OUTLINE_COLOR,
+  VEHICLE_OUTLINE_PX,
   VEHICLE_RIM_PX,
   type CapturedFrame,
   type GameplayRenderer,
@@ -27,6 +29,8 @@ function rgbString(r: number, g: number, b: number): string {
 const [EMPTY_R, EMPTY_G, EMPTY_B] = parseColor(colors.empty);
 const CLEAR_COLOR = rgbString(EMPTY_R, EMPTY_G, EMPTY_B);
 const VEHICLE_RIM_COLOR = rgbString(1, 1, 1);
+const [bandR, bandG, bandB] = parseColor(VEHICLE_OUTLINE_COLOR);
+const VEHICLE_BAND_COLOR = rgbString(bandR, bandG, bandB);
 
 /**
  * Limited Canvas2D fallback gameplay renderer (HPA-1144): paints the same
@@ -288,29 +292,63 @@ export function createCanvas2dRenderer(
           const alpha = instances[i + 8]!;
           const hx = instances[i + 3]!;
           const hy = instances[i + 4]!;
+          const outline = VEHICLE_OUTLINE_PX;
           const rim = VEHICLE_RIM_PX;
-          const hasInterior = hx > rim && hy > rim;
+          const rimEdge = outline + rim;
+          const hasBand = hx > outline && hy > outline;
+          const hasRim = hx > rimEdge && hy > rimEdge;
           ctx.globalAlpha = alpha;
-          // White rim as an even-odd outer-minus-inner ring, disjoint
-          // from the body so dimmed vehicles never double-blend.
+          // Dark outer band as an even-odd outer-minus-inset ring, disjoint
+          // from the rim and body so dimmed vehicles never double-blend.
           ctx.beginPath();
           ctx.rect(-hx, -hy, hx * 2, hy * 2);
-          if (hasInterior) {
-            ctx.rect(rim - hx, rim - hy, (hx - rim) * 2, (hy - rim) * 2);
+          if (hasBand) {
+            ctx.rect(
+              outline - hx,
+              outline - hy,
+              (hx - outline) * 2,
+              (hy - outline) * 2,
+            );
           }
-          ctx.fillStyle = VEHICLE_RIM_COLOR;
+          ctx.fillStyle = VEHICLE_BAND_COLOR;
           ctx.fill("evenodd");
           vehicleDraws += 1;
-          if (hasInterior) {
+          if (hasBand) {
+            // White inner rim ring (solid when the extents stop inside it).
             ctx.beginPath();
-            ctx.rect(rim - hx, rim - hy, (hx - rim) * 2, (hy - rim) * 2);
-            ctx.fillStyle = rgbString(
-              instances[i + 5]!,
-              instances[i + 6]!,
-              instances[i + 7]!,
+            ctx.rect(
+              outline - hx,
+              outline - hy,
+              (hx - outline) * 2,
+              (hy - outline) * 2,
             );
-            ctx.fill();
+            if (hasRim) {
+              ctx.rect(
+                rimEdge - hx,
+                rimEdge - hy,
+                (hx - rimEdge) * 2,
+                (hy - rimEdge) * 2,
+              );
+            }
+            ctx.fillStyle = VEHICLE_RIM_COLOR;
+            ctx.fill("evenodd");
             vehicleDraws += 1;
+            if (hasRim) {
+              ctx.beginPath();
+              ctx.rect(
+                rimEdge - hx,
+                rimEdge - hy,
+                (hx - rimEdge) * 2,
+                (hy - rimEdge) * 2,
+              );
+              ctx.fillStyle = rgbString(
+                instances[i + 5]!,
+                instances[i + 6]!,
+                instances[i + 7]!,
+              );
+              ctx.fill();
+              vehicleDraws += 1;
+            }
           }
         }
       }
