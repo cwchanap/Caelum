@@ -198,12 +198,44 @@ test("Space toggles pause and Space+drag pans without building roads", async ({
   await centerAtMaxZoom(page, { x: 14, y: 9 });
   const camera = async () => (await runtimeSnapshot(page)).camera;
   await expect.poll(camera).not.toBeNull();
-  const roadKeys = async () =>
-    (await runtimeSnapshot(page)).state.map.tiles
-      .filter((tile) => tile.kind === "road")
-      .map((tile) => `${tile.x},${tile.y}`)
-      .sort();
-  const roadsBefore = await roadKeys();
+  // Full road state, not just coordinates: one-way flags, connections,
+  // structure ownership, track, zoning, and road structures must all survive
+  // the Space+drag gesture untouched.
+  const roadState = async () => {
+    const map = (await runtimeSnapshot(page)).state.map;
+    return {
+      roads: map.tiles
+        .filter((tile) => tile.kind === "road")
+        .map(
+          ({
+            id,
+            x,
+            y,
+            kind,
+            area,
+            hasTrack,
+            oneWay,
+            roadConnections,
+            roadStructureId,
+          }) => ({
+            id,
+            x,
+            y,
+            kind,
+            area,
+            hasTrack,
+            oneWay,
+            roadConnections,
+            roadStructureId,
+          }),
+        )
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      roadStructures: [...map.roadStructures].sort((a, b) =>
+        a.id.localeCompare(b.id),
+      ),
+    };
+  };
+  const roadsBefore = await roadState();
   const cameraBefore = (await camera())!;
 
   const box = await canvas.boundingBox();
@@ -227,7 +259,7 @@ test("Space toggles pause and Space+drag pans without building roads", async ({
       );
     }, "Space+drag pans the camera")
     .toBeGreaterThan(0.5);
-  expect(await roadKeys(), "Space+drag builds no road tiles").toEqual(
+  expect(await roadState(), "Space+drag leaves road state unchanged").toEqual(
     roadsBefore,
   );
   expect(

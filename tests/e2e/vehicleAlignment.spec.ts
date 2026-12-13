@@ -1,18 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { VEHICLE_OUTLINE_COLOR } from "../../src/render/gameplayRenderer";
 import type {
   AlignmentProbeRequest,
   AlignmentProbeResult,
 } from "./vehicleAlignment";
 
-const OUTLINE_RGB = (() => {
-  const digits = /^#([0-9a-f]{6})$/i.exec(VEHICLE_OUTLINE_COLOR)![1]!;
-  return [
-    Number.parseInt(digits.slice(0, 2), 16),
-    Number.parseInt(digits.slice(2, 4), 16),
-    Number.parseInt(digits.slice(4, 6), 16),
-  ] as [number, number, number];
-})();
+// Pinned independently of the production constant: if the renderer's outline
+// color changes away from #263746, this spec must fail rather than follow it.
+const OUTLINE_COLOR = "#263746";
+const OUTLINE_RGB = [0x26, 0x37, 0x46] as [number, number, number];
 
 function rgbDistance(
   rgb: [number, number, number],
@@ -100,7 +95,7 @@ test("paints vehicle centers on their presented samples and pick targets", async
       // pixel; the distinctness checks below keep the tolerance honest.
       expect(
         toOutline,
-        `${label} outline band pixel is near ${VEHICLE_OUTLINE_COLOR}`,
+        `${label} outline band pixel is near ${OUTLINE_COLOR}`,
       ).toBeLessThanOrEqual(96);
       expect(
         toOutline,
