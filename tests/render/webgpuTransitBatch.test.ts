@@ -1232,8 +1232,8 @@ describe("buildTransitBatch selected-line markers", () => {
     // twin (deduped to one glyph), two consecutive individually too-short
     // legs that only emit once concatenated, a return run whose only sample
     // sits exactly one tile below an accepted marker (inclusive dedupe), a
-    // broken leg with last-valid geometry (no marker), then a resumed
-    // 5-tile run.
+    // broken leg whose last-valid geometry sits on a separate row beyond
+    // every dedupe radius (no marker), then a resumed 5-tile run.
     const legs = [
       routeLeg(
         "a",
@@ -1275,12 +1275,15 @@ describe("buildTransitBatch selected-line markers", () => {
         roadRun({ x: 12, y: 2 }, { x: 4, y: 2 }),
         "return",
       ),
-      // Broken leg with sampleable last-valid geometry: still no marker.
+      // Broken leg with last-valid geometry on its own row y=6: its only
+      // candidate (8,6) lies beyond the one-tile dedupe radius of every
+      // accepted marker, so a regression that samples broken paths would
+      // surface a fourth marker instead of being silently deduped.
       routeLeg(
         "g",
         "h",
         "networkDisconnected",
-        roadRun({ x: 4, y: 2 }, { x: 12, y: 2 }),
+        roadRun({ x: 4, y: 6 }, { x: 12, y: 6 }),
         "outbound",
       ),
       routeLeg(
@@ -1317,7 +1320,8 @@ describe("buildTransitBatch selected-line markers", () => {
     // (9,3) after the gap. The mirrored reverse twin's candidate lands on
     // the exact same (5,1) center and is deduped; the return run's (8,2)
     // candidate is exactly one tile from (8,1) and is deduped inclusively;
-    // the broken leg's last-valid path produces none.
+    // the broken leg's out-of-radius (8,6) last-valid candidate produces
+    // none.
     const centers = markerCentersOf(selected, "#e04f39");
     expect(centers).toEqual([
       { x: 176, y: 48 },
