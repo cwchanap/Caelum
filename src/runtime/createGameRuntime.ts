@@ -354,6 +354,13 @@ export async function createGameRuntime(
     getCamera: () => camera,
     getSceneRevision: () => sceneRevision,
     onTick: (deltaSeconds) => api.tick(deltaSeconds),
+    onTogglePause: () => {
+      // The canvas mounts only in gameplay and unmounts for New
+      // City/library; keep parity with that same active-city identity.
+      if (workingSave.getView().activeCity !== null) {
+        void api.togglePause();
+      }
+    },
     onTileClick: (point, pick) => {
       api.handleTileClick(point, pick);
     },

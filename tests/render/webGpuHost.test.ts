@@ -132,6 +132,10 @@ interface Stubbed {
 let stubs: Stubbed;
 let restore: (() => void) | null = null;
 let rafCallbacks: Array<(timestamp: number) => void>;
+// Mounted fixtures register their unmount here: window-level keyboard
+// handlers must not leak across tests (a stale host handler sees and
+// prevents other tests' Space events).
+const mountedFixtureCleanups: Array<() => void> = [];
 
 beforeEach(() => {
   stubs = {
@@ -172,6 +176,9 @@ beforeEach(() => {
 afterEach(() => {
   restore?.();
   restore = null;
+  while (mountedFixtureCleanups.length > 0) {
+    mountedFixtureCleanups.pop()!();
+  }
   document.body.innerHTML = "";
 });
 
@@ -235,6 +242,7 @@ interface Fixture {
   cleanup: () => void;
   callbacks: {
     onTick: Mock;
+    onTogglePause: Mock;
     onTileClick: Mock;
     onHoverTile: Mock;
     onRouteDraftContextMenu: Mock;
@@ -273,6 +281,7 @@ function createFixture(options?: {
 
   const callbacks = {
     onTick: vi.fn(() => Promise.resolve()),
+    onTogglePause: vi.fn(),
     onTileClick: vi.fn(),
     onHoverTile: vi.fn(),
     onRouteDraftContextMenu: vi.fn(() => false),
@@ -332,6 +341,7 @@ function createFixture(options?: {
   document.body.appendChild(container);
 
   const cleanup = host.mount(container);
+  mountedFixtureCleanups.push(cleanup);
   const canvas = container.querySelector("canvas") as HTMLCanvasElement;
 
   return {
@@ -410,6 +420,23 @@ function dispatchPointer(
   } = {},
 ) {
   canvas.dispatchEvent(new FakePointerEvent(type, init));
+}
+
+/** Dispatch a Space key event on `target` (bubbles to the window-level host
+ *  handlers) and return the event for defaultPrevented assertions. */
+function pressSpace(
+  target: EventTarget,
+  type: "keydown" | "keyup",
+  repeat = false,
+): KeyboardEvent {
+  const event = new KeyboardEvent(type, {
+    key: " ",
+    bubbles: true,
+    cancelable: true,
+    repeat,
+  });
+  target.dispatchEvent(event);
+  return event;
 }
 
 /** Unpaused, speed-1 state so the host's rAF loop runs. */
@@ -735,11 +762,93 @@ describe("createGameHost lifecycle", () => {
     const field = document.createElement("input");
     document.body.appendChild(field);
     expect(space(field, "keydown").defaultPrevented).toBe(false);
+    space(field, "keyup");
     dispatchPointer(canvas, "pointerdown", {
       clientX: 300,
       clientY: 300 + HUD_INSET.top,
     });
     expect(callbacks.onDragStart).toHaveBeenCalledTimes(1);
+    // Typing focus keeps Space a field keystroke end to end: no pause toggle.
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+  });
+
+  it("toggles pause once when a Space tap releases over the board", () => {
+    const { callbacks } = createFixture();
+
+    pressSpace(document.body, "keydown");
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+
+    // A stray release with no fresh press behind it toggles nothing.
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps repeats prevented without re-arming a consumed Space tap", () => {
+    const { canvas, callbacks } = createFixture();
+
+    // Repeats during an unconsumed press stay prevented and toggle once.
+    pressSpace(document.body, "keydown");
+    expect(pressSpace(document.body, "keydown", true).defaultPrevented).toBe(
+      true,
+    );
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+
+    // A repeat after the canvas pointerdown consumed the tap is still
+    // prevented and never re-arms it: release toggles nothing.
+    pressSpace(document.body, "keydown");
+    dispatchPointer(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 300 + HUD_INSET.top,
+    });
+    expect(pressSpace(document.body, "keydown", true).defaultPrevented).toBe(
+      true,
+    );
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+  });
+
+  it("never toggles pause from a zero-motion Space+pointerdown", () => {
+    const { canvas, callbacks } = createFixture();
+
+    pressSpace(document.body, "keydown");
+    dispatchPointer(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 300 + HUD_INSET.top,
+    });
+    dispatchPointer(canvas, "pointerup", {
+      clientX: 300,
+      clientY: 300 + HUD_INSET.top,
+    });
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+  });
+
+  it("clears an armed Space tap on blur without toggling", () => {
+    const { callbacks } = createFixture();
+
+    pressSpace(document.body, "keydown");
+    window.dispatchEvent(new Event("blur"));
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+  });
+
+  it("leaves Space on native controls to the control, not pause", () => {
+    const { callbacks } = createFixture();
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+
+    // The control owns its own press and release.
+    expect(pressSpace(button, "keydown").defaultPrevented).toBe(false);
+    pressSpace(button, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+
+    // A press armed over the board must not fire when the release lands on
+    // the focused control.
+    pressSpace(document.body, "keydown");
+    pressSpace(button, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
   });
 
   it("suppresses the browser context menu when route draft undo handles it", () => {
@@ -3853,6 +3962,7 @@ describe("createGameHost teardown destruction", () => {
         onCameraChange: () => {},
         getSceneRevision: () => 1,
         onTick: () => {},
+        onTogglePause: () => {},
         onTileClick: () => {},
         onHoverTile: () => {},
         onRouteDraftContextMenu: () => false,
@@ -3956,6 +4066,7 @@ describe("createGameHost teardown destruction", () => {
         onCameraChange: () => {},
         getSceneRevision: () => 1,
         onTick: () => {},
+        onTogglePause: () => {},
         onTileClick: () => {},
         onHoverTile: () => {},
         onRouteDraftContextMenu: () => false,
@@ -4004,6 +4115,7 @@ describe("createGameHost startup capability selection", () => {
     onCameraChange: () => {},
     getSceneRevision: () => 1,
     onTick: () => {},
+    onTogglePause: () => {},
     onTileClick: () => {},
     onHoverTile: () => {},
     onRouteDraftContextMenu: () => false,

@@ -84,6 +84,9 @@ export interface GameHostContext {
   /** Runtime-owned scene revision (bumped by `acceptPresentationUpdate`). */
   getSceneRevision: () => number;
   onTick: (deltaSeconds: number) => unknown;
+  /** Toggle pause from a Space tap on the canvas — the same semantics as the
+   *  Topbar pause button (runtime dispatch/publish, no new busy policy). */
+  onTogglePause: () => void;
   onTileClick: (point: Point, pick?: MapPick | null) => void;
   onHoverTile: (point: Point | null) => void;
   /** Handle a route-draft context menu. Return true to consume the browser menu. */
@@ -956,6 +959,10 @@ export function createGameHostWithRenderer(
     let dragCameraRepaintPin: ReturnType<typeof pointerMapping> | null = null;
     let suppressClick = false;
     let spaceHeld = false;
+    // Armed on the first eligible Space keydown and consumed by any canvas
+    // pointerdown (a Space+pointer press is a pan, never a tap-to-pause);
+    // keyup toggles pause once iff it is still armed.
+    let spaceTap = false;
     let lastPointer: { clientX: number; clientY: number } | null = null;
 
     const boardRect = (): DOMRect => nextCanvas.getBoundingClientRect();
@@ -1127,23 +1134,44 @@ export function createGameHostWithRenderer(
       if (event.key !== " " || !isSpaceTarget(event.target)) {
         return;
       }
-      // Hold Space to pan with the left button; keep it from scrolling.
+      // A field editor's composing pass, a modifier chord, or a keydown some
+      // other consumer already handled is not the pan modifier.
+      if (
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.defaultPrevented
+      ) {
+        return;
+      }
+      // Hold Space to pan with the left button; keep every eligible keydown,
+      // including auto-repeats, from scrolling before any repeat check.
       event.preventDefault();
-      if (!spaceHeld) {
+      if (!spaceHeld && !event.repeat) {
         spaceHeld = true;
+        spaceTap = true;
         if (pan === null) nextCanvas.style.cursor = "grab";
       }
     };
 
     const handleKeyUp = (event: KeyboardEvent): void => {
       if (event.key === " ") {
+        const tap = spaceTap;
         spaceHeld = false;
+        spaceTap = false;
         if (pan === null) nextCanvas.style.cursor = "";
+        // Reuse the focus predicate so a release on a focused native button
+        // or field stays that control's keystroke, not a pause toggle.
+        if (tap && isSpaceTarget(event.target)) {
+          ctx.onTogglePause();
+        }
       }
     };
 
     const handleWindowBlur = (): void => {
       spaceHeld = false;
+      spaceTap = false;
       if (pan !== null) {
         endPan(pan.pointerId);
       }
@@ -1290,6 +1318,11 @@ export function createGameHostWithRenderer(
     };
 
     const handlePointerDown = (event: PointerEvent): void => {
+      // Space + pointer is a pan gesture, not a tap-to-pause: consume the
+      // armed tap even for a press that never moves.
+      if (spaceHeld) {
+        spaceTap = false;
+      }
       suppressClick = false;
       const dragTool = DRAG_TOOLS.has(ctx.getUi().activeTool);
       if (

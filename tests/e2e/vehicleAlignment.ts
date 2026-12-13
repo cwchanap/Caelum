@@ -275,6 +275,7 @@ const hostContext: GameHostContext = {
   onCameraChange: () => {},
   getSceneRevision: () => sceneRevision,
   onTick: () => {},
+  onTogglePause: () => {},
   onTileClick: (_point, pick) => {
     lastPick = pick;
   },

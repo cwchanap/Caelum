@@ -2260,6 +2260,8 @@ describe("App command shell", () => {
     const pauseButton = screen.getByRole("button", { name: "Pause" });
     expect(pauseButton).toBeVisible();
     expect(pauseButton).toHaveAttribute("aria-label", "Pause");
+    expect(pauseButton).toHaveAttribute("title", "Pause (Space)");
+    expect(pauseButton).toHaveAttribute("aria-keyshortcuts", "Space");
     expect(pauseButton).not.toHaveAttribute("aria-pressed");
     expect(screen.getByText("Time")).toBeVisible();
     expect(screen.getByRole("button", { name: "1x" })).toBeVisible();
@@ -2318,6 +2320,8 @@ describe("App command shell", () => {
 
     const resumeButton = screen.getByRole("button", { name: "Resume" });
     expect(resumeButton).toHaveAttribute("data-paused", "true");
+    expect(resumeButton).toHaveAttribute("title", "Resume (Space)");
+    expect(resumeButton).toHaveAttribute("aria-keyshortcuts", "Space");
     expect(resumeButton).not.toHaveAttribute("aria-pressed");
   });
 
