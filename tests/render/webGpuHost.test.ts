@@ -851,6 +851,78 @@ describe("createGameHost lifecycle", () => {
     expect(callbacks.onTogglePause).not.toHaveBeenCalled();
   });
 
+  it("resumes panning on a repeat-only Space after blur, without a tap", () => {
+    const { canvas, callbacks } = createFixture({
+      ui: { activeTool: "road" },
+      camera: { zoom: 2, center: { x: 14, y: 9 } },
+    });
+
+    // Hold Space (tap armed), then lose focus while still holding it: blur
+    // clears the held state, so only auto-repeat keydowns arrive on return.
+    pressSpace(document.body, "keydown");
+    window.dispatchEvent(new Event("blur"));
+    expect(pressSpace(document.body, "keydown", true).defaultPrevented).toBe(
+      true,
+    );
+
+    // The repeat-only press restored the pan modifier: drag pans, tool idle.
+    dispatchPointer(canvas, "pointerdown", {
+      clientX: 300,
+      clientY: 300 + HUD_INSET.top,
+    });
+    dispatchPointer(canvas, "pointermove", {
+      buttons: 1,
+      clientX: 236,
+      clientY: 300 + HUD_INSET.top,
+    });
+    dispatchPointer(canvas, "pointerup", {
+      clientX: 236,
+      clientY: 300 + HUD_INSET.top,
+    });
+    expect(callbacks.onCameraChange).toHaveBeenLastCalledWith({
+      zoom: 2,
+      center: { x: 15, y: 9 },
+    });
+    expect(callbacks.onDragStart).not.toHaveBeenCalled();
+
+    // ...but it never armed a tap, so the release must not toggle pause.
+    pressSpace(document.body, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+  });
+
+  it("leaves Space to a focused non-map scrollable region, not pause", () => {
+    const { callbacks } = createFixture();
+
+    // The feedback panel's scrollable details body: focusable, but neither
+    // a native control nor part of the map.
+    const region = document.createElement("div");
+    region.tabIndex = 0;
+    document.body.appendChild(region);
+    expect(pressSpace(region, "keydown").defaultPrevented).toBe(false);
+    pressSpace(region, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+
+    // A press armed over the map must not fire when released on the region.
+    pressSpace(document.body, "keydown");
+    pressSpace(region, "keyup");
+    expect(callbacks.onTogglePause).not.toHaveBeenCalled();
+
+    // Inside .board, map focus still owns Space — except on native controls
+    // such as the zoom buttons.
+    const board = document.createElement("div");
+    board.className = "board";
+    document.body.appendChild(board);
+    pressSpace(board, "keydown");
+    pressSpace(board, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+
+    const zoom = document.createElement("button");
+    board.appendChild(zoom);
+    expect(pressSpace(zoom, "keydown").defaultPrevented).toBe(false);
+    pressSpace(zoom, "keyup");
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves Space on native controls to the control, not pause", () => {
     const { callbacks } = createFixture();
     const button = document.createElement("button");
