@@ -131,6 +131,13 @@ jobs:
       - name: Build dev WASM artifacts
         run: bun run wasm:build
 
+      # The runner image's Microsoft apt source is unrelated to this suite
+      # and intermittently 403s apt-get update (packages.microsoft.com),
+      # which aborted `playwright install --with-deps` before any test ran.
+      # Nothing here installs from it; drop it so apt updates cannot fail on it.
+      - name: Drop runner Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/azure-cli.list
+
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
 
