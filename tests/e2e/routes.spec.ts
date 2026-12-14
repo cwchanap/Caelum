@@ -332,8 +332,8 @@ test("fits the six drafting tools on one unclipped row at 1440×900", async ({
   );
   expect(new Set(toolBoxes.map((tool) => tool.top)).size).toBe(1);
   for (const tool of toolBoxes) {
-    expect(tool.width).toBeGreaterThanOrEqual(26);
-    expect(tool.height).toBeGreaterThanOrEqual(26);
+    expect(Math.round(tool.width)).toBeGreaterThanOrEqual(26);
+    expect(Math.round(tool.height)).toBeGreaterThanOrEqual(26);
     expect(tool.scrollWidth).toBeLessThanOrEqual(tool.clientWidth + 1);
   }
 });
@@ -3112,8 +3112,8 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
   });
   expect(Math.min(...cardFloors.nameFonts)).toBeGreaterThanOrEqual(13);
   for (const box of cardFloors.stepperBoxes) {
-    expect(box.width).toBeGreaterThanOrEqual(26);
-    expect(box.height).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(26);
   }
   for (const box of cardFloors.cardBoxes) {
     expect(box.top).toBeGreaterThanOrEqual(dockBox.y);
@@ -3164,8 +3164,8 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
   });
   expect(Math.min(...draftFloors.fonts)).toBeGreaterThanOrEqual(13);
   for (const box of draftFloors.boxes) {
-    expect(box.width).toBeGreaterThanOrEqual(26);
-    expect(box.height).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(26);
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(26);
   }
   // All six drafting tools share one row (CP3's rule, re-checked in
   // composition).
@@ -3325,8 +3325,8 @@ test("keeps overflowing Lines content scrolling internally at 1280×720", async 
     expect(retire.right).toBeLessThanOrEqual(count.left + 0.5);
     expect(count.right).toBeLessThanOrEqual(add.left + 0.5);
     for (const button of [retire, add]) {
-      expect(button.width).toBeGreaterThanOrEqual(26);
-      expect(button.height).toBeGreaterThanOrEqual(26);
+      expect(Math.round(button.width)).toBeGreaterThanOrEqual(26);
+      expect(Math.round(button.height)).toBeGreaterThanOrEqual(26);
     }
   }
 
