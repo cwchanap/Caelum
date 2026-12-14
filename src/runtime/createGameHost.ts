@@ -1122,13 +1122,23 @@ export function createGameHostWithRenderer(
       }
     };
 
-    // Space belongs to whatever control has focus (it presses buttons and
-    // types in fields); anywhere else it is the pan modifier.
-    const isSpaceTarget = (target: EventTarget | null): boolean =>
-      !(target instanceof Element) ||
-      target.closest(
-        "input, textarea, select, button, a[href], [contenteditable='true']",
-      ) === null;
+    // Space pans/pauses only when the map has focus (body or .board, as in
+    // App.svelte's isMapKeyTarget for arrows); elsewhere it belongs to the
+    // focused control — including scrollable regions like the feedback
+    // panel, which must keep their Space scroll.
+    const isSpaceTarget = (target: EventTarget | null): boolean => {
+      const onMap =
+        target === document.body ||
+        target === document.documentElement ||
+        (target instanceof Element && target.closest(".board") !== null);
+      return (
+        onMap &&
+        (!(target instanceof Element) ||
+          target.closest(
+            "input, textarea, select, button, a[href], [contenteditable='true']",
+          ) === null)
+      );
+    };
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== " " || !isSpaceTarget(event.target)) {
@@ -1149,9 +1159,11 @@ export function createGameHostWithRenderer(
       // Hold Space to pan with the left button; keep every eligible keydown,
       // including auto-repeats, from scrolling before any repeat check.
       event.preventDefault();
-      if (!spaceHeld && !event.repeat) {
+      if (!spaceHeld) {
+        // A repeat-only press (Space still held across a blur) resumes
+        // panning but is not a fresh tap, so it must not arm pause.
         spaceHeld = true;
-        spaceTap = true;
+        spaceTap = !event.repeat;
         if (pan === null) nextCanvas.style.cursor = "grab";
       }
     };
