@@ -80,6 +80,65 @@ async function seedDockOverflowCities(page: Page): Promise<void> {
   );
 }
 
+// A malformed snapshot ({}) fails WASM restore as unsupportedSchema, which
+// is enough to raise the named load-failure card; the healthy row keeps a
+// real Load/Delete pair so the list's reachability is exercised too.
+const LOAD_FAILURE_LONG_NAME = `Damaged${"d".repeat(392)}`;
+
+async function seedLoadFailureCities(page: Page): Promise<void> {
+  await page.evaluate(
+    async ({ databaseName, databaseVersion, longName }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName, databaseVersion);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore("cities");
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction("cities", "readwrite");
+        const store = transaction.objectStore("cities");
+        const rows = [
+          {
+            id: "load-fail-long",
+            name: longName,
+            savedAt: "2026-08-12T00:00:00.000Z",
+          },
+          {
+            id: "load-fail-healthy",
+            name: "Healthy City",
+            savedAt: "2026-08-11T00:00:00.000Z",
+          },
+        ];
+        for (const row of rows) {
+          store.put(
+            {
+              city: {
+                id: row.id,
+                name: row.name,
+                createdAt: row.savedAt,
+                templateId: "crossroads",
+              },
+              savedAt: row.savedAt,
+              snapshot: {},
+            },
+            row.id,
+          );
+        }
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+      database.close();
+    },
+    {
+      databaseName: DEFAULT_DATABASE_NAME,
+      databaseVersion: DATABASE_VERSION,
+      longName: LOAD_FAILURE_LONG_NAME,
+    },
+  );
+}
+
 test("a very long unbroken city name ellipsizes inside the Continue button", async ({
   page,
 }) => {
@@ -141,6 +200,77 @@ test("Continue button keeps visible space between the label and the city name", 
     return nameRect.left - labelRect.right;
   });
   expect(pixelGap).toBeGreaterThanOrEqual(2);
+});
+
+test("a failed city with a very long unbroken name keeps the library list usable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/");
+  await expect(page.getByTestId("new-city-screen")).toBeVisible();
+  await seedLoadFailureCities(page);
+  await page.reload();
+
+  const library = page.getByTestId("city-library-screen");
+  await expect(library).toBeVisible();
+
+  // The malformed snapshot fails to restore: the named card owns the
+  // error and the row keeps its "Can't open" badge with Delete only.
+  await page
+    .getByRole("button", { name: `Load ${LOAD_FAILURE_LONG_NAME}` })
+    .click();
+  const alert = page.getByTestId("city-load-failure");
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText(
+    `${LOAD_FAILURE_LONG_NAME} couldn't be opened`,
+  );
+  await expect(alert).toContainText("still available");
+  await expect(page.getByTestId("city-load-badge-load-fail-long")).toHaveText(
+    "Can't open",
+  );
+
+  // The alert is height-bounded and its body scrolls, so the wrapped name
+  // cannot grow the card until the list collapses; the guidance stays
+  // fully present in the DOM and reachable by scrolling the body.
+  const alertBox = await alert.boundingBox();
+  expect(alertBox).not.toBeNull();
+  expect(alertBox!.height).toBeLessThanOrEqual(200);
+  const bodyMetrics = await alert
+    .locator(".city-load-failure-body")
+    .evaluate((element) => ({
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+    }));
+  expect(bodyMetrics.scrollHeight).toBeGreaterThan(bodyMetrics.clientHeight);
+
+  // The list keeps usable height and every row's Delete stays reachable:
+  // scroll the list if needed, then the button must sit inside its visible
+  // box and inside the viewport.
+  const list = page.getByTestId("city-list");
+  const listBox = await list.boundingBox();
+  expect(listBox).not.toBeNull();
+  expect(listBox!.height).toBeGreaterThanOrEqual(100);
+  expect(
+    await list.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    ),
+  ).toBe(true);
+
+  const deletes = list.locator("[data-testid^='city-delete-']");
+  await expect(deletes).toHaveCount(2);
+  for (const del of await deletes.all()) {
+    await del.scrollIntoViewIfNeeded();
+    const box = await del.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThan(0);
+    expect(box!.height).toBeGreaterThan(0);
+    expect(box!.y).toBeGreaterThanOrEqual(listBox!.y - 1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      listBox!.y + listBox!.height + 1,
+    );
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(768);
+  }
 });
 
 test("Save Now persists changed gameplay through reload and Continue", async ({

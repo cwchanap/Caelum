@@ -3762,11 +3762,15 @@ body {
 /* A long unbroken city name must wrap inside the card instead of
    overflowing it at narrow dock widths; `anywhere` (unlike break-word)
    keeps the grid items' min-content shrinkable. Inherited by the title
-   and detail, so the compact dock variant is covered too. */
+   and detail, so the compact dock variant is covered too. The body is
+   height-capped and scrolls so a pathological name cannot grow the card
+   until the city list collapses; the icon stays pinned. */
 .city-load-failure-body {
   display: grid;
   gap: 2px;
   min-width: 0;
+  max-height: 10rem;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
