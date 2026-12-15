@@ -174,9 +174,12 @@ export async function expectRoadJoinPixels(
 }
 
 /**
- * Held-repair track continuity: a vertical track crosses an east-west road.
- * Holding a road preview that adds the south arm patches the reused road tile,
- * and the rail art must stay painted over that patch (it is a pre-sprite
+ * Held-repair track continuity: a vertical track crosses an east-west road
+ * stub whose west end is the crossing tile itself. Holding a road preview
+ * that adds the south arm turns the dead-end cap into an unowned L-corner
+ * (two ports never become an automatic junction, so the track-bearing tile
+ * stays legal) and patches the reused road tile's changed silhouette; the
+ * rail art must stay painted over that patch (it is a pre-sprite
  * solid, not a post-sprite overlay). Probes compare the committed baseline
  * with the held-preview frame at the same world points, including the band the
  * reuse patch paints.
@@ -197,7 +200,10 @@ export async function expectTrackContinuousWhileRepairHeld(
 
   const ROAD_Y = 12;
   const CROSS_X = 8;
-  const ROAD_XS = [6, 7, 8, 9, 10] as const;
+  // Stub x=8..10: the crossing tile (8,12) is the dead-end west cap, so the
+  // held south arm makes an L-corner (east+south); this isolated component has
+  // only two boundary ports and never forms a 3-port automatic junction.
+  const ROAD_XS = [8, 9, 10] as const;
 
   await selectBuildLeaf(page, "roads", "road-twoWay");
   await dragMapTiles(
@@ -205,7 +211,7 @@ export async function expectTrackContinuousWhileRepairHeld(
     canvas,
     { x: ROAD_XS[0], y: ROAD_Y },
     {
-      x: ROAD_XS[4],
+      x: ROAD_XS[2],
       y: ROAD_Y,
     },
   );
@@ -222,7 +228,7 @@ export async function expectTrackContinuousWhileRepairHeld(
       },
       { timeout: 15_000 },
     )
-    .toEqual(["road", "road", "road", "road", "road"]);
+    .toEqual(["road", "road", "road"]);
 
   // Vertical track crossing the east-west road at (8,12).
   await selectBuildLeaf(page, "transit", "track");
