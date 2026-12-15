@@ -2370,7 +2370,9 @@ describe("App command shell", () => {
   });
 
   it("shows the decorative save check only in the saved state", () => {
-    const { runtime, setPersistence } = createRuntimeHarness();
+    const { runtime, setPersistence } = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+    });
     render(App, { props: { runtime } });
     const status = () => screen.getByTestId("topbar-save-status");
     const check = () => status().querySelector(".topbar-save-check");
@@ -2396,54 +2398,110 @@ describe("App command shell", () => {
     setPersistence({ save: "idle", dirty: true, playerDirty: true });
     expect(status()).toHaveAttribute("data-state", "dirty");
     expect(check()).toBeNull();
+
+    // An unparseable savedAt projects the no-saved-state fallback — still
+    // no check.
+    setPersistence({
+      save: "idle",
+      dirty: false,
+      playerDirty: false,
+      activeCity: { ...CITY_NEW, savedAt: "not-a-date" },
+    });
+    expect(status()).toHaveAttribute("data-state", "none");
+    expect(status()).toHaveTextContent("Not saved");
+    expect(check()).toBeNull();
   });
 
   it("prevents browser unload only for unsaved player edits and removes the listener on unmount", async () => {
-    const harness = createRuntimeHarness({
-      persistence: { activeCity: CITY_NEW },
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(CITY_NEW));
+    let current = createRustSnapshot({ paused: false });
+    const backend = {
+      ...previewBackendStubs(),
+      async presentation() {
+        return createPresentationUpdate(current);
+      },
+      async snapshotForSave() {
+        return { ok: true as const, snapshot: current };
+      },
+      async dispatch() {
+        current = { ...current, budget: 90_000 };
+        return {
+          update: createPresentationUpdate(current, true),
+          applied: true,
+          rejection: null,
+        };
+      },
+      async tick(deltaSeconds: number) {
+        const before = current;
+        current =
+          current.paused || current.speed === 0
+            ? current
+            : {
+                ...current,
+                time: current.time + deltaSeconds * current.speed,
+              };
+        return {
+          update: createPresentationUpdate(current, false),
+          applied: current !== before,
+          rejection: null,
+        };
+      },
+      async reset() {
+        return {
+          ok: true as const,
+          update: createPresentationUpdate(current),
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      backend,
+      createHost: createFakeGameHost,
+      saveStore: store,
+      initialCity: CITY_NEW,
+      now: () => "2026-08-10T14:00:00.000Z",
     });
-    const component = render(App, { props: { runtime: harness.runtime } });
+    const component = render(App, { props: { runtime } });
     const unload = (): Event => {
       const event = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(event);
       return event;
     };
+    try {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
 
-    // Clock/tick progress is durable dirt only: autosave covers it, so the
-    // browser prompt stays quiet.
-    harness.setPersistence({ dirty: true, playerDirty: false });
-    expect(unload().defaultPrevented).toBe(false);
+      // Clock/tick progress is durable dirt only: autosave covers it, so
+      // the browser prompt stays quiet.
+      await runtime.tick(1);
+      expect(runtime.getSnapshot().persistence).toMatchObject({
+        dirty: true,
+        playerDirty: false,
+      });
+      expect(unload().defaultPrevented).toBe(false);
 
-    // An unsaved player edit prompts.
-    harness.setPersistence({ playerDirty: true });
-    expect(unload().defaultPrevented).toBe(true);
+      // An unsaved player edit prompts.
+      await runtime.debugSetBudget(90_000);
+      expect(runtime.getSnapshot().persistence.playerDirty).toBe(true);
+      expect(unload().defaultPrevented).toBe(true);
 
-    // The next successful save clears both flags through the save result —
-    // the same post-save view the real runtime publishes — and the prompt
-    // lifts without the fixture being cleared by hand.
-    const savedCity: CitySummary = {
-      ...CITY_NEW,
-      savedAt: "2026-01-02T00:00:00.000Z",
-    };
-    harness.runtime.persistence.save = vi.fn(async () => {
-      harness.setPersistence({
-        activeCity: savedCity,
-        busy: false,
+      // The real save clears both flags through its result and the prompt
+      // lifts.
+      await expect(runtime.persistence.save()).resolves.toMatchObject({
+        ok: true,
+      });
+      expect(runtime.getSnapshot().persistence).toMatchObject({
         dirty: false,
         playerDirty: false,
-        save: "idle",
-        error: null,
       });
-      return { ok: true as const, value: savedCity };
-    });
-    await harness.runtime.persistence.save();
-    expect(unload().defaultPrevented).toBe(false);
+      expect(unload().defaultPrevented).toBe(false);
 
-    // Re-dirty so a leaked listener would still prompt: unmount must remove
-    // it even while player edits are pending.
-    harness.setPersistence({ dirty: true, playerDirty: true });
-    expect(unload().defaultPrevented).toBe(true);
-    component.unmount();
+      // Re-dirty so a leaked listener would still prompt: unmount must
+      // remove it even while player edits are pending.
+      await runtime.debugSetBudget(80_000);
+      expect(unload().defaultPrevented).toBe(true);
+    } finally {
+      component.unmount();
+    }
     expect(unload().defaultPrevented).toBe(false);
   });
 
