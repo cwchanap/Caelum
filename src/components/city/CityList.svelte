@@ -8,6 +8,9 @@
     cities: CitySummary[];
     activeCityId: string | null;
     busy: boolean;
+    /** Cities that failed to open this session: tinted with a "Can't open"
+     *  badge and no Load button; Delete stays available. */
+    failedCityIds?: ReadonlySet<string>;
     /** Dock-only: the active row's name is read-only there; the City
      *  header owns active-city rename. Delete stays available. */
     activeNameReadOnly?: boolean;
@@ -16,10 +19,15 @@
     onDelete: (cityId: string) => void;
   }
 
+  // Declared before $props(): the destructured default below evaluates at
+  // component init, so the constant must already exist.
+  const EMPTY_FAILED_IDS: ReadonlySet<string> = new Set();
+
   let {
     cities,
     activeCityId,
     busy,
+    failedCityIds = EMPTY_FAILED_IDS,
     activeNameReadOnly = false,
     onLoad,
     onRename,
@@ -95,6 +103,10 @@
   // Sunny Diorama material hues; the initial must stay legible on all of them.
   const AVATAR_COLORS = ["#ab5a45", "#3c6b35", "#a86f0e", "#5d6d72"];
 
+  function isFailed(cityId: string): boolean {
+    return failedCityIds.has(cityId);
+  }
+
   function avatarColor(cityId: string): string {
     let hash = 5381;
     for (let index = 0; index < cityId.length; index += 1) {
@@ -139,6 +151,7 @@
     <article
       class="city-list-row"
       class:city-list-row--armed={pendingDeleteId === city.id}
+      class:city-list-row--failed={isFailed(city.id)}
       data-testid={`city-row-${city.id}`}
     >
       <div class="city-list-meta">
@@ -177,12 +190,19 @@
           <span class="city-template">
             {SANDBOX_TEMPLATE_LABELS[city.templateId]}
           </span>
-          <span>
-            Saved
-            <time datetime={city.savedAt}>
-              {savedAtFormat.format(new Date(city.savedAt))}
-            </time>
-          </span>
+          {#if isFailed(city.id)}
+            <span
+              class="city-load-badge"
+              data-testid={`city-load-badge-${city.id}`}>Can't open</span
+            >
+          {:else}
+            <span>
+              Saved
+              <time datetime={city.savedAt}>
+                {savedAtFormat.format(new Date(city.savedAt))}
+              </time>
+            </span>
+          {/if}
         {/if}
       </div>
 
@@ -205,7 +225,7 @@
           <span class="city-list-active">
             {activeNameReadOnly ? "Playing" : "Active"}
           </span>
-        {:else}
+        {:else if !isFailed(city.id)}
           <button
             type="button"
             class="btn"

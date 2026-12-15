@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import CommandShelf from "./components/hud/CommandShelf.svelte";
   import CommandPanel from "./components/hud/CommandPanel.svelte";
@@ -47,7 +48,10 @@
     type BuildGroup,
     type BuildItemAction,
   } from "./domain/catalog/buildGroups";
-  import { workingSaveErrorMessage } from "./runtime/rejectionMessages";
+  import {
+    cityLoadFailureCopy,
+    workingSaveErrorMessage,
+  } from "./runtime/rejectionMessages";
   import type { NewCityRequest } from "./runtime/workingSaveRuntime";
   import type { CitySummary } from "./persistence/citySaveStore";
   import { isTauriRuntime } from "./runtime/backend";
@@ -69,6 +73,16 @@
   let cities = $state<CitySummary[] | null>(null);
   let cityListError = $state<string | null>(null);
   let cityActionError = $state<string | null>(null);
+  // Session-only load-failure marks: failedIds badges the rows, and
+  // lastLoadFailure owns the named card. Neither survives a reload; a fresh
+  // mount starts clean.
+  let failedIds = new SvelteSet<string>();
+  let lastLoadFailure = $state<{
+    cityId: string;
+    cityName: string;
+    title: string;
+    detail: string;
+  } | null>(null);
   let lastPlayedCityId = $state(readLastPlayedCityId());
   let showNewCity = $state(false);
   let newCityError = $state<string | null>(null);
@@ -199,6 +213,10 @@
     cityListRequestId += 1;
     cityListError = null;
     cityActionError = null;
+    // The card retires when any mutation starts so a new failure can own
+    // the alert; the row badges in failedIds stay until a delete removes
+    // their city.
+    lastLoadFailure = null;
   }
 
   async function handleCreateCity(request: NewCityRequest): Promise<void> {
@@ -250,10 +268,9 @@
     // Invalidate any in-flight list read so a late list error cannot inject
     // "Could not load the city list" into the New City form. The form uses a
     // create-specific error state (newCityError), not the shared cityError,
-    // so only Create failures appear there.
-    cityListRequestId += 1;
-    cityListError = null;
-    cityActionError = null;
+    // so only Create failures appear there. beginPersistenceMutation also
+    // retires the load-failure card.
+    beginPersistenceMutation();
     newCityError = null;
     showNewCity = true;
   }
@@ -263,6 +280,10 @@
     await renameInFlight;
     if (runtime === null) return;
     beginPersistenceMutation();
+    // Capture the destination's displayed name before the load: a failed
+    // open names this city in the session card even if a later refresh
+    // reorders the list.
+    const destination = cities?.find((city) => city.id === cityId);
     const result = await runtime.persistence.load(cityId);
     // A rename's trailing refresh can still be in flight when the load
     // lands; superseding it without a replacement leaves the library
@@ -272,7 +293,17 @@
     // so the destination error stays what the player sees.
     if (result.ok) void refreshCities();
     else {
-      if (result.error.kind === "busy") {
+      if (result.error.kind === "loadFailed") {
+        // Only a returned loadFailed marks the id and owns the card; busy,
+        // unavailable and switchSaveFailed keep their existing surfaces.
+        const cityName = destination?.name ?? cityId;
+        failedIds.add(cityId);
+        lastLoadFailure = {
+          cityId,
+          cityName,
+          ...cityLoadFailureCopy(cityName, result.error.error),
+        };
+      } else if (result.error.kind === "busy") {
         cityActionError = workingSaveErrorMessage(result.error);
       }
       void refreshCities(true);
@@ -331,6 +362,10 @@
       if (deletingActive) await refreshCities();
       return;
     }
+
+    // Only a successful delete drops the session mark; a failed delete
+    // keeps the badge so the row still warns it cannot be opened.
+    failedIds.delete(cityId);
 
     await refreshCities();
   }
@@ -1005,6 +1040,8 @@
       {cities}
       activeCityId={null}
       {lastPlayedCityId}
+      failedCityIds={failedIds}
+      loadFailure={lastLoadFailure}
       busy={snapshot?.persistence.busy ?? false}
       error={cityError}
       onContinue={(cityId) => void handleLoadCity(cityId)}
@@ -1235,6 +1272,8 @@
                     busy={currentSnapshot.persistence.busy}
                     {status}
                     error={cityError}
+                    failedCityIds={failedIds}
+                    loadFailure={lastLoadFailure}
                     onSave={() => void handleSaveCity()}
                     onLoad={(cityId) => void handleLoadCity(cityId)}
                     onRename={handleRenameCity}

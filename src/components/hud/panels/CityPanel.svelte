@@ -4,6 +4,7 @@
   import type { ShellCityState } from "../../../runtime/types";
   import { duplicateCityNameHint } from "../../../domain/cityName";
   import CityList from "../../city/CityList.svelte";
+  import CityLoadFailureAlert from "../../city/CityLoadFailureAlert.svelte";
   import InlineNameEditor from "../../city/InlineNameEditor.svelte";
 
   interface Props {
@@ -13,6 +14,12 @@
     busy: boolean;
     status: SaveStatus;
     error: string | null;
+    /** Session-scoped ids of cities that failed to open; their rows are
+     *  tinted with a "Can't open" badge and no Load button. */
+    failedCityIds: ReadonlySet<string>;
+    /** Named card copy for the last failed open, or null. List/action
+     *  errors take priority in the same alert slot. */
+    loadFailure: { title: string; detail: string } | null;
     onSave: () => void;
     onLoad: (cityId: string) => void;
     onRename: (cityId: string, name: string) => Promise<boolean>;
@@ -28,6 +35,8 @@
     busy,
     status,
     error,
+    failedCityIds,
+    loadFailure,
     onSave,
     onLoad,
     onRename,
@@ -124,6 +133,11 @@
 
     {#if error !== null}
       <p class="city-action-error" role="alert">{error}</p>
+    {:else if loadFailure !== null}
+      <CityLoadFailureAlert
+        title={loadFailure.title}
+        detail={loadFailure.detail}
+      />
     {/if}
     {#if onRetryList !== undefined}
       <button
@@ -167,6 +181,7 @@
           {cities}
           activeCityId={activeCity.id}
           {busy}
+          {failedCityIds}
           activeNameReadOnly
           onLoad={handleListLoad}
           {onRename}

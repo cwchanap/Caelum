@@ -3696,6 +3696,105 @@ body {
   font-weight: 600;
 }
 
+/* Failed-open rows share the armed row's danger tint; the "Can't open"
+   badge and the missing Load button carry the meaning. Same selectors and
+   order as the armed block so the tint wins over the resting row. */
+.city-section .city-list-row--failed,
+.city-library-screen .city-list-row--failed {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+/* "Can't open" badge replaces the saved-time line on a failed row. The
+   scoped span selectors match the muted metadata rules' specificity and
+   win by source order; justify-self keeps the pill shrink-wrapped instead
+   of stretching across the metadata column. */
+.city-section .city-list-meta > span.city-load-badge,
+.city-library-screen .city-list-meta > span.city-load-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 20px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.city-library-screen .city-list-meta > span.city-load-badge {
+  font-size: 12px;
+}
+
+/* Named load-failure card shared by the library screen and the compact
+   dock; danger tokens only, no raw diagnostics ever reach it. */
+.city-load-failure {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger-ink);
+}
+
+/* "!" badge matches the mockup's alert icon: a bordered circle with bold
+   body text, inheriting the card's danger ink. */
+.city-load-failure-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.city-load-failure-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.city-load-failure-title {
+  font-size: 14px;
+}
+
+.city-load-failure-detail {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Dock spacing matches .city-action-error; the narrow panel gets a tighter
+   card so the alert does not crowd the city overview below it. */
+.city-section .city-load-failure {
+  margin-top: 0.5rem;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.city-section .city-load-failure-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.city-section .city-load-failure-detail {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .city-save-status {
   font-size: 0.8rem;
   font-weight: 600;

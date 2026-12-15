@@ -4,12 +4,20 @@
   import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
   import type { CitySummary } from "../../persistence/citySaveStore";
   import { MAP_SIZES, NEW_CITY_DEFAULTS } from "../../scenario/sandbox";
+  import { continueCity } from "../../ui/lastPlayedCity";
   import CityList from "./CityList.svelte";
+  import CityLoadFailureAlert from "./CityLoadFailureAlert.svelte";
 
   interface Props {
     cities: CitySummary[] | null;
     activeCityId: string | null;
     lastPlayedCityId: string | null;
+    /** Session-scoped ids of cities that failed to open; their rows are
+     *  tinted with a "Can't open" badge and no Load button. */
+    failedCityIds: ReadonlySet<string>;
+    /** Named card copy for the last failed open, or null. List/action
+     *  errors take priority in the same alert slot. */
+    loadFailure: { title: string; detail: string } | null;
     busy: boolean;
     error: string | null;
     onContinue: (cityId: string) => void;
@@ -24,6 +32,8 @@
     cities,
     activeCityId,
     lastPlayedCityId,
+    failedCityIds,
+    loadFailure,
     busy,
     error,
     onContinue,
@@ -37,12 +47,12 @@
   let cityList: { flushCityNames: () => Promise<boolean> } | null =
     $state(null);
 
-  // Continue prefers the last-played city; an absent or stale preference
-  // falls back to the first city in the current list order.
-  const continueCity = $derived(
-    cities === null || cities.length === 0
+  // Continue prefers a remaining last-played city, then the newest city
+  // that is not marked failed; null when every listed city failed.
+  const continueTarget = $derived(
+    cities === null
       ? null
-      : (cities.find((city) => city.id === lastPlayedCityId) ?? cities[0]),
+      : continueCity(cities, lastPlayedCityId, failedCityIds),
   );
 
   const savedAtFormat = new Intl.DateTimeFormat("en-US", {
@@ -88,40 +98,48 @@
     {:else}
       {#if error !== null}
         <p role="alert">{error}</p>
+      {:else if loadFailure !== null}
+        <CityLoadFailureAlert
+          title={loadFailure.title}
+          detail={loadFailure.detail}
+        />
       {/if}
       {#if cities === null}
         <p>Loading cities…</p>
-      {:else if continueCity !== null}
+      {:else if cities.length > 0}
         <div class="city-library-actions city-library-actions--column">
-          <button
-            type="button"
-            class="btn city-library-continue"
-            disabled={busy}
-            onmousedown={(event) => event.preventDefault()}
-            onclick={() => void flushThen(() => onContinue(continueCity.id))}
-          >
-            <svg
-              class="city-library-action-icon"
-              viewBox="0 0 16 16"
-              aria-hidden="true"
+          {#if continueTarget !== null}
+            <button
+              type="button"
+              class="btn city-library-continue"
+              disabled={busy}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() =>
+                void flushThen(() => onContinue(continueTarget.id))}
             >
-              <path d="M3.5 2.5v11l9-5.5z" />
-            </svg>
-            <span class="city-library-action-body">
-              <span class="city-library-action-label">
-                Continue
-                <span class="city-library-continue-name"
-                  >{continueCity.name}</span
-                >
+              <svg
+                class="city-library-action-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M3.5 2.5v11l9-5.5z" />
+              </svg>
+              <span class="city-library-action-body">
+                <span class="city-library-action-label">
+                  Continue
+                  <span class="city-library-continue-name"
+                    >{continueTarget.name}</span
+                  >
+                </span>
+                <span class="city-library-action-hint">
+                  Saved
+                  <time datetime={continueTarget.savedAt}>
+                    {savedAtFormat.format(new Date(continueTarget.savedAt))}
+                  </time>
+                </span>
               </span>
-              <span class="city-library-action-hint">
-                Saved
-                <time datetime={continueCity.savedAt}>
-                  {savedAtFormat.format(new Date(continueCity.savedAt))}
-                </time>
-              </span>
-            </span>
-          </button>
+            </button>
+          {/if}
           <button
             type="button"
             class="btn city-library-new"
@@ -156,6 +174,7 @@
           {cities}
           {activeCityId}
           {busy}
+          {failedCityIds}
           {onLoad}
           {onRename}
           {onDelete}

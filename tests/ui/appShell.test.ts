@@ -1521,19 +1521,20 @@ describe("App command shell", () => {
     ).toBeDisabled();
   });
 
-  it("keeps the active shell and shows a mapped error after a failed Load", async () => {
+  it("keeps the active shell and shows the named card after a failed Load", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW },
       cities: [CITY_NEW, CITY_OLD],
     });
-    harness.runtime.persistence.load = vi.fn(async () => {
-      const error = {
-        kind: "backend" as const,
+    // The runtime wraps a destination read/restore failure in loadFailed
+    // and leaves persistence.error null; the dock owns the named card.
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
         error: { code: "invalidSnapshot" as const },
-      };
-      harness.setPersistence({ error, busy: false });
-      return { ok: false as const, error };
-    });
+      },
+    }));
 
     render(App, { props: { runtime: harness.runtime } });
     await fireEvent.click(screen.getByTestId("command-destination-city"));
@@ -1543,9 +1544,26 @@ describe("App command shell", () => {
     );
 
     expect(screen.getByTestId("game-canvas-host")).toBeVisible();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not apply the city state.",
+    const alert = await screen.findByTestId("city-load-failure");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveTextContent("Harbour City couldn't be opened");
+    expect(alert).toHaveTextContent("older version of Caelum");
+    expect(alert).toHaveTextContent(
+      "Delete Harbour City or open another city.",
     );
+
+    // The failed row is tinted and badged; Load is gone, Delete stays.
+    const failedRow = screen.getByTestId("city-row-city-old");
+    expect(failedRow).toHaveClass("city-list-row--failed");
+    expect(
+      within(failedRow).getByTestId("city-load-badge-city-old"),
+    ).toHaveTextContent("Can't open");
+    expect(
+      within(failedRow).queryByRole("button", { name: "Load Harbour City" }),
+    ).toBeNull();
+    expect(
+      within(failedRow).getByRole("button", { name: "Delete Harbour City" }),
+    ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Retry city list" }),
     ).toBeNull();
@@ -1805,27 +1823,28 @@ describe("App command shell", () => {
     expect(harness.runtime.persistence.save).not.toHaveBeenCalled();
   });
 
-  it("refreshes the library after a failed load and keeps the destination error", async () => {
+  it("refreshes the library after a failed load and keeps the destination card", async () => {
     const savedAt = "2026-08-11T09:00:00.000Z";
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW, dirty: true },
       cities: [CITY_NEW, CITY_OLD],
     });
     // Model the runtime: the dirty pre-save inside the gate advances the
-    // old city's durable savedAt, then the destination restore fails.
+    // old city's durable savedAt, then the destination restore fails. A
+    // hostFailure wraps as loadFailed and never lands in persistence.error.
     harness.runtime.persistence.load = vi.fn(async () => {
       harness.setPersistence({
         activeCity: { ...CITY_NEW, savedAt },
-        error: {
-          kind: "backend",
-          error: { code: "hostFailure", diagnostic: "restore lost" },
-        },
+        error: null,
       });
       return {
         ok: false as const,
         error: {
-          kind: "backend" as const,
-          error: { code: "hostFailure" as const, diagnostic: "restore lost" },
+          kind: "loadFailed" as const,
+          error: {
+            code: "hostFailure" as const,
+            diagnostic: "restore lost",
+          },
         },
       };
     });
@@ -1854,10 +1873,303 @@ describe("App command shell", () => {
         screen.getByTestId("city-row-city-new").querySelector("time"),
       ).toHaveAttribute("datetime", savedAt),
     );
-    // The destination error stays what the player sees — the suppressed
-    // list-error channel cannot mask it.
-    expect(screen.getByText("Could not apply the city state.")).toBeVisible();
+    // The named card is what the player sees; the neutral host copy never
+    // claims the save is damaged, and diagnostics stay hidden.
+    const alert = await screen.findByTestId("city-load-failure");
+    expect(alert).toHaveTextContent("Harbour City couldn't be opened");
+    expect(alert).toHaveTextContent("The save couldn't be opened.");
+    expect(alert).not.toHaveTextContent("restore lost");
+    expect(screen.getByTestId("city-load-badge-city-old")).toHaveTextContent(
+      "Can't open",
+    );
     expect(screen.queryByText("Could not load the city list.")).toBeNull();
+  });
+
+  it("badges a failed city and falls back to a healthy Continue target", async () => {
+    writeLastPlayedCityId("city-old");
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    // Last played was Harbour City; its failed open badges the row and the
+    // card names it while Continue falls back to the remaining city.
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /^Continue Harbour City/ }),
+    );
+    const alert = await screen.findByTestId("city-load-failure");
+    expect(alert).toHaveTextContent("Harbour City couldn't be opened");
+    expect(alert).toHaveTextContent("older version of Caelum");
+    const failedRow = screen.getByTestId("city-row-city-old");
+    expect(failedRow).toHaveClass("city-list-row--failed");
+    expect(
+      within(failedRow).getByTestId("city-load-badge-city-old"),
+    ).toHaveTextContent("Can't open");
+    expect(
+      within(failedRow).queryByRole("button", { name: "Load Harbour City" }),
+    ).toBeNull();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+    await waitFor(() =>
+      expect(harness.runtime.persistence.load).toHaveBeenCalledWith("city-new"),
+    );
+
+    // The second failure owns the card; with every city marked, Continue
+    // disappears while New City and the list stay reachable.
+    await screen.findByText("Maple Junction couldn't be opened");
+    expect(screen.queryByRole("button", { name: /^Continue / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^New City/ })).toBeVisible();
+    expect(screen.getByTestId("city-load-badge-city-new")).toHaveTextContent(
+      "Can't open",
+    );
+    expect(screen.getByTestId("city-load-badge-city-old")).toHaveTextContent(
+      "Can't open",
+    );
+
+    // Delete stays usable on a marked row: its success also drops the
+    // session mark even though the mocked list still returns the city.
+    const del = within(screen.getByTestId("city-row-city-old")).getByRole(
+      "button",
+      { name: "Delete Harbour City" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(harness.runtime.persistence.deleteCity).toHaveBeenCalledWith(
+        "city-old",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("city-load-badge-city-old")).toBeNull(),
+    );
+  });
+
+  it("keeps the failed mark after another city opens, and the card stays retired", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async (cityId: string) => {
+      if (cityId === "city-old") {
+        return {
+          ok: false as const,
+          error: {
+            kind: "loadFailed" as const,
+            error: { code: "invalidSnapshot" as const },
+          },
+        };
+      }
+      harness.setPersistence({ activeCity: CITY_NEW, busy: false });
+      return { ok: true as const, value: CITY_NEW };
+    });
+    const rendered = render(App, { props: { runtime: harness.runtime } });
+    try {
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Load Harbour City" }),
+      );
+      await screen.findByTestId("city-load-failure");
+
+      await fireEvent.click(
+        await screen.findByRole("button", { name: "Load Maple Junction" }),
+      );
+      await waitFor(() =>
+        expect(harness.runtime.persistence.load).toHaveBeenCalledWith(
+          "city-new",
+        ),
+      );
+      expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+
+      // Back in the library the failed row keeps its badge but the retired
+      // card does not resurrect.
+      harness.setPersistence({ activeCity: null, busy: false });
+      expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+      expect(screen.getByTestId("city-load-badge-city-old")).toBeVisible();
+      expect(screen.queryByTestId("city-load-failure")).toBeNull();
+      expect(
+        within(screen.getByTestId("city-row-city-old")).queryByRole("button", {
+          name: "Load Harbour City",
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Load Maple Junction" }),
+      ).toBeVisible();
+    } finally {
+      rendered.unmount();
+    }
+  });
+
+  it("retires the card when New City opens and keeps the badge on Cancel", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Load Harbour City" }),
+    );
+    await screen.findByTestId("city-load-failure");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^New City/ }));
+    expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+    expect(screen.getByTestId("city-load-badge-city-old")).toBeVisible();
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
+  });
+
+  it("does not badge a city for busy or pre-save load failures", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: { kind: "busy" as const },
+      })
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: { kind: "switchSaveFailed" as const },
+      });
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    const row = await screen.findByTestId("city-row-city-old");
+    const loadButton = () =>
+      within(screen.getByTestId("city-row-city-old")).getByRole("button", {
+        name: "Load Harbour City",
+      });
+
+    await fireEvent.click(loadButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another city action is already in progress.",
+    );
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
+    expect(screen.queryByTestId("city-load-badge-city-old")).toBeNull();
+    expect(row).not.toHaveClass("city-list-row--failed");
+
+    // A failed pre-save keeps its own surface (the save chip); the row is
+    // neither badged nor covered by the named card.
+    await fireEvent.click(loadButton());
+    await waitFor(() =>
+      expect(harness.runtime.persistence.load).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
+    expect(screen.queryByTestId("city-load-badge-city-old")).toBeNull();
+  });
+
+  it("keeps the card and badge through Save Now, then clears both on delete", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    const row = await screen.findByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Load Harbour City" }),
+    );
+    await screen.findByTestId("city-load-failure");
+
+    // Save Now is not a beginPersistenceMutation: card and badge both stay.
+    await fireEvent.click(screen.getByRole("button", { name: "Save Now" }));
+    await waitFor(() =>
+      expect(harness.runtime.persistence.save).toHaveBeenCalled(),
+    );
+    expect(screen.getByTestId("city-load-failure")).toBeVisible();
+    expect(screen.getByTestId("city-load-badge-city-old")).toBeVisible();
+
+    // Delete begins a mutation (card retires) and its success drops the
+    // mark; the mocked list still returns the row, so the badge must be
+    // gone and Load restored.
+    const del = within(screen.getByTestId("city-row-city-old")).getByRole(
+      "button",
+      { name: "Delete Harbour City" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(harness.runtime.persistence.deleteCity).toHaveBeenCalledWith(
+        "city-old",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("city-load-failure")).toBeNull(),
+    );
+    const restored = screen.getByTestId("city-row-city-old");
+    expect(restored).not.toHaveClass("city-list-row--failed");
+    expect(
+      within(restored).queryByTestId("city-load-badge-city-old"),
+    ).toBeNull();
+    expect(
+      within(restored).getByRole("button", { name: "Load Harbour City" }),
+    ).toBeVisible();
+  });
+
+  it("retires the card on rename while the failed badge survives", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    const row = await screen.findByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Load Harbour City" }),
+    );
+    await screen.findByTestId("city-load-failure");
+
+    await fireEvent.click(
+      within(screen.getByTestId("city-row-city-old")).getByRole("button", {
+        name: "Rename Harbour City",
+      }),
+    );
+    const input = screen.getByTestId("city-name-city-old");
+    await fireEvent.input(input, { target: { value: "Harbour East" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(harness.runtime.persistence.renameCity).toHaveBeenCalledWith(
+        "city-old",
+        "Harbour East",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("city-load-failure")).toBeNull(),
+    );
+    expect(screen.getByTestId("city-load-badge-city-old")).toBeVisible();
   });
 
   it("restores the city list when Cancel returns to an active city panel", async () => {

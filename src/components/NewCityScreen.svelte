@@ -112,7 +112,7 @@
             <input
               bind:value={name}
               autocomplete="off"
-              placeholder="Riverside"
+              placeholder="Name your city"
               aria-invalid={duplicateHint === null ? undefined : "true"}
               aria-describedby={duplicateHint === null ? undefined : hintId}
             />

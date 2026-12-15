@@ -30,7 +30,11 @@ const CITIES = [
   },
 ] satisfies CitySummary[];
 
-function renderList(busy = false, activeNameReadOnly = false) {
+function renderList(
+  busy = false,
+  activeNameReadOnly = false,
+  failedCityIds?: ReadonlySet<string>,
+) {
   const onLoad = vi.fn();
   const onRename = vi.fn(async () => true);
   const onDelete = vi.fn();
@@ -39,6 +43,7 @@ function renderList(busy = false, activeNameReadOnly = false) {
       cities: CITIES,
       activeCityId: "city-new",
       busy,
+      failedCityIds,
       activeNameReadOnly,
       onLoad,
       onRename,
@@ -71,6 +76,48 @@ describe("CityList", () => {
       within(inactive).getByRole("button", { name: "Load Harbour City" }),
     );
     await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
+  });
+
+  it("marks a failed city with a Can't open badge and no Load button", async () => {
+    vi.useFakeTimers();
+    try {
+      const { onDelete } = renderList(false, false, new Set(["city-old"]));
+      const failed = screen.getByTestId("city-row-city-old");
+      const healthy = screen.getByTestId("city-row-city-new");
+
+      expect(failed).toHaveClass("city-list-row--failed");
+      expect(
+        within(failed).getByTestId("city-load-badge-city-old"),
+      ).toHaveTextContent("Can't open");
+      // The badge replaces the saved-time line; the template stays.
+      expect(within(failed).queryByText(/^Saved/)).toBeNull();
+      expect(within(failed).getByText("Blank Grid")).toBeVisible();
+      expect(
+        within(failed).queryByRole("button", { name: "Load Harbour City" }),
+      ).toBeNull();
+      expect(
+        within(failed).getByRole("button", { name: "Delete Harbour City" }),
+      ).toBeVisible();
+
+      expect(healthy).not.toHaveClass("city-list-row--failed");
+      expect(
+        within(healthy).queryByTestId("city-load-badge-city-new"),
+      ).toBeNull();
+
+      // Delete still arms and confirms on a failed row.
+      await fireEvent.click(
+        within(failed).getByRole("button", { name: "Delete Harbour City" }),
+      );
+      expect(failed).toHaveClass("city-list-row--armed");
+      await fireEvent.click(
+        within(failed).getByRole("button", {
+          name: "Confirm delete Harbour City",
+        }),
+      );
+      await vi.waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the city name as row text with a pencil, not an always-open input", () => {
@@ -702,6 +749,13 @@ describe("CityList", () => {
 describe("CityLibraryScreen", () => {
   function renderLibrary(
     onRename: (id: string, name: string) => Promise<boolean>,
+    overrides: {
+      cities?: CitySummary[] | null;
+      lastPlayedCityId?: string | null;
+      failedCityIds?: ReadonlySet<string>;
+      loadFailure?: { title: string; detail: string } | null;
+      error?: string | null;
+    } = {},
   ) {
     const onContinue = vi.fn();
     const onNewCity = vi.fn();
@@ -710,6 +764,8 @@ describe("CityLibraryScreen", () => {
         cities: CITIES,
         activeCityId: null,
         lastPlayedCityId: null,
+        failedCityIds: new Set<string>(),
+        loadFailure: null,
         busy: false,
         error: null,
         onContinue,
@@ -717,6 +773,7 @@ describe("CityLibraryScreen", () => {
         onRename,
         onDelete: vi.fn(),
         onNewCity,
+        ...overrides,
       },
     });
     return { onContinue, onNewCity };
@@ -817,6 +874,8 @@ describe("CityLibraryScreen", () => {
         cities: CITIES,
         activeCityId: "city-new",
         lastPlayedCityId: null,
+        failedCityIds: new Set<string>(),
+        loadFailure: null,
         busy: false,
         error: "Could not rename city.",
         onContinue: vi.fn(),
@@ -848,5 +907,98 @@ describe("CityLibraryScreen", () => {
     expect(
       screen.queryByRole("button", { name: "Retry city list" }),
     ).toBeNull();
+  });
+
+  it("falls back to a healthy city when the last-played city failed to open", () => {
+    renderLibrary(
+      vi.fn(async () => true),
+      {
+        lastPlayedCityId: "city-old",
+        failedCityIds: new Set(["city-old"]),
+      },
+    );
+
+    // city-old was last played but failed, so Continue targets the newest
+    // remaining city instead of hiding.
+    expect(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    ).toBeVisible();
+    const failed = screen.getByTestId("city-row-city-old");
+    expect(failed).toHaveClass("city-list-row--failed");
+    expect(
+      within(failed).getByTestId("city-load-badge-city-old"),
+    ).toHaveTextContent("Can't open");
+    expect(
+      within(failed).queryByRole("button", { name: "Load Harbour City" }),
+    ).toBeNull();
+  });
+
+  it("hides Continue when every city failed but keeps New City and the list", () => {
+    renderLibrary(
+      vi.fn(async () => true),
+      {
+        failedCityIds: new Set(["city-new", "city-old"]),
+      },
+    );
+
+    expect(screen.queryByRole("button", { name: /^Continue / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^New City/ })).toBeVisible();
+    expect(screen.getByText("Your cities")).toHaveTextContent("2");
+    expect(screen.getAllByTestId("city-load-badge-city-new")).toHaveLength(1);
+    expect(screen.getAllByTestId("city-load-badge-city-old")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^Load / })).toBeNull();
+    // Delete stays available on every failed row.
+    expect(screen.getAllByRole("button", { name: /^Delete / })).toHaveLength(2);
+  });
+
+  it("shows the named load-failure card above the city list", () => {
+    renderLibrary(
+      vi.fn(async () => true),
+      {
+        loadFailure: {
+          title: "Harbour City couldn't be opened",
+          detail:
+            "The save couldn't be read. Delete Harbour City or open another city.",
+        },
+      },
+    );
+
+    const alert = screen.getByTestId("city-load-failure");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveTextContent("Harbour City couldn't be opened");
+    expect(alert).toHaveTextContent("The save couldn't be read.");
+    expect(screen.getByTestId("city-list")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    ).toBeVisible();
+  });
+
+  it("lets a city error take priority over the load-failure card", () => {
+    renderLibrary(
+      vi.fn(async () => true),
+      {
+        error: "Could not rename city.",
+        loadFailure: {
+          title: "Harbour City couldn't be opened",
+          detail: "The save couldn't be read.",
+        },
+      },
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not rename city.",
+    );
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
+  });
+
+  it("uses a generic name placeholder on the New City form", () => {
+    render(NewCityScreen, {
+      props: { busy: false, error: null, cities: [], onCreate: vi.fn() },
+    });
+
+    expect(screen.getByLabelText("City name")).toHaveAttribute(
+      "placeholder",
+      "Name your city",
+    );
   });
 });

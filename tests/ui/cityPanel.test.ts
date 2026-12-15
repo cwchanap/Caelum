@@ -41,6 +41,9 @@ function renderPanel(
     cities: CitySummary[] | null;
     busy: boolean;
     status: SaveStatus;
+    error: string | null;
+    failedCityIds: ReadonlySet<string>;
+    loadFailure: { title: string; detail: string } | null;
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
     onSave: () => void;
@@ -62,6 +65,8 @@ function renderPanel(
       canRetry: false,
     } satisfies SaveStatus,
     error: null as string | null,
+    failedCityIds: new Set<string>(),
+    loadFailure: null as { title: string; detail: string } | null,
     onSave,
     onLoad,
     onRename,
@@ -94,6 +99,8 @@ describe("CityPanel", () => {
           canRetry: false,
         },
         error: null,
+        failedCityIds: new Set<string>(),
+        loadFailure: null,
         onSave: vi.fn(),
         onLoad: vi.fn(),
         onRename: vi.fn(async () => true),
@@ -144,6 +151,8 @@ describe("CityPanel", () => {
           canRetry: false,
         },
         error: null,
+        failedCityIds: new Set<string>(),
+        loadFailure: null,
         onSave: vi.fn(),
         onLoad: vi.fn(),
         onRename: vi.fn(async () => true),
@@ -586,5 +595,58 @@ describe("CityPanel", () => {
 
     expect(onRename).not.toHaveBeenCalled();
     expect(screen.getByTestId("active-city-name").tagName).toBe("SPAN");
+  });
+
+  it("marks a failed city with a Can't open badge and no Load button", () => {
+    renderPanel({ failedCityIds: new Set(["city-2"]) });
+
+    const failed = screen.getByTestId("city-row-city-2");
+    expect(failed).toHaveClass("city-list-row--failed");
+    expect(
+      within(failed).getByTestId("city-load-badge-city-2"),
+    ).toHaveTextContent("Can't open");
+    expect(
+      within(failed).queryByRole("button", { name: "Load Dockside" }),
+    ).toBeNull();
+    expect(
+      within(failed).getByRole("button", { name: "Delete Dockside" }),
+    ).toBeVisible();
+
+    const active = screen.getByTestId("city-row-city-1");
+    expect(active).not.toHaveClass("city-list-row--failed");
+    expect(within(active).queryByTestId("city-load-badge-city-1")).toBeNull();
+    expect(
+      within(active).queryByRole("button", { name: "Load Harbour Loop" }),
+    ).toBeNull();
+  });
+
+  it("shows the named load-failure card in the alert slot", () => {
+    renderPanel({
+      loadFailure: {
+        title: "Dockside couldn't be opened",
+        detail:
+          "The save couldn't be read. Delete Dockside or open another city.",
+      },
+    });
+
+    const alert = screen.getByTestId("city-load-failure");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveTextContent("Dockside couldn't be opened");
+    expect(alert).toHaveTextContent("The save couldn't be read.");
+  });
+
+  it("lets a city error take priority over the load-failure card", () => {
+    renderPanel({
+      error: "Could not rename city.",
+      loadFailure: {
+        title: "Dockside couldn't be opened",
+        detail: "The save couldn't be read.",
+      },
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not rename city.",
+    );
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
   });
 });
