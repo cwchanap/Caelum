@@ -1678,6 +1678,8 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   expect(autosaved.persistence.dirty).toBe(false);
   expect(autosaved.persistence.save).toBe("idle");
   expect(autosaved.persistence.activeCity?.savedAt).not.toBe(createdSavedAt);
+  const pausedSavedAt = autosaved.persistence.activeCity?.savedAt;
+  expect(pausedSavedAt).toBeTruthy();
 
   // Allow a hidden-tab timer clamp before reading the witness: by now its own
   // interval has fired and skipped the clean city at least once.
@@ -1688,11 +1690,78 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   expect(witnessAfter.persistence.save).toBe("idle");
   await witness.close();
 
-  // Running phase: resume the clock and watch the chip's data-state through
-  // one full running autosave interval. Simulation progress re-marks the
-  // durable dirty bit on every tick, so the next 60s autosave fires on its
-  // own; only player edits amber the chip, so data-state must never pass
-  // through "dirty" while just the clock runs.
+  // A beforeunload prompt on any reload below would mean player edits
+  // leaked into a save boundary; accept-and-record turns a reload hang
+  // into a readable failure. The listener survives every reload.
+  const unexpectedDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    unexpectedDialogs.push(dialog.type());
+    void dialog.accept();
+  });
+
+  // The paused autosave proves itself on its own reload: a running
+  // autosave later in the test would overwrite the record first and could
+  // repair a paused save that lost the road edits, so the restore check
+  // must happen before the clock ever resumes.
+  await page.reload();
+  expect(unexpectedDialogs).toEqual([]);
+  await page
+    .getByRole("button", { name: "Continue Autosave Crossroads" })
+    .click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Autosave Crossroads",
+  );
+  const pausedRestore = await runtimeSnapshot(page);
+  const restored = pausedRestore.state;
+  expect(restored.paused).toBe(true);
+  for (const x of [2, 3, 4]) {
+    expect(
+      restored.map.tiles.find((tile) => tile.x === x && tile.y === 2)?.kind,
+    ).toBe("road");
+  }
+  // The restored record is the paused autosave's own write — clean, idle,
+  // and still carrying the savedAt that autosave recorded.
+  expect(pausedRestore.persistence.dirty).toBe(false);
+  expect(pausedRestore.persistence.playerDirty).toBe(false);
+  expect(pausedRestore.persistence.save).toBe("idle");
+  expect(pausedRestore.persistence.activeCity?.savedAt).toBe(pausedSavedAt);
+
+  // Manual Save still works after an autosave, and both roads survive reload.
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await dragMapTiles(page, canvas, { x: 2, y: 4 }, { x: 4, y: 4 });
+  await openCommandDestination(page, "city");
+  const cityPanel = page.getByTestId("panel-city");
+  await cityPanel.getByRole("button", { name: "Save Now" }).click();
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "saved",
+  );
+
+  await page.reload();
+  expect(unexpectedDialogs).toEqual([]);
+  await page
+    .getByRole("button", { name: "Continue Autosave Crossroads" })
+    .click();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Autosave Crossroads",
+  );
+  const manual = (await runtimeSnapshot(page)).state;
+  for (const x of [2, 3, 4]) {
+    expect(
+      manual.map.tiles.find((tile) => tile.x === x && tile.y === 2)?.kind,
+    ).toBe("road");
+    expect(
+      manual.map.tiles.find((tile) => tile.x === x && tile.y === 4)?.kind,
+    ).toBe("road");
+  }
+
+  // Running phase: resume the clock in the restored city and watch the
+  // chip's data-state through one full running autosave interval. The page
+  // was reloaded above, so the observer installs on the fresh chip before
+  // Resume. Simulation progress re-marks the durable dirty bit on every
+  // tick, so the next 60s autosave fires on its own; only player edits
+  // amber the chip, so data-state must never pass through "dirty" while
+  // just the clock runs.
   await page.evaluate(() => {
     const chip = document.querySelector('[data-testid="topbar-save-status"]');
     if (chip === null) {
@@ -1730,30 +1799,50 @@ test("autosaves a paused city through reload and skips a clean city", async ({
 
   await page.getByRole("button", { name: "Resume" }).click();
 
+  // Resume itself marks the durable snapshot dirty, so the next autosave
+  // could fire on that mark alone. Save Now first re-establishes a clean
+  // baseline; the later savedAt advance then proves a running tick
+  // re-dirtied the snapshot for the autosave to persist. Durable dirty
+  // re-marks on the next tick after the save, so the baseline is the
+  // savedAt/write boundary — never a durable-clean read.
+  const beforeBaseline = await runtimeSnapshot(page);
+  await openCommandDestination(page, "city");
+  await cityPanel.getByRole("button", { name: "Save Now" }).click();
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "saved",
+  );
+
+  const baseline = await runtimeSnapshot(page);
+  const baselineSavedAt = baseline.persistence.activeCity?.savedAt;
+  expect(baselineSavedAt).toBeTruthy();
+  expect(baselineSavedAt).not.toBe(
+    beforeBaseline.persistence.activeCity?.savedAt,
+  );
+  const baselineSavedAtMs = Date.parse(baselineSavedAt!);
+  const baselineTime = baseline.state.time;
+  expect(baseline.persistence.playerDirty).toBe(false);
+
   // One running autosave interval: the clock advances and the next
-  // eligible tick persists a savedAt later than the paused autosave's.
-  const pausedSavedAt = autosaved.persistence.activeCity?.savedAt;
-  expect(pausedSavedAt).toBeTruthy();
-  const pausedSavedAtMs = Date.parse(pausedSavedAt!);
-  const pausedTime = autosaved.state.time;
+  // eligible tick persists a savedAt later than the baseline save's.
   await expect
     .poll(
       async () => {
         const current = await runtimeSnapshot(page);
         const savedAt = current.persistence.activeCity?.savedAt ?? null;
         return (
-          current.state.time > pausedTime &&
+          current.state.time > baselineTime &&
           savedAt !== null &&
-          Date.parse(savedAt) > pausedSavedAtMs
+          Date.parse(savedAt) > baselineSavedAtMs
         );
       },
       { timeout: 90_000 },
     )
     .toBe(true);
 
-  // Retrieve the watcher before any reload: no observed transition may
-  // have entered data-state "dirty" — running clock progress is durable
-  // simulation state, never a player edit.
+  // Disconnect the watcher and read the transitions it saw: no observed
+  // mutation may have entered data-state "dirty" — running clock progress
+  // is durable simulation state, never a player edit.
   const stateMutations = await page.evaluate(() => {
     const watch = (
       window as unknown as {
@@ -1779,59 +1868,6 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   await expect(status).toHaveAttribute("data-state", "saved");
   await expect(status).toHaveText(/^Autosaved \d+ (s|min) ago$/);
   expect((await runtimeSnapshot(page)).persistence.playerDirty).toBe(false);
-
-  // A beforeunload prompt here would mean player edits leaked into the
-  // running phase; accept-and-record turns a reload hang into a readable
-  // failure. The listener survives both reloads below.
-  const unexpectedDialogs: string[] = [];
-  page.on("dialog", (dialog) => {
-    unexpectedDialogs.push(dialog.type());
-    void dialog.accept();
-  });
-
-  await page.reload();
-  expect(unexpectedDialogs).toEqual([]);
-  await page
-    .getByRole("button", { name: "Continue Autosave Crossroads" })
-    .click();
-  await expect(page.getByTestId("topbar-city-name")).toHaveText(
-    "Autosave Crossroads",
-  );
-  const restored = (await runtimeSnapshot(page)).state;
-  for (const x of [2, 3, 4]) {
-    expect(
-      restored.map.tiles.find((tile) => tile.x === x && tile.y === 2)?.kind,
-    ).toBe("road");
-  }
-
-  // Manual Save still works after an autosave, and both roads survive reload.
-  await selectBuildLeaf(page, "roads", "road-twoWay");
-  await dragMapTiles(page, canvas, { x: 2, y: 4 }, { x: 4, y: 4 });
-  await openCommandDestination(page, "city");
-  const cityPanel = page.getByTestId("panel-city");
-  await cityPanel.getByRole("button", { name: "Save Now" }).click();
-  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
-    "data-state",
-    "saved",
-  );
-
-  await page.reload();
-  expect(unexpectedDialogs).toEqual([]);
-  await page
-    .getByRole("button", { name: "Continue Autosave Crossroads" })
-    .click();
-  await expect(page.getByTestId("topbar-city-name")).toHaveText(
-    "Autosave Crossroads",
-  );
-  const manual = (await runtimeSnapshot(page)).state;
-  for (const x of [2, 3, 4]) {
-    expect(
-      manual.map.tiles.find((tile) => tile.x === x && tile.y === 2)?.kind,
-    ).toBe("road");
-    expect(
-      manual.map.tiles.find((tile) => tile.x === x && tile.y === 4)?.kind,
-    ).toBe("road");
-  }
 });
 
 test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
