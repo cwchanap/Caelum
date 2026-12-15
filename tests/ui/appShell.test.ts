@@ -2369,8 +2369,39 @@ describe("App command shell", () => {
     ).toBeDisabled();
   });
 
-  it("prevents browser unload only for unsaved player edits and removes the listener on unmount", () => {
-    const harness = createRuntimeHarness();
+  it("shows the decorative save check only in the saved state", () => {
+    const { runtime, setPersistence } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+    const status = () => screen.getByTestId("topbar-save-status");
+    const check = () => status().querySelector(".topbar-save-check");
+
+    expect(status()).toHaveAttribute("data-state", "saved");
+    const icon = check();
+    expect(icon).not.toBeNull();
+    expect(icon?.tagName).toBe("svg");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveAttribute("focusable", "false");
+
+    setPersistence({ save: "saving" });
+    expect(status()).toHaveAttribute("data-state", "saving");
+    expect(check()).toBeNull();
+
+    setPersistence({ save: "failed" });
+    expect(status()).toHaveAttribute("data-state", "failed");
+    expect(check()).toBeNull();
+    // The failed chip still composes label, separator and Retry exactly —
+    // the e2e contract pins a non-breaking space before the dot.
+    expect(status().textContent).toBe("Couldn't save\u00a0· Retry");
+
+    setPersistence({ save: "idle", dirty: true, playerDirty: true });
+    expect(status()).toHaveAttribute("data-state", "dirty");
+    expect(check()).toBeNull();
+  });
+
+  it("prevents browser unload only for unsaved player edits and removes the listener on unmount", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+    });
     const component = render(App, { props: { runtime: harness.runtime } });
     const unload = (): Event => {
       const event = new Event("beforeunload", { cancelable: true });
@@ -2387,10 +2418,31 @@ describe("App command shell", () => {
     harness.setPersistence({ playerDirty: true });
     expect(unload().defaultPrevented).toBe(true);
 
-    // The next successful save clears both flags and the prompt again.
-    harness.setPersistence({ dirty: false, playerDirty: false });
+    // The next successful save clears both flags through the save result —
+    // the same post-save view the real runtime publishes — and the prompt
+    // lifts without the fixture being cleared by hand.
+    const savedCity: CitySummary = {
+      ...CITY_NEW,
+      savedAt: "2026-01-02T00:00:00.000Z",
+    };
+    harness.runtime.persistence.save = vi.fn(async () => {
+      harness.setPersistence({
+        activeCity: savedCity,
+        busy: false,
+        dirty: false,
+        playerDirty: false,
+        save: "idle",
+        error: null,
+      });
+      return { ok: true as const, value: savedCity };
+    });
+    await harness.runtime.persistence.save();
     expect(unload().defaultPrevented).toBe(false);
 
+    // Re-dirty so a leaked listener would still prompt: unmount must remove
+    // it even while player edits are pending.
+    harness.setPersistence({ dirty: true, playerDirty: true });
+    expect(unload().defaultPrevented).toBe(true);
     component.unmount();
     expect(unload().defaultPrevented).toBe(false);
   });
