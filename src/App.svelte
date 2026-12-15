@@ -334,10 +334,18 @@
     // renameInFlight covers only the rename write — the operation holding
     // the persistence gate. The trailing refreshCities() stays on the
     // rename's own promise so commit callers keep a fresh list, but
-    // Load/Save awaiting the gate must not stall on the library read.
-    const op = runtime.persistence
-      .renameCity(cityId, name)
-      .then((result) => result.ok);
+    // Load/Save awaiting the gate must not stall on the library read. The
+    // local summary is patched from the write's own result inside the same
+    // microtask, so a Load resuming on the write already sees the new name
+    // even while the refresh is still in flight.
+    const op = runtime.persistence.renameCity(cityId, name).then((result) => {
+      if (result.ok && cities !== null) {
+        cities = cities.map((city) =>
+          city.id === result.value.id ? result.value : city,
+        );
+      }
+      return result.ok;
+    });
     renameInFlight = op;
     try {
       const ok = await op;

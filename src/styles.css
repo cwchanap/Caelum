@@ -3759,10 +3759,15 @@ body {
   text-align: center;
 }
 
+/* A long unbroken city name must wrap inside the card instead of
+   overflowing it at narrow dock widths; `anywhere` (unlike break-word)
+   keeps the grid items' min-content shrinkable. Inherited by the title
+   and detail, so the compact dock variant is covered too. */
 .city-load-failure-body {
   display: grid;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .city-load-failure-title {
