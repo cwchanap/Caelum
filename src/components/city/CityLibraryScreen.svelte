@@ -94,11 +94,15 @@
   // the flush, while aria-disabled keeps it focusable and the click guard
   // in continueWith still swallows the repeat press — including a press
   // on a re-targeted city mid-flush, which must never be queued behind
-  // the stale flush's single-flight guard.
+  // the stale flush's single-flight guard. Busy uses the same idiom: an
+  // autosave flipping persistence.busy must not pull focus off a
+  // tabbed-to Continue or New City either, so neither card action ever
+  // takes the native disabled attribute — the aria-disabled cue plus the
+  // busy/continuePending click guards carry the gate instead.
   let continuePending = $state(false);
 
   function continueWith(cityId: string): void {
-    if (continuePending) return;
+    if (busy || continuePending) return;
     continuePending = true;
     void flushThen(() => {
       const target = cities?.find((city) => city.id === cityId);
@@ -108,6 +112,11 @@
     }).finally(() => {
       continuePending = false;
     });
+  }
+
+  function newCityWithFlush(): void {
+    if (busy) return;
+    void flushThen(onNewCity);
   }
 </script>
 
@@ -154,8 +163,7 @@
             <button
               type="button"
               class="btn city-library-continue"
-              disabled={busy}
-              aria-disabled={continuePending ? "true" : undefined}
+              aria-disabled={busy || continuePending ? "true" : undefined}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => continueWith(continueTarget.id)}
             >
@@ -185,9 +193,9 @@
           <button
             type="button"
             class="btn city-library-new"
-            disabled={busy}
+            aria-disabled={busy ? "true" : undefined}
             onmousedown={(event) => event.preventDefault()}
-            onclick={() => void flushThen(onNewCity)}
+            onclick={newCityWithFlush}
           >
             <svg
               class="city-library-action-icon"

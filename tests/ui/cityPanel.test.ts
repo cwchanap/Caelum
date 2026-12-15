@@ -590,6 +590,172 @@ describe("CityPanel", () => {
     expect(onLoad).not.toHaveBeenCalled();
   });
 
+  it("drops a row Load whose target turned failed during the panel's header flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onLoad, rerender } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    // CityList's flush and revalidation pass first; the chain then parks
+    // in the panel's header flush. The target failing in that window must
+    // be caught by the final dispatch check, not the earlier list one.
+    const load = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Load Dockside" },
+    );
+    await fireEvent.click(load);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    await rerender({ failedCityIds: new Set(["city-2"]) });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("drops a row Load whose target left the list during the panel's header flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onLoad, rerender } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    const load = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Load Dockside" },
+    );
+    await fireEvent.click(load);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    // The clicked city is gone by the time the panel flush lands: loading
+    // must not fire for a vanished id even though the list-stage check
+    // already passed.
+    await rerender({ cities: [activeCity] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("drops a confirmed row Delete whose target left the list during the panel's header flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onDelete, rerender } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    const del = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Delete Dockside" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    // Same final-point revalidation as Load: a confirmed Delete whose
+    // target departed while the flushes ran must not fire.
+    await rerender({ cities: [activeCity] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("still deletes a failed city through the panel's header flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onDelete } = renderPanel({
+      onRename,
+      failedCityIds: new Set(["city-2"]),
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    // Delete is the recovery path for a failed city: the final dispatch
+    // revalidation drops departed targets but never failed ones.
+    const del = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Delete Dockside" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    resolveRename(true);
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-2"));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps row Load aria-disabled through the panel flush and drops a second press", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onLoad } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    const load = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Load Dockside" },
+    );
+    await fireEvent.click(load);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    // The list's own flush already resolved; the chain is parked in the
+    // panel's header flush. The pending window must still cover it: the
+    // row Load is aria-disabled (never natively disabled, so keyboard
+    // focus survives) and a second press is swallowed by the
+    // single-flight guard instead of dispatching a second load.
+    expect(load).toHaveAttribute("aria-disabled", "true");
+    expect(load).toBeEnabled();
+    await fireEvent.click(load);
+
+    resolveRename(true);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-2"));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(load).not.toHaveAttribute("aria-disabled"));
+  });
+
   it("keeps Load, New City, and Save Now put when the header rename fails", async () => {
     const onRename = vi.fn(async () => false);
     const { onLoad, onNewCity, onSave } = renderPanel({ onRename });

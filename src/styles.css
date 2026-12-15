@@ -3329,9 +3329,11 @@ body {
   border-color: var(--accent-warm);
 }
 
-/* A pending Continue is aria-disabled, not disabled, so keyboard focus
-   survives the name flush; the dim mirrors .btn:disabled. */
-.city-library-continue[aria-disabled="true"] {
+/* Pending/busy city actions are aria-disabled, never :disabled, so
+   keyboard focus survives the async gate; the dim mirrors .btn:disabled. */
+.city-library-continue[aria-disabled="true"],
+.city-library-new[aria-disabled="true"],
+.city-list-actions button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
 }

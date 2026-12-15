@@ -71,7 +71,12 @@
   }
 
   async function handleListLoad(cityId: string): Promise<void> {
-    if ((await flushHeaderName()) && !destroyed) onLoad(cityId);
+    if (!(await flushHeaderName()) || destroyed) return;
+    // The list revalidated the id before handing off, but that check ran
+    // before this header flush: re-check at the final dispatch so a target
+    // that failed or left the list during the panel flush never loads.
+    const stillListed = cities?.some((city) => city.id === cityId) ?? false;
+    if (stillListed && !failedCityIds.has(cityId)) onLoad(cityId);
   }
 
   async function handleNewCity(): Promise<void> {
@@ -90,7 +95,13 @@
   // commit: CityList already flushed its row drafts, so the confirmed click
   // must run the same header flush before the delete can unmount it.
   async function handleListDelete(cityId: string): Promise<void> {
-    if ((await flushHeaderName()) && !destroyed) onDelete(cityId);
+    if (!(await flushHeaderName()) || destroyed) return;
+    // Same final-point revalidation as Load, minus the failed exclusion:
+    // Delete is the recovery path for a failed city. Only a populated list
+    // can prove the target departed — cities === null means a refresh (or
+    // the active city's own delete) is mid-flight, not that it left.
+    if (cities !== null && !cities.some((city) => city.id === cityId)) return;
+    onDelete(cityId);
   }
 </script>
 
