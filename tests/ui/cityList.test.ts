@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "svelte";
 import CityList from "../../src/components/city/CityList.svelte";
 import CityLibraryScreen from "../../src/components/city/CityLibraryScreen.svelte";
 import NewCityScreen from "../../src/components/NewCityScreen.svelte";
@@ -759,24 +760,28 @@ describe("CityLibraryScreen", () => {
   ) {
     const onContinue = vi.fn();
     const onNewCity = vi.fn();
-    render(CityLibraryScreen, {
-      props: {
-        cities: CITIES,
-        activeCityId: null,
-        lastPlayedCityId: null,
-        failedCityIds: new Set<string>(),
-        loadFailure: null,
-        busy: false,
-        error: null,
-        onContinue,
-        onLoad: vi.fn(),
-        onRename,
-        onDelete: vi.fn(),
-        onNewCity,
-        ...overrides,
-      },
-    });
-    return { onContinue, onNewCity };
+    const props: ComponentProps<typeof CityLibraryScreen> = {
+      cities: CITIES,
+      activeCityId: null,
+      lastPlayedCityId: null,
+      failedCityIds: new Set<string>(),
+      loadFailure: null,
+      busy: false,
+      error: null,
+      onContinue,
+      onLoad: vi.fn(),
+      onRename,
+      onDelete: vi.fn(),
+      onNewCity,
+      ...overrides,
+    };
+    const rendered = render(CityLibraryScreen, { props });
+    return {
+      onContinue,
+      onNewCity,
+      rerender: (next: Partial<ComponentProps<typeof CityLibraryScreen>>) =>
+        rendered.rerender({ ...props, ...next }),
+    };
   }
 
   it("renders the Continue card with name and saved time, plus Your cities count", () => {
@@ -850,6 +855,89 @@ describe("CityLibraryScreen", () => {
 
     resolveRename(true);
     await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
+  });
+
+  it("drops a Continue click whose target turned failed during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue, rerender } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+
+    // While the rename flush is pending the clicked target fails: the
+    // derived Continue selection moves to Harbour City, but the click must
+    // not open it — or anything else — without a fresh user action.
+    await rerender({ failedCityIds: new Set(["city-new"]) });
+    expect(
+      screen.getByRole("button", { name: /^Continue Harbour City/ }),
+    ).toBeVisible();
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it("drops a Continue click whose target left the list during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue, rerender } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+
+    // The clicked city is gone by the time the flush lands (e.g. a delete
+    // committed elsewhere): continuing must not throw or pick a fallback.
+    await rerender({ cities: [CITIES[1]] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it("continues the clicked city when a newer city appears during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue, rerender } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+
+    // A newer city landing mid-flush moves the derived target, but the
+    // click still opens the city that was displayed — never a substitute.
+    await rerender({
+      cities: [
+        {
+          ...CITIES[0],
+          id: "city-newest",
+          name: "Newest Junction",
+          savedAt: "2026-08-11T00:00:00.000Z",
+        },
+        ...CITIES,
+      ],
+    });
+    expect(
+      screen.getByRole("button", { name: /^Continue Newest Junction/ }),
+    ).toBeVisible();
+    resolveRename(true);
+
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
+    expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the draft and skips New City when the rename is refused", async () => {

@@ -68,6 +68,20 @@
   async function flushThen(action: () => void): Promise<void> {
     if ((await cityList?.flushCityNames()) !== false) action();
   }
+
+  // The click captures the displayed target synchronously, but the name
+  // flush is async: the list or the failed marks can move while a rename
+  // is in flight. Revalidate that exact id — still listed and still
+  // openable — before continuing; a shifted selection must never open a
+  // different city, and a vanished target must not throw.
+  function continueWith(cityId: string): void {
+    void flushThen(() => {
+      const target = cities?.find((city) => city.id === cityId);
+      if (target !== undefined && !failedCityIds.has(cityId)) {
+        onContinue(cityId);
+      }
+    });
+  }
 </script>
 
 <main
@@ -114,8 +128,7 @@
               class="btn city-library-continue"
               disabled={busy}
               onmousedown={(event) => event.preventDefault()}
-              onclick={() =>
-                void flushThen(() => onContinue(continueTarget.id))}
+              onclick={() => continueWith(continueTarget.id)}
             >
               <svg
                 class="city-library-action-icon"

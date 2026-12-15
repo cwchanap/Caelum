@@ -238,6 +238,22 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
+  it("lets the load-failure card text wrap unbroken city names", () => {
+    // The card echoes the failed city's name; a long single-token name
+    // must wrap inside the card at narrow dock widths instead of
+    // overflowing it. `anywhere` — not break-word — keeps the grid items'
+    // min-content shrinkable; the property inherits to the title and
+    // detail, so the compact dock variant needs no separate rule.
+    const body = blockFor(".city-load-failure-body");
+    expect(body).toContain("min-width: 0");
+    expect(body).toContain("overflow-wrap: anywhere");
+    // No card rule — including the compact dock variant — may clamp the
+    // text back to a single unbreakable line.
+    expect(styles).not.toMatch(
+      /\.city-load-failure[^{]*\{[^}]*white-space:\s*nowrap/,
+    );
+  });
+
   it("keeps the gated New City CTA and its duplicate hint at AA contrast", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
