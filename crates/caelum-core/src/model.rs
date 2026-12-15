@@ -495,6 +495,13 @@ pub struct Tile {
     pub road_structure_id: Option<String>,
 }
 
+/// Track may cross an ordinary unowned road tile, but never a tile owned by a
+/// road structure (junction or roundabout): structure footprints are
+/// exclusive, so `has_track` plus an owner is an illegal coexistence.
+pub fn track_conflicts_with_structure(tile: &Tile) -> bool {
+    tile.has_track && tile.road_structure_id.is_some()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacedBuilding {

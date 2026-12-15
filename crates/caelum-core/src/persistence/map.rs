@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::clock::{self, GAME_DAY_SECONDS};
 use crate::heading::{heading_rank, offset, opposite};
-use crate::model::{GameSnapshot, Heading, Point, RoadStructure};
+use crate::model::{track_conflicts_with_structure, GameSnapshot, Heading, Point, RoadStructure};
 use crate::road_topology::RoadTopology;
 
 use super::{
@@ -156,7 +156,7 @@ fn validate_map(snapshot: &GameSnapshot) -> PersistenceResult<()> {
         if tile.kind != "road" && (tile.one_way.is_some() || !tile.road_connections.is_empty()) {
             return Err(invalid_tile(tile, TileError::NonRoadHasRoadState));
         }
-        if tile.kind == "road" && tile.has_track {
+        if track_conflicts_with_structure(tile) {
             return Err(invalid_tile(
                 tile,
                 TileError::InvalidInfrastructureCoexistence,

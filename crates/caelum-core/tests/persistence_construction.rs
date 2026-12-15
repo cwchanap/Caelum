@@ -1,7 +1,7 @@
 use caelum_core::model::{
     ActiveTrip, Heading, MovementKind, PathGeometry, Point, PrivateCarTrip, RoadPathStep,
-    RoadStructure, RoundaboutSize, Station, TransitNodeStatus, TransitPath, TripPosition,
-    TripPurpose, TripStatus,
+    RoadStructure, RoundaboutSize, ServicePattern, Station, TransitMode, TransitNodeStatus,
+    TransitPath, TripPosition, TripPurpose, TripStatus,
 };
 use caelum_core::{GameEngine, GameIntent, RoadPreset, SnapshotLoadError};
 
@@ -472,4 +472,203 @@ fn map_dimensions_must_match_the_chosen_map_size() {
     let value: serde_json::Value =
         serde_json::from_str(&diagnostic).expect("diagnostic should be JSON");
     assert_eq!(value["code"], serde_json::json!("invalidMapDimensions"));
+}
+
+fn apply(engine: &mut GameEngine, intent: GameIntent) {
+    let result = engine.dispatch(intent);
+    assert!(
+        result.applied,
+        "fixture intent was rejected or unchanged: {result:?}"
+    );
+}
+
+/// The metro vehicle's current track step touches `point` when the step
+/// departs from or arrives at that tile. Each step holds the vehicle for
+/// 0.625s of game time — longer than the 0.5s ticks below — so a crossing is
+/// always observed between ticks.
+fn vehicle_touches_tile(snapshot: &caelum_core::GameSnapshot, point: Point) -> bool {
+    let Some(vehicle) = snapshot.transit.vehicles.first() else {
+        return false;
+    };
+    let Some(line) = snapshot
+        .transit
+        .metro_lines
+        .iter()
+        .find(|line| line.id == vehicle.line_id)
+    else {
+        return false;
+    };
+    if line.legs.is_empty() {
+        return false;
+    }
+    let leg = &line.legs[vehicle.itinerary_index % line.legs.len()];
+    let Some(TransitPath::Track { steps, .. }) = leg.current_path.as_ref() else {
+        return false;
+    };
+    let Some(step) = steps.get(vehicle.path_step_index) else {
+        return false;
+    };
+    if step.position == point {
+        return true;
+    }
+    match &step.geometry {
+        PathGeometry::Line { to, .. } => to.x == f64::from(point.x) && to.y == f64::from(point.y),
+        _ => false,
+    }
+}
+
+/// An ordinary unowned road tile may carry track: a road arm crossing a metro
+/// line is a legal built state. The save must restore into a fresh engine and
+/// the metro vehicle must keep traversing the crossing after unpausing.
+#[test]
+fn road_track_crossing_restores_and_carries_the_metro_vehicle() {
+    let mut engine = GameEngine::new();
+    // Horizontal track with a vertical road arm crossing it at (5,5). The
+    // crossing keeps only its vertical road axis, so it stays an unowned
+    // automatic-junction candidate and remains a plain road+track tile.
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (2..=8).map(|x| Point { x, y: 5 }).collect(),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (3..=7).map(|y| Point { x: 5, y }).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    for point in [Point { x: 2, y: 5 }, Point { x: 8, y: 5 }] {
+        apply(&mut engine, GameIntent::AddMetroStation { point });
+    }
+    apply(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Metro,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec!["station-001".to_string(), "station-002".to_string()],
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::AssignVehicle {
+            mode: "metro".to_string(),
+            line_id: "metro-001".to_string(),
+        },
+    );
+
+    let crossing = Point { x: 5, y: 5 };
+    let pre_save_snapshot = engine.snapshot();
+    let tile = pre_save_snapshot
+        .map
+        .tile(crossing)
+        .expect("crossing tile exists");
+    assert_eq!(tile.kind, "road");
+    assert!(tile.has_track, "crossing keeps its track");
+    assert_eq!(tile.road_structure_id, None, "crossing stays unowned");
+    assert_eq!(tile.road_connections, vec![Heading::North, Heading::South]);
+
+    let saved = engine.snapshot_for_save();
+    let mut restored =
+        GameEngine::from_snapshot(saved.clone()).expect("crossing snapshot restores");
+    assert_eq!(restored.snapshot_for_save(), saved);
+
+    let restored_snapshot = restored.snapshot();
+    assert_eq!(
+        restored_snapshot
+            .transit
+            .metro_lines
+            .iter()
+            .map(|line| line.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["metro-001"]
+    );
+    assert_eq!(
+        restored_snapshot.transit.metro_lines[0]
+            .station_ids
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        vec!["station-001", "station-002"]
+    );
+    assert_eq!(restored_snapshot.transit.vehicles[0].line_id, "metro-001");
+
+    apply(&mut restored, GameIntent::SetPaused { paused: false });
+    let mut traversed = false;
+    for _ in 0..200 {
+        restored.tick(0.5);
+        if vehicle_touches_tile(&restored.snapshot(), crossing) {
+            traversed = true;
+            break;
+        }
+    }
+    assert!(
+        traversed,
+        "metro vehicle should traverse the restored crossing"
+    );
+}
+
+/// Restore must reject track on a structure-owned tile even when the tile kind
+/// is `empty` — the protected island of a 3x3 roundabout. A `kind == "road"`
+/// guard would let this illegal state through.
+#[test]
+fn restore_rejects_track_on_structure_owned_empty_tile() {
+    let mut engine = GameEngine::new();
+    // A + crossing replaced by a Standard3x3 roundabout: the center island is
+    // an `empty` tile owned by the roundabout structure.
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (2..=10).map(|x| Point { x, y: 5 }).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (1..=9).map(|y| Point { x: 6, y }).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::PlaceRoundabout {
+            origin: Point { x: 5, y: 4 },
+            size: RoundaboutSize::Standard3x3,
+        },
+    );
+
+    let center = Point { x: 6, y: 5 };
+    let built_snapshot = engine.snapshot();
+    let island = built_snapshot
+        .map
+        .tile(center)
+        .expect("roundabout island exists");
+    assert_eq!(island.kind, "empty");
+    assert!(island.road_structure_id.is_some());
+
+    let mut candidate = engine.snapshot();
+    candidate
+        .map
+        .tile_mut(center)
+        .expect("roundabout island tile")
+        .has_track = true;
+    let before = engine.snapshot();
+
+    let error = match engine.restore_snapshot(candidate) {
+        Ok(_) => panic!("track on a structure-owned tile must be rejected"),
+        Err(error) => error,
+    };
+    let SnapshotLoadError::InvalidSnapshot(diagnostic) = error else {
+        panic!("expected an invalid snapshot diagnostic, got {error:?}");
+    };
+    let value: serde_json::Value =
+        serde_json::from_str(&diagnostic).expect("diagnostic should be JSON");
+    assert_eq!(value["code"], serde_json::json!("invalidTile"));
+    assert_eq!(
+        value["context"]["reason"]["kind"],
+        serde_json::json!("invalidInfrastructureCoexistence")
+    );
+    assert_eq!(engine.snapshot(), before);
 }
