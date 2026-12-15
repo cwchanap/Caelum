@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { CitySummary } from "../../../persistence/citySaveStore";
   import type { SaveStatus } from "../../../runtime/saveStatus";
   import type { ShellCityState } from "../../../runtime/types";
@@ -51,6 +52,15 @@
   let cityList: { flushCityNames: () => Promise<boolean> } | null =
     $state(null);
 
+  // Same contract as CityList and CityLibraryScreen: a deferred flush
+  // continuation must not fire its action after the dock panel unmounts —
+  // closing the panel mid-flush would otherwise let a late Delete remove a
+  // city the user is no longer looking at.
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+
   // The Load/New City/Save presses suppress the header editor's blur commit
   // (mousedown.preventDefault), so the click must flush it itself before
   // the action swaps the active city or unmounts the panel — the same
@@ -61,18 +71,18 @@
   }
 
   async function handleListLoad(cityId: string): Promise<void> {
-    if (await flushHeaderName()) onLoad(cityId);
+    if ((await flushHeaderName()) && !destroyed) onLoad(cityId);
   }
 
   async function handleNewCity(): Promise<void> {
-    if ((await cityList?.flushCityNames()) === false) return;
-    if (!(await flushHeaderName())) return;
+    if ((await cityList?.flushCityNames()) === false || destroyed) return;
+    if (!(await flushHeaderName()) || destroyed) return;
     onNewCity();
   }
 
   async function handleSave(): Promise<void> {
-    if ((await cityList?.flushCityNames()) === false) return;
-    if (!(await flushHeaderName())) return;
+    if ((await cityList?.flushCityNames()) === false || destroyed) return;
+    if (!(await flushHeaderName()) || destroyed) return;
     onSave();
   }
 
@@ -80,7 +90,7 @@
   // commit: CityList already flushed its row drafts, so the confirmed click
   // must run the same header flush before the delete can unmount it.
   async function handleListDelete(cityId: string): Promise<void> {
-    if (await flushHeaderName()) onDelete(cityId);
+    if ((await flushHeaderName()) && !destroyed) onDelete(cityId);
   }
 </script>
 

@@ -82,13 +82,14 @@ function renderPanel(
     onNewCity,
     ...overrides,
   };
-  const { rerender } = render(CityPanel, { props });
+  const { rerender, unmount } = render(CityPanel, { props });
   return {
     onRename,
     onDelete,
     onSave,
     onLoad,
     onNewCity,
+    unmount,
     rerender: (next: Partial<typeof props>) => rerender({ ...props, ...next }),
   };
 }
@@ -525,6 +526,68 @@ describe("CityPanel", () => {
       expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
     );
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  });
+
+  it("drops a confirmed row Delete whose header flush resolves after the panel unmounts", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onDelete, unmount } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    // CityList's own row flush resolves first; the panel then runs the
+    // header flush, which parks on the pending rename. Closing the dock
+    // mid-flush must not let the deferred Delete fire afterwards.
+    const del = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Delete Dockside" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    unmount();
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("drops a row Load whose header flush resolves after the panel unmounts", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onLoad, unmount } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    const load = within(screen.getByTestId("city-row-city-2")).getByRole(
+      "button",
+      { name: "Load Dockside" },
+    );
+    await fireEvent.click(load);
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+
+    unmount();
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
   });
 
   it("keeps Load, New City, and Save Now put when the header rename fails", async () => {

@@ -154,6 +154,34 @@
       pendingDeleteId = cityId;
     }
   }
+
+  // One deferred row Load at a time: a second press while the first name
+  // flush is still in flight would queue another load that can only bounce
+  // off the persistence busy gate as a spurious "another action in
+  // progress" error — the same single-flight contract as the library's
+  // Continue. Not reactive state: it only gates the click handler.
+  let loadPending = false;
+
+  // The click captures the city id, but the name flush is async: the list
+  // or the failed marks can move while a rename is in flight. Revalidate
+  // that exact id — still listed and still openable — before loading, the
+  // same contract as the library's Continue: a shifted selection must
+  // never open a different city, and a target that failed or left the
+  // list mid-flush must not be retried without a fresh user action.
+  async function handleLoadClick(cityId: string): Promise<void> {
+    pendingDeleteId = null;
+    if (loadPending) return;
+    loadPending = true;
+    try {
+      if (!(await flushCityNames()) || destroyed) return;
+      const target = cities.find((city) => city.id === cityId);
+      if (target !== undefined && !failedCityIds.has(cityId)) {
+        onLoad(cityId);
+      }
+    } finally {
+      loadPending = false;
+    }
+  }
 </script>
 
 <div class="city-list" data-testid="city-list">
@@ -242,10 +270,7 @@
             aria-label={`Load ${city.name}`}
             disabled={busy}
             onmousedown={(event) => event.preventDefault()}
-            onclick={async () => {
-              pendingDeleteId = null;
-              if ((await flushCityNames()) && !destroyed) onLoad(city.id);
-            }}>Load</button
+            onclick={() => void handleLoadClick(city.id)}>Load</button
           >
         {/if}
         <button
