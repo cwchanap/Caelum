@@ -112,6 +112,7 @@ function createRuntimeHarness(
     },
     busy: false,
     dirty: false,
+    playerDirty: false,
     save: "idle",
     error: null,
     ...options.persistence,
@@ -919,7 +920,7 @@ describe("App command shell", () => {
 
   it("shows dirty state and invokes Save Now", async () => {
     const harness = createRuntimeHarness({
-      persistence: { activeCity: CITY_NEW, dirty: true },
+      persistence: { activeCity: CITY_NEW, dirty: true, playerDirty: true },
       cities: [CITY_NEW, CITY_OLD],
     });
 
@@ -1766,7 +1767,11 @@ describe("App command shell", () => {
 
   it("keeps Load and New City enabled while the active city has unsaved changes", async () => {
     const harness = createRuntimeHarness({
-      persistence: { activeCity: CITY_NEW, dirty: true },
+      persistence: {
+        activeCity: CITY_NEW,
+        dirty: true,
+        playerDirty: true,
+      },
       cities: [CITY_NEW, CITY_OLD],
     });
     render(App, { props: { runtime: harness.runtime } });
@@ -2255,7 +2260,10 @@ describe("App command shell", () => {
     const cityName = screen.getByTestId("topbar-city-name");
     expect(cityName).toHaveTextContent("Harbour City");
     expect(cityName).toHaveAttribute("title", "Harbour City");
-    expect(screen.getByTestId("topbar-save-status")).toHaveTextContent("Saved");
+    // The fixture clock runs, so the calm saved state reads Autosaved.
+    expect(screen.getByTestId("topbar-save-status")).toHaveTextContent(
+      "Autosaved",
+    );
 
     const pauseButton = screen.getByRole("button", { name: "Pause" });
     expect(pauseButton).toBeVisible();
@@ -2332,7 +2340,7 @@ describe("App command shell", () => {
     const status = () => screen.getByTestId("topbar-save-status");
     const cityStatus = () => screen.getByTestId("city-save-status");
     expect(status().textContent?.trim()).toBe(cityStatus().textContent?.trim());
-    setPersistence({ dirty: true });
+    setPersistence({ dirty: true, playerDirty: true });
     expect(status()).toHaveAttribute("data-state", "dirty");
     expect(status()).toHaveTextContent("Unsaved changes");
     expect(cityStatus()).toHaveAttribute("data-state", "dirty");
@@ -2361,20 +2369,30 @@ describe("App command shell", () => {
     ).toBeDisabled();
   });
 
-  it("prevents browser unload only while currently dirty and removes the listener on unmount", () => {
+  it("prevents browser unload only for unsaved player edits and removes the listener on unmount", () => {
     const harness = createRuntimeHarness();
     const component = render(App, { props: { runtime: harness.runtime } });
-    const clean = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(clean);
-    expect(clean.defaultPrevented).toBe(false);
-    harness.setPersistence({ dirty: true });
-    const dirty = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(dirty);
-    expect(dirty.defaultPrevented).toBe(true);
+    const unload = (): Event => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
+
+    // Clock/tick progress is durable dirt only: autosave covers it, so the
+    // browser prompt stays quiet.
+    harness.setPersistence({ dirty: true, playerDirty: false });
+    expect(unload().defaultPrevented).toBe(false);
+
+    // An unsaved player edit prompts.
+    harness.setPersistence({ playerDirty: true });
+    expect(unload().defaultPrevented).toBe(true);
+
+    // The next successful save clears both flags and the prompt again.
+    harness.setPersistence({ dirty: false, playerDirty: false });
+    expect(unload().defaultPrevented).toBe(false);
+
     component.unmount();
-    const after = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(after);
-    expect(after.defaultPrevented).toBe(false);
+    expect(unload().defaultPrevented).toBe(false);
   });
 
   it("unlistens when native registration resolves after unmount", async () => {

@@ -16,6 +16,7 @@ import type {
 } from "../../src/runtime/backend/types";
 import type { SnapshotError } from "../../src/runtime/backend/persistenceContract";
 import { createGameRuntime } from "../../src/runtime/createGameRuntime";
+import { saveStatus } from "../../src/runtime/saveStatus";
 import { createFakeGameHost, lastFakeHost } from "../helpers/gameHost";
 import {
   createPresentationUpdate,
@@ -81,11 +82,27 @@ function backend(initial = createRustSnapshot({ paused: true })): TestBackend {
       const before = current;
       if (intent.type === "setBudget") {
         current = { ...current, budget: intent.budget };
+      } else if (intent.type === "setPaused") {
+        current = { ...current, paused: intent.paused };
+      } else if (intent.type === "setSpeed") {
+        current = { ...current, speed: intent.speed };
       }
       return dispatchResult(current !== before);
     },
-    async tick() {
-      return dispatchResult(false);
+    async tick(deltaSeconds) {
+      const before = current;
+      current =
+        current.paused || current.speed === 0
+          ? current
+          : {
+              ...current,
+              time: current.time + deltaSeconds * current.speed,
+            };
+      return {
+        update: createPresentationUpdate(current, false),
+        applied: current !== before,
+        rejection: null,
+      };
     },
     async reset() {
       current = createRustSnapshot({ paused: true });
@@ -108,6 +125,7 @@ async function runtimeWithStore(
   options: {
     backend?: TestBackend;
     initialCity?: CitySummary | null;
+    now?: () => string;
   } = {},
 ) {
   return createGameRuntime({
@@ -116,7 +134,7 @@ async function runtimeWithStore(
     saveStore,
     initialCity:
       options.initialCity === undefined ? ACTIVE_CITY : options.initialCity,
-    now: () => "2026-08-08T10:00:00.000Z",
+    now: options.now ?? (() => "2026-08-08T10:00:00.000Z"),
     createCityId: () => "city-new",
   });
 }
@@ -191,13 +209,19 @@ describe("runtime working-save integration", () => {
     const runtime = await runtimeWithStore(store);
 
     await runtime.debugSetBudget(90_000);
-    expect(runtime.getSnapshot().persistence.dirty).toBe(true);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
 
     await expect(runtime.persistence.save()).resolves.toMatchObject({
       ok: true,
       value: { id: ACTIVE_CITY.id, savedAt: "2026-08-08T10:00:00.000Z" },
     });
-    expect(runtime.getSnapshot().persistence.dirty).toBe(false);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 
   it("keeps a city dirty after a failed save", async () => {
@@ -212,7 +236,10 @@ describe("runtime working-save integration", () => {
       ok: false,
       error: { kind: "store", error: { operation: "updateCity" } },
     });
-    expect(runtime.getSnapshot().persistence.dirty).toBe(true);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("loads a stored city and leaves the active city intact on definite restore failure", async () => {
@@ -228,7 +255,7 @@ describe("runtime working-save integration", () => {
     });
     expect(runtime.getSnapshot()).toMatchObject({
       state: { budget: 77_000 },
-      persistence: { activeCity: LOADED_CITY, dirty: false },
+      persistence: { activeCity: LOADED_CITY, dirty: false, playerDirty: false },
     });
     // A successful restore is a structural acceptance: the scene revision
     // advanced exactly once through acceptPresentationUpdate.
@@ -554,7 +581,10 @@ describe("runtime autosave", () => {
     const updateCity = vi.spyOn(store, "updateCity");
     const runtime = await runtimeWithStore(store, { initialCity: seeded });
     await runtime.debugSetBudget(90_000);
-    expect(runtime.getSnapshot().persistence.dirty).toBe(true);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
 
     runtime.start();
     await advanceAutosave();
@@ -566,6 +596,7 @@ describe("runtime autosave", () => {
     });
     expect(runtime.getSnapshot().persistence).toMatchObject({
       dirty: false,
+      playerDirty: false,
       busy: false,
       save: "idle",
     });
@@ -599,6 +630,7 @@ describe("runtime autosave", () => {
       busy: false,
       save: "failed",
       dirty: true,
+      playerDirty: true,
       error: null,
     });
 
@@ -609,6 +641,7 @@ describe("runtime autosave", () => {
       busy: false,
       save: "idle",
       dirty: false,
+      playerDirty: false,
     });
     runtime.dispose();
   });
@@ -634,7 +667,167 @@ describe("runtime autosave", () => {
       busy: false,
       save: "failed",
       dirty: true,
+      playerDirty: true,
       error: null,
+    });
+    runtime.dispose();
+  });
+
+  it("autosaves applied ticks as simulation dirt across two intervals without the player-edit state", async () => {
+    let now = "2026-08-08T10:00:00.000Z";
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    const targetBackend = backend(createRustSnapshot({ paused: false }));
+    const updateCity = vi.spyOn(store, "updateCity");
+    const runtime = await runtimeWithStore(store, {
+      backend: targetBackend,
+      now: () => now,
+    });
+    runtime.start();
+
+    // An applied tick marks durable dirt only: the projection keeps the
+    // calm autosaved label and never raises the player-edit state.
+    await runtime.tick(1);
+    const ticking = runtime.getSnapshot().persistence;
+    expect(ticking).toMatchObject({ dirty: true, playerDirty: false });
+    expect(saveStatus(ticking, Date.parse(now), true)).toMatchObject({
+      state: "saved",
+      label: "Autosaved 30 min ago",
+    });
+
+    now = "2026-08-08T10:01:00.000Z";
+    await advanceAutosave();
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+      activeCity: { savedAt: "2026-08-08T10:01:00.000Z" },
+    });
+    await expect(store.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        savedAt: "2026-08-08T10:01:00.000Z",
+        snapshot: { time: 1, paused: true },
+      },
+    });
+
+    // The next interval repeats the cycle: the tick dirties again and the
+    // autosave writes a newer savedAt and a later clock.
+    await runtime.tick(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: false,
+    });
+    now = "2026-08-08T10:02:00.000Z";
+    await advanceAutosave();
+    expect(updateCity).toHaveBeenCalledTimes(2);
+    await expect(store.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        savedAt: "2026-08-08T10:02:00.000Z",
+        snapshot: { time: 2, paused: true },
+      },
+    });
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
+    runtime.dispose();
+  });
+
+  it("keeps the player-edit state through later ticks until the next autosave succeeds", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    const targetBackend = backend(createRustSnapshot({ paused: false }));
+    const updateCity = vi.spyOn(store, "updateCity");
+    const runtime = await runtimeWithStore(store, { backend: targetBackend });
+
+    await runtime.debugSetBudget(90_000);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
+    expect(
+      saveStatus(runtime.getSnapshot().persistence, Date.now(), true).state,
+    ).toBe("dirty");
+
+    // Later simulation dirt never clears the player-edit flag.
+    await runtime.tick(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
+
+    runtime.start();
+    await advanceAutosave();
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+      activeCity: { savedAt: "2026-08-08T10:00:00.000Z" },
+    });
+    runtime.dispose();
+  });
+
+  it("pre-saves tick-only progress before switching cities", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    await seed(store, record(LOADED_CITY));
+    const targetBackend = backend(createRustSnapshot({ paused: false }));
+    const updateCity = vi.spyOn(store, "updateCity");
+    const readCity = vi.spyOn(store, "readCity");
+    const runtime = await runtimeWithStore(store, { backend: targetBackend });
+
+    await runtime.tick(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: false,
+    });
+
+    await expect(
+      runtime.persistence.load(LOADED_CITY.id),
+    ).resolves.toMatchObject({ ok: true, value: LOADED_CITY });
+    // Durable dirt still forces the gated pre-save ahead of the read.
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(updateCity).toHaveBeenCalledWith(ACTIVE_CITY.id, {
+      savedAt: "2026-08-08T10:00:00.000Z",
+      snapshot: expect.objectContaining({ paused: true }),
+    });
+    expect(updateCity.mock.invocationCallOrder[0]).toBeLessThan(
+      readCity.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+      activeCity: LOADED_CITY,
+    });
+    runtime.dispose();
+  });
+
+  it("marks applied pause and speed changes as simulation dirt only", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    const runtime = await runtimeWithStore(store);
+
+    await runtime.togglePause();
+    expect(runtime.getSnapshot().state.paused).toBe(false);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: false,
+    });
+
+    await runtime.setSpeed(2);
+    expect(runtime.getSnapshot().state.speed).toBe(2);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: false,
+    });
+
+    // A player edit still raises the amber flag on top of simulation dirt.
+    await runtime.debugSetBudget(90_000);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: true,
+      playerDirty: true,
     });
     runtime.dispose();
   });
@@ -685,6 +878,7 @@ describe("runtime autosave", () => {
       busy: false,
       save: "idle",
       dirty: false,
+      playerDirty: false,
     });
     runtime.dispose();
   });

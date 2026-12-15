@@ -270,21 +270,49 @@ describe("working save runtime state", () => {
       activeCity: ACTIVE_CITY,
       busy: false,
       dirty: false,
+      playerDirty: false,
       save: "idle",
       error: null,
     });
 
+    // The default source is a player edit: both flags rise together.
     runtime.markDirty();
 
-    expect(runtime.getView().dirty).toBe(true);
+    expect(runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
+  });
+
+  it("marks simulation dirt without the player-edit flag", () => {
+    const runtime = createRuntime();
+
+    runtime.markDirty("simulation");
+
+    expect(runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: false,
+    });
+
+    // A later player mark upgrades the pending change without touching dirty.
+    runtime.markDirty();
+
+    expect(runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("does not mark an anonymous runtime dirty", () => {
     const runtime = createRuntime(null);
 
     runtime.markDirty();
+    runtime.markDirty("simulation");
 
-    expect(runtime.getView().dirty).toBe(false);
+    expect(runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 });
 
@@ -402,7 +430,10 @@ describe("working save runtime saves", () => {
     const result = await fixture.runtime.controller.save();
 
     expect(result).toMatchObject({ ok: true, value: { id: ACTIVE_CITY.id } });
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.runtime.getView().activeCity?.savedAt).toBe(NEXT_SAVED_AT);
     expect(fixture.backend.calls).toEqual(["snapshotForSave"]);
   });
@@ -433,7 +464,10 @@ describe("working save runtime saves", () => {
       error: { kind: "store", error: { operation: "updateCity" } },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
     expect(readCalls).toBe(0);
     expect(createCalls).toBe(0);
   });
@@ -459,7 +493,10 @@ describe("working save runtime saves", () => {
       },
     });
     expect(createCalls).toBe(0);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("maps a thrown gameplay-idle wait to a failed save and releases busy", async () => {
@@ -483,7 +520,10 @@ describe("working save runtime saves", () => {
     });
     expect(fixture.runtime.isBusy()).toBe(false);
     expect(fixture.runtime.getView().save).toBe("failed");
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
     // Save failures live on the save discriminant; the generic persistence
     // error channel belongs to the other operations.
     expect(fixture.runtime.getView().error).toBeNull();
@@ -502,7 +542,10 @@ describe("working save runtime saves", () => {
       ok: false,
       error: { kind: "backend", error: { code: "invalidSnapshot" } },
     });
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("returns no-active-city without writing when no city is active", async () => {
@@ -560,6 +603,7 @@ describe("working save runtime saves", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: true,
+      playerDirty: true,
       save: "failed",
       error: null,
       activeCity: ACTIVE_CITY,
@@ -669,6 +713,7 @@ describe("working save runtime save status", () => {
       busy: true,
       save: "saving",
       dirty: true,
+      playerDirty: true,
     });
 
     delayed.releaseNext("updateCity");
@@ -680,6 +725,7 @@ describe("working save runtime save status", () => {
       busy: false,
       save: "idle",
       dirty: false,
+      playerDirty: false,
     });
     expect(transitions(fixture)).toEqual([
       [true, "saving"],
@@ -703,6 +749,7 @@ describe("working save runtime save status", () => {
       busy: false,
       save: "failed",
       dirty: true,
+      playerDirty: true,
       error: null,
     });
 
@@ -712,6 +759,7 @@ describe("working save runtime save status", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       save: "idle",
       dirty: false,
+      playerDirty: false,
     });
     expect(transitions(fixture)).toEqual([
       [true, "saving"],
@@ -759,6 +807,7 @@ describe("working save runtime save status", () => {
         busy: false,
         save: "failed",
         dirty: true,
+        playerDirty: true,
       });
     }
   });
@@ -901,7 +950,10 @@ describe("working save runtime loads", () => {
       createPresentationUpdate(loadedSnapshot),
     );
     expect(fixture.runtime.getView().activeCity).toEqual(loadedCity);
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 
   it("returns a read failure without changing the active city", async () => {
@@ -920,7 +972,10 @@ describe("working save runtime loads", () => {
       },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 
   it("preserves the active identity for a returned restore rejection", async () => {
@@ -945,7 +1000,10 @@ describe("working save runtime loads", () => {
       error: { kind: "backend", error: { code: "invalidSnapshot" } },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.installedUpdate).toBeNull();
   });
 
@@ -962,6 +1020,13 @@ describe("working save runtime loads", () => {
     let updates = 0;
     const store: CitySaveStore = {
       ...delegate,
+      readCity(id) {
+        // A change admitted while the destination read is in flight lands
+        // after the dirty pre-save check: the ambiguous loss below must
+        // still clear both flags with the identity.
+        fixture.runtime.markDirty();
+        return delegate.readCity(id);
+      },
       updateCity(id, update) {
         updates += 1;
         return delegate.updateCity(id, update);
@@ -986,7 +1051,10 @@ describe("working save runtime loads", () => {
       },
     });
     expect(fixture.runtime.getView().activeCity).toBeNull();
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.runtime.getView().save).toBe("idle");
 
     await expect(fixture.runtime.controller.save()).resolves.toEqual({
@@ -1018,6 +1086,12 @@ describe("working save runtime loads", () => {
     let updates = 0;
     const store: CitySaveStore = {
       ...delegate,
+      readCity(id) {
+        // Same mid-load race as the thrown-restore case: the change lands
+        // after the pre-save check and the ambiguous loss clears it.
+        fixture.runtime.markDirty();
+        return delegate.readCity(id);
+      },
       updateCity(id, update) {
         updates += 1;
         return delegate.updateCity(id, update);
@@ -1042,7 +1116,10 @@ describe("working save runtime loads", () => {
       },
     });
     expect(fixture.runtime.getView().activeCity).toBeNull();
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.runtime.getView().save).toBe("idle");
 
     await expect(fixture.runtime.controller.save()).resolves.toEqual({
@@ -1262,7 +1339,10 @@ describe("working save runtime new cities", () => {
       ok: true,
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.installedUpdate).toBeNull();
   });
 
@@ -1288,7 +1368,10 @@ describe("working save runtime new cities", () => {
       ok: true,
     });
     expect(fixture.runtime.getView().activeCity).toBeNull();
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     await expect(fixture.runtime.controller.save()).resolves.toEqual({
       ok: false,
       error: { kind: "noActiveCity" },
@@ -1317,7 +1400,10 @@ describe("working save runtime new cities", () => {
       ok: true,
     });
     expect(fixture.runtime.getView().activeCity).toBeNull();
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     await expect(fixture.runtime.controller.save()).resolves.toEqual({
       ok: false,
       error: { kind: "noActiveCity" },
@@ -1380,6 +1466,7 @@ describe("working save runtime drain-race guard", () => {
       expect.objectContaining({
         busy: true,
         dirty: true,
+        playerDirty: true,
         save: "saving",
       }),
     );
@@ -1390,6 +1477,7 @@ describe("working save runtime drain-race guard", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: false,
+      playerDirty: false,
       save: "idle",
       error: null,
       activeCity: { ...loadedCity },
@@ -1434,6 +1522,7 @@ describe("working save runtime drain-race guard", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: true,
+      playerDirty: true,
       save: "failed",
       error: null,
       activeCity: ACTIVE_CITY,
@@ -1452,6 +1541,7 @@ describe("working save runtime drain-race guard", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: false,
+      playerDirty: false,
       save: "idle",
       error: null,
       activeCity: { ...ACTIVE_CITY, savedAt: NEXT_SAVED_AT },
@@ -1484,6 +1574,7 @@ describe("working save runtime drain-race guard", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       busy: false,
       dirty: false,
+      playerDirty: false,
       save: "idle",
       error: null,
       activeCity: { id: "city-new", savedAt: NEXT_SAVED_AT },
@@ -1527,6 +1618,7 @@ describe("working save runtime drain-race guard", () => {
     expect(events).toEqual(["awaitGameplayIdle"]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
+      playerDirty: true,
       error: null,
     });
 
@@ -1550,6 +1642,7 @@ describe("working save runtime drain-race guard", () => {
     ]);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
+      playerDirty: true,
       error: null,
     });
   });
@@ -1600,10 +1693,9 @@ describe("working save runtime drain-race guard", () => {
 });
 
 describe("working save runtime city library mutations", () => {
-  it("replaces the active city summary after renaming it without changing dirty", async () => {
+  it("marks both dirty flags after a changed active rename", async () => {
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(ACTIVE_CITY));
-    fixture.runtime.markDirty();
 
     await expect(
       fixture.runtime.controller.renameCity(ACTIVE_CITY.id, "Renamed City"),
@@ -1615,7 +1707,24 @@ describe("working save runtime city library mutations", () => {
       ...ACTIVE_CITY,
       name: "Renamed City",
     });
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
+  });
+
+  it("writes a same-name active rename without dirtying either flag", async () => {
+    const fixture = createRuntimeFixture();
+    await seed(fixture.saveStore!, record(ACTIVE_CITY));
+
+    await expect(
+      fixture.runtime.controller.renameCity(ACTIVE_CITY.id, "  Active City  "),
+    ).resolves.toMatchObject({ ok: true });
+    expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 
   it("renames an inactive city without changing the active city or dirty state", async () => {
@@ -1629,8 +1738,8 @@ describe("working save runtime city library mutations", () => {
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(ACTIVE_CITY));
     await seed(fixture.saveStore!, record(inactiveCity));
-    fixture.runtime.markDirty();
 
+    // A clean city stays clean: an inactive rename never dirties it.
     await expect(
       fixture.runtime.controller.renameCity(inactiveCity.id, "Changed City"),
     ).resolves.toEqual({
@@ -1638,12 +1747,25 @@ describe("working save runtime city library mutations", () => {
       value: { ...inactiveCity, name: "Changed City" },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     await expect(
       fixture.saveStore!.readCity(inactiveCity.id),
     ).resolves.toMatchObject({
       ok: true,
       value: { city: { name: "Changed City" } },
+    });
+
+    // Pending changes of either kind survive an unrelated rename untouched.
+    fixture.runtime.markDirty();
+    await expect(
+      fixture.runtime.controller.renameCity(inactiveCity.id, "Changed Again"),
+    ).resolves.toMatchObject({ ok: true });
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
     });
   });
 
@@ -1663,6 +1785,10 @@ describe("working save runtime city library mutations", () => {
     await expect(store.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
       ok: true,
       value: { city: { name: "Renamed City" } },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
     });
   });
 
@@ -1696,6 +1822,10 @@ describe("working save runtime city library mutations", () => {
       kind: "duplicateName",
       name: "Inactive City",
     });
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
   });
 
   it("keeps active identity and dirty state when renaming it fails", async () => {
@@ -1713,7 +1843,10 @@ describe("working save runtime city library mutations", () => {
       error: { kind: "store", error: { operation: "renameCity" } },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("deletes an inactive city without changing the active city or dirty state", async () => {
@@ -1733,7 +1866,10 @@ describe("working save runtime city library mutations", () => {
       fixture.runtime.controller.deleteCity(inactiveCity.id),
     ).resolves.toEqual({ ok: true, value: undefined });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 
   it("clears an active city only after its deletion succeeds", async () => {
@@ -1745,7 +1881,10 @@ describe("working save runtime city library mutations", () => {
       fixture.runtime.controller.deleteCity(ACTIVE_CITY.id),
     ).resolves.toEqual({ ok: true, value: undefined });
     expect(fixture.runtime.getView().activeCity).toBeNull();
-    expect(fixture.runtime.getView().dirty).toBe(false);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
     expect(fixture.backend.calls).toEqual([]);
   });
 
@@ -1764,6 +1903,9 @@ describe("working save runtime city library mutations", () => {
       error: { kind: "store", error: { operation: "deleteCity" } },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
-    expect(fixture.runtime.getView().dirty).toBe(true);
+    expect(fixture.runtime.getView()).toMatchObject({
+      dirty: true,
+      playerDirty: true,
+    });
   });
 });

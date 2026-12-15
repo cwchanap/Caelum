@@ -162,7 +162,8 @@ frame-only update arrives. Persistence adapters return the canonical raw
 a successful restore installs a `PresentationUpdate`, not a snapshot.
 
 `workingSaveRuntime.ts` owns runtime persistence: one active city, one busy gate,
-one dirty boolean, one current persistence error, and the six-operation
+the durable `dirty` and player-edit `playerDirty` flags, one current persistence
+error, and the six-operation
 `CitySaveStore` boundary. The active-development scope supports one runtime and
 no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
