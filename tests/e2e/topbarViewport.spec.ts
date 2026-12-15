@@ -863,7 +863,7 @@ test("real failed save keeps one focusable Retry chip at supported widths", asyn
 
     const status = page.getByTestId("topbar-save-status");
     await expect(status).toHaveAttribute("data-state", "failed");
-    await expect(status).toHaveText(/^Couldn't save\u00a0· Retry$/);
+    await expect(status).toHaveText("Couldn't save · Retry");
     await expect(
       page.getByRole("button", { name: "Retry", exact: true }),
     ).toHaveCount(1);

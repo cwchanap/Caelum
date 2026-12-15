@@ -284,6 +284,89 @@ test("a failed city with a very long unbroken name keeps the library list usable
   }
 });
 
+test("a malformed last-played save fails Continue and the next Continue opens the healthy city", async ({
+  page,
+}) => {
+  // The healthy city is created through the UI so its fallback open is a
+  // genuine restore; the malformed row's fixed seed date is months older
+  // than this save, so recency alone would never pick it — only the
+  // last-played preference can make it the first Continue target.
+  await createDefaultCity(page, "Healthy Harbor");
+  const healthyId = (await runtimeSnapshot(page)).persistence.activeCity?.id;
+  expect(healthyId).toBeTruthy();
+  await seedLoadFailureCity(page);
+
+  // App reads the last-played preference once at mount, so the override
+  // must be in place before the reload that follows the seed.
+  await page.evaluate((cityId) => {
+    window.localStorage.setItem("caelum.lastPlayedCityId", cityId);
+  }, "load-fail-long");
+  await page.reload();
+
+  const library = page.getByTestId("city-library-screen");
+  await expect(library).toBeVisible();
+  const malformedRow = page.getByTestId("city-row-load-fail-long");
+  const healthyRow = page.getByTestId(`city-row-${healthyId}`);
+  const continueButton = library.getByRole("button", { name: /^Continue / });
+
+  // Recency check: the malformed row really is the older save, proving the
+  // Continue card below names it through last-played, not newest-first.
+  const malformedSavedAt = await malformedRow
+    .locator("time")
+    .getAttribute("datetime");
+  const healthySavedAt = await healthyRow
+    .locator("time")
+    .getAttribute("datetime");
+  expect(malformedSavedAt).toBeTruthy();
+  expect(healthySavedAt).toBeTruthy();
+  expect(new Date(malformedSavedAt!).getTime()).toBeLessThan(
+    new Date(healthySavedAt!).getTime(),
+  );
+  await expect(
+    continueButton.locator(".city-library-continue-name"),
+  ).toHaveText(LOAD_FAILURE_LONG_NAME);
+
+  // The failed open keeps the library up: the named alert owns the error,
+  // the row wears its "Can't open" badge with Delete only, and the healthy
+  // row is untouched.
+  await continueButton.click();
+  const alert = page.getByTestId("city-load-failure");
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveAttribute("role", "alert");
+  await expect(alert).toContainText(
+    `${LOAD_FAILURE_LONG_NAME} couldn't be opened`,
+  );
+  await expect(alert).toContainText("still available");
+  await expect(alert).toContainText("or open another city");
+  await expect(page.getByTestId("city-load-badge-load-fail-long")).toHaveText(
+    "Can't open",
+  );
+  await expect(malformedRow).toBeVisible();
+  await expect(
+    malformedRow.getByRole("button", { name: /^Load / }),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("city-delete-load-fail-long")).toBeVisible();
+  await expect(
+    healthyRow.getByRole("button", { name: "Load Healthy Harbor" }),
+  ).toBeVisible();
+  await expect(healthyRow.locator(".city-load-badge")).toHaveCount(0);
+
+  // No reload between the failed Continue and the fallback: the session's
+  // failed marks must still be live when the re-targeted Continue is hit.
+  // With the malformed city marked, Continue names the healthy city.
+  await expect(
+    continueButton.locator(".city-library-continue-name"),
+  ).toHaveText("Healthy Harbor");
+  await continueButton.click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Healthy Harbor",
+  );
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).persistence.activeCity?.id)
+    .toBe(healthyId);
+});
+
 test("Save Now persists changed gameplay through reload and Continue", async ({
   page,
 }) => {
@@ -620,6 +703,75 @@ test("Save Now persists changed gameplay through reload and Continue", async ({
   await expect(rowBPanel.getByText("Delete for good?")).toBeVisible();
   await deleteB.click();
   await expect(rowBPanel).toHaveCount(0);
+});
+
+test("Save Now persists a track crossing through reload and Continue", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Crossing Restore");
+
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  // The vertical track stroke crosses the built-in west-arm one-way roads
+  // on rows 8/9, so those two tiles become the level crossing this test
+  // round-trips. Column 8 stays clear of the centre structure on columns
+  // 14/15 of the same rows.
+  await selectBuildLeaf(page, "transit", "track");
+  await dragMapTiles(page, canvas, { x: 8, y: 6 }, { x: 8, y: 10 });
+
+  const expectCrossingTiles = (
+    snapshot: Awaited<ReturnType<typeof runtimeSnapshot>>,
+    label: string,
+  ) => {
+    for (const y of [8, 9]) {
+      const tile = snapshot.state.map.tiles.find(
+        (candidate) => candidate.x === 8 && candidate.y === y,
+      );
+      expect(tile?.kind, `${label} crossing tile kind`).toBe("road");
+      expect(tile?.hasTrack, `${label} crossing tile track`).toBe(true);
+      // Serde skips the absent owner field, so a real restore must come
+      // back with no roadStructureId rather than a synthesized one.
+      expect(
+        tile?.roadStructureId,
+        `${label} crossing tile owner`,
+      ).toBeUndefined();
+    }
+  };
+
+  const beforeSave = await runtimeSnapshot(page);
+  const cityId = beforeSave.persistence.activeCity?.id;
+  const createdSavedAt = beforeSave.persistence.activeCity?.savedAt;
+  expect(cityId).toBeTruthy();
+  expectCrossingTiles(beforeSave, "built");
+
+  await openCommandDestination(page, "city");
+  const cityPanel = page.getByTestId("panel-city");
+  await cityPanel.getByRole("button", { name: "Save Now" }).click();
+  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
+    "data-state",
+    "saved",
+  );
+  const saved = await runtimeSnapshot(page);
+  expect(saved.persistence.activeCity?.id).toBe(cityId);
+  const savedAt = saved.persistence.activeCity?.savedAt;
+  expect(savedAt).toBeTruthy();
+  expect(savedAt).not.toBe(createdSavedAt);
+
+  await page.reload();
+  const library = page.getByTestId("city-library-screen");
+  await expect(library).toBeVisible();
+  await library
+    .getByRole("button", { name: /^Continue Crossing Restore/ })
+    .click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+  await expect(page.getByTestId("topbar-city-name")).toHaveText(
+    "Crossing Restore",
+  );
+
+  // The restored city keeps its id and the crossing tiles keep their road
+  // kind, track layer and missing owner — the durable record round-tripped.
+  const restored = await runtimeSnapshot(page);
+  expect(restored.persistence.activeCity?.id).toBe(cityId);
+  expectCrossingTiles(restored, "restored");
 });
 
 test("renames the active city from the City dock and deletes it with two clicks", async ({
@@ -1487,9 +1639,11 @@ test("autosaves a paused city through reload and skips a clean city", async ({
 }) => {
   // Two real autosave intervals are observed in parallel: the primary page
   // saves a dirty paused city while a second paused, clean city must write
-  // nothing. Fake timers are not installed, so the WebGPU rAF loop and the
-  // real IndexedDB store keep their production behavior.
-  test.setTimeout(120_000);
+  // nothing. A third interval then runs unpaused to prove clock progress
+  // never raises the player-edit flag. Fake timers are not installed, so
+  // the WebGPU rAF loop and the real IndexedDB store keep their production
+  // behavior; the running phase adds a second 60s autosave wait on top.
+  test.setTimeout(210_000);
 
   const witness = await context.newPage();
   await createDefaultCity(witness, "Autosave Witness");
@@ -1534,7 +1688,109 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   expect(witnessAfter.persistence.save).toBe("idle");
   await witness.close();
 
+  // Running phase: resume the clock and watch the chip's data-state through
+  // one full running autosave interval. Simulation progress re-marks the
+  // durable dirty bit on every tick, so the next 60s autosave fires on its
+  // own; only player edits amber the chip, so data-state must never pass
+  // through "dirty" while just the clock runs.
+  await page.evaluate(() => {
+    const chip = document.querySelector('[data-testid="topbar-save-status"]');
+    if (chip === null) {
+      throw new Error("topbar save-status chip is missing");
+    }
+    const seen: { oldValue: string | null; newValue: string | null }[] = [];
+    const observer = new MutationObserver((records) => {
+      records.forEach((record, index) => {
+        // The next record's oldValue is this mutation's result; for the
+        // batch's last record the live attribute is the result.
+        const next = records[index + 1];
+        seen.push({
+          oldValue: record.oldValue,
+          newValue:
+            next === undefined
+              ? chip.getAttribute("data-state")
+              : next.oldValue,
+        });
+      });
+    });
+    observer.observe(chip, {
+      attributes: true,
+      attributeFilter: ["data-state"],
+      attributeOldValue: true,
+    });
+    (
+      window as unknown as {
+        __caelumE2ESaveStateWatch?: {
+          observer: MutationObserver;
+          seen: { oldValue: string | null; newValue: string | null }[];
+        };
+      }
+    ).__caelumE2ESaveStateWatch = { observer, seen };
+  });
+
+  await page.getByRole("button", { name: "Resume" }).click();
+
+  // One running autosave interval: the clock advances and the next
+  // eligible tick persists a savedAt later than the paused autosave's.
+  const pausedSavedAt = autosaved.persistence.activeCity?.savedAt;
+  expect(pausedSavedAt).toBeTruthy();
+  const pausedSavedAtMs = Date.parse(pausedSavedAt!);
+  const pausedTime = autosaved.state.time;
+  await expect
+    .poll(
+      async () => {
+        const current = await runtimeSnapshot(page);
+        const savedAt = current.persistence.activeCity?.savedAt ?? null;
+        return (
+          current.state.time > pausedTime &&
+          savedAt !== null &&
+          Date.parse(savedAt) > pausedSavedAtMs
+        );
+      },
+      { timeout: 90_000 },
+    )
+    .toBe(true);
+
+  // Retrieve the watcher before any reload: no observed transition may
+  // have entered data-state "dirty" — running clock progress is durable
+  // simulation state, never a player edit.
+  const stateMutations = await page.evaluate(() => {
+    const watch = (
+      window as unknown as {
+        __caelumE2ESaveStateWatch?: {
+          observer: MutationObserver;
+          seen: { oldValue: string | null; newValue: string | null }[];
+        };
+      }
+    ).__caelumE2ESaveStateWatch;
+    if (watch === undefined) {
+      throw new Error("save-state watcher is unavailable");
+    }
+    watch.observer.disconnect();
+    return watch.seen;
+  });
+  expect(
+    stateMutations.filter(
+      (mutation) =>
+        mutation.oldValue === "dirty" || mutation.newValue === "dirty",
+    ),
+  ).toEqual([]);
+
+  await expect(status).toHaveAttribute("data-state", "saved");
+  await expect(status).toHaveText(/^Autosaved \d+ (s|min) ago$/);
+  expect((await runtimeSnapshot(page)).persistence.playerDirty).toBe(false);
+
+  // A beforeunload prompt here would mean player edits leaked into the
+  // running phase; accept-and-record turns a reload hang into a readable
+  // failure. The listener survives both reloads below.
+  const unexpectedDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    unexpectedDialogs.push(dialog.type());
+    void dialog.accept();
+  });
+
   await page.reload();
+  expect(unexpectedDialogs).toEqual([]);
   await page
     .getByRole("button", { name: "Continue Autosave Crossroads" })
     .click();
@@ -1560,6 +1816,7 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   );
 
   await page.reload();
+  expect(unexpectedDialogs).toEqual([]);
   await page
     .getByRole("button", { name: "Continue Autosave Crossroads" })
     .click();
@@ -1614,7 +1871,7 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   // becomes the recovery surface.
   await loadTarget.click();
 
-  await expect(status).toHaveText(/^Couldn't save\u00a0· Retry$/);
+  await expect(status).toHaveText("Couldn't save · Retry");
   // The failed chip is the semantic danger surface: the old city stays
   // active and dirty underneath it; the target never opened and no generic
   // city-panel alert joins the chip as a failure surface.
@@ -1654,6 +1911,23 @@ test("a real failed save keeps dirty and one keyboard Retry recovers", async ({
   expect(
     await retry.evaluate((element) => (element as HTMLButtonElement).tabIndex),
   ).toBe(0);
+
+  // The separator and Retry must read as one line with real air between
+  // them: a wrapped or flush pair fails this geometry check before Enter.
+  const separator = await status.locator(".topbar-save-sep").boundingBox();
+  const retryBox = await retry.boundingBox();
+  expect(separator).not.toBeNull();
+  expect(retryBox).not.toBeNull();
+  expect(
+    Math.min(retryBox!.y + retryBox!.height, separator!.y + separator!.height) -
+      Math.max(retryBox!.y, separator!.y),
+    "separator and Retry share the same line",
+  ).toBeGreaterThan(0);
+  expect(
+    retryBox!.x - (separator!.x + separator!.width),
+    "separator leaves at least 4px before Retry",
+  ).toBeGreaterThanOrEqual(4);
+
   await retry.press("Enter");
 
   await expect(status).toHaveAttribute("data-state", "saved");
