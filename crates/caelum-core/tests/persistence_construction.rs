@@ -482,13 +482,28 @@ fn apply(engine: &mut GameEngine, intent: GameIntent) {
     );
 }
 
-/// The metro vehicle's current track step touches `point` when the step
-/// departs from or arrives at that tile. Each step holds the vehicle for
-/// 0.625s of game time — longer than the 0.5s ticks below — so a crossing is
-/// always observed between ticks.
-fn vehicle_touches_tile(snapshot: &caelum_core::GameSnapshot, point: Point) -> bool {
+/// How the metro vehicle's current track step relates to `point`. Track steps
+/// run from `position` to the line `to` point, and each lasts 0.625s — longer
+/// than the 0.5s ticks in the traversal test — so every step state is
+/// observed between ticks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CrossingRelation {
+    /// The step departs from `point`: the vehicle has reached the crossing.
+    Reached,
+    /// The step touches `point` at neither end: the vehicle is past the
+    /// crossing (or has not reached it yet).
+    Clear,
+    /// The step is still arriving at `point`, or the vehicle is between track
+    /// steps (leg boundary, missing path).
+    EnRoute,
+}
+
+fn vehicle_crossing_relation(
+    snapshot: &caelum_core::GameSnapshot,
+    point: Point,
+) -> CrossingRelation {
     let Some(vehicle) = snapshot.transit.vehicles.first() else {
-        return false;
+        return CrossingRelation::EnRoute;
     };
     let Some(line) = snapshot
         .transit
@@ -496,24 +511,29 @@ fn vehicle_touches_tile(snapshot: &caelum_core::GameSnapshot, point: Point) -> b
         .iter()
         .find(|line| line.id == vehicle.line_id)
     else {
-        return false;
+        return CrossingRelation::EnRoute;
     };
     if line.legs.is_empty() {
-        return false;
+        return CrossingRelation::EnRoute;
     }
     let leg = &line.legs[vehicle.itinerary_index % line.legs.len()];
     let Some(TransitPath::Track { steps, .. }) = leg.current_path.as_ref() else {
-        return false;
+        return CrossingRelation::EnRoute;
     };
     let Some(step) = steps.get(vehicle.path_step_index) else {
-        return false;
+        return CrossingRelation::EnRoute;
     };
     if step.position == point {
-        return true;
+        return CrossingRelation::Reached;
     }
-    match &step.geometry {
+    let arrives = match &step.geometry {
         PathGeometry::Line { to, .. } => to.x == f64::from(point.x) && to.y == f64::from(point.y),
         _ => false,
+    };
+    if arrives {
+        CrossingRelation::EnRoute
+    } else {
+        CrossingRelation::Clear
     }
 }
 
@@ -595,17 +615,26 @@ fn road_track_crossing_restores_and_carries_the_metro_vehicle() {
     assert_eq!(restored_snapshot.transit.vehicles[0].line_id, "metro-001");
 
     apply(&mut restored, GameIntent::SetPaused { paused: false });
+    // The vehicle must reach the crossing (a step departing from it) and then
+    // leave it (a later step touching neither endpoint) — merely heading
+    // toward the tile is not traversal.
+    let mut reached = false;
     let mut traversed = false;
     for _ in 0..200 {
         restored.tick(0.5);
-        if vehicle_touches_tile(&restored.snapshot(), crossing) {
-            traversed = true;
-            break;
+        match vehicle_crossing_relation(&restored.snapshot(), crossing) {
+            CrossingRelation::Reached => reached = true,
+            CrossingRelation::Clear if reached => {
+                traversed = true;
+                break;
+            }
+            _ => {}
         }
     }
+    assert!(reached, "metro vehicle should reach the restored crossing");
     assert!(
         traversed,
-        "metro vehicle should traverse the restored crossing"
+        "metro vehicle should leave the restored crossing"
     );
 }
 
