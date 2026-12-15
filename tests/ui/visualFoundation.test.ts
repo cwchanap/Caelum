@@ -248,10 +248,22 @@ describe("sunny diorama visual foundation", () => {
     expect(body).toContain("min-width: 0");
     expect(body).toContain("overflow-wrap: anywhere");
     // No card rule — including the compact dock variant — may clamp the
-    // text back to a single unbreakable line.
+    // text back to a single unbreakable line. The dedicated name span is
+    // the one exception: it ellipsizes only the city name so the "couldn't
+    // be opened" suffix and the Delete guidance stay inside the visible
+    // region for pathological names.
     expect(styles).not.toMatch(
-      /\.city-load-failure[^{]*\{[^}]*white-space:\s*nowrap/,
+      /\.city-load-failure(?!-name)[^{]*\{[^}]*white-space:\s*nowrap/,
     );
+    const nameClamp = blockFor(".city-load-failure-name");
+    expect(nameClamp).toContain("display: inline-block");
+    expect(nameClamp).toContain("overflow: hidden");
+    expect(nameClamp).toContain("text-overflow: ellipsis");
+    expect(nameClamp).toContain("white-space: nowrap");
+    // A definite length, not a percentage: grid items size against
+    // min-content where a percentage max-width is indefinite and the
+    // unbroken name would overflow the card horizontally.
+    expect(nameClamp).toMatch(/max-width:\s*\d+ch/);
   });
 
   it("bounds the load-failure card so the city list keeps usable space", () => {
@@ -265,6 +277,13 @@ describe("sunny diorama visual foundation", () => {
     const body = blockFor(".city-load-failure-body");
     expect(body).toMatch(/max-height:\s*10rem/);
     expect(body).toContain("overflow-y: auto");
+    // Short viewports: the clamped alert alone cannot always leave a usable
+    // list, so the card scrolls and the list keeps a floor — the recovery
+    // rows' Delete buttons stay reachable instead of collapsing to zero.
+    expect(blockFor(".city-library-card")).toContain("overflow-y: auto");
+    expect(blockFor(".city-library-screen .city-list")).toMatch(
+      /min-height:\s*\d+rem/,
+    );
   });
 
   it("keeps the gated New City CTA and its duplicate hint at AA contrast", () => {

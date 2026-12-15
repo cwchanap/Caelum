@@ -1957,11 +1957,17 @@ describe("App command shell", () => {
     await fireEvent.click(
       await screen.findByRole("button", { name: /^Continue Maple Junction/ }),
     );
-    await screen.findByText("Maple Junction couldn't be opened");
+    // The card splits the name into its own ellipsized span, so the full
+    // title is asserted on the alert's textContent, not a text node.
+    expect(await screen.findByTestId("city-load-failure")).toHaveTextContent(
+      "Maple Junction couldn't be opened",
+    );
     await fireEvent.click(
       await screen.findByRole("button", { name: /^Continue Harbour City/ }),
     );
-    await screen.findByText("Harbour City couldn't be opened");
+    expect(await screen.findByTestId("city-load-failure")).toHaveTextContent(
+      "Harbour City couldn't be opened",
+    );
     expect(screen.queryByRole("button", { name: /^Continue / })).toBeNull();
     expect(screen.getByRole("button", { name: /^New City/ })).toBeVisible();
     expect(screen.getByTestId("city-list")).toBeVisible();

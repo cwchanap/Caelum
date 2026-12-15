@@ -43,7 +43,11 @@ function renderPanel(
     status: SaveStatus;
     error: string | null;
     failedCityIds: ReadonlySet<string>;
-    loadFailure: { title: string; detail: string } | null;
+    loadFailure: {
+      title: string;
+      detail: string;
+      cityName: string;
+    } | null;
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
     onSave: () => void;
@@ -66,7 +70,11 @@ function renderPanel(
     } satisfies SaveStatus,
     error: null as string | null,
     failedCityIds: new Set<string>(),
-    loadFailure: null as { title: string; detail: string } | null,
+    loadFailure: null as {
+      title: string;
+      detail: string;
+      cityName: string;
+    } | null,
     onSave,
     onLoad,
     onRename,
@@ -626,6 +634,7 @@ describe("CityPanel", () => {
         title: "Dockside couldn't be opened",
         detail:
           "The save couldn't be read. Delete Dockside or open another city.",
+        cityName: "Dockside",
       },
     });
 
@@ -641,6 +650,7 @@ describe("CityPanel", () => {
       loadFailure: {
         title: "Dockside couldn't be opened",
         detail: "The save couldn't be read.",
+        cityName: "Dockside",
       },
     });
 

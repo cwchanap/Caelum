@@ -2,9 +2,34 @@
   interface Props {
     title: string;
     detail: string;
+    /** The failed city's name, rendered as its own ellipsized span inside
+     *  the copy: a pathological unbroken name clamps to one line instead of
+     *  pushing the "couldn't be opened" suffix and the Delete guidance out
+     *  of the card's visible region. The row keeps the full name. */
+    cityName: string;
   }
 
-  let { title, detail }: Props = $props();
+  let { title, detail, cityName }: Props = $props();
+
+  // cityLoadFailureCopy wraps the name in fixed affixes; slicing them off
+  // keeps the rendered text identical while CSS clamps only the name span.
+  // The affix match is verified so a future copy change degrades to the
+  // plain strings instead of a broken layout. lastIndexOf picks the name
+  // inside the trailing "Delete … or open another city." guidance.
+  const titleSuffix = $derived(
+    cityName.length > 0 && title.startsWith(cityName)
+      ? title.slice(cityName.length)
+      : null,
+  );
+  const detailNameAt = $derived(
+    cityName.length > 0 ? detail.lastIndexOf(cityName) : -1,
+  );
+  const detailBefore = $derived(
+    detailNameAt >= 0 ? detail.slice(0, detailNameAt) : null,
+  );
+  const detailAfter = $derived(
+    detailNameAt >= 0 ? detail.slice(detailNameAt + cityName.length) : null,
+  );
 </script>
 
 <!-- Named card for the city that failed to open this session; the row keeps
@@ -13,7 +38,17 @@
 <div class="city-load-failure" role="alert" data-testid="city-load-failure">
   <span class="city-load-failure-icon" aria-hidden="true">!</span>
   <div class="city-load-failure-body">
-    <strong class="city-load-failure-title">{title}</strong>
-    <span class="city-load-failure-detail">{detail}</span>
+    <strong class="city-load-failure-title"
+      >{#if titleSuffix === null}{title}{:else}<span
+          class="city-load-failure-name"
+          title={cityName}>{cityName}</span
+        >{titleSuffix}{/if}</strong
+    >
+    <span class="city-load-failure-detail"
+      >{#if detailBefore === null}{detail}{:else}{detailBefore}<span
+          class="city-load-failure-name"
+          title={cityName}>{cityName}</span
+        >{detailAfter}{/if}</span
+    >
   </div>
 </div>
