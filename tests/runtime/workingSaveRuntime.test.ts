@@ -967,8 +967,12 @@ describe("working save runtime loads", () => {
     ).resolves.toMatchObject({
       ok: false,
       error: {
-        kind: "store",
-        error: { operation: "readCity", cityId: "city-missing" },
+        kind: "loadFailed",
+        error: {
+          operation: "readCity",
+          code: "failed",
+          cityId: "city-missing",
+        },
       },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
@@ -976,6 +980,28 @@ describe("working save runtime loads", () => {
       dirty: false,
       playerDirty: false,
     });
+    // loadFailed stays out of the shared error surface; the caller owns it.
+    expect(fixture.runtime.getView().error).toBeNull();
+  });
+
+  it("wraps a missing-city read as a load failure", async () => {
+    const fixture = createRuntimeFixture();
+
+    await expect(
+      fixture.runtime.controller.load("city-never-saved"),
+    ).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: "loadFailed",
+        error: {
+          operation: "readCity",
+          code: "notFound",
+          cityId: "city-never-saved",
+        },
+      },
+    });
+    expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
+    expect(fixture.runtime.getView().error).toBeNull();
   });
 
   it("preserves the active identity for a returned restore rejection", async () => {
@@ -997,13 +1023,14 @@ describe("working save runtime loads", () => {
       fixture.runtime.controller.load(loadedCity.id),
     ).resolves.toEqual({
       ok: false,
-      error: { kind: "backend", error: { code: "invalidSnapshot" } },
+      error: { kind: "loadFailed", error: { code: "invalidSnapshot" } },
     });
     expect(fixture.runtime.getView().activeCity).toEqual(ACTIVE_CITY);
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: false,
       playerDirty: false,
     });
+    expect(fixture.runtime.getView().error).toBeNull();
     expect(fixture.installedUpdate).toBeNull();
   });
 
@@ -1043,7 +1070,7 @@ describe("working save runtime loads", () => {
     ).resolves.toEqual({
       ok: false,
       error: {
-        kind: "backend",
+        kind: "loadFailed",
         error: {
           code: "hostFailure",
           diagnostic: "restore response was lost",
@@ -1108,7 +1135,7 @@ describe("working save runtime loads", () => {
     ).resolves.toEqual({
       ok: false,
       error: {
-        kind: "backend",
+        kind: "loadFailed",
         error: {
           code: "hostFailure",
           diagnostic: "install was lost",

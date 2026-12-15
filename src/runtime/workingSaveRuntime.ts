@@ -53,6 +53,9 @@ export type WorkingSaveError =
   | { kind: "unavailable" }
   | { kind: "noActiveCity" }
   | { kind: "switchSaveFailed" }
+  // A load's destination read/restore failed for this city alone; kept out
+  // of the shared `error` so callers can name the city in their own card.
+  | { kind: "loadFailed"; error: CitySaveStoreError | SnapshotError }
   | { kind: "emptyName" }
   | { kind: "duplicateName"; name: string }
   | { kind: "store"; error: CitySaveStoreError }
@@ -62,6 +65,22 @@ export type WorkingSaveError =
 export type WorkingSaveResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: WorkingSaveError };
+
+// callStore and restoreAndInstall only ever produce their named variants;
+// the narrow results let load() wrap exactly those causes in loadFailed
+// without casts.
+type StoreCallResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: { kind: "store"; error: CitySaveStoreError } };
+
+type RestoreInstallResult =
+  | { ok: true; value: undefined }
+  | {
+      ok: false;
+      error:
+        | { kind: "unavailable" }
+        | { kind: "backend"; error: SnapshotError };
+    };
 
 export interface RuntimePersistenceController {
   listCities(): Promise<WorkingSaveResult<CitySummary[]>>;
@@ -122,7 +141,7 @@ export function createWorkingSaveRuntime(
     operation: CitySaveStoreOperation,
     cityId: string | undefined,
     call: () => Promise<CitySaveStoreResult<T>>,
-  ): Promise<WorkingSaveResult<T>> => {
+  ): Promise<StoreCallResult<T>> => {
     try {
       const result = await call();
       return result.ok
@@ -143,7 +162,9 @@ export function createWorkingSaveRuntime(
     }
   };
 
-  const backendHostFailure = (thrown: unknown): WorkingSaveError => ({
+  const backendHostFailure = (
+    thrown: unknown,
+  ): { kind: "backend"; error: SnapshotError } => ({
     kind: "backend",
     error: {
       code: "hostFailure",
@@ -185,7 +206,10 @@ export function createWorkingSaveRuntime(
         // pre-save keeps its failure out of the generic alert — the topbar
         // chip is the recovery surface.
         error =
-          result.ok || result.error.kind === "switchSaveFailed" || !shareError
+          result.ok ||
+          result.error.kind === "switchSaveFailed" ||
+          result.error.kind === "loadFailed" ||
+          !shareError
             ? null
             : result.error;
       }
@@ -216,7 +240,7 @@ export function createWorkingSaveRuntime(
 
   const restoreAndInstall = async (
     snapshot: unknown,
-  ): Promise<WorkingSaveResult<void>> => {
+  ): Promise<RestoreInstallResult> => {
     if (!isLive()) {
       return { ok: false, error: { kind: "unavailable" } };
     }
@@ -351,10 +375,26 @@ export function createWorkingSaveRuntime(
       const stored = await callStore("readCity", cityId, () =>
         saveStore.readCity(cityId),
       );
-      if (!stored.ok) return stored;
+      if (!stored.ok) {
+        // A failed destination read names this city in the caller's
+        // load-failure card instead of the generic store message.
+        return {
+          ok: false,
+          error: { kind: "loadFailed", error: stored.error.error },
+        };
+      }
 
       const installed = await restoreAndInstall(stored.value.snapshot);
-      if (!installed.ok) return installed;
+      if (!installed.ok) {
+        // Unavailable still means the runtime is gone; a backend rejection
+        // is this city's own load failure. create() keeps the raw variants.
+        return installed.error.kind === "backend"
+          ? {
+              ok: false,
+              error: { kind: "loadFailed", error: installed.error.error },
+            }
+          : { ok: false, error: installed.error };
+      }
 
       activeCity = { ...stored.value.city, savedAt: stored.value.savedAt };
       dirty = false;

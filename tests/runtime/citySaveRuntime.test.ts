@@ -271,9 +271,10 @@ describe("runtime working-save integration", () => {
     });
     await expect(runtime.persistence.load(LOADED_CITY.id)).resolves.toEqual({
       ok: false,
-      error: { kind: "backend", error: { code: "invalidSnapshot" } },
+      error: { kind: "loadFailed", error: { code: "invalidSnapshot" } },
     });
     expect(runtime.getSnapshot().persistence.activeCity).toEqual(LOADED_CITY);
+    expect(runtime.getSnapshot().persistence.error).toBeNull();
   });
 
   it("keeps the camera through UI resets and fits the map again on load", async () => {
@@ -308,11 +309,12 @@ describe("runtime working-save integration", () => {
     await expect(runtime.persistence.load(LOADED_CITY.id)).resolves.toEqual({
       ok: false,
       error: {
-        kind: "backend",
+        kind: "loadFailed",
         error: { code: "hostFailure", diagnostic: "restore response was lost" },
       },
     });
     expect(runtime.getSnapshot().persistence.activeCity).toBeNull();
+    expect(runtime.getSnapshot().persistence.error).toBeNull();
 
     await expect(runtime.persistence.save()).resolves.toEqual({
       ok: false,
