@@ -25,7 +25,12 @@ export type WorkingSaveStatus = "idle" | "saving" | "failed";
 export interface RuntimePersistenceView {
   activeCity: CitySummary | null;
   busy: boolean;
+  /** Durable-snapshot pending bit: autosave, switch pre-saves and native
+   *  close saves all key on this. */
   dirty: boolean;
+  /** Player-edit pending bit behind the amber chip and the browser leave
+   *  prompt; implies `dirty`. Simulation marks never set or clear it. */
+  playerDirty: boolean;
   save: WorkingSaveStatus;
   error: WorkingSaveError | null;
 }
@@ -86,7 +91,9 @@ export interface WorkingSaveRuntime {
   controller: RuntimePersistenceController;
   getView(): RuntimePersistenceView;
   isBusy(): boolean;
-  markDirty(): void;
+  /** `"simulation"` marks durable progress only (ticks, pause/speed);
+   *  `"player"` (the default) also raises the player-edit flag. */
+  markDirty(source?: "simulation" | "player"): void;
   dispose(): void;
 }
 
@@ -96,6 +103,7 @@ export function createWorkingSaveRuntime(
   let activeCity = host.initialCity;
   let busy = false;
   let dirty = false;
+  let playerDirty = false;
   let saveStatus: WorkingSaveStatus = "idle";
   let error: WorkingSaveError | null = null;
   let disposed = false;
@@ -219,6 +227,7 @@ export function createWorkingSaveRuntime(
       if (isLive()) {
         activeCity = null;
         dirty = false;
+        playerDirty = false;
         saveStatus = "idle";
       }
       return { ok: false, error: backendHostFailure(thrown) };
@@ -237,6 +246,7 @@ export function createWorkingSaveRuntime(
       if (isLive()) {
         activeCity = null;
         dirty = false;
+        playerDirty = false;
         saveStatus = "idle";
       }
       return { ok: false, error: backendHostFailure(thrown) };
@@ -296,6 +306,7 @@ export function createWorkingSaveRuntime(
 
       activeCity = saved.value;
       dirty = false;
+      playerDirty = false;
       succeeded = true;
       return saved;
     } catch (thrown: unknown) {
@@ -347,6 +358,7 @@ export function createWorkingSaveRuntime(
 
       activeCity = { ...stored.value.city, savedAt: stored.value.savedAt };
       dirty = false;
+      playerDirty = false;
       saveStatus = "idle";
       return { ok: true, value: activeCity };
     });
@@ -425,6 +437,7 @@ export function createWorkingSaveRuntime(
 
       activeCity = created.value;
       dirty = false;
+      playerDirty = false;
       saveStatus = "idle";
       return created;
     });
@@ -469,7 +482,18 @@ export function createWorkingSaveRuntime(
         return { ok: false, error: { kind: "unavailable" } };
       }
 
-      if (activeCity?.id === cityId) activeCity = renamed.value;
+      if (activeCity?.id === cityId) {
+        // The store write above already made the new name durable; a changed
+        // active rename still marks the snapshot pending so the chip shows
+        // amber until the next autosave. A same-name write and an inactive
+        // rename leave both flags alone.
+        const changed = activeCity.name !== renamed.value.name;
+        activeCity = renamed.value;
+        if (changed) {
+          dirty = true;
+          playerDirty = true;
+        }
+      }
       return renamed;
     });
 
@@ -491,6 +515,7 @@ export function createWorkingSaveRuntime(
       if (activeCity?.id === cityId) {
         activeCity = null;
         dirty = false;
+        playerDirty = false;
         saveStatus = "idle";
       }
       return deleted;
@@ -507,10 +532,20 @@ export function createWorkingSaveRuntime(
 
   return {
     controller,
-    getView: () => ({ activeCity, busy, dirty, save: saveStatus, error }),
+    getView: () => ({
+      activeCity,
+      busy,
+      dirty,
+      playerDirty,
+      save: saveStatus,
+      error,
+    }),
     isBusy: () => busy,
-    markDirty: () => {
-      if (activeCity !== null) dirty = true;
+    markDirty: (source = "player") => {
+      if (activeCity !== null) {
+        dirty = true;
+        if (source === "player") playerDirty = true;
+      }
     },
     dispose,
   };

@@ -95,7 +95,10 @@ Durable storage current state:
 
 `CitySaveStore` is the six-operation save boundary: `list`, `read`, `create`,
 `update`, `rename`, and `delete` over `CitySaveRecord`. `workingSaveRuntime.ts`
-owns one active city, one busy gate, and one dirty boolean. The active-development
+owns one active city, one busy gate, and dirty state split into the durable
+`dirty` bit (autosave, switch pre-saves, native close saves) and the
+player-edit `playerDirty` bit (amber chip, browser leave prompt). The
+active-development
 scope supports one runtime from `src/main.ts`; multi-window ownership is not a
 supported workflow.
 
@@ -180,7 +183,8 @@ Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement capt
 ### Working-save runtime
 
 `workingSaveRuntime.ts` owns persistence orchestration: active-city identity, one
-busy gate, one dirty boolean, one current persistence error, and the
+busy gate, the durable `dirty` and player-edit `playerDirty` flags, one current
+persistence error, and the
 six-operation `CitySaveStore` boundary. It blocks conflicting mutations while
 busy and drains gameplay admitted before the persistence action starts.
 

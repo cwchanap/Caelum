@@ -294,6 +294,14 @@ body {
 
 .topbar-save-status {
   flex-shrink: 0;
+  gap: 4px;
+}
+
+.topbar-save-check {
+  display: block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
 }
 
 .topbar-save-status button {

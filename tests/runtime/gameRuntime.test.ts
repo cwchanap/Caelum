@@ -3227,8 +3227,53 @@ describe("Game Runtime", () => {
       activeCity: identity,
       busy: false,
       dirty: true,
+      playerDirty: true,
       error: null,
     });
+  });
+
+  it("marks only player work with the player-edit dirty flag", async () => {
+    const backend = backendSpy(fullRustSnapshot({ paused: false }));
+    const identity = {
+      id: "city-dirty-source",
+      name: "Dirty Source City",
+      createdAt: "2026-08-01T09:00:00.000Z",
+      templateId: "crossroads" as const,
+      savedAt: "2026-08-01T09:30:00.000Z",
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      initialCity: identity,
+    });
+    const persistence = () => runtime.getSnapshot().persistence;
+
+    // Unapplied work never dirties: a rejected dispatch and a no-op dispatch
+    // leave both flags clear.
+    backend.rejectNextDispatch();
+    await runtime.setSpeed(2);
+    expect(persistence()).toMatchObject({ dirty: false, playerDirty: false });
+    backend.noopNextDispatch();
+    await runtime.debugSetBudget(80_000);
+    expect(persistence()).toMatchObject({ dirty: false, playerDirty: false });
+
+    // Applied ticks and pause/speed changes dirty the durable snapshot for
+    // autosave without raising the player-edit flag — even a tick that
+    // applies nothing while paused keeps the calm state.
+    await runtime.tick(1);
+    expect(persistence()).toMatchObject({ dirty: true, playerDirty: false });
+    await runtime.togglePause();
+    expect(persistence()).toMatchObject({ dirty: true, playerDirty: false });
+    await runtime.tick(1);
+    expect(persistence()).toMatchObject({ dirty: true, playerDirty: false });
+    await runtime.setSpeed(4);
+    expect(persistence()).toMatchObject({ dirty: true, playerDirty: false });
+
+    // Any other applied dispatch defaults to a player edit.
+    await runtime.debugSetBudget(90_000);
+    expect(persistence()).toMatchObject({ dirty: true, playerDirty: true });
+    runtime.dispose();
   });
 
   it("surfaces a typed sandbox reset failure without changing runtime lifecycle state", async () => {
@@ -6665,6 +6710,7 @@ describe("route creation and management", () => {
     expect(savedRoute?.vehicleIds).toHaveLength(0);
     expect(snapshot.state.transit.vehicles).toHaveLength(0);
     expect(snapshot.persistence.dirty).toBe(true);
+    expect(snapshot.persistence.playerDirty).toBe(true);
     expect(snapshot.ui.routeDraft).toBeNull();
     expect(snapshot.backendError).toBe("fleet deployment unavailable");
     expect(snapshot.rejection).toBeNull();
@@ -7644,6 +7690,7 @@ describe("route creation and management", () => {
 
     expect(runtime.getSnapshot().state.transit.routes).toHaveLength(1);
     expect(runtime.getSnapshot().persistence.dirty).toBe(true);
+    expect(runtime.getSnapshot().persistence.playerDirty).toBe(true);
     expect(runtime.getSnapshot().backendError).toBeNull();
     expect(runtime.getSnapshot().ui.routeDraft?.waypointIds).toEqual([
       "stop-001",
@@ -7680,6 +7727,7 @@ describe("route creation and management", () => {
     expect(snapshot.state.transit.routes).toHaveLength(1);
     expect(snapshot.state.transit.vehicles).toHaveLength(0);
     expect(snapshot.persistence.dirty).toBe(true);
+    expect(snapshot.persistence.playerDirty).toBe(true);
     expect(snapshot.ui.routeDraft?.instanceId).toBe(replacement?.instanceId);
     expect(snapshot.backendError).toBeNull();
     expect(snapshot.rejection).toBeNull();
@@ -7764,6 +7812,7 @@ describe("route creation and management", () => {
     expect(snapshot.state.transit.routes).toHaveLength(1);
     expect(snapshot.state.transit.vehicles).toHaveLength(0);
     expect(snapshot.persistence.dirty).toBe(true);
+    expect(snapshot.persistence.playerDirty).toBe(true);
     expect(snapshot.ui.routeDraft).toBeNull();
     expect(snapshot.backendError).toBeNull();
     expect(snapshot.rejection).toBeNull();
@@ -9719,6 +9768,7 @@ describe("fake backend applyIntent coverage", () => {
     expect(backend.intents).toHaveLength(0);
     expect(after.state).toBe(before.state);
     expect(after.persistence.dirty).toBe(before.persistence.dirty);
+    expect(after.persistence.playerDirty).toBe(before.persistence.playerDirty);
   });
 
   it("dispatches removeAtTile through handleTileClick with the remove tool", async () => {
@@ -9773,6 +9823,7 @@ describe("fake backend applyIntent coverage", () => {
     expect(backend.intents).toHaveLength(0);
     expect(after.state).toBe(before.state);
     expect(after.persistence.dirty).toBe(before.persistence.dirty);
+    expect(after.persistence.playerDirty).toBe(before.persistence.playerDirty);
     expect(after.ui.roadMutationPreview).toBeNull();
     expect(after.ui.roadMutationPreviewPending).toBe(false);
   });

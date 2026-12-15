@@ -476,6 +476,14 @@ describe("sunny diorama visual foundation", () => {
     expect(blockFor(".topbar-cluster--stats")).toContain("justify-self: end");
   });
 
+  it("spaces the save-status check, label and Retry with a real flex gap", () => {
+    // .chip is inline-flex and trims whitespace at flex boundaries, so the
+    // middle dot lives in its own aria-hidden span and the visible
+    // separation comes from the gap, not text spaces.
+    expect(blockFor(".topbar-save-status")).toContain("gap: 4px");
+    expect(blockFor(".topbar-save-check")).toMatch(/width:\s*12px/);
+  });
+
   it("keeps the pause control a fixed circular icon button", () => {
     const block = blockFor(".ctrl-pause");
     expect(block).toMatch(/border-radius:\s*(50%|999px)/);

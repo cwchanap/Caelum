@@ -96,6 +96,14 @@ const ROAD_MUTATION_INTENT_TYPES = new Set<GameIntent["type"]>([
   "removeAtTile",
   "removeAtTiles",
 ]);
+// Pause and speed are simulation controls, not player edits: an applied
+// dispatch still dirties the durable snapshot (autosave, switch pre-saves,
+// native close saves) but never raises the player-edit flag behind the
+// amber chip and the browser leave prompt.
+const SIMULATION_DIRTY_INTENT_TYPES = new Set<GameIntent["type"]>([
+  "setPaused",
+  "setSpeed",
+]);
 
 function emptyRouteDraftHistory(): RouteDraftHistory {
   return { past: [], future: [] };
@@ -630,9 +638,10 @@ export async function createGameRuntime(
     nextUi: UiState,
     intent?: GameIntent,
     trackTapNoticeAtDispatch?: UiState["trackTapNotice"],
+    dirtySource: "simulation" | "player" = "player",
   ): RuntimeSnapshot => {
     if (result.applied) {
-      workingSave.markDirty();
+      workingSave.markDirty(dirtySource);
     }
     const nextState = acceptPresentationUpdate(state, result.update);
     // Live day rollover on the accepted tick path only (intent-less commit;
@@ -904,6 +913,9 @@ export async function createGameRuntime(
       resolvedUi,
       intent,
       trackTapNoticeAtDispatch,
+      SIMULATION_DIRTY_INTENT_TYPES.has(intent.type)
+        ? "simulation"
+        : "player",
     );
   };
 
@@ -947,7 +959,7 @@ export async function createGameRuntime(
         // subscriber on every animation frame even when nothing moved.
         return commit(state, ui);
       }
-      return commitDispatchResult(result, ui);
+      return commitDispatchResult(result, ui, undefined, undefined, "simulation");
     });
 
   const requestRoutePreview = (draft: RouteDraft): void => {

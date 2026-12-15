@@ -69,8 +69,26 @@
       data-busy={busy}
       data-state={status.state}
       role={status.state === "failed" ? "alert" : null}
-      >{status.label}{#if status.canRetry}
-        &nbsp;· <button type="button" disabled={busy} onclick={onRetrySave}
+      >{#if status.state === "saved"}<svg
+          class="topbar-save-check"
+          viewBox="0 0 12 12"
+          width="12"
+          height="12"
+          aria-hidden="true"
+          focusable="false"
+          ><path
+            d="M2.4 6.3 5 8.9 9.6 3.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          /></svg
+        >{/if}{status.label}{#if status.canRetry}<span
+          class="topbar-save-sep"
+          aria-hidden="true"
+          >{" · "}</span
+        ><button type="button" disabled={busy} onclick={onRetrySave}
           >Retry</button
         >{/if}</span
     >

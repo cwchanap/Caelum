@@ -102,7 +102,11 @@
   const status: SaveStatus = $derived(
     snapshot === null
       ? { state: "none", label: "", canRetry: false }
-      : saveStatus(snapshot.persistence, nowMs),
+      : saveStatus(
+          snapshot.persistence,
+          nowMs,
+          !snapshot.state.paused && snapshot.state.speed > 0,
+        ),
   );
 
   const cityError = $derived(
@@ -882,7 +886,9 @@
       let unmounted = false;
       let unlisten: (() => void) | undefined;
       const beforeUnload = (event: BeforeUnloadEvent): void => {
-        if (currentRuntime.getSnapshot().persistence.dirty) {
+        // Only unsaved player edits prompt: clock/tick progress stays on the
+        // durable `dirty` bit for autosave and the native close-save path.
+        if (currentRuntime.getSnapshot().persistence.playerDirty) {
           event.preventDefault();
           event.returnValue = "";
         }
