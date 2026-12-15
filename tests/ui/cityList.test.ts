@@ -722,6 +722,149 @@ describe("CityList", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it("drops a row Load whose target turned failed during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onLoad = vi.fn();
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        failedCityIds: new Set<string>(),
+        onLoad,
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+
+    // While the rename flush is pending the clicked city fails to open
+    // elsewhere: the stale continuation must not retry it — that would be
+    // a load the user never asked for after the failure was known.
+    await rerender({ failedCityIds: new Set(["city-old"]) });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("drops a row Load whose target left the list during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onLoad = vi.fn();
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        failedCityIds: new Set<string>(),
+        onLoad,
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+
+    // The clicked city is gone by the time the flush lands (e.g. a delete
+    // committed elsewhere): loading must not fire for a vanished id.
+    await rerender({ cities: [CITIES[0]] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("still loads a row whose target stays listed and openable after the flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onLoad = vi.fn();
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        failedCityIds: new Set<string>(),
+        onLoad,
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+
+    // A different city's failure mid-flush must not block this load: the
+    // revalidation checks the clicked id, not the whole failed set.
+    await rerender({ failedCityIds: new Set(["city-new"]) });
+    resolveRename(true);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a second row Load while the first name flush is still pending", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onLoad = vi.fn();
+    render(CityList, {
+      props: {
+        cities: [
+          CITIES[0],
+          CITIES[1],
+          {
+            ...CITIES[1],
+            id: "city-third",
+            name: "Third City",
+            savedAt: "2026-08-08T13:00:00.000Z",
+          },
+        ],
+        activeCityId: "city-new",
+        busy: false,
+        failedCityIds: new Set<string>(),
+        onLoad,
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+    // A second press during the first flush repeats nothing useful: both
+    // deferred loads would race the persistence gate into a spurious busy
+    // error, so the single-flight guard drops it like Continue does.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Third City" }),
+    );
+
+    resolveRename(true);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
   it("disables city mutations while persistence is busy", () => {
     renderList(true);
     expect(
@@ -1018,22 +1161,61 @@ describe("CityLibraryScreen", () => {
     );
 
     // The clicked target fails mid-flush: Continue re-targets to Harbour
-    // City and stays disabled until the stale flush settles, so a press on
-    // the new target is never swallowed by the single-flight guard.
+    // City and stays aria-disabled until the stale flush settles, so a
+    // press on the new target is never swallowed by the single-flight
+    // guard — and the button is never really disabled, keeping keyboard
+    // focus alive through the pending window.
     await rerender({ failedCityIds: new Set(["city-new"]) });
     const retargeted = screen.getByRole("button", {
       name: /^Continue Harbour City/,
     });
-    await waitFor(() => expect(retargeted).toBeDisabled());
+    await waitFor(() =>
+      expect(retargeted).toHaveAttribute("aria-disabled", "true"),
+    );
+    expect(retargeted).toBeEnabled();
 
     resolveRename(true);
-    await waitFor(() => expect(retargeted).toBeEnabled());
+    await waitFor(() =>
+      expect(retargeted).not.toHaveAttribute("aria-disabled"),
+    );
+    expect(retargeted).toBeEnabled();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onContinue).not.toHaveBeenCalled();
 
     await fireEvent.click(retargeted);
     await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-old"));
     expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps keyboard focus on Continue while its name flush is pending", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    const continueButton = screen.getByRole("button", {
+      name: /^Continue Maple Junction/,
+    });
+    // A keyboard user tabs to Continue and activates it; the pending flush
+    // must not drop that focus to <body> the way a disabled attribute does.
+    continueButton.focus();
+    await fireEvent.click(continueButton);
+
+    await waitFor(() =>
+      expect(continueButton).toHaveAttribute("aria-disabled", "true"),
+    );
+    expect(continueButton).toBeEnabled();
+    expect(continueButton).toHaveFocus();
+
+    resolveRename(true);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
+    await waitFor(() =>
+      expect(continueButton).not.toHaveAttribute("aria-disabled"),
+    );
+    expect(continueButton).toHaveFocus();
   });
 
   it("drops a pending Continue when the library unmounts mid-flush", async () => {

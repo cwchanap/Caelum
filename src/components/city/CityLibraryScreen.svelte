@@ -88,10 +88,13 @@
   // One deferred Continue at a time: a second press while the first name
   // flush is still in flight repeats the same intent, and queueing another
   // load would only bounce off the persistence busy gate as a spurious
-  // "another action in progress" error. The pending flag also disables the
-  // button: if the flush retargets Continue mid-flight (the clicked city
-  // failed), a press on the NEW target must not be swallowed by the stale
-  // flush's single-flight guard — it waits for the button to re-enable.
+  // "another action in progress" error. The pending flag marks the button
+  // aria-disabled rather than disabled: a real disabled attribute would
+  // drop a focused button's keyboard focus to <body> for the duration of
+  // the flush, while aria-disabled keeps it focusable and the click guard
+  // in continueWith still swallows the repeat press — including a press
+  // on a re-targeted city mid-flush, which must never be queued behind
+  // the stale flush's single-flight guard.
   let continuePending = $state(false);
 
   function continueWith(cityId: string): void {
@@ -151,7 +154,8 @@
             <button
               type="button"
               class="btn city-library-continue"
-              disabled={busy || continuePending}
+              disabled={busy}
+              aria-disabled={continuePending ? "true" : undefined}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => continueWith(continueTarget.id)}
             >
