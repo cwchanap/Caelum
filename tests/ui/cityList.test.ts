@@ -651,6 +651,77 @@ describe("CityList", () => {
     );
   });
 
+  it("drops a row Load whose name flush resolves after the list unmounts", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onLoad = vi.fn();
+    const { unmount } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        onLoad,
+        onRename,
+        onDelete: vi.fn(),
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+
+    // The library swaps out (or the dock panel closes) while the rename
+    // write is still in flight: the deferred Load must not reopen the city
+    // the user already left.
+    unmount();
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("drops a confirmed row Delete whose name flush resolves after the list unmounts", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onDelete = vi.fn();
+    const { unmount } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        onLoad: vi.fn(),
+        onRename,
+        onDelete,
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    const row = screen.getByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    await fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Confirm delete Harbour City",
+      }),
+    );
+
+    // Same unmount race as Load, but destructive: a late Delete would
+    // remove a city the user is no longer looking at.
+    unmount();
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
   it("disables city mutations while persistence is busy", () => {
     renderList(true);
     expect(
@@ -754,7 +825,11 @@ describe("CityLibraryScreen", () => {
       cities?: CitySummary[] | null;
       lastPlayedCityId?: string | null;
       failedCityIds?: ReadonlySet<string>;
-      loadFailure?: { title: string; detail: string } | null;
+      loadFailure?: {
+        title: string;
+        detail: string;
+        cityName: string;
+      } | null;
       error?: string | null;
     } = {},
   ) {
@@ -929,6 +1004,38 @@ describe("CityLibraryScreen", () => {
     expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
+  it("re-enables Continue on the re-targeted city after a dropped flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue, rerender } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+
+    // The clicked target fails mid-flush: Continue re-targets to Harbour
+    // City and stays disabled until the stale flush settles, so a press on
+    // the new target is never swallowed by the single-flight guard.
+    await rerender({ failedCityIds: new Set(["city-new"]) });
+    const retargeted = screen.getByRole("button", {
+      name: /^Continue Harbour City/,
+    });
+    await waitFor(() => expect(retargeted).toBeDisabled());
+
+    resolveRename(true);
+    await waitFor(() => expect(retargeted).toBeEnabled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onContinue).not.toHaveBeenCalled();
+
+    await fireEvent.click(retargeted);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-old"));
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a pending Continue when the library unmounts mid-flush", async () => {
     let resolveRename!: (ok: boolean) => void;
     const onRename = vi.fn(
@@ -1095,6 +1202,7 @@ describe("CityLibraryScreen", () => {
           title: "Harbour City couldn't be opened",
           detail:
             "The save couldn't be read. Delete Harbour City or open another city.",
+          cityName: "Harbour City",
         },
       },
     );
@@ -1117,6 +1225,7 @@ describe("CityLibraryScreen", () => {
         loadFailure: {
           title: "Harbour City couldn't be opened",
           detail: "The save couldn't be read.",
+          cityName: "Harbour City",
         },
       },
     );

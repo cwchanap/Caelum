@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { CitySummary } from "../../persistence/citySaveStore";
   import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
   import { duplicateCityNameHint } from "../../domain/cityName";
@@ -34,6 +35,15 @@
     onDelete,
   }: Props = $props();
   let pendingDeleteId = $state<string | null>(null);
+
+  // A deferred flush action must not fire after this list unmounts: the
+  // library swaps out when a city opens and the dock panel closes, so a
+  // late flush resolution is stale — and a late Delete would remove a city
+  // the user is no longer looking at.
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
 
   // One five-second disarm timer per list; rearming restarts it.
   $effect(() => {
@@ -139,7 +149,7 @@
     if (busy) return;
     if (pendingDeleteId === cityId) {
       pendingDeleteId = null;
-      if (await flushCityNames()) onDelete(cityId);
+      if ((await flushCityNames()) && !destroyed) onDelete(cityId);
     } else {
       pendingDeleteId = cityId;
     }
@@ -234,7 +244,7 @@
             onmousedown={(event) => event.preventDefault()}
             onclick={async () => {
               pendingDeleteId = null;
-              if (await flushCityNames()) onLoad(city.id);
+              if ((await flushCityNames()) && !destroyed) onLoad(city.id);
             }}>Load</button
           >
         {/if}

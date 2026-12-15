@@ -18,8 +18,9 @@
      *  tinted with a "Can't open" badge and no Load button. */
     failedCityIds: ReadonlySet<string>;
     /** Named card copy for the last failed open, or null. List/action
-     *  errors take priority in the same alert slot. */
-    loadFailure: { title: string; detail: string } | null;
+     *  errors take priority in the same alert slot. cityName lets the card
+     *  ellipsize only the name so the suffix and guidance stay visible. */
+    loadFailure: { title: string; detail: string; cityName: string } | null;
     onSave: () => void;
     onLoad: (cityId: string) => void;
     onRename: (cityId: string, name: string) => Promise<boolean>;
@@ -137,6 +138,7 @@
       <CityLoadFailureAlert
         title={loadFailure.title}
         detail={loadFailure.detail}
+        cityName={loadFailure.cityName}
       />
     {/if}
     {#if onRetryList !== undefined}

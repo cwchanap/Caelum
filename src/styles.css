@@ -3200,6 +3200,10 @@ body {
   min-height: 0;
   max-height: 100%;
   padding: 1.5rem;
+
+  /* Short viewports: the card itself scrolls so the city list keeps its
+     min-height floor instead of collapsing toward zero height. */
+  overflow-y: auto;
 }
 
 .city-library-brand {
@@ -3596,9 +3600,12 @@ body {
 }
 
 /* Enlarged library cards: scoped to the library screen so the shared
-   in-game CityPanel stays compact. */
+   in-game CityPanel stays compact. The min-height floor keeps at least one
+   row's worth of list visible; when fixed card content (brand, actions,
+   bounded failure alert) leaves less than that in a short viewport, the
+   card scrolls rather than crushing every row's Delete out of reach. */
 .city-library-screen .city-list {
-  min-height: 0;
+  min-height: 7rem;
   flex: 1 1 auto;
   overflow-y: auto;
   padding-right: 2px;
@@ -3781,6 +3788,24 @@ body {
 .city-load-failure-detail {
   font-size: 13px;
   line-height: 1.45;
+}
+
+/* The failed city's name renders as its own inline-block so a pathological
+   unbroken name ellipsizes on one line instead of wrapping the whole card
+   until the "couldn't be opened" suffix and the Delete guidance fall below
+   the visible region. The span's title attribute keeps the full name on
+   hover; the row itself always shows it too. */
+.city-load-failure-name {
+  display: inline-block;
+
+  /* A definite length, not a percentage: the body's grid items size against
+     min-content, where a percentage max-width is indefinite and the
+     unbroken name would overflow the card horizontally. */
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: text-bottom;
 }
 
 /* Dock spacing matches .city-action-error; the narrow panel gets a tighter

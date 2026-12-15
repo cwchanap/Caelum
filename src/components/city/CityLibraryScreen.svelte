@@ -17,8 +17,9 @@
      *  tinted with a "Can't open" badge and no Load button. */
     failedCityIds: ReadonlySet<string>;
     /** Named card copy for the last failed open, or null. List/action
-     *  errors take priority in the same alert slot. */
-    loadFailure: { title: string; detail: string } | null;
+     *  errors take priority in the same alert slot. cityName lets the card
+     *  ellipsize only the name so the suffix and guidance stay visible. */
+    loadFailure: { title: string; detail: string; cityName: string } | null;
     busy: boolean;
     error: string | null;
     onContinue: (cityId: string) => void;
@@ -87,8 +88,11 @@
   // One deferred Continue at a time: a second press while the first name
   // flush is still in flight repeats the same intent, and queueing another
   // load would only bounce off the persistence busy gate as a spurious
-  // "another action in progress" error.
-  let continuePending = false;
+  // "another action in progress" error. The pending flag also disables the
+  // button: if the flush retargets Continue mid-flight (the clicked city
+  // failed), a press on the NEW target must not be swallowed by the stale
+  // flush's single-flight guard — it waits for the button to re-enable.
+  let continuePending = $state(false);
 
   function continueWith(cityId: string): void {
     if (continuePending) return;
@@ -136,6 +140,7 @@
         <CityLoadFailureAlert
           title={loadFailure.title}
           detail={loadFailure.detail}
+          cityName={loadFailure.cityName}
         />
       {/if}
       {#if cities === null}
@@ -146,7 +151,7 @@
             <button
               type="button"
               class="btn city-library-continue"
-              disabled={busy}
+              disabled={busy || continuePending}
               onmousedown={(event) => event.preventDefault()}
               onclick={() => continueWith(continueTarget.id)}
             >

@@ -81,11 +81,11 @@ async function seedDockOverflowCities(page: Page): Promise<void> {
 }
 
 // A malformed snapshot ({}) fails WASM restore as unsupportedSchema, which
-// is enough to raise the named load-failure card; the healthy row keeps a
-// real Load/Delete pair so the list's reachability is exercised too.
+// is enough to raise the named load-failure card; the healthy row is a real
+// city created through the UI so its Load/Delete pair is genuine.
 const LOAD_FAILURE_LONG_NAME = `Damaged${"d".repeat(392)}`;
 
-async function seedLoadFailureCities(page: Page): Promise<void> {
+async function seedLoadFailureCity(page: Page): Promise<void> {
   await page.evaluate(
     async ({ databaseName, databaseVersion, longName }) => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -99,33 +99,19 @@ async function seedLoadFailureCities(page: Page): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         const transaction = database.transaction("cities", "readwrite");
         const store = transaction.objectStore("cities");
-        const rows = [
+        store.put(
           {
-            id: "load-fail-long",
-            name: longName,
-            savedAt: "2026-08-12T00:00:00.000Z",
-          },
-          {
-            id: "load-fail-healthy",
-            name: "Healthy City",
-            savedAt: "2026-08-11T00:00:00.000Z",
-          },
-        ];
-        for (const row of rows) {
-          store.put(
-            {
-              city: {
-                id: row.id,
-                name: row.name,
-                createdAt: row.savedAt,
-                templateId: "crossroads",
-              },
-              savedAt: row.savedAt,
-              snapshot: {},
+            city: {
+              id: "load-fail-long",
+              name: longName,
+              createdAt: "2026-08-12T00:00:00.000Z",
+              templateId: "crossroads",
             },
-            row.id,
-          );
-        }
+            savedAt: "2026-08-12T00:00:00.000Z",
+            snapshot: {},
+          },
+          "load-fail-long",
+        );
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error);
       });
@@ -206,9 +192,10 @@ test("a failed city with a very long unbroken name keeps the library list usable
   page,
 }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto("/");
-  await expect(page.getByTestId("new-city-screen")).toBeVisible();
-  await seedLoadFailureCities(page);
+  // The healthy city is real: created through the UI so its row keeps a
+  // genuine Load/Delete pair (a stub snapshot could never open).
+  await createDefaultCity(page, "Healthy City");
+  await seedLoadFailureCity(page);
   await page.reload();
 
   const library = page.getByTestId("city-library-screen");
@@ -229,47 +216,71 @@ test("a failed city with a very long unbroken name keeps the library list usable
     "Can't open",
   );
 
-  // The alert is height-bounded and its body scrolls, so the wrapped name
-  // cannot grow the card until the list collapses; the guidance stays
-  // fully present in the DOM and reachable by scrolling the body.
-  const alertBox = await alert.boundingBox();
-  expect(alertBox).not.toBeNull();
-  expect(alertBox!.height).toBeLessThanOrEqual(200);
-  const bodyMetrics = await alert
-    .locator(".city-load-failure-body")
-    .evaluate((element) => ({
-      clientHeight: element.clientHeight,
-      scrollHeight: element.scrollHeight,
-    }));
-  expect(bodyMetrics.scrollHeight).toBeGreaterThan(bodyMetrics.clientHeight);
+  // The healthy row is untouched by the failure: Load stays and no badge
+  // appears on it.
+  const healthyRow = page.locator("[data-testid^='city-row-']").filter({
+    has: page.getByRole("button", { name: "Rename Healthy City" }),
+  });
+  await expect(
+    healthyRow.getByRole("button", { name: "Load Healthy City" }),
+  ).toBeVisible();
+  await expect(healthyRow.locator(".city-load-badge")).toHaveCount(0);
 
-  // The list keeps usable height and every row's Delete stays reachable:
-  // scroll the list if needed, then the button must sit inside its visible
-  // box and inside the viewport.
-  const list = page.getByTestId("city-list");
-  const listBox = await list.boundingBox();
-  expect(listBox).not.toBeNull();
-  expect(listBox!.height).toBeGreaterThanOrEqual(100);
+  // The alert is height-bounded, and the name's own ellipsized span keeps
+  // the whole message — failure suffix and Delete guidance — inside the
+  // visible body with no scrolling required. Both a normal and a short
+  // viewport must hold: at 600px the fixed card content leaves under 100px
+  // for the list, so the card scrolls while the list keeps its floor.
+  const nameSpan = alert.locator(".city-load-failure-name").first();
+  await expect(nameSpan).toHaveAttribute("title", LOAD_FAILURE_LONG_NAME);
   expect(
-    await list.evaluate(
-      (element) => element.scrollHeight > element.clientHeight,
+    await nameSpan.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
     ),
   ).toBe(true);
 
-  const deletes = list.locator("[data-testid^='city-delete-']");
-  await expect(deletes).toHaveCount(2);
-  for (const del of await deletes.all()) {
-    await del.scrollIntoViewIfNeeded();
-    const box = await del.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.width).toBeGreaterThan(0);
-    expect(box!.height).toBeGreaterThan(0);
-    expect(box!.y).toBeGreaterThanOrEqual(listBox!.y - 1);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(
-      listBox!.y + listBox!.height + 1,
-    );
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(768);
+  for (const viewport of [
+    { width: 1024, height: 768 },
+    { width: 1024, height: 600 },
+  ]) {
+    await page.setViewportSize(viewport);
+
+    const alertBox = await alert.boundingBox();
+    expect(alertBox).not.toBeNull();
+    expect(alertBox!.height).toBeLessThanOrEqual(200);
+    const body = alert.locator(".city-load-failure-body");
+    expect(
+      await body.evaluate(
+        (element) => element.scrollHeight <= element.clientHeight + 1,
+      ),
+    ).toBe(true);
+
+    // The list keeps usable height and stays a scroll region; every row's
+    // Delete stays reachable: scroll the list if needed, then the button
+    // must sit inside its visible box and inside the viewport.
+    const list = page.getByTestId("city-list");
+    const listBox = await list.boundingBox();
+    expect(listBox).not.toBeNull();
+    expect(listBox!.height).toBeGreaterThanOrEqual(100);
+    expect(
+      await list.evaluate((element) => getComputedStyle(element).overflowY),
+    ).toBe("auto");
+
+    const deletes = list.locator("[data-testid^='city-delete-']");
+    await expect(deletes).toHaveCount(2);
+    for (const del of await deletes.all()) {
+      await del.scrollIntoViewIfNeeded();
+      const box = await del.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.width).toBeGreaterThan(0);
+      expect(box!.height).toBeGreaterThan(0);
+      expect(box!.y).toBeGreaterThanOrEqual(listBox!.y - 1);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(
+        listBox!.y + listBox!.height + 1,
+      );
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+    }
   }
 });
 
