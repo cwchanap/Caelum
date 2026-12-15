@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cityLoadFailureCopy,
   rejectionMessage,
   routeFailureGuidance,
   workingSaveErrorMessage,
@@ -125,6 +126,17 @@ describe("workingSaveErrorMessage", () => {
       { kind: "backend", error: { code: "hostFailure" } } as const,
       "Could not apply the city state.",
     ],
+    [
+      {
+        kind: "loadFailed",
+        error: { operation: "readCity", code: "failed" },
+      } as const,
+      "Could not load that city.",
+    ],
+    [
+      { kind: "loadFailed", error: { code: "hostFailure" } } as const,
+      "Could not apply the city state.",
+    ],
   ])("maps working-save error %o to player copy", (error, message) => {
     expect(workingSaveErrorMessage(error)).toBe(message);
   });
@@ -157,6 +169,54 @@ describe("workingSaveErrorMessage", () => {
         error: { operation, code: "failed" },
       }),
     ).toBe(expected);
+  });
+});
+
+describe("cityLoadFailureCopy", () => {
+  const damagedDetail =
+    "This save was made by an older version of Caelum, or it is damaged. Your other cities are still available. Delete Harbour or open another city.";
+
+  it.each(["unsupportedSchema", "invalidSnapshot"] as const)(
+    "explains a %s save as older or damaged without exposing diagnostics",
+    (code) => {
+      const copy = cityLoadFailureCopy("Harbour", {
+        code,
+        diagnostic: "private host detail",
+      });
+
+      expect(copy).toEqual({
+        title: "Harbour couldn't be opened",
+        detail: damagedDetail,
+      });
+      expect(copy.detail).not.toContain("private host detail");
+    },
+  );
+
+  it("keeps a store read failure neutral", () => {
+    expect(
+      cityLoadFailureCopy("Harbour", {
+        operation: "readCity",
+        code: "notFound",
+        cityId: "city-harbour",
+        diagnostic: "private store detail",
+      }),
+    ).toEqual({
+      title: "Harbour couldn't be opened",
+      detail: "The save couldn't be read. Delete Harbour or open another city.",
+    });
+  });
+
+  it("keeps a host open failure neutral", () => {
+    expect(
+      cityLoadFailureCopy("Harbour", {
+        code: "hostFailure",
+        diagnostic: "private host detail",
+      }),
+    ).toEqual({
+      title: "Harbour couldn't be opened",
+      detail:
+        "The save couldn't be opened. Delete Harbour or open another city.",
+    });
   });
 });
 

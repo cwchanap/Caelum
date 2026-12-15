@@ -1,7 +1,11 @@
 import { duplicateCityNameMessage } from "../domain/cityName";
 import type { GameplayRejection } from "../domain/types";
 import type { RouteLegKind } from "../domain/types";
-import type { CitySaveStoreOperation } from "../persistence/citySaveStore";
+import type {
+  CitySaveStoreError,
+  CitySaveStoreOperation,
+} from "../persistence/citySaveStore";
+import type { SnapshotError } from "./backend/persistenceContract";
 import type { GameplayWarning } from "./backend/types";
 import type { RouteFailureRow } from "./types";
 import type { WorkingSaveError } from "./workingSaveRuntime";
@@ -199,6 +203,12 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
       return "No city is active.";
     case "switchSaveFailed":
       return "Couldn't save the current city, so nothing was switched.";
+    case "loadFailed":
+      // The named city card owns this feedback; this fallback reproduces
+      // the safe strings the unwrapped variants produced.
+      return "operation" in error.error
+        ? cityStoreOperationMessage(error.error.operation)
+        : "Could not apply the city state.";
     case "emptyName":
       return "Name your city.";
     case "duplicateName":
@@ -214,4 +224,24 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
     default:
       return assertNever(error, "working-save error");
   }
+}
+
+// Copy for the named load-failure card. Damaged/older snapshots get the
+// mockup's explanation; store and host failures stay neutral because the
+// save may be fine — never expose diagnostics or claim untested cities
+// were validated.
+export function cityLoadFailureCopy(
+  cityName: string,
+  cause: CitySaveStoreError | SnapshotError,
+): { title: string; detail: string } {
+  const title = `${cityName} couldn't be opened`;
+  const nextSteps = `Delete ${cityName} or open another city.`;
+  if (cause.code === "unsupportedSchema" || cause.code === "invalidSnapshot") {
+    return {
+      title,
+      detail: `This save was made by an older version of Caelum, or it is damaged. Your other cities are still available. ${nextSteps}`,
+    };
+  }
+  const problem = "operation" in cause ? "read" : "opened";
+  return { title, detail: `The save couldn't be ${problem}. ${nextSteps}` };
 }
