@@ -779,6 +779,7 @@ describe("CityLibraryScreen", () => {
     return {
       onContinue,
       onNewCity,
+      unmount: rendered.unmount,
       rerender: (next: Partial<ComponentProps<typeof CityLibraryScreen>>) =>
         rendered.rerender({ ...props, ...next }),
     };
@@ -899,6 +900,53 @@ describe("CityLibraryScreen", () => {
     // The clicked city is gone by the time the flush lands (e.g. a delete
     // committed elsewhere): continuing must not throw or pick a fallback.
     await rerender({ cities: [CITIES[1]] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it("queues only one deferred Continue while the name flush is pending", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    const continueButton = screen.getByRole("button", {
+      name: /^Continue Maple Junction/,
+    });
+    await fireEvent.click(continueButton);
+    // A second press repeats the same intent; queueing another deferred
+    // load would only bounce off the persistence busy gate as a spurious
+    // "another action in progress" error.
+    await fireEvent.click(continueButton);
+
+    resolveRename(true);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a pending Continue when the library unmounts mid-flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onContinue, unmount } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    );
+    expect(onContinue).not.toHaveBeenCalled();
+
+    // The player loads another city (or otherwise leaves) while the rename
+    // flush is still pending: the library unmounts, so the deferred
+    // Continue must not reopen the city it captured.
+    unmount();
     resolveRename(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
 

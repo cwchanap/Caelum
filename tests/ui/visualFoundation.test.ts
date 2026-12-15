@@ -254,6 +254,19 @@ describe("sunny diorama visual foundation", () => {
     );
   });
 
+  it("bounds the load-failure card so the city list keeps usable space", () => {
+    // Names are length-unrestricted: a pathological name wraps into a very
+    // tall card that used to grow until .city-library-screen .city-list
+    // collapsed to zero height, hiding every row's Delete — the very
+    // recovery the card prescribes. The shared body caps its height and
+    // scrolls instead (icon stays pinned), which covers the compact dock
+    // variant through the same class; the real-browser layout proof lives
+    // in tests/e2e/cityLibrary.spec.ts.
+    const body = blockFor(".city-load-failure-body");
+    expect(body).toMatch(/max-height:\s*10rem/);
+    expect(body).toContain("overflow-y: auto");
+  });
+
   it("keeps the gated New City CTA and its duplicate hint at AA contrast", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";

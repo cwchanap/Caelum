@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import keyArt from "../../assets/sunny-diorama/menu/city-library.webp";
   import appIcon from "../../assets/sunny-diorama/brand/app-icon.png";
   import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
@@ -61,12 +62,20 @@
   });
   const newCityHint = `${SANDBOX_TEMPLATE_LABELS[NEW_CITY_DEFAULTS.templateId]} · ${MAP_SIZES[NEW_CITY_DEFAULTS.mapSize].label}`;
 
+  // A deferred flush action must not fire after the library unmounts: the
+  // screen is replaced as soon as a city opens, so a late flush resolution
+  // (e.g. Continue reopening the city the player already left) is stale.
+  let destroyed = false;
+  onDestroy(() => {
+    destroyed = true;
+  });
+
   // Continue/New City use the same prevented-mousedown contract as a row's
   // Load: it keeps a blur-commit's busy flip from eating the click, so the
   // click itself must flush any row-name draft before the action replaces
   // the library.
   async function flushThen(action: () => void): Promise<void> {
-    if ((await cityList?.flushCityNames()) !== false) action();
+    if ((await cityList?.flushCityNames()) !== false && !destroyed) action();
   }
 
   // The click captures the displayed target synchronously, but the name
@@ -74,12 +83,23 @@
   // is in flight. Revalidate that exact id — still listed and still
   // openable — before continuing; a shifted selection must never open a
   // different city, and a vanished target must not throw.
+  //
+  // One deferred Continue at a time: a second press while the first name
+  // flush is still in flight repeats the same intent, and queueing another
+  // load would only bounce off the persistence busy gate as a spurious
+  // "another action in progress" error.
+  let continuePending = false;
+
   function continueWith(cityId: string): void {
+    if (continuePending) return;
+    continuePending = true;
     void flushThen(() => {
       const target = cities?.find((city) => city.id === cityId);
       if (target !== undefined && !failedCityIds.has(cityId)) {
         onContinue(cityId);
       }
+    }).finally(() => {
+      continuePending = false;
     });
   }
 </script>
