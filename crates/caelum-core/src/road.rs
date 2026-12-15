@@ -6,7 +6,8 @@ use crate::cost_policy::CostPolicy;
 use crate::heading::{heading_between, offset, opposite};
 use crate::intent::RoadPreset;
 use crate::model::{
-    GameMap, GameSnapshot, Heading, Point, RoadPort, RoadStructure, RoundaboutSize, Tile,
+    track_conflicts_with_structure, GameMap, GameSnapshot, Heading, Point, RoadPort, RoadStructure,
+    RoundaboutSize, Tile,
 };
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
@@ -1001,6 +1002,11 @@ fn refresh_automatic_junctions(map: &mut GameMap) -> GameplayResult<()> {
                 };
                 tile.road_structure_id = Some(structure.id().to_string());
                 tile.one_way = None;
+                // Ownership would make this track tile unrestorable; reject the
+                // whole mutation instead of leaving a track-bearing structure.
+                if track_conflicts_with_structure(tile) {
+                    return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
+                }
             }
         }
         map.road_structures.extend(structures);

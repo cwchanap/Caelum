@@ -5,12 +5,13 @@ use caelum_core::model::{
     TransitNodeStatus, TransitPath, TripPurpose, TripStatus, Vehicle,
 };
 use caelum_core::network::resolve_route_legs;
+use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::RoadTopology;
 use caelum_core::service_itinerary::{build_service_itinerary, ServiceLegSpec};
 use caelum_core::traffic::RoadFlow;
 use caelum_core::{
     route_lifecycle, state::create_initial_snapshot, transit, GameEngine, GameIntent,
-    RejectionCode, RoadPreset, RoutingContext,
+    RejectionCode, RoadMutationPreviewRequest, RoadPreset, RoutingContext,
 };
 
 fn ids(values: &[&str]) -> Vec<String> {
@@ -2528,60 +2529,75 @@ fn lay_road_line_dual_bidirectional_duplicate_points_yield_no_reverse_lane() {
     assert_eq!(engine.snapshot().budget, 120_000 - 100);
 }
 
-/// `AddMetroStation` must reject placement on a structure-owned tile (e.g.,
-/// an automatic junction). The `is_valid_metro_station_placement` check
-/// requires `road_structure_id.is_none()`, but this rejection path was
-/// previously untested. The fixture lays track on an empty tile before roads
-/// form a cross-junction over it — `refresh_automatic_junctions` does not
-/// clear `has_track`, so the tile ends up with both track and a
-/// `road_structure_id`, which is the only state where the structure-owned
-/// guard can fire. Using `LayRoadLine` (not individual `LayRoad`) is required
-/// because `connect_neighbor_endpoints` skips neighbors with ≥2 existing
-/// connections — only `connect_authored_sequence` in a road line can add
-/// the third and fourth connections to the crossing tile.
+/// A track crossing may stay an unowned road tile, but a road edit that would
+/// turn it into an owned T/+ junction must be rejected atomically: the owned
+/// track state cannot be restored. The fixture lays track on an empty tile
+/// before the horizontal road line, so the center ends up road+track but
+/// unowned. Using `LayRoadLine` (not individual `LayRoad`) is required because
+/// `connect_neighbor_endpoints` skips neighbors with ≥2 existing connections —
+/// only `connect_authored_sequence` in a road line can add the third and
+/// fourth connections to the crossing tile.
 #[test]
-fn add_metro_station_rejects_structure_owned_tile() {
+fn perpendicular_road_line_cannot_claim_a_track_crossing() {
     let mut engine = GameEngine::new();
     let center = Point { x: 5, y: 5 };
 
-    // Lay track on an empty tile first (track is valid on empty tiles).
+    // Lay track on an empty tile first (track is valid on empty tiles), then a
+    // horizontal road line through the center: E/W connections only, so the
+    // crossing stays unowned.
     engine.dispatch(GameIntent::LayTrack { point: center });
-
-    // Lay a horizontal road line through the center, then a vertical road
-    // line. The horizontal line makes (5,5) a road with E/W connections;
-    // the vertical line's `connect_authored_sequence` adds N/S connections
-    // (individual LayRoad would be blocked by the ≥2-connection guard).
-    // The cross triggers `refresh_automatic_junctions` which stamps
-    // `road_structure_id` on the center tile without clearing `has_track`.
     road_line(&mut engine, 5, 4, 6);
-    engine.dispatch(GameIntent::LayRoadLine {
-        points: vec![
-            Point { x: 5, y: 4 },
-            Point { x: 5, y: 5 },
-            Point { x: 5, y: 6 },
-        ],
+
+    let before = engine.snapshot();
+    let crossing = before.map.tile(center).expect("center tile exists");
+    assert_eq!(crossing.kind, "road");
+    assert!(crossing.has_track, "fixture: crossing must keep track");
+    assert_eq!(
+        crossing.road_structure_id, None,
+        "fixture: crossing must stay unowned"
+    );
+
+    // The perpendicular stroke adds the third and fourth connections, which
+    // would stamp automatic-junction ownership onto the track tile.
+    let points = vec![Point { x: 5, y: 4 }, center, Point { x: 5, y: 6 }];
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::TwoWay,
+        },
+        generation: 1,
+    });
+    let preview_rejection = preview
+        .rejection
+        .expect("preview should reject the junction over track");
+    assert_eq!(preview_rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(preview_rejection.context.point, Some(center));
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
         preset: RoadPreset::TwoWay,
     });
-
-    // Verify the fixture: center tile has track AND is structure-owned.
-    let snapshot = engine.snapshot();
-    let tile = snapshot.map.tile(center).expect("center tile exists");
-    assert!(tile.has_track, "fixture: center tile must have track");
-    assert!(
-        tile.road_structure_id.is_some(),
-        "fixture: center tile must be structure-owned (junction), got {:?}",
-        tile.road_structure_id
-    );
-
-    // AddMetroStation must be rejected — the tile is structure-owned.
-    let result = engine.dispatch(GameIntent::AddMetroStation { point: center });
     assert!(
         !result.applied,
-        "metro station on structure-owned tile should be rejected"
+        "junction ownership over track should be rejected"
     );
+    let rejection = result
+        .rejection
+        .expect("dispatch should carry the rejection");
+    assert_eq!(rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(rejection.context.point, Some(center));
+
+    let after = engine.snapshot();
     assert_eq!(
-        result.rejection.unwrap().code,
-        RejectionCode::BlockedTile,
-        "structure-owned rejection should use BlockedTile"
+        after.map, before.map,
+        "rejected edit must not change the map"
     );
+    assert_eq!(after.budget, before.budget);
+    let tile = after.map.tile(center).expect("center tile exists");
+    assert!(tile.has_track, "rejected edit must not clear track");
+    assert_eq!(tile.road_structure_id, None);
+
+    // The surviving unowned crossing is still a legal save.
+    GameEngine::from_snapshot(engine.snapshot_for_save())
+        .expect("crossing snapshot should restore");
 }
