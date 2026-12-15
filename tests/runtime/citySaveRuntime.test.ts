@@ -255,7 +255,11 @@ describe("runtime working-save integration", () => {
     });
     expect(runtime.getSnapshot()).toMatchObject({
       state: { budget: 77_000 },
-      persistence: { activeCity: LOADED_CITY, dirty: false, playerDirty: false },
+      persistence: {
+        activeCity: LOADED_CITY,
+        dirty: false,
+        playerDirty: false,
+      },
     });
     // A successful restore is a structural acceptance: the scene revision
     // advanced exactly once through acceptPresentationUpdate.
@@ -809,15 +813,27 @@ describe("runtime autosave", () => {
     await seed(store, record(ACTIVE_CITY));
     const runtime = await runtimeWithStore(store);
 
-    await runtime.togglePause();
-    expect(runtime.getSnapshot().state.paused).toBe(false);
+    // Speed runs first from a clean view: an applied setSpeed must raise
+    // total dirty by itself — nothing else has dirtied it yet.
+    await runtime.setSpeed(2);
+    expect(runtime.getSnapshot().state.speed).toBe(2);
     expect(runtime.getSnapshot().persistence).toMatchObject({
       dirty: true,
       playerDirty: false,
     });
 
-    await runtime.setSpeed(2);
-    expect(runtime.getSnapshot().state.speed).toBe(2);
+    // A successful save returns both flags to clean so pause gets the same
+    // from-clean proof.
+    await expect(runtime.persistence.save()).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      dirty: false,
+      playerDirty: false,
+    });
+
+    await runtime.togglePause();
+    expect(runtime.getSnapshot().state.paused).toBe(false);
     expect(runtime.getSnapshot().persistence).toMatchObject({
       dirty: true,
       playerDirty: false,

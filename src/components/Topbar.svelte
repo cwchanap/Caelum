@@ -86,8 +86,7 @@
           /></svg
         >{/if}{status.label}{#if status.canRetry}<span
           class="topbar-save-sep"
-          aria-hidden="true"
-          >{" · "}</span
+          aria-hidden="true">&nbsp;·&#32;</span
         ><button type="button" disabled={busy} onclick={onRetrySave}
           >Retry</button
         >{/if}</span

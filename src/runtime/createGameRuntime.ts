@@ -913,9 +913,7 @@ export async function createGameRuntime(
       resolvedUi,
       intent,
       trackTapNoticeAtDispatch,
-      SIMULATION_DIRTY_INTENT_TYPES.has(intent.type)
-        ? "simulation"
-        : "player",
+      SIMULATION_DIRTY_INTENT_TYPES.has(intent.type) ? "simulation" : "player",
     );
   };
 
@@ -959,7 +957,13 @@ export async function createGameRuntime(
         // subscriber on every animation frame even when nothing moved.
         return commit(state, ui);
       }
-      return commitDispatchResult(result, ui, undefined, undefined, "simulation");
+      return commitDispatchResult(
+        result,
+        ui,
+        undefined,
+        undefined,
+        "simulation",
+      );
     });
 
   const requestRoutePreview = (draft: RouteDraft): void => {
