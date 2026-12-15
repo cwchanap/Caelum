@@ -195,6 +195,49 @@ describe("sunny diorama visual foundation", () => {
     }
   });
 
+  it("keeps the failed-city badge, tint and card on AA-safe danger tokens", () => {
+    const token = (name: string): string =>
+      styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
+    const danger = token("--danger");
+    const dangerInk = token("--danger-ink");
+    expect(danger).not.toBe("");
+    expect(dangerInk).not.toBe("");
+
+    // The failed row reuses the armed row's 12% danger tint so the badge
+    // and card text keep the same measured contrast as the armed warning.
+    const failedRow = styles.match(
+      /\.city-section \.city-list-row--failed,\s*\.city-library-screen \.city-list-row--failed\s*{([^}]*)}/,
+    )?.[1];
+    expect(failedRow).toBeDefined();
+    expect(failedRow).toContain(
+      "background: color-mix(in srgb, var(--danger) 12%, transparent)",
+    );
+    const badge = styles.match(
+      /\.city-section \.city-list-meta > span\.city-load-badge,\s*\.city-library-screen \.city-list-meta > span\.city-load-badge\s*{([^}]*)}/,
+    )?.[1];
+    expect(badge).toBeDefined();
+    expect(badge).toContain("color: var(--danger-ink)");
+    expect(badge).toContain("border: 1px solid");
+    const card = blockFor(".city-load-failure");
+    expect(card).toContain("color: var(--danger-ink)");
+    for (const surface of [token("--surface-raised"), token("--surface")]) {
+      // Badge pill and card body sit one tint step deeper than the row;
+      // measure the ink against the worst-case composite.
+      const badgeBackground = blendOver(
+        danger,
+        0.12,
+        blendOver(danger, 0.12, surface),
+      );
+      const cardBackground = blendOver(danger, 0.08, surface);
+      expect(wcagContrast(dangerInk, badgeBackground)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(wcagContrast(dangerInk, cardBackground)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    }
+  });
+
   it("keeps the gated New City CTA and its duplicate hint at AA contrast", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
