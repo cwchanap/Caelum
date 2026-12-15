@@ -722,6 +722,82 @@ describe("CityList", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it("drops a confirmed row Delete whose target left the list during the name flush", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onDelete = vi.fn();
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        onLoad: vi.fn(),
+        onRename,
+        onDelete,
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    const row = screen.getByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    await fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Confirm delete Harbour City",
+      }),
+    );
+
+    // The confirmed id must still be listed when the flush lands: a
+    // target that departed mid-flush must not be deleted sight-unseen.
+    await rerender({ cities: [CITIES[0]] });
+    resolveRename(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("still deletes a confirmed row whose target is failed", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const onDelete = vi.fn();
+    const { rerender } = render(CityList, {
+      props: {
+        cities: CITIES,
+        activeCityId: "city-new",
+        busy: false,
+        failedCityIds: new Set<string>(),
+        onLoad: vi.fn(),
+        onRename,
+        onDelete,
+      },
+    });
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    const row = screen.getByTestId("city-row-city-old");
+    await fireEvent.click(
+      within(row).getByRole("button", { name: "Delete Harbour City" }),
+    );
+    await fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Confirm delete Harbour City",
+      }),
+    );
+
+    // Delete is the recovery path for a failed city: the target picking
+    // up a failed mark mid-flush must not block the confirmed delete.
+    await rerender({ failedCityIds: new Set(["city-old"]) });
+    resolveRename(true);
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("city-old"));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a row Load whose target turned failed during the name flush", async () => {
     let resolveRename!: (ok: boolean) => void;
     const onRename = vi.fn(
@@ -850,19 +926,28 @@ describe("CityList", () => {
     const input = await openRowEditor("city-old", "Harbour City");
 
     await fireEvent.input(input, { target: { value: "Harbour Reef" } });
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Load Harbour City" }),
-    );
+    const harbourLoad = screen.getByRole("button", {
+      name: "Load Harbour City",
+    });
+    const thirdLoad = screen.getByRole("button", { name: "Load Third City" });
+    await fireEvent.click(harbourLoad);
+
+    // The pending window marks every row Load aria-disabled — never
+    // natively disabled, so keyboard focus survives — instead of leaving
+    // an enabled-looking control that silently swallows the press.
+    expect(harbourLoad).toHaveAttribute("aria-disabled", "true");
+    expect(thirdLoad).toHaveAttribute("aria-disabled", "true");
+    expect(thirdLoad).toBeEnabled();
+
     // A second press during the first flush repeats nothing useful: both
     // deferred loads would race the persistence gate into a spurious busy
     // error, so the single-flight guard drops it like Continue does.
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Load Third City" }),
-    );
+    await fireEvent.click(thirdLoad);
 
     resolveRename(true);
     await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
     expect(onLoad).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(thirdLoad).not.toHaveAttribute("aria-disabled"));
   });
 
   it("disables city mutations while persistence is busy", () => {
@@ -977,6 +1062,7 @@ describe("CityLibraryScreen", () => {
     } = {},
   ) {
     const onContinue = vi.fn();
+    const onLoad = vi.fn();
     const onNewCity = vi.fn();
     const props: ComponentProps<typeof CityLibraryScreen> = {
       cities: CITIES,
@@ -987,7 +1073,7 @@ describe("CityLibraryScreen", () => {
       busy: false,
       error: null,
       onContinue,
-      onLoad: vi.fn(),
+      onLoad,
       onRename,
       onDelete: vi.fn(),
       onNewCity,
@@ -996,6 +1082,7 @@ describe("CityLibraryScreen", () => {
     const rendered = render(CityLibraryScreen, { props });
     return {
       onContinue,
+      onLoad,
       onNewCity,
       unmount: rendered.unmount,
       rerender: (next: Partial<ComponentProps<typeof CityLibraryScreen>>) =>
@@ -1216,6 +1303,77 @@ describe("CityLibraryScreen", () => {
       expect(continueButton).not.toHaveAttribute("aria-disabled"),
     );
     expect(continueButton).toHaveFocus();
+  });
+
+  it("keeps Continue and New City aria-disabled, never natively disabled, while busy", async () => {
+    const { onContinue, onLoad, onNewCity, rerender } = renderLibrary(
+      vi.fn(async () => true),
+    );
+
+    const continueButton = screen.getByRole("button", {
+      name: /^Continue Maple Junction/,
+    });
+    const newCityButton = screen.getByRole("button", { name: /^New City/ });
+    continueButton.focus();
+
+    // A busy flip (autosave, an in-flight rename write) must not natively
+    // disable the focused card actions: jsdom does not reproduce the
+    // browser's focus drop, so the pin is the mechanism — aria-disabled,
+    // never disabled, focus retained, and the click guards swallow the
+    // press for the whole busy window.
+    await rerender({ busy: true });
+    expect(continueButton).not.toBeDisabled();
+    expect(continueButton).toHaveAttribute("aria-disabled", "true");
+    expect(continueButton).toHaveFocus();
+    expect(newCityButton).not.toBeDisabled();
+    expect(newCityButton).toHaveAttribute("aria-disabled", "true");
+
+    await fireEvent.click(continueButton);
+    await fireEvent.click(newCityButton);
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(onNewCity).not.toHaveBeenCalled();
+
+    await rerender({ busy: false });
+    expect(continueButton).not.toHaveAttribute("aria-disabled");
+    expect(newCityButton).not.toHaveAttribute("aria-disabled");
+    await fireEvent.click(continueButton);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
+    await fireEvent.click(newCityButton);
+    await waitFor(() => expect(onNewCity).toHaveBeenCalledTimes(1));
+    expect(onLoad).not.toHaveBeenCalled();
+  });
+
+  it("marks every row Load aria-disabled while the name flush is pending", async () => {
+    let resolveRename!: (ok: boolean) => void;
+    const onRename = vi.fn(
+      () => new Promise<boolean>((done) => (resolveRename = done)),
+    );
+    const { onLoad } = renderLibrary(onRename);
+    const input = await openRowEditor("city-old", "Harbour City");
+
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load Harbour City" }),
+    );
+
+    // Both rows' Load controls mark the pending window — aria-disabled,
+    // still focusable — instead of an enabled-looking control that would
+    // silently swallow the press.
+    const loads = screen.getAllByRole("button", { name: /^Load / });
+    expect(loads).toHaveLength(2);
+    for (const load of loads) {
+      expect(load).toHaveAttribute("aria-disabled", "true");
+      expect(load).toBeEnabled();
+    }
+
+    resolveRename(true);
+    await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Load Harbour City" }),
+      ).not.toHaveAttribute("aria-disabled"),
+    );
   });
 
   it("drops a pending Continue when the library unmounts mid-flush", async () => {

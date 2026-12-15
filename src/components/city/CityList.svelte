@@ -15,7 +15,7 @@
     /** Dock-only: the active row's name is read-only there; the City
      *  header owns active-city rename. Delete stays available. */
     activeNameReadOnly?: boolean;
-    onLoad: (cityId: string) => void;
+    onLoad: (cityId: string) => void | Promise<void>;
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
   }
@@ -149,7 +149,13 @@
     if (busy) return;
     if (pendingDeleteId === cityId) {
       pendingDeleteId = null;
-      if ((await flushCityNames()) && !destroyed) onDelete(cityId);
+      if (!(await flushCityNames()) || destroyed) return;
+      // Same revalidation contract as Load: the confirmed id must still be
+      // listed when the flush lands — a target that left mid-flush must
+      // not be deleted sight-unseen. Failed cities stay listed, so the
+      // recovery path is unaffected; the dock's panel stage re-checks
+      // again after its own header flush.
+      if (cities.some((city) => city.id === cityId)) onDelete(cityId);
     } else {
       pendingDeleteId = cityId;
     }
@@ -159,8 +165,9 @@
   // flush is still in flight would queue another load that can only bounce
   // off the persistence busy gate as a spurious "another action in
   // progress" error — the same single-flight contract as the library's
-  // Continue. Not reactive state: it only gates the click handler.
-  let loadPending = false;
+  // Continue. Reactive so every row Load can mark itself aria-disabled for
+  // the whole pending window instead of silently swallowing the press.
+  let loadPending = $state(false);
 
   // The click captures the city id, but the name flush is async: the list
   // or the failed marks can move while a rename is in flight. Revalidate
@@ -176,7 +183,12 @@
       if (!(await flushCityNames()) || destroyed) return;
       const target = cities.find((city) => city.id === cityId);
       if (target !== undefined && !failedCityIds.has(cityId)) {
-        onLoad(cityId);
+        // Await the consumer's dispatch: in the dock this is the panel's
+        // header flush plus its own revalidation and final onLoad, so the
+        // pending window — and every row Load's aria-disabled — covers the
+        // whole chain through the final dispatch instead of releasing
+        // between this list's flush and the panel's.
+        await onLoad(cityId);
       }
     } finally {
       loadPending = false;
@@ -269,6 +281,7 @@
             class="btn"
             aria-label={`Load ${city.name}`}
             disabled={busy}
+            aria-disabled={loadPending ? "true" : undefined}
             onmousedown={(event) => event.preventDefault()}
             onclick={() => void handleLoadClick(city.id)}>Load</button
           >
