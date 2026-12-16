@@ -1311,6 +1311,42 @@ describe("CityLibraryScreen", () => {
     expect(continueButton).toHaveFocus();
   });
 
+  it("prevents held-Enter repeats on Continue so a re-targeted city needs a fresh press", () => {
+    const { onContinue } = renderLibrary(
+      vi.fn(async () => true),
+      {
+        lastPlayedCityId: "city-old",
+      },
+    );
+    const continueButton = screen.getByRole("button", {
+      name: /^Continue Harbour City/,
+    });
+    continueButton.focus();
+
+    // jsdom does not turn Enter keydowns into clicks the way a browser
+    // does, so pin the mechanism: a fresh Enter is left alone (the browser
+    // clicks), while an auto-repeat is prevented — otherwise a key held
+    // through a failed open would activate the re-targeted fallback city
+    // once the pending window cleared, with no fresh press.
+    const fresh = new KeyboardEvent("keydown", {
+      key: "Enter",
+      cancelable: true,
+      bubbles: true,
+    });
+    continueButton.dispatchEvent(fresh);
+    expect(fresh.defaultPrevented).toBe(false);
+
+    const repeat = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    continueButton.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
   it("keeps Continue and New City aria-disabled, never natively disabled, while busy", async () => {
     const { onContinue, onLoad, onNewCity, rerender } = renderLibrary(
       vi.fn(async () => true),

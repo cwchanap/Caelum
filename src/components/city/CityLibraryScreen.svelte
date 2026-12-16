@@ -165,6 +165,14 @@
               class="btn city-library-continue"
               aria-disabled={busy || continuePending ? "true" : undefined}
               onmousedown={(event) => event.preventDefault()}
+              onkeydown={(event) => {
+                // A held Enter repeats after the pending window clears; on
+                // a re-targeted button that repeat must not open the new
+                // city without a fresh press.
+                if (event.key === "Enter" && event.repeat) {
+                  event.preventDefault();
+                }
+              }}
               onclick={() => continueWith(continueTarget.id)}
             >
               <svg

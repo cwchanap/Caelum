@@ -1944,6 +1944,73 @@ describe("App command shell", () => {
     expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
   });
 
+  it("keeps Continue on the healthy fallback while a deleted failed city's refresh is deferred", async () => {
+    writeLastPlayedCityId("city-old");
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    // The refresh after a successful delete is slow: until it lands, the
+    // local list still holds the deleted city.
+    const deferredList = deferred<{
+      ok: true;
+      value: CitySummary[];
+    }>();
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [CITY_NEW, CITY_OLD] })
+      .mockResolvedValueOnce({ ok: true as const, value: [CITY_NEW, CITY_OLD] })
+      .mockReturnValueOnce(deferredList.promise);
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /^Continue Harbour City/ }),
+    );
+    await screen.findByTestId("city-load-failure");
+    expect(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    ).toBeVisible();
+
+    const del = within(screen.getByTestId("city-row-city-old")).getByRole(
+      "button",
+      { name: "Delete Harbour City" },
+    );
+    await fireEvent.click(del);
+    await fireEvent.click(del);
+    await waitFor(() =>
+      expect(harness.runtime.persistence.deleteCity).toHaveBeenCalledWith(
+        "city-old",
+      ),
+    );
+
+    // The delete succeeded but its refresh is still deferred: clearing the
+    // failure mark must not resurrect Harbour as the Continue target.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Continue Harbour City/ }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByTestId("city-row-city-old")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    ).toBeVisible();
+
+    deferredList.resolve({ ok: true, value: [CITY_NEW] });
+    await waitFor(() =>
+      expect(harness.runtime.persistence.listCities).toHaveBeenCalledTimes(3),
+    );
+    expect(
+      screen.getByRole("button", { name: /^Continue Maple Junction/ }),
+    ).toBeVisible();
+  });
+
   it("hides Continue and keeps New City, the list and Delete when every city fails", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: null },
@@ -2890,7 +2957,7 @@ describe("App command shell", () => {
     expect(check()).toBeNull();
   });
 
-  it("prevents browser unload for unsaved progress and removes the listener on unmount", async () => {
+  it("prevents browser unload only for unsaved player edits and removes the listener on unmount", async () => {
     const failures = createMemoryCitySaveStoreFailureControls();
     const store = createMemoryCitySaveStore({ failures });
     await seed(store, record(CITY_NEW));
@@ -2958,8 +3025,9 @@ describe("App command shell", () => {
       });
       expect(unload().defaultPrevented).toBe(false);
 
-      // Once the save layer has failed, even clock-only durable progress is
-      // unprotected and the browser must warn before discarding it.
+      // A failed autosave of clock-only progress still never prompts: only
+      // player edits guard the tab close (design §2). The failed state
+      // stays visible on the chip instead.
       failures.failNext("updateCity", "failed");
       await expect(runtime.persistence.save()).resolves.toMatchObject({
         ok: false,
@@ -2968,6 +3036,14 @@ describe("App command shell", () => {
         dirty: true,
         playerDirty: false,
         save: "failed",
+      });
+      expect(unload().defaultPrevented).toBe(false);
+
+      // An unsaved player edit prompts even while that failure is live.
+      await runtime.debugSetBudget(90_000);
+      expect(runtime.getSnapshot().persistence).toMatchObject({
+        dirty: true,
+        playerDirty: true,
       });
       expect(unload().defaultPrevented).toBe(true);
 
