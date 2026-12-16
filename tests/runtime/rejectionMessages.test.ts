@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cityLoadFailureCopy,
+  placementFailureReason,
   rejectionMessage,
   routeFailureGuidance,
   workingSaveErrorMessage,
@@ -171,6 +172,45 @@ describe("rejectionMessage", () => {
     expect(rejectionMessage(rejection)).toBe(
       "Newer construction blocks that build's site at (0, 3), so it can't be undone.",
     );
+  });
+});
+
+describe("placementFailureReason", () => {
+  function rejection(
+    code: GameplayRejection["code"],
+    context: GameplayRejection["context"] = gameplayRejectionContext(),
+  ): GameplayRejection {
+    return { code, context };
+  }
+
+  it.each([
+    ["insufficientBudget", {}, "Not enough money"],
+    ["outOfBounds", {}, "Outside the map"],
+    ["blockedFootprint", {}, "Tile is blocked"],
+    ["blockedTile", {}, "Tile is blocked"],
+    ["stopMustBeBesideRoad", {}, "Place beside a road, not on it"],
+    ["trackRequired", {}, "Needs metro track"],
+    ["nodeAlreadyExists", {}, "Station already here"],
+    ["noRoadAccess", {}, "Needs a connected road nearby"],
+  ] as const)("maps %s to its hover reason", (code, context, expected) => {
+    expect(placementFailureReason(rejection(code, context))).toBe(expected);
+  });
+
+  it("names the required zone on a zone mismatch", () => {
+    expect(
+      placementFailureReason(
+        rejection("buildingRequiresMatchingZone", {
+          ...gameplayRejectionContext(),
+          requiredArea: "industrial",
+        }),
+      ),
+    ).toBe("Needs Industrial zone");
+  });
+
+  it("falls back to a generic zone reason without context", () => {
+    expect(
+      placementFailureReason(rejection("buildingRequiresMatchingZone")),
+    ).toBe("Needs matching zone");
   });
 });
 

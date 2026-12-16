@@ -98,7 +98,7 @@ test("loads the svelte shell and supports area painting and zoned buildings", as
     page
       .getByTestId("command-active-mode")
       .locator(".command-shelf__mode-value"),
-  ).toHaveText("BUS TERMINAL 90");
+  ).toHaveText("Bus Terminal · 90°");
 
   await page.getByRole("button", { name: "Resume" }).click();
   const populationValue = populationReadout.locator(".readout-value");

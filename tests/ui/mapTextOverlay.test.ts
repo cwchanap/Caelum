@@ -324,10 +324,18 @@ describe("MapTextOverlay", () => {
   });
 
   it("renders the catalog price on the stop-tool badge and its readout", async () => {
-    await renderOverlay(withRoads(createTestGameState(), [{ x: 4, y: 5 }]), {
-      activeTool: "busStop",
-      hoverTile: { x: 4, y: 4 },
-    });
+    // Two connected road tiles: a lone road is not usable_road for stop
+    // access under the Rust parity rules.
+    await renderOverlay(
+      withRoads(createTestGameState(), [
+        { x: 4, y: 5 },
+        { x: 4, y: 6 },
+      ]),
+      {
+        activeTool: "busStop",
+        hoverTile: { x: 4, y: 4 },
+      },
+    );
 
     const badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
@@ -336,6 +344,29 @@ describe("MapTextOverlay", () => {
     expect(badge.classList.contains("map-text-warning")).toBe(false);
     expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
       "Bus Stop, $2,000",
+    );
+  });
+
+  it("renders the failure reason in a danger span on an invalid badge", async () => {
+    // No adjacent road anywhere near the hover tile.
+    await renderOverlay(createTestGameState(), {
+      activeTool: "busStop",
+      hoverTile: { x: 10, y: 10 },
+    });
+
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(badge.classList.contains("map-text-danger")).toBe(true);
+    expect(badge.classList.contains("map-text-warning")).toBe(false);
+    expect(badge.textContent).toBe(
+      "⊘ Bus Stop · $2,000 · Needs a connected road nearby",
+    );
+    const reason = badge.querySelector(".map-text-reason");
+    expect(reason?.textContent).toBe("Needs a connected road nearby");
+    // The spoken readout carries the same reason without the glyphs.
+    expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
+      "Bus Stop, $2,000, Needs a connected road nearby",
     );
   });
 

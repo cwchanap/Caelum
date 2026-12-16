@@ -66,7 +66,8 @@
       <button
         type="button"
         class="command-shelf__destination"
-        class:is-active={command.activeDestination === destination.id}
+        class:is-active={command.activeDestination === destination.id ||
+          (destination.id === "build" && command.buildToolActive)}
         aria-expanded={command.activeDestination === destination.id}
         aria-controls={`command-panel-${destination.id}`}
         aria-keyshortcuts={destination.id === "build" ? BUILD_KEY : undefined}
@@ -181,7 +182,7 @@
       >
     </button>
     <div class="command-shelf__mode" data-testid="command-active-mode">
-      <span class="command-shelf__eyebrow">Active mode</span>
+      <span class="command-shelf__eyebrow">{command.activeModeEyebrow}</span>
       <span class="command-shelf__mode-value">{command.activeModeLabel}</span>
     </div>
   </div>

@@ -1,6 +1,7 @@
 import {
   ROUNDABOUT_DIMENSIONS,
   type GameState,
+  type GameplayRejection,
   type Point,
   type RouteLegPath,
   type TransitPath,
@@ -15,16 +16,20 @@ import {
   selectRouteFailures,
   staleHeldRoadPreview,
 } from "../runtime/runtimeSelectors";
-import { rejectionMessage, warningMessage } from "../runtime/rejectionMessages";
+import {
+  placementFailureReason,
+  rejectionMessage,
+  warningMessage,
+} from "../runtime/rejectionMessages";
 import { roadMutationForUi } from "../runtime/roadMutations";
 import type { RoadMutationPreviewView } from "../runtime/types";
 import type { UiState } from "../ui/uiState";
 import { pointAndTangentAt } from "./pathGeometry";
 import {
-  canPlaceBuilding,
-  canPlaceBusStop,
+  areaPaintFailure,
+  buildingPlacementFailure,
+  busStopPlacementFailure,
   getTile,
-  isAreaPaintable,
   isBuildingAffordableForPresentation,
 } from "./placementValidation";
 
@@ -45,7 +50,10 @@ export type MapTextOverlayItem =
       /** Spoken form of `text`: decorative glyphs (⦿, ⊘, …) are dropped or
        *  spelled out so the mirrored readout announces words, not symbols. */
       a11yText: string;
-      tone?: "warning";
+      tone?: "warning" | "danger";
+      /** Short reason appended after the price on an invalid placement
+       *  badge; the spoken form folds it into `a11yText` instead. */
+      reason?: string;
     }
   | { kind: "routeWaypoint"; anchor: TripPosition; text: string }
   | { kind: "routeFailure"; anchor: TripPosition; text: string };
@@ -77,25 +85,31 @@ function a11yLabel(label: string): string {
   return label.replace(/^⦿\s*/, "");
 }
 
-/** Local placement check rendered as a badge: ⊘ visually, "cannot place"
- *  when spoken. */
-function placementBadge(label: string, ok: boolean): CursorBadge {
-  return {
-    text: `${label}${ok ? "" : " ⊘"}`,
-    a11yText: `${a11yLabel(label)}${ok ? "" : ", cannot place"}`,
-  };
+/** Rust's `_costed` paths quote the budget before any geometry check, so a
+ *  Standard shortfall reports `insufficientBudget` ahead of placement rules. */
+function insufficientBudgetRejection(): GameplayRejection {
+  return { code: "insufficientBudget", context: {} };
 }
 
+/** Priced placement badge: `⦿ Label · price` when placeable, `⊘ Label ·
+ *  price` plus the danger reason when Rust would reject the click. */
 function pricedPlacementBadge(
   label: string,
-  cost: number,
-  state: GameState,
-  ok: boolean,
+  price: string,
+  failure: GameplayRejection | null,
 ): CursorBadge {
-  const price = formatQuote(state.rules.economyPreset, cost) ?? "Free";
+  if (failure === null) {
+    return {
+      text: `⦿ ${label} · ${price}`,
+      a11yText: `${label}, ${price}`,
+    };
+  }
+  const reason = placementFailureReason(failure);
   return {
-    text: `${label} · ${price}${ok ? "" : " ⊘"}`,
-    a11yText: `${a11yLabel(label)}, ${price}${ok ? "" : ", cannot place"}`,
+    text: `⊘ ${label} · ${price}`,
+    a11yText: `${label}, ${price}, ${reason}`,
+    reason,
+    tone: "danger",
   };
 }
 
@@ -184,35 +198,57 @@ function cursorBadgeText(
   const staleHeldPreview = staleHeldRoadPreview(state, ui);
   if (ui.selectedBuilding !== null) {
     const def = BUILDING_CATALOG[ui.selectedBuilding];
-    const ok =
-      isBuildingAffordableForPresentation(state, ui.selectedBuilding) &&
-      canPlaceBuilding(state, ui.selectedBuilding, cursor, ui.buildingRotation);
-    return pricedPlacementBadge(
-      `⦿ ${def.label} ${ui.buildingRotation}°`,
-      def.cost,
+    // Rust's `_costed` paths quote the budget before any geometry check, so
+    // a Standard shortfall reports insufficientBudget ahead of placement
+    // rules — mirror that composition here.
+    const failure = !isBuildingAffordableForPresentation(
       state,
-      ok,
+      ui.selectedBuilding,
+    )
+      ? insufficientBudgetRejection()
+      : buildingPlacementFailure(
+          state,
+          ui.selectedBuilding,
+          cursor,
+          ui.buildingRotation,
+        );
+    const rotation =
+      ui.buildingRotation === 0 ? "" : ` · ${ui.buildingRotation}°`;
+    return pricedPlacementBadge(
+      `${def.label}${rotation}`,
+      formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
+      failure,
     );
   }
   switch (ui.activeTool) {
     case "busStop": {
       const def = BUILDING_CATALOG.busStop;
+      const failure = !isBuildingAffordableForPresentation(state, "busStop")
+        ? insufficientBudgetRejection()
+        : busStopPlacementFailure(state, cursor);
       return pricedPlacementBadge(
-        `⦿ ${def.label}`,
-        def.cost,
-        state,
-        isBuildingAffordableForPresentation(state, "busStop") &&
-          canPlaceBusStop(state, cursor),
+        def.label,
+        formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
+        failure,
       );
     }
     case "metroStation": {
       const def = BUILDING_CATALOG.metroStation;
-      return pricedPlacementBadge(
-        `⦿ ${def.label}`,
-        def.cost,
+      const failure = !isBuildingAffordableForPresentation(
         state,
-        isBuildingAffordableForPresentation(state, "metroStation") &&
-          canPlaceBuilding(state, "metroStation", cursor, ui.buildingRotation),
+        "metroStation",
+      )
+        ? insufficientBudgetRejection()
+        : buildingPlacementFailure(
+            state,
+            "metroStation",
+            cursor,
+            ui.buildingRotation,
+          );
+      return pricedPlacementBadge(
+        def.label,
+        formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
+        failure,
       );
     }
     case "road": {
@@ -261,9 +297,10 @@ function cursorBadgeText(
       if (ui.selectedArea === null) {
         return null;
       }
-      return placementBadge(
-        `⦿ Area ${AREA_LABELS[ui.selectedArea]}`,
-        isAreaPaintable(state, cursor),
+      return pricedPlacementBadge(
+        `${AREA_LABELS[ui.selectedArea]} zone`,
+        "Free",
+        areaPaintFailure(state, cursor),
       );
     }
     case "remove": {
