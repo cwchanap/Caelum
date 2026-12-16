@@ -4,6 +4,7 @@ import {
   clickMapTile,
   createDefaultCity,
   dragMapTiles,
+  hoverMapTile,
   runtimeSnapshot,
   openCommandDestination,
   selectTool,
@@ -267,4 +268,156 @@ test("Space toggles pause and Space+drag pans without building roads", async ({
     "Space+drag leaves the paused state unchanged",
   ).toBe(true);
   await expect(resumeButton).toBeVisible();
+});
+
+test("P toggles pause and resume while the clock stops and advances", async ({
+  page,
+}) => {
+  await createDefaultCity(page);
+  const pauseButton = page.locator('[data-action="pause"]');
+  const clockValue = page
+    .getByTestId("topbar")
+    .locator(".readout", { hasText: "Time" })
+    .locator(".readout-value");
+
+  // A new city starts paused; P is the plain-letter pause shortcut.
+  await expect(pauseButton).toHaveAttribute("aria-label", "Resume");
+  expect((await runtimeSnapshot(page)).state.paused).toBe(true);
+
+  await page.keyboard.press("p");
+  await expect(pauseButton).toHaveAttribute("aria-label", "Pause");
+  expect((await runtimeSnapshot(page)).state.paused).toBe(false);
+  const resumedTime = (await runtimeSnapshot(page)).state.time;
+  // The live frame loop advances the simulation clock while resumed.
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.time)
+    .toBeGreaterThan(resumedTime);
+  await expect
+    .poll(async () => (await clockValue.textContent())?.trim() ?? "")
+    .not.toBe("Day 1 00:00");
+
+  await page.keyboard.press("p");
+  await expect(pauseButton).toHaveAttribute("aria-label", "Resume");
+  expect((await runtimeSnapshot(page)).state.paused).toBe(true);
+  const pausedTime = (await runtimeSnapshot(page)).state.time;
+  const pausedClock = (await runtimeSnapshot(page)).state.clockMinutes;
+  // Real elapsed time changes nothing while paused.
+  await page.waitForTimeout(1_500);
+  const settled = await runtimeSnapshot(page);
+  expect(settled.state.time).toBe(pausedTime);
+  expect(settled.state.clockMinutes).toBe(pausedClock);
+  // Even a manual tick through the same WASM path cannot advance a paused
+  // city.
+  await page.evaluate(async () => {
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime?: { tick: (delta: number) => Promise<unknown> };
+      }
+    ).__caelumRuntime;
+    if (runtime === undefined) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
+    await runtime.tick(30);
+  });
+  const afterTick = await runtimeSnapshot(page);
+  expect(afterTick.state.time).toBe(pausedTime);
+  expect(afterTick.state.paused).toBe(true);
+});
+
+test("previews and rejects a wrong-zone building with plain player-facing labels", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createDefaultCity(page, "Wrong Zone", "blankGrid");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+
+  // A 3x2 Residential block matching the Factory footprint.
+  await selectBuildLeaf(page, "zones", "residential");
+  await dragMapTiles(page, canvas, { x: 8, y: 8 }, { x: 10, y: 9 });
+  await expect
+    .poll(
+      async () =>
+        (await runtimeSnapshot(page)).state.map.tiles.filter(
+          (tile) => tile.area === "residential",
+        ).length,
+    )
+    .toBe(6);
+
+  // Picking Factory keeps the Build dock open on Buildings, so the armed
+  // tile badge, facts footer, and shelf mode readout are all on screen.
+  await openCommandDestination(page, "build");
+  await page.getByTestId("command-plate-buildings").click();
+  await page.getByTestId("build-item-factory").click();
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "build",
+  );
+  const factoryTile = page.getByTestId("build-item-factory");
+  await expect(factoryTile).toHaveClass(/active/);
+  await expect(
+    factoryTile.locator('[data-testid="build-item-active-badge"]'),
+  ).toHaveText("Placing");
+
+  const badge = page.locator('.map-text-item[data-kind="cursorBadge"]');
+  const readout = page.getByTestId("map-text-cursor-readout");
+  const mode = page.getByTestId("command-active-mode");
+
+  await hoverMapTile(canvas, { x: 8, y: 8 });
+  await expect(badge).toHaveClass(/map-text-danger/);
+  await expect(badge).toHaveText("⊘ Factory · $16,000 · Needs Industrial zone");
+  await expect(readout).toHaveText("Factory, $16,000, Needs Industrial zone");
+  await expect(mode.locator(".command-shelf__eyebrow")).toHaveText("Placing");
+  await expect(mode.locator(".command-shelf__mode-value")).toHaveText(
+    "Factory · 0°",
+  );
+  await expect(page.getByTestId("command-destination-build")).toHaveClass(
+    /is-active/,
+  );
+
+  await clickMapTile(canvas, { x: 8, y: 8 });
+  const feedback = page.getByTestId("action-feedback");
+  await expect(feedback).toHaveAttribute("data-source", "rejection");
+  await expect(feedback.locator(".action-feedback-message")).toHaveText(
+    "A factory needs Industrial land. Paint an Industrial zone here first, or pick a home for Residential land.",
+  );
+  const afterReject = await runtimeSnapshot(page);
+  expect(afterReject.state.buildings).toHaveLength(0);
+  expect(afterReject.state.budget).toBe(120_000);
+
+  // The rejected click changes nothing about the armed tool or the dock.
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "build",
+  );
+  await expect(mode.locator(".command-shelf__mode-value")).toHaveText(
+    "Factory · 0°",
+  );
+
+  // No player-facing surface leaks the retired technical labels: no
+  // "Area Residential"/"AREA RESIDENTIAL" zone ids, no "FACTORY 0" tool
+  // ids, and the unrotated hover chip carries no rotation at all. Scoped
+  // to the mode/hover/building/toast surfaces so speed digits and shortcut
+  // chips elsewhere on the shelf cannot false-positive.
+  const surfaces = await page.evaluate(() => {
+    const selectors = [
+      '[data-testid="command-active-mode"]',
+      '[data-testid="map-text-overlay"]',
+      '[data-testid="map-text-cursor-readout"]',
+      '[data-testid="panel-build"]',
+      '[data-testid="action-feedback"]',
+      '[data-testid="panel-inspect"]',
+    ];
+    return selectors.flatMap((selector) =>
+      [...document.querySelectorAll(selector)].map(
+        (element) => element.textContent ?? "",
+      ),
+    );
+  });
+  for (const text of surfaces) {
+    expect(text).not.toMatch(/area residential/i);
+    expect(text).not.toMatch(/factory\s+0/i);
+  }
+  expect(await badge.textContent()).not.toContain("°");
+  expect(await readout.textContent()).not.toContain("°");
 });
