@@ -146,16 +146,20 @@ describe("placement validation parity with caelum-core", () => {
     });
     expect(blockedOrigin.applied).toBe(true);
     // A 3x2 footprint from the blocked last column: x=27 stays on the map,
-    // every later tile leaves it.
-    await probe(
+    // every later tile leaves it. Pin the concrete code on both sides —
+    // the equality probe alone would pass if TS and WASM agreed wrongly.
+    const tsBlockedFailure = buildingFailure("factory", { x: 27, y: 5 });
+    expect(tsBlockedFailure?.code).toBe("blockedFootprint");
+    const blockedProbe = await probe(
       {
         type: "placeBuilding",
         buildingType: "factory",
         origin: { x: 27, y: 5 },
         rotation: 0,
       },
-      buildingFailure("factory", { x: 27, y: 5 }),
+      tsBlockedFailure,
     );
+    expect(blockedProbe.rejection?.code).toBe("blockedFootprint");
 
     // The lone road tile has no reciprocal edge, so it is not usable_road:
     // both hover and click must agree on noRoadAccess.
