@@ -667,12 +667,13 @@ describe("selectMapTextOverlayItems", () => {
         a11yText: "Small House, $4,000",
       });
 
-      // A rotated footprint keeps the degree readout before the price.
+      // A rotated footprint keeps the degree readout before the price; the
+      // spoken form spells the rotation out instead of announcing `·`.
       expect(
         itemsOfKind(state, { ...ui, buildingRotation: 90 }, "cursorBadge")[0],
       ).toMatchObject({
         text: "⦿ Small House · 90° · $4,000",
-        a11yText: "Small House · 90°, $4,000",
+        a11yText: "Small House, rotated 90 degrees, $4,000",
       });
 
       // Off the residential zone the footprint is unplaceable -> ⊘ flag with
@@ -811,6 +812,68 @@ describe("selectMapTextOverlayItems", () => {
         text: "⊘ Metro Station · $25,000",
         a11yText: "Metro Station, $25,000, Not enough money",
         reason: "Not enough money",
+        tone: "danger",
+      });
+
+      // The remaining placement reasons get the same danger chip: an
+      // off-map anchor, a stop anchored on the road itself, an existing
+      // station, and a blocked building footprint.
+      expect(
+        itemsOfKind(
+          state,
+          { ...stopUi, hoverTile: { x: -1, y: 0 } },
+          "cursorBadge",
+        )[0],
+      ).toMatchObject({
+        text: "⊘ Bus Stop · $2,000",
+        a11yText: "Bus Stop, $2,000, Outside the map",
+        reason: "Outside the map",
+        tone: "danger",
+      });
+      expect(
+        itemsOfKind(
+          state,
+          { ...stopUi, hoverTile: { x: 2, y: 3 } },
+          "cursorBadge",
+        )[0],
+      ).toMatchObject({
+        text: "⊘ Bus Stop · $2,000",
+        a11yText: "Bus Stop, $2,000, Place beside a road, not on it",
+        reason: "Place beside a road, not on it",
+        tone: "danger",
+      });
+      // nodeAlreadyExists needs a present station on a track tile.
+      const withStation = addTestMetroStation(
+        withTracks(state, [{ x: 5, y: 4 }]),
+        { x: 5, y: 4 },
+      );
+      expect(
+        itemsOfKind(
+          withStation,
+          { ...stationUi, hoverTile: { x: 5, y: 4 } },
+          "cursorBadge",
+        )[0],
+      ).toMatchObject({
+        text: "⊘ Metro Station · $25,000",
+        a11yText: "Metro Station, $25,000, Station already here",
+        reason: "Station already here",
+        tone: "danger",
+      });
+      // The 2x1 house footprint from (2,3) covers the road tile first.
+      expect(
+        itemsOfKind(
+          state,
+          {
+            ...createUiState(),
+            selectedBuilding: "smallHouse",
+            hoverTile: { x: 2, y: 3 },
+          },
+          "cursorBadge",
+        )[0],
+      ).toMatchObject({
+        text: "⊘ Small House · $4,000",
+        a11yText: "Small House, $4,000, Tile is blocked",
+        reason: "Tile is blocked",
         tone: "danger",
       });
     });

@@ -92,22 +92,25 @@ function insufficientBudgetRejection(): GameplayRejection {
 }
 
 /** Priced placement badge: `⦿ Label · price` when placeable, `⊘ Label ·
- *  price` plus the danger reason when Rust would reject the click. */
+ *  price` plus the danger reason when Rust would reject the click.
+ *  `spokenLabel` replaces the decorative `·`-joined visual label for the
+ *  screen reader (e.g. a spelled-out rotation). */
 function pricedPlacementBadge(
   label: string,
   price: string,
   failure: GameplayRejection | null,
+  spokenLabel: string = label,
 ): CursorBadge {
   if (failure === null) {
     return {
       text: `⦿ ${label} · ${price}`,
-      a11yText: `${label}, ${price}`,
+      a11yText: `${spokenLabel}, ${price}`,
     };
   }
   const reason = placementFailureReason(failure);
   return {
     text: `⊘ ${label} · ${price}`,
-    a11yText: `${label}, ${price}, ${reason}`,
+    a11yText: `${spokenLabel}, ${price}, ${reason}`,
     reason,
     tone: "danger",
   };
@@ -214,10 +217,15 @@ function cursorBadgeText(
         );
     const rotation =
       ui.buildingRotation === 0 ? "" : ` · ${ui.buildingRotation}°`;
+    const spokenRotation =
+      ui.buildingRotation === 0
+        ? ""
+        : `, rotated ${ui.buildingRotation} degrees`;
     return pricedPlacementBadge(
       `${def.label}${rotation}`,
       formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
       failure,
+      `${def.label}${spokenRotation}`,
     );
   }
   switch (ui.activeTool) {
