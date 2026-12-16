@@ -70,6 +70,12 @@ pub struct RejectionContext {
     pub required_budget: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub available_budget: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub building_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required_area: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found_area: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub affected_route_ids: Vec<String>,
 }

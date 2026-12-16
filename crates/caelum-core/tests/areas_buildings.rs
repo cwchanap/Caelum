@@ -86,6 +86,59 @@ fn housing_requires_residential_area_and_creates_deterministic_sims() {
 }
 
 #[test]
+fn place_factory_on_residential_reports_wrong_zone_context() {
+    let mut engine = GameEngine::new();
+
+    engine.dispatch(GameIntent::PaintAreaRectangle {
+        area: "residential".to_string(),
+        start: (2, 3).into(),
+        end: (4, 4).into(),
+    });
+    let rejected = engine.dispatch(GameIntent::PlaceBuilding {
+        building_type: "factory".to_string(),
+        origin: (2, 3).into(),
+        rotation: 0,
+    });
+
+    assert!(!rejected.applied);
+    let rejection = rejected
+        .rejection
+        .as_ref()
+        .expect("factory on residential land should reject");
+    assert_eq!(rejection.code, RejectionCode::BuildingRequiresMatchingZone);
+    assert_eq!(rejection.context.building_type.as_deref(), Some("factory"));
+    assert_eq!(
+        rejection.context.required_area.as_deref(),
+        Some("industrial")
+    );
+    assert_eq!(rejection.context.found_area.as_deref(), Some("residential"));
+}
+
+#[test]
+fn place_factory_on_unzoned_land_reports_no_found_area() {
+    let mut engine = GameEngine::new();
+
+    let rejected = engine.dispatch(GameIntent::PlaceBuilding {
+        building_type: "factory".to_string(),
+        origin: (8, 2).into(),
+        rotation: 0,
+    });
+
+    assert!(!rejected.applied);
+    let rejection = rejected
+        .rejection
+        .as_ref()
+        .expect("factory on unzoned land should reject");
+    assert_eq!(rejection.code, RejectionCode::BuildingRequiresMatchingZone);
+    assert_eq!(rejection.context.building_type.as_deref(), Some("factory"));
+    assert_eq!(
+        rejection.context.required_area.as_deref(),
+        Some("industrial")
+    );
+    assert_eq!(rejection.context.found_area, None);
+}
+
+#[test]
 fn occupied_unzoned_transit_anchor_reports_blocked_before_zone_guidance() {
     let mut engine = GameEngine::new();
     let stop = engine.dispatch(GameIntent::PlaceBuilding {

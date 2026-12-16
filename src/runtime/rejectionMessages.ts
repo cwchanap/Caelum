@@ -1,5 +1,11 @@
+import { AREA_LABELS } from "../domain/catalog/areas";
+import { BUILDING_CATALOG } from "../domain/catalog/buildings";
 import { duplicateCityNameMessage } from "../domain/cityName";
-import type { GameplayRejection } from "../domain/types";
+import type {
+  AreaKind,
+  BuildingType,
+  GameplayRejection,
+} from "../domain/types";
 import type { RouteLegKind } from "../domain/types";
 import type {
   CitySaveStoreError,
@@ -22,6 +28,36 @@ function assertNever(value: never, label: string): string {
     throw new Error(`Unhandled ${label}: ${String(value)}`);
   }
   return "This action could not be completed.";
+}
+
+/** What a zone's land is good for, phrased as something the player can pick. */
+const ZONE_SUGGESTIONS: Record<AreaKind, string> = {
+  residential: "a home",
+  commercial: "a shop or cinema",
+  industrial: "a factory or warehouse",
+  office: "an office",
+  civic: "a clinic or school",
+  park: "a park plaza",
+};
+
+function indefiniteArticle(label: string): "a" | "an" {
+  return /^[aeiou]/i.test(label) ? "an" : "a";
+}
+
+/** Sentence-initial "A factory" / "An office tower" for a building type. */
+function buildingArticle(buildingType: BuildingType | undefined): string {
+  const name =
+    buildingType === undefined
+      ? "building"
+      : BUILDING_CATALOG[buildingType].label.toLowerCase();
+  const article = indefiniteArticle(name);
+  return `${article === "an" ? "An" : "A"} ${name}`;
+}
+
+/** Mid-sentence "an Industrial" / "a Residential" for a zone label. */
+function zoneArticle(area: AreaKind): string {
+  const label = AREA_LABELS[area];
+  return `${indefiniteArticle(label)} ${label}`;
 }
 
 export function rejectionMessage(rejection: GameplayRejection): string {
@@ -92,8 +128,13 @@ export function rejectionMessage(rejection: GameplayRejection): string {
       return "That platform cannot serve this route.";
     case "invalidBuildingPlacement":
       return "That building cannot be placed on this footprint.";
-    case "buildingRequiresMatchingZone":
+    case "buildingRequiresMatchingZone": {
+      const { buildingType, requiredArea, foundArea } = context;
+      if (requiredArea !== undefined && foundArea !== undefined) {
+        return `${buildingArticle(buildingType)} needs ${AREA_LABELS[requiredArea]} land. Paint ${zoneArticle(requiredArea)} zone here first, or pick ${ZONE_SUGGESTIONS[foundArea]} for ${AREA_LABELS[foundArea]} land.`;
+      }
       return "Buildings need zoned land. Paint a matching zone here first.";
+    }
     case "blockedFootprint":
       return "The full footprint must contain only empty or replaceable road tiles.";
     case "invalidHeadway":

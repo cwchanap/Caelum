@@ -180,11 +180,24 @@ pub fn can_place_building(
                 ));
             };
             if tile.area.as_deref() != Some(allowed_area) {
-                return Err(placement_rejection(
+                // First painted zone anywhere in the footprint, so the toast
+                // can name the land found; None means every mismatched tile
+                // is unzoned.
+                let found_area = occupied_tiles
+                    .iter()
+                    .filter_map(|tile_point| state.map.tile(*tile_point))
+                    .filter_map(|map_tile| map_tile.area.as_deref())
+                    .find(|area| *area != allowed_area)
+                    .map(str::to_string);
+                let mut rejection = placement_rejection(
                     RejectionCode::BuildingRequiresMatchingZone,
                     *point,
                     &occupied_tiles,
-                ));
+                );
+                rejection.context.building_type = Some(building_type.to_string());
+                rejection.context.required_area = Some(allowed_area.to_string());
+                rejection.context.found_area = found_area;
+                return Err(rejection);
             }
         }
     }
