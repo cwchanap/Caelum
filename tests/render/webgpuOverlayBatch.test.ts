@@ -21,7 +21,7 @@ import { getBuildingFootprint } from "../../src/domain/catalog/buildings";
 import { createUiState } from "../../src/ui/uiState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createTestGameState } from "../helpers/gameState";
-import { withAreas, withRoads } from "../helpers/mapFixtures";
+import { withAreas, withRoads, withTracks } from "../helpers/mapFixtures";
 import { coveredStripFraction, coversPoint } from "../helpers/vertexCoverage";
 
 const EPSILON = 1e-4;
@@ -2181,6 +2181,39 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       {
         ...createUiState(),
         activeTool: "busStop",
+        hoverTile: { x: 3, y: 3 },
+      },
+    );
+    expect(hasVertexNear(broke, colors.previewInvalid, 96, 96)).toBe(true);
+  });
+
+  it("previews a metro station tint by track validity", () => {
+    const state = createTestGameState();
+    // No track under the cursor -> invalid tint, matching the badge's ⊘.
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "metroStation",
+      hoverTile: { x: 3, y: 3 },
+    });
+    expect(hasVertexNear(underRoutes, colors.previewInvalid, 96, 96)).toBe(
+      true,
+    );
+
+    // Track tile -> valid tint.
+    const trackState = withTracks(state, [{ x: 3, y: 3 }]);
+    const { underRoutes: valid } = buildOverlayRanges(trackState, {
+      ...createUiState(),
+      activeTool: "metroStation",
+      hoverTile: { x: 3, y: 3 },
+    });
+    expect(hasVertexNear(valid, colors.previewValid, 96, 96)).toBe(true);
+
+    // Track but unaffordable -> invalid tint.
+    const { underRoutes: broke } = buildOverlayRanges(
+      { ...trackState, budget: 100 },
+      {
+        ...createUiState(),
+        activeTool: "metroStation",
         hoverTile: { x: 3, y: 3 },
       },
     );

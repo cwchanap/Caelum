@@ -32,7 +32,11 @@ describe("placement validation parity with caelum-core", () => {
       templateId: "blankGrid",
       mapSize: "small",
       economyPreset: "standard",
-      startingCapital: 120_000,
+      // Sized so the fixture's real construction spend leaves every geometry
+      // probe affordable (the station probes need the $25k catalog price) yet
+      // drains below the $4k small-house price by the final budget probe —
+      // release WASM ignores the debug-only setBudget intent.
+      startingCapital: 60_000,
       demandMultiplier: 1,
     });
     if (!city.ok) {
@@ -133,7 +137,16 @@ describe("placement validation parity with caelum-core", () => {
       },
       buildingFailure("factory", { x: 16, y: 5 }),
     );
-    // A 3x2 footprint starting on the last column leaves the map.
+    // Block the footprint's origin tile so blocker-versus-out-of-bounds
+    // precedence is exercised: the first footprint tile reports
+    // blockedFootprint before the off-map tiles behind it.
+    const blockedOrigin = await dispatch({
+      type: "layRoad",
+      point: { x: 27, y: 5 },
+    });
+    expect(blockedOrigin.applied).toBe(true);
+    // A 3x2 footprint from the blocked last column: x=27 stays on the map,
+    // every later tile leaves it.
     await probe(
       {
         type: "placeBuilding",
@@ -190,9 +203,14 @@ describe("placement validation parity with caelum-core", () => {
     );
     expect(house.applied).toBe(true);
 
-    // Budget is checked before geometry on every _costed path.
-    const broke = await dispatch({ type: "setBudget", budget: 100 });
-    expect(broke.applied).toBe(true);
+    // Budget is checked before geometry on every _costed path. Spend it
+    // down through a real dispatch instead of setBudget, which release
+    // WASM ignores: the second track tile takes the last station slot.
+    const drained = await dispatch({
+      type: "addMetroStation",
+      point: { x: 15, y: 4 },
+    });
+    expect(drained.applied).toBe(true);
     await probe(
       {
         type: "placeBuilding",

@@ -1146,6 +1146,11 @@ export function buildOverlayRanges(
       drawBuildingPreview(g, state, ui, ui.selectedBuilding, ui.hoverTile);
     } else if (ui.hoverTile !== null && ui.activeTool === "busStop") {
       drawBusStopPreview(g, state, ui.hoverTile);
+    } else if (ui.hoverTile !== null && ui.activeTool === "metroStation") {
+      // The station tool is a single-tile placement: the building preview
+      // routes it through metroStationPlacementFailure's track/station
+      // checks, matching the cursor badge's verdict.
+      drawBuildingPreview(g, state, ui, "metroStation", ui.hoverTile);
     } else if (ui.hoverTile !== null && isInMap(state, ui.hoverTile)) {
       drawHoverHighlight(g, ui.hoverTile);
     }
