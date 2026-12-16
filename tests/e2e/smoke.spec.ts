@@ -288,24 +288,31 @@ test("P toggles pause and resume while the clock stops and advances", async ({
   await expect(pauseButton).toHaveAttribute("aria-label", "Pause");
   expect((await runtimeSnapshot(page)).state.paused).toBe(false);
   const resumedTime = (await runtimeSnapshot(page)).state.time;
-  // The live frame loop advances the simulation clock while resumed.
+  // The live frame loop advances the simulation clock while resumed; the
+  // displayed readout must show a real advanced clock, not just any
+  // non-empty or transient text.
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.time)
     .toBeGreaterThan(resumedTime);
   await expect
     .poll(async () => (await clockValue.textContent())?.trim() ?? "")
-    .not.toBe("Day 1 00:00");
+    .toMatch(/^Day 1 (?!00:00$)\d{2}:\d{2}$/);
 
   await page.keyboard.press("p");
   await expect(pauseButton).toHaveAttribute("aria-label", "Resume");
   expect((await runtimeSnapshot(page)).state.paused).toBe(true);
+  // The displayed clock at pause is a valid reading and becomes the value
+  // that must not move while paused.
+  const pausedClockText = (await clockValue.textContent())?.trim() ?? "";
+  expect(pausedClockText).toMatch(/^Day 1 \d{2}:\d{2}$/);
   const pausedTime = (await runtimeSnapshot(page)).state.time;
   const pausedClock = (await runtimeSnapshot(page)).state.clockMinutes;
-  // Real elapsed time changes nothing while paused.
+  // Real elapsed time changes nothing while paused — state and display.
   await page.waitForTimeout(1_500);
   const settled = await runtimeSnapshot(page);
   expect(settled.state.time).toBe(pausedTime);
   expect(settled.state.clockMinutes).toBe(pausedClock);
+  expect((await clockValue.textContent())?.trim() ?? "").toBe(pausedClockText);
   // Even a manual tick through the same WASM path cannot advance a paused
   // city.
   await page.evaluate(async () => {
@@ -322,6 +329,7 @@ test("P toggles pause and resume while the clock stops and advances", async ({
   const afterTick = await runtimeSnapshot(page);
   expect(afterTick.state.time).toBe(pausedTime);
   expect(afterTick.state.paused).toBe(true);
+  expect((await clockValue.textContent())?.trim() ?? "").toBe(pausedClockText);
 });
 
 test("previews and rejects a wrong-zone building with plain player-facing labels", async ({
@@ -344,6 +352,44 @@ test("previews and rejects a wrong-zone building with plain player-facing labels
     )
     .toBe(6);
 
+  const badge = page.locator('.map-text-item[data-kind="cursorBadge"]');
+  const readout = page.getByTestId("map-text-cursor-readout");
+  const mode = page.getByTestId("command-active-mode");
+  // No player-facing surface may leak the retired technical labels: no
+  // "Area Residential"/"AREA RESIDENTIAL" zone ids and no "FACTORY 0" tool
+  // ids. Scoped to the mode/hover/building/toast surfaces so speed digits
+  // and shortcut chips elsewhere on the shelf cannot false-positive.
+  const expectNoTechnicalLabels = async () => {
+    const surfaces = await page.evaluate(() => {
+      const selectors = [
+        '[data-testid="command-active-mode"]',
+        '[data-testid="map-text-overlay"]',
+        '[data-testid="map-text-cursor-readout"]',
+        '[data-testid="panel-build"]',
+        '[data-testid="action-feedback"]',
+        '[data-testid="panel-inspect"]',
+      ];
+      return selectors.flatMap((selector) =>
+        [...document.querySelectorAll(selector)].map(
+          (element) => element.textContent ?? "",
+        ),
+      );
+    });
+    for (const text of surfaces) {
+      expect(text).not.toMatch(/area residential/i);
+      expect(text).not.toMatch(/factory\s+0/i);
+    }
+  };
+
+  // Residential is still armed with the dock closed: hovering painted land
+  // shows the plain zone chip, and the same surfaces already stay free of
+  // technical labels before the wrong-zone preview even begins.
+  await hoverMapTile(canvas, { x: 8, y: 8 });
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveText("⦿ Residential zone · Free");
+  await expect(readout).toHaveText("Residential zone, Free");
+  await expectNoTechnicalLabels();
+
   // Picking Factory keeps the Build dock open on Buildings, so the armed
   // tile badge, facts footer, and shelf mode readout are all on screen.
   await openCommandDestination(page, "build");
@@ -359,11 +405,8 @@ test("previews and rejects a wrong-zone building with plain player-facing labels
     factoryTile.locator('[data-testid="build-item-active-badge"]'),
   ).toHaveText("Placing");
 
-  const badge = page.locator('.map-text-item[data-kind="cursorBadge"]');
-  const readout = page.getByTestId("map-text-cursor-readout");
-  const mode = page.getByTestId("command-active-mode");
-
   await hoverMapTile(canvas, { x: 8, y: 8 });
+  await expect(badge).toBeVisible();
   await expect(badge).toHaveClass(/map-text-danger/);
   await expect(badge).toHaveText("⊘ Factory · $16,000 · Needs Industrial zone");
   await expect(readout).toHaveText("Factory, $16,000, Needs Industrial zone");
@@ -377,6 +420,7 @@ test("previews and rejects a wrong-zone building with plain player-facing labels
 
   await clickMapTile(canvas, { x: 8, y: 8 });
   const feedback = page.getByTestId("action-feedback");
+  await expect(feedback).toBeVisible();
   await expect(feedback).toHaveAttribute("data-source", "rejection");
   await expect(feedback.locator(".action-feedback-message")).toHaveText(
     "A factory needs Industrial land. Paint an Industrial zone here first, or pick a home for Residential land.",
@@ -394,30 +438,8 @@ test("previews and rejects a wrong-zone building with plain player-facing labels
     "Factory · 0°",
   );
 
-  // No player-facing surface leaks the retired technical labels: no
-  // "Area Residential"/"AREA RESIDENTIAL" zone ids, no "FACTORY 0" tool
-  // ids, and the unrotated hover chip carries no rotation at all. Scoped
-  // to the mode/hover/building/toast surfaces so speed digits and shortcut
-  // chips elsewhere on the shelf cannot false-positive.
-  const surfaces = await page.evaluate(() => {
-    const selectors = [
-      '[data-testid="command-active-mode"]',
-      '[data-testid="map-text-overlay"]',
-      '[data-testid="map-text-cursor-readout"]',
-      '[data-testid="panel-build"]',
-      '[data-testid="action-feedback"]',
-      '[data-testid="panel-inspect"]',
-    ];
-    return selectors.flatMap((selector) =>
-      [...document.querySelectorAll(selector)].map(
-        (element) => element.textContent ?? "",
-      ),
-    );
-  });
-  for (const text of surfaces) {
-    expect(text).not.toMatch(/area residential/i);
-    expect(text).not.toMatch(/factory\s+0/i);
-  }
+  // The unrotated hover chip carries no rotation at all.
+  await expectNoTechnicalLabels();
   expect(await badge.textContent()).not.toContain("°");
   expect(await readout.textContent()).not.toContain("°");
 });
