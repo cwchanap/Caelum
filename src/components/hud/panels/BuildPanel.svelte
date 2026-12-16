@@ -28,6 +28,36 @@
       image,
     ]),
   );
+
+  interface GroupTipPart {
+    text: string;
+    strong?: boolean;
+  }
+
+  // Placement hints shown in place of the Buildings-only Rotate control.
+  const GROUP_TIPS: Partial<Record<BuildGroup, GroupTipPart[]>> = {
+    roads: [
+      { text: "Build on the map. Pick another road here or press " },
+      { text: "1–5", strong: true },
+      { text: ". " },
+      { text: "Esc", strong: true },
+      { text: " stops placing." },
+    ],
+    transit: [
+      { text: "Place on the map. Pick another item here or press " },
+      { text: "1–4", strong: true },
+      { text: ". " },
+      { text: "Esc", strong: true },
+      { text: " stops placing." },
+    ],
+    zones: [
+      { text: "Paint on the map. Pick another zone here or press " },
+      { text: "1–6", strong: true },
+      { text: ". " },
+      { text: "Esc", strong: true },
+      { text: " stops painting." },
+    ],
+  };
 </script>
 
 <script lang="ts">
@@ -54,6 +84,7 @@
     BUILDING_CATALOG,
     getRotatedFootprintSize,
   } from "../../../domain/catalog/buildings";
+  import { AREA_LABELS } from "../../../domain/catalog/areas";
   import {
     budgetShortfall,
     formatBudget,
@@ -141,8 +172,17 @@
       `${size.width} × ${size.height}`,
       formatQuote(economyPreset, armedDefinition.cost) ?? "Free",
       ...(capacity === null ? [] : [capacity]),
+      // The flat Buildings grid has no per-zone headings, so the armed
+      // building's required zone rides in the facts line instead.
+      ...(armedDefinition.allowedArea === undefined
+        ? []
+        : [`${AREA_LABELS[armedDefinition.allowedArea]} zone`]),
     ].join(" · ");
   });
+
+  const groupTip = $derived(
+    activeGroup === null ? undefined : GROUP_TIPS[activeGroup.id],
+  );
 
   const buildSelection = $derived({
     activeTool,
@@ -196,12 +236,12 @@
     // Creative hides quotes; a paid tile reads as free to place.
     const quote = formatQuote(economyPreset, cost.amount);
     if (quote === null) return "Free";
-    return cost.unit === "each" ? `${quote} each` : `${quote}/tile`;
+    return cost.unit === "each" ? quote : `${quote}/tile`;
   }
 
   function footprintLabel(action: BuildItemAction): string {
     const size = itemFootprint(action);
-    return size === null ? "Paint" : `${size.width} × ${size.height}`;
+    return size === null ? "Paint" : `${size.width}×${size.height}`;
   }
 
   // Nominal affordability only: per-tile costs count one tile, never a
@@ -289,17 +329,18 @@
                 item.cost,
                 shortfall,
               )}
+              {@const itemActive = isItemActive(item.action)}
               <button
                 type="button"
                 class="build-item"
-                class:active={isItemActive(item.action)}
+                class:active={itemActive}
                 class:unaffordable={shortfall > 0}
                 data-build-item={item.id}
                 data-testid={`build-item-${item.id}`}
                 data-building={item.action.kind === "building"
                   ? item.action.building
                   : undefined}
-                aria-pressed={isItemActive(item.action)}
+                aria-pressed={itemActive}
                 aria-label={item.label}
                 aria-describedby={`build-item-meta-${item.id} build-item-description-${item.id}${shortfallReason === null ? "" : ` build-item-affordability-${item.id}`}`}
                 aria-keyshortcuts={keyShortcuts}
@@ -315,6 +356,27 @@
                     alt=""
                     aria-hidden="true"
                   />
+                  {#if itemActive}
+                    <span
+                      class="build-item__badge"
+                      data-testid="build-item-active-badge"
+                      ><svg
+                        class="build-item__badge-check"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        aria-hidden="true"
+                        ><path
+                          d="M2.2 6.4 4.8 9 9.8 3.4"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        /></svg
+                      >{item.action.kind === "area"
+                        ? "Painting"
+                        : "Placing"}</span
+                    >
+                  {/if}
                   {#if shortcutLabel !== undefined}
                     <kbd class="build-item__key" aria-hidden="true"
                       >{shortcutLabel}</kbd
@@ -323,11 +385,14 @@
                 </span>
                 <span class="build-item__label">{item.label}</span>
                 <span id={`build-item-meta-${item.id}`} class="build-item__meta"
-                  ><span class="build-item__footprint"
-                    >{footprintLabel(item.action)}</span
+                  ><span class="build-item__meta-line"
+                    ><span class="build-item__footprint"
+                      >{footprintLabel(item.action)}</span
+                    >
+                    ·
+                    <span class="build-item__price">{costLabel(item.cost)}</span
+                    ></span
                   >
-                  ·
-                  <span class="build-item__price">{costLabel(item.cost)}</span>
                   {#if shortfall > 0}
                     <!-- Visual only: the affordability description below
                          already states the shortfall for AT users. -->
@@ -373,27 +438,35 @@
           <p class="build-hint" data-testid="build-hint">{activeGroup.hint}</p>
         {/if}
 
-        <button
-          type="button"
-          class="rotate-control"
-          aria-label={`Rotate building, current rotation ${buildingRotation} degrees`}
-          aria-keyshortcuts={rotateShortcut}
-          title={rotateShortcut === undefined
-            ? undefined
-            : `Rotate (${rotateShortcut.toUpperCase()})`}
-          disabled={selectedBuilding === null}
-          onclick={onRotateBuilding}
-        >
-          <span class="rotate-label">
-            <span>Rotate</span>
-            {#if rotateShortcut !== undefined}
-              <kbd class="shortcut-chip" aria-hidden="true"
-                >{rotateShortcut.toUpperCase()}</kbd
-              >
-            {/if}
-          </span>
-          <span class="rotate-value">{buildingRotation}°</span>
-        </button>
+        {#if activeGroup.id === "buildings"}
+          <button
+            type="button"
+            class="rotate-control"
+            aria-label={`Rotate building, current rotation ${buildingRotation} degrees`}
+            aria-keyshortcuts={rotateShortcut}
+            title={rotateShortcut === undefined
+              ? undefined
+              : `Rotate (${rotateShortcut.toUpperCase()})`}
+            disabled={selectedBuilding === null}
+            onclick={onRotateBuilding}
+          >
+            <span class="rotate-label">
+              <span>Rotate</span>
+              {#if rotateShortcut !== undefined}
+                <kbd class="shortcut-chip" aria-hidden="true"
+                  >{rotateShortcut.toUpperCase()}</kbd
+                >
+              {/if}
+            </span>
+            <span class="rotate-value">{buildingRotation}°</span>
+          </button>
+        {:else if groupTip !== undefined}
+          <p class="build-group-tip" data-testid="build-group-tip">
+            {#each groupTip as part (part.text)}{#if part.strong}<strong
+                  >{part.text}</strong
+                >{:else}{part.text}{/if}{/each}
+          </p>
+        {/if}
       </footer>
     </div>
   {/if}
@@ -411,7 +484,7 @@
     gap: 6px;
   }
 
-  @container (max-width: 320px) {
+  @container (max-width: 260px) {
     .build-items {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -436,7 +509,8 @@
     transition:
       border-color 0.15s ease,
       background 0.15s ease,
-      color 0.15s ease;
+      color 0.15s ease,
+      box-shadow 0.15s ease;
   }
 
   .build-item.unaffordable .build-item__art {
@@ -457,14 +531,15 @@
   }
 
   .build-item.active {
-    border-color: var(--accent-warm);
-    border-left-color: var(--accent-warm);
+    border-color: var(--accent);
+    border-left-color: var(--accent);
     background: linear-gradient(
       135deg,
-      color-mix(in srgb, var(--accent-warm) 12%, transparent),
-      color-mix(in srgb, var(--accent-warm) 4%, transparent)
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      color-mix(in srgb, var(--accent) 4%, transparent)
     );
     color: var(--ink);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
   }
 
   .build-item__media {
@@ -499,6 +574,33 @@
     line-height: 1.4;
   }
 
+  /* Armed-tile status pill on the thumbnail's lower-left corner, opposite
+     the shortcut chip; tokens mirror .build-item__shortfall's tint pattern. */
+  .build-item__badge {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
+    color: var(--accent-deep);
+    font-family: var(--font-body);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .build-item__badge-check {
+    flex: none;
+    width: 9px;
+    height: 9px;
+  }
+
   .build-item__label {
     font-size: 11.5px;
     font-weight: 600;
@@ -518,6 +620,12 @@
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
+  }
+
+  /* Footprint · price never splits across lines; the shortfall pill wraps
+     to its own row below via flex-basis 100%. */
+  .build-item__meta-line {
+    white-space: nowrap;
   }
 
   .build-item__footprint,
@@ -559,6 +667,19 @@
     font-size: 11px;
     line-height: 1.3;
     color: var(--ink-mid);
+  }
+
+  /* Soft-accent placement hint shown where Rotate would sit on the
+     Roads/Transit/Zones groups. */
+  .build-group-tip {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+    color: var(--accent-deep);
+    font-family: var(--font-body);
+    font-size: 11px;
+    line-height: 1.4;
   }
 
   .shortcut-chip {

@@ -134,14 +134,14 @@ describe("BuildPanel item cards", () => {
         .getAttribute("src"),
     ).toContain("/build-items/smallHouse.webp");
     expect(card).toHaveTextContent("Compact starter home.");
-    expect(card).toHaveTextContent("2 × 1 · $4,000 each");
+    expect(card).toHaveTextContent("2×1 · $4,000");
   });
 
   it("exposes price, footprint and description as the card description", () => {
     renderPanel({ activeBuildGroup: "buildings" });
     const card = screen.getByTestId("build-item-smallHouse");
     expect(card).toHaveAccessibleName("Small House");
-    expect(card).toHaveAccessibleDescription(/2 × 1 · \$4,000 each/);
+    expect(card).toHaveAccessibleDescription(/2×1 · \$4,000/);
     expect(card).toHaveAccessibleDescription(/Compact starter home\./);
   });
 
@@ -152,7 +152,7 @@ describe("BuildPanel item cards", () => {
       buildingRotation: 90,
     });
     expect(screen.getByTestId("build-item-smallHouse")).toHaveTextContent(
-      "2 × 1 · $4,000 each",
+      "2×1 · $4,000",
     );
 
     await view.rerender({
@@ -161,34 +161,34 @@ describe("BuildPanel item cards", () => {
       buildingRotation: 90,
     });
     expect(screen.getByTestId("build-item-smallHouse")).toHaveTextContent(
-      "1 × 2 · $4,000 each",
+      "1×2 · $4,000",
     );
   });
 
   it("shows nominal road, track, roundabout, stop and zone hints", () => {
     renderPanel({ activeBuildGroup: "roads" });
     expect(screen.getByTestId("build-item-road-twoWay")).toHaveTextContent(
-      "1 × 1 · $100/tile",
+      "1×1 · $100/tile",
     );
     expect(screen.getByTestId("build-item-road-dual")).toHaveTextContent(
-      "1 × 1 · $200/tile",
+      "1×1 · $200/tile",
     );
     expect(
       screen.getByTestId("build-item-compactRoundabout"),
-    ).toHaveTextContent("2 × 2 · $1,000 each");
+    ).toHaveTextContent("2×2 · $1,000");
     expect(
       screen.getByTestId("build-item-standardRoundabout"),
-    ).toHaveTextContent("3 × 3 · $2,000 each");
+    ).toHaveTextContent("3×3 · $2,000");
 
     renderPanel({ activeBuildGroup: "transit" });
     expect(screen.getByTestId("build-item-track")).toHaveTextContent(
-      "1 × 1 · $500/tile",
+      "1×1 · $500/tile",
     );
     expect(screen.getByTestId("build-item-busStop")).toHaveTextContent(
-      "1 × 1 · $2,000 each",
+      "1×1 · $2,000",
     );
     expect(screen.getByTestId("build-item-metroStation")).toHaveTextContent(
-      "1 × 1 · $25,000 each",
+      "1×1 · $25,000",
     );
 
     renderPanel({ activeBuildGroup: "zones" });
@@ -225,6 +225,90 @@ describe("BuildPanel item cards", () => {
       .sort();
     expect(artIds).toEqual(itemIds);
   });
+
+  it("keeps footprint, middot and price together on one meta line", () => {
+    renderPanel({ activeBuildGroup: "buildings" });
+    const card = screen.getByTestId("build-item-smallHouse");
+    const metaLine = card.querySelector(".build-item__meta-line");
+    expect(metaLine).not.toBeNull();
+    expect(metaLine).toHaveTextContent("2×1 · $4,000");
+    expect(metaLine?.querySelector(".build-item__footprint")).toHaveTextContent(
+      "2×1",
+    );
+    expect(metaLine?.querySelector(".build-item__price")).toHaveTextContent(
+      "$4,000",
+    );
+  });
+
+  it("keeps the unaffordable shortfall pill outside the meta line", () => {
+    renderPanel({ activeBuildGroup: "buildings", budget: 3_000 });
+    const card = screen.getByTestId("build-item-smallHouse");
+    expect(
+      card.querySelector(".build-item__meta-line .build-item__shortfall"),
+    ).toBeNull();
+    expect(
+      card.querySelector(".build-item__meta > .build-item__shortfall"),
+    ).toHaveTextContent("$1,000 short");
+  });
+});
+
+describe("BuildPanel active item badge", () => {
+  it("badges the armed zone tile Painting and no other tile", () => {
+    renderPanel({
+      activeBuildGroup: "zones",
+      activeTool: "area",
+      selectedArea: "residential",
+    });
+    const armed = screen.getByTestId("build-item-residential");
+    const badge = within(armed).getByTestId("build-item-active-badge");
+    expect(badge).toHaveTextContent("Painting");
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    for (const id of ["commercial", "industrial", "office", "civic", "park"]) {
+      expect(
+        within(screen.getByTestId(`build-item-${id}`)).queryByTestId(
+          "build-item-active-badge",
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it("badges an armed building Placing in Buildings", () => {
+    renderPanel({
+      activeBuildGroup: "buildings",
+      selectedBuilding: "factory",
+    });
+    const card = screen.getByTestId("build-item-factory");
+    expect(card).toHaveClass("active");
+    expect(
+      within(card).getByTestId("build-item-active-badge"),
+    ).toHaveTextContent("Placing");
+    expect(
+      within(screen.getByTestId("build-item-smallHouse")).queryByTestId(
+        "build-item-active-badge",
+      ),
+    ).toBeNull();
+  });
+
+  it("badges armed road and track tiles Placing outside Zones", () => {
+    const roads = renderView({
+      activeBuildGroup: "roads",
+      activeTool: "road",
+      roadPreset: "oneWay",
+    });
+    expect(
+      within(screen.getByTestId("build-item-road-oneWay")).getByTestId(
+        "build-item-active-badge",
+      ),
+    ).toHaveTextContent("Placing");
+    roads.unmount();
+
+    renderPanel({ activeBuildGroup: "transit", activeTool: "track" });
+    expect(
+      within(screen.getByTestId("build-item-track")).getByTestId(
+        "build-item-active-badge",
+      ),
+    ).toHaveTextContent("Placing");
+  });
 });
 
 describe("BuildPanel affordability", () => {
@@ -232,10 +316,10 @@ describe("BuildPanel affordability", () => {
     const below = renderView({ activeBuildGroup: "buildings", budget: 3_000 });
     const belowCard = screen.getByTestId("build-item-smallHouse");
     expect(belowCard).toHaveClass("unaffordable");
-    expect(belowCard).toHaveTextContent("$4,000 each");
+    expect(belowCard).toHaveTextContent("$4,000");
     expect(belowCard).toHaveTextContent("$1,000 short");
     expect(belowCard.querySelector(".build-item__price")).toHaveTextContent(
-      "$4,000 each",
+      "$4,000",
     );
     expect(belowCard).toHaveAccessibleDescription(
       /Needs \$4,000; only \$3,000 is available\./,
@@ -330,7 +414,7 @@ describe("BuildPanel affordability", () => {
     const dual = screen.getByTestId("build-item-road-dual");
     expect(dual).not.toHaveClass("unaffordable");
     expect(dual).toHaveAccessibleDescription(
-      "1 × 1 · Free Divided road; builds one or both lanes as the stroke needs.",
+      "1×1 · Free Divided road; builds one or both lanes as the stroke needs.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
       "Divided road; builds one or both lanes as the stroke needs.",
@@ -349,7 +433,7 @@ describe("BuildPanel affordability", () => {
     // description can never drift from the price badge or the central
     // formatQuote policy.
     expect(dual).toHaveAccessibleDescription(
-      "1 × 1 · $200/tile Divided road; up to $200 per stroke tile when both lanes need building.",
+      "1×1 · $200/tile Divided road; up to $200 per stroke tile when both lanes need building.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
       "Divided road; up to $200 per stroke tile when both lanes need building.",
@@ -490,7 +574,7 @@ describe("BuildPanel detail view", () => {
     expect(screen.queryByTestId("build-hint")).toBeNull();
   });
 
-  it("keeps buildings grouped under visible area headings", () => {
+  it("lists all eleven Buildings flat in zone order without per-zone headings", () => {
     renderPanel({ activeBuildGroup: "buildings" });
     for (const label of [
       "Residential",
@@ -500,22 +584,87 @@ describe("BuildPanel detail view", () => {
       "Civic",
       "Park",
     ]) {
-      expect(screen.getByRole("heading", { name: label })).toBeVisible();
+      expect(screen.queryByRole("heading", { name: label })).toBeNull();
     }
-    expect(screen.getByRole("button", { name: "Small House" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Buildings" })).toBeVisible();
+
+    const grid = screen.getByRole("group", { name: "Buildings items" });
+    const cards = within(grid).getAllByRole("button");
+    expect(cards).toHaveLength(11);
+    const order = [
+      "smallHouse",
+      "largeHouse",
+      "supermarket",
+      "cinema",
+      "factory",
+      "warehouse",
+      "officeTower",
+      "businessPark",
+      "clinic",
+      "school",
+      "parkPlaza",
+    ];
+    expect(cards.map((card) => card.getAttribute("data-build-item"))).toEqual(
+      order,
+    );
+    // Flattening keeps the zone order, so the first nine tiles keep 1–9.
+    cards.slice(0, 9).forEach((card, index) => {
+      expect(card).toHaveAttribute("aria-keyshortcuts", String(index + 1));
+    });
+    for (const card of cards.slice(9)) {
+      expect(card).not.toHaveAttribute("aria-keyshortcuts");
+      expect(card.querySelector(".build-item__key")).toBeNull();
+    }
   });
 });
 
 describe("BuildPanel footer", () => {
-  it("moves Rotate and the active-item explanation into the footer", () => {
-    renderPanel({ activeBuildGroup: "roads", activeTool: "road" });
+  it("moves Rotate and the active-item explanation into the Buildings footer", () => {
+    renderPanel({
+      activeBuildGroup: "buildings",
+      selectedBuilding: "smallHouse",
+    });
     const footer = screen.getByTestId("build-footer");
     expect(footer).toContainElement(
       screen.getByRole("button", { name: /rotate building/i }),
     );
+    expect(screen.queryByTestId("build-group-tip")).toBeNull();
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
-      "Two-way street with one lane each way.",
+      "Compact starter home.",
     );
+  });
+
+  it("shows the group placement tip instead of Rotate on Roads, Transit and Zones", () => {
+    const tips = [
+      [
+        "roads",
+        "Build on the map. Pick another road here or press 1–5. Esc stops placing.",
+        ["1–5", "Esc"],
+      ],
+      [
+        "transit",
+        "Place on the map. Pick another item here or press 1–4. Esc stops placing.",
+        ["1–4", "Esc"],
+      ],
+      [
+        "zones",
+        "Paint on the map. Pick another zone here or press 1–6. Esc stops painting.",
+        ["1–6", "Esc"],
+      ],
+    ] as const;
+    for (const [group, text, emphasized] of tips) {
+      const view = renderView({ activeBuildGroup: group });
+      const tip = screen.getByTestId("build-group-tip");
+      expect(tip).toHaveTextContent(text);
+      const strong = [...tip.querySelectorAll("strong")].map((node) =>
+        node.textContent?.trim(),
+      );
+      expect(strong).toEqual(emphasized);
+      expect(
+        screen.queryByRole("button", { name: /rotate building/i }),
+      ).toBeNull();
+      view.unmount();
+    }
   });
 
   it("explains the armed building and the group hint in the footer", () => {
@@ -572,7 +721,7 @@ describe("BuildPanel armed-building facts", () => {
       selectedBuilding: "smallHouse",
     });
     expect(screen.getByTestId("armed-building-facts")).toHaveTextContent(
-      "2 × 1 · $4,000 · 4 residents",
+      "2 × 1 · $4,000 · 4 residents · Residential zone",
     );
   });
 
@@ -583,7 +732,7 @@ describe("BuildPanel armed-building facts", () => {
       buildingRotation: 90,
     });
     expect(screen.getByTestId("armed-building-facts")).toHaveTextContent(
-      "1 × 2 · $4,000 · 4 residents",
+      "1 × 2 · $4,000 · 4 residents · Residential zone",
     );
   });
 
@@ -595,30 +744,33 @@ describe("BuildPanel armed-building facts", () => {
     });
     const facts = screen.getByTestId("armed-building-facts");
     expect(facts).toHaveTextContent("2 × 1 · Free · 4 residents");
+    expect(facts).toHaveTextContent("Residential zone");
     expect(facts.textContent).not.toContain("$");
   });
 
-  it("summarizes office jobs and the standard shift pattern", () => {
+  it("summarizes office jobs, the standard shift pattern and the zone", () => {
     renderPanel({
       activeBuildGroup: "buildings",
       selectedBuilding: "officeTower",
     });
     const facts = screen.getByTestId("armed-building-facts");
-    expect(facts).toHaveTextContent("2 × 2 · $18,000 · 4 jobs");
+    expect(facts).toHaveTextContent("2 × 2 · $18,000 · 4 jobs · Office zone");
     expect(facts).toHaveTextContent(BUILDING_CATALOG.officeTower.workPattern!);
   });
 
-  it("summarizes factory jobs and the early/late shift pattern", () => {
+  it("summarizes factory jobs, the early/late shift pattern and the zone", () => {
     renderPanel({
       activeBuildGroup: "buildings",
       selectedBuilding: "factory",
     });
     const facts = screen.getByTestId("armed-building-facts");
-    expect(facts).toHaveTextContent("3 × 2 · $16,000 · 6 jobs");
+    expect(facts).toHaveTextContent(
+      "3 × 2 · $16,000 · 6 jobs · Industrial zone",
+    );
     expect(facts).toHaveTextContent(BUILDING_CATALOG.factory.workPattern!);
   });
 
-  it("omits the capacity segment for a zero-capacity transit building", () => {
+  it("omits the capacity segment and zone cue for a transit building", () => {
     renderPanel({
       activeBuildGroup: "transit",
       selectedBuilding: "busTerminal",
@@ -627,6 +779,7 @@ describe("BuildPanel armed-building facts", () => {
     expect(facts).toHaveTextContent("3 × 2 · $12,000");
     expect(facts).not.toHaveTextContent("jobs");
     expect(facts).not.toHaveTextContent("residents");
+    expect(facts).not.toHaveTextContent("zone");
   });
 
   it("keeps the long schedule prose out of the leaf buttons", () => {
