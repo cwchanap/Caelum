@@ -112,6 +112,11 @@ pub fn place_roundabout(
     let mut candidate = state.clone();
     remove_contained_automatic_junctions(&mut candidate.map, &template);
     install_roundabout(&mut candidate.map, &template, captured_ports);
+    // Placement rewrites boundary connectivity outside its footprint too; run
+    // the same topology rebuild as every other road mutation so a junction
+    // conflict rejects this candidate instead of surfacing on the next edit.
+    sync_roundabout_ports(&mut candidate.map);
+    crate::road::refresh_all_automatic_junctions(&mut candidate.map)?;
     let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
     Ok(RoadMutationResult {
         snapshot: candidate,

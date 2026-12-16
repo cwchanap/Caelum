@@ -684,6 +684,44 @@ fn tracks_transit_nodes_and_buildings_reject_the_whole_placement() {
 }
 
 #[test]
+fn placement_that_would_structure_own_a_tracked_ring_rejects_atomically() {
+    let mut engine = GameEngine::new();
+    let west = point(3, 4);
+    let a = point(4, 4);
+    let b = point(5, 4);
+    let c = point(4, 5);
+    let d = point(5, 5);
+    let south = point(4, 6);
+    road_line(&mut engine, vec![a, b, d, c, a]);
+    road_line(&mut engine, vec![west, a, c, south]);
+    dispatch(&mut engine, GameIntent::LayTrack { point: a });
+    assert_eq!(
+        engine.snapshot().map.tile(a).unwrap().road_structure_id,
+        None
+    );
+
+    let before = engine.snapshot();
+    let result = engine.dispatch(GameIntent::PlaceRoundabout {
+        origin: b,
+        size: RoundaboutSize::Compact2x2,
+    });
+
+    assert!(!result.applied, "{result:?}");
+    assert_eq!(
+        result.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedTile)
+    );
+    assert_eq!(
+        result
+            .rejection
+            .as_ref()
+            .and_then(|rejection| rejection.context.point),
+        Some(a)
+    );
+    assert_eq!(engine.snapshot(), before);
+}
+
+#[test]
 fn removing_any_member_removes_the_structure_once_and_never_restores_old_roads() {
     // Paint a residential area over the roundabout footprint BEFORE laying
     // roads, so the latent area is non-`None`. Without this, the latent-area
