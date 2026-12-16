@@ -46,21 +46,22 @@ Make repeated building fast and placement feedback plain and truthful:
   - Result: Build closes **only** on its `×` button (`setCommandDestination(null)`), Escape (once no higher layer is open), toggling Build on the shelf / `B` key, or opening another dock (`setCommandDestination("lines" | "data" | "city")`).
 - **Keyboard focus & `1–9` hotkeys (`src/App.svelte`):**
   - `handleSelectBuildItem` continues to call `focusCanvasAfterCommit()` so map controls (`Space`, `P`, arrow pan, `R`, `Esc`) work immediately without an extra click.
-  - Because `activeCommandDestination === "build"` and `activeBuildGroup !== null` remain intact, the existing window keydown branch in `App.svelte:874-889` automatically lets `1–9` switch items in the open group while painting/placing, and still does nothing once the Build dock is closed.
+  - Because `activeCommandDestination === "build"` and `activeBuildGroup !== null` remain intact, the existing window keydown branch in `App.svelte:874-889` automatically lets `1–9` switch items in the open group while painting/placing.
+  - Gate the road-preset `1/2/3` fallback in `App.svelte:891-897` on `snapshot?.ui.activeCommandDestination === "build"` (so closing Build via `×` while `activeTool === "road"` stops `1/2/3` from mutating road presets, honoring *"With the dock closed, number keys do nothing"*, while preserving the open Build category-grid road-preset behavior tested in `tests/ui/appShell.test.ts:2597-2608`).
   - Because `activeBuildGroup` does not change when picking within the same group, `BuildPanel.svelte`'s focus `$effect` (lines 107–117) does not pull focus back to the Back button.
 - **Shelf keeps Build lit (`src/runtime/types.ts`, `src/runtime/runtimeSelectors.ts`, `src/components/hud/CommandShelf.svelte`):**
-  - Add pure helper `isBuildToolActive(ui: UiState): boolean` in `src/ui/uiState.ts` (true when `selectedBuilding !== null || selectedArea !== null || ["road", "roundabout", "track", "busStop", "metroStation"].includes(activeTool)`).
-  - Add `buildToolActive: boolean` to `ShellCommandState` (derived in `selectShellState`).
+  - Derive `buildToolActive: boolean` alongside `activeModeEyebrow` and `activeModeLabel` inside the single `selectActiveMode(ui)` selector in `src/runtime/runtimeSelectors.ts` (avoiding a second tool-list helper): true for zones, buildings, roads, roundabouts, track, bus stops, and metro stations; false for Select, Demolish, and route drafting.
+  - Expose `buildToolActive: boolean` on `ShellCommandState`.
   - In `CommandShelf.svelte`, apply `class:is-active={command.activeDestination === destination.id || (destination.id === "build" && command.buildToolActive)}`, while keeping `aria-expanded={command.activeDestination === destination.id}` truthful to dock expansion.
 - **Picked tile state (`src/components/hud/panels/BuildPanel.svelte`):**
   - Style `.build-item.active` with the mockup's accent border (`var(--accent)`) and soft ring (`0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent)`).
-  - Render an inline active status pill (`data-testid="build-item-active-badge"`) on the active tile showing a decorative inline check SVG (`aria-hidden="true"`) + **`Painting`** (when `item.action.kind === "area"`) or **`Placing`** (all other Build items), using existing `var(--accent-soft)` / `var(--accent-deep)` tokens. Keep `#build-item-meta-${item.id}` intact so footprint/price/affordability remain readable and exposed via `aria-describedby`.
+  - Render an inline active status pill (`data-testid="build-item-active-badge"`) on the active tile showing a decorative inline check SVG (`aria-hidden="true"`) + **`Painting`** (when `item.action.kind === "area"`) or **`Placing`** (all other Build items), styled with existing palette tokens via `color-mix` (`background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-deep)` — matching `BuildPanel.svelte`'s existing `.build-item__shortfall` `color-mix` pattern, since `src/styles.css` defines `--accent` / `--accent-deep` rather than `--accent-soft`). Keep `#build-item-meta-${item.id}` intact so footprint/price/affordability remain readable and exposed via `aria-describedby`.
 
 ### 2. Build panel layout details (L6)
 
 - **Rotate row only on Buildings; short placement tip on other groups (`src/components/hud/panels/BuildPanel.svelte`):**
   - Render `.rotate-control` **only** when `activeGroup.id === "buildings"`. (Keyboard `R` in `App.svelte:849` continues to rotate any armed `selectedBuilding`, including `Bus Terminal` from Transit.)
-  - For Roads, Transit, and Zones, render a soft-accent tip box (`data-testid="build-group-tip"`, styled with `var(--accent-soft)`, `var(--accent-deep)`, and matching `1px solid` border) in its place:
+  - For Roads, Transit, and Zones, render a soft-accent tip box (`data-testid="build-group-tip"`, styled with existing `src/styles.css` tokens via `background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-deep)`) in its place:
     - **Zones**: `Paint on the map. Pick another zone here or press 1–6. Esc stops painting.` (with `1–6` and `Esc` emphasized, matching `r4-build.png` — placed beneath the existing `activeGroup.hint` growth paragraph).
     - **Roads**: `Build on the map. Pick another road here or press 1–5. Esc stops placing.`
     - **Transit**: `Place on the map. Pick another item here or press 1–4. Esc stops placing.`
@@ -83,9 +84,9 @@ Make repeated building fast and placement feedback plain and truthful:
     5. `ui.activeCommandDestination !== null` → close the dock (`activeCommandDestination: null, activeBuildGroup: null`)
     6. `clearSelection()` (clears any non-popover `selectedId` when idle with no dock, preserving existing bare-inspect idempotence)
   - `App.svelte:727-734` (`handleCancelOrEscape`) already restores focus to the shelf trigger (or Trips card) only when `activeCommandDestination` transitions from non-null to `null`, so focus restoration automatically runs on the Escape that closes the dock and not earlier.
-- **`P` pause/resume shortcut (`src/ui/shortcuts.ts`, `src/App.svelte`, `src/components/Topbar.svelte`):**
-  - Add `export const PAUSE_KEY = "p";` in `src/ui/shortcuts.ts`.
-  - In `App.svelte` `handleWindowKeydown`, inside the active-gameplay guard (`!showNewCity && snapshot?.persistence.activeCity != null`), after the existing modifier/text-input guard (`!event.metaKey && !event.ctrlKey && !event.altKey && !targetIsInput`), also exclude `<select>` elements (`!(event.target instanceof HTMLSelectElement)`) and key repeats (`!event.repeat && !event.defaultPrevented`): on `key === PAUSE_KEY`, call `event.preventDefault(); handleTogglePause();`.
+- **`P` pause/resume shortcut (`src/ui/shortcuts.ts`, `src/runtime/createGameHost.ts`, `src/App.svelte`, `src/components/Topbar.svelte`):**
+  - Add `export const PAUSE_KEY = "p";` and share the Space target and modifier predicates (`isMapPauseKeyTarget(target)` and `isPlainPauseKeyEvent(event)`) in `src/ui/shortcuts.ts` so `createGameHost.ts` (Space tap/pan) and `App.svelte` (`P`) enforce identical focus and modifier rules: map/body focus only (not focused shelf buttons, feedback panel scrollable regions, inputs, textareas, selects, links, or contenteditable), no `isComposing`, `altKey`, `ctrlKey`, `metaKey`, `shiftKey`, `defaultPrevented`, or `repeat`. Space's hold-to-pan gesture stays in `createGameHost.ts`.
+  - In `App.svelte` `handleWindowKeydown`, inside the active-gameplay guard (`!showNewCity && snapshot?.persistence.activeCity != null`), handle `key === PAUSE_KEY` with `isMapPauseKeyTarget(event.target)` and `isPlainPauseKeyEvent(event)` by calling `event.preventDefault(); handleTogglePause();`.
   - Update `Topbar.svelte` Pause/Resume button `title` to `"Pause (Space / P)"` / `"Resume (Space / P)"` and `aria-keyshortcuts="Space P"`.
 
 ### 4. Hover placement reasons and wrong-zone toast (L1)
@@ -99,19 +100,26 @@ Make repeated building fast and placement feedback plain and truthful:
       | { code: "blockedTile" }
       | { code: "stopOnRoad" }
       | { code: "trackRequired" }
+      | { code: "stationAlreadyExists" }
       | { code: "needsZone"; requiredArea: AreaKind }
       | { code: "needsAdjacentRoad" };
     ```
-  - Add pure functions returning `PlacementFailure | null` in the exact fixed rule order mirrored from `caelum-core` (`buildings.rs`, `transit.rs`, `areas.rs`):
+  - Upgrade the shared `hasAdjacentRoad(state, footprint)` helper to mirror Rust's `stop_access::usable_road` (`crates/caelum-core/src/stop_access.rs:20-28,47-58`) using the already-projected `roadConnections` and `oneWay` fields (`src/domain/types.ts:203-209`): an adjacent road tile is usable only when `tile.kind === "road"`, `tile.roadStructureId === undefined`, and at least one canonical heading `h` satisfies `laneAccepts(tile.oneWay, h)` (`tile.oneWay === undefined || tile.oneWay === h`) with a reciprocal `roadConnections` edge to an adjacent road tile. Both the hover chip and the WebGPU/Canvas2D footprint preview consume this fix, so an isolated lone road tile no longer renders a green preview that Rust rejects with `NoRoadAccess`.
+  - Add pure functions returning `PlacementFailure | null` matching the exact per-tile / per-code priority of `caelum-core`'s real click paths (`buildings.rs`, `transit.rs`, `areas.rs`):
     - `buildingPlacementFailure(state, type, origin, rotation)` (geometry only, so `canPlaceBuilding` stays economy-independent and delegates to `buildingPlacementFailure(...) === null`):
-      1. Any footprint tile out of bounds → `outOfBounds`
-      2. For `metroStation`: `roadStructureId` or kind not `empty|road` → `blockedTile`; `!hasTrack` → `trackRequired`; occupied by building/stop/station → `blockedTile`. For all other buildings: `roadStructureId` or `kind !== "empty"` or `hasTrack` or occupied → `blockedTile`.
-      3. `definition.allowedArea !== undefined` and any footprint tile has `tile.area !== definition.allowedArea` → `{ code: "needsZone", requiredArea: definition.allowedArea }`.
-      4. `type === "busTerminal"` and `!hasAdjacentRoad(state, footprint)` → `needsAdjacentRoad`.
-    - `busStopPlacementFailure(state, anchor)` (`canPlaceBusStop` delegates to `=== null`):
+      - **When `type === "metroStation"`** (mirrors the Transit station tool's real click path `add_metro_station_costed` in `crates/caelum-core/src/transit.rs:358-387,1639-1651`):
+        1. `tile === null` → `outOfBounds`
+        2. `!tile.hasTrack` → `trackRequired` (**wins even on a structure-owned or occupied tile**, matching Rust)
+        3. Present station already at `origin` → `stationAlreadyExists`
+        4. `tile.roadStructureId !== undefined` or `(tile.kind !== "empty" && tile.kind !== "road")` or `isBuildingOccupied(state, origin)` → `blockedTile`
+      - **For all other buildings** (mirrors `crates/caelum-core/src/buildings.rs:55-58,83-200`):
+        1. **Pass 1 — bounds & blockers per tile in row-major footprint order (`y` outer, `x` inner):** for each `point` in `footprint`, check `tile === null` → `outOfBounds`, then `tile.roadStructureId !== undefined || tile.kind !== "empty" || tile.hasTrack === true || isBuildingOccupied(state, point) || isTransitNodeAt(state, point)` → `blockedTile`. (Because bounds and blockers are evaluated per tile in row order rather than checking all tiles for bounds first, a building starting on a blocked last-column tile reports `blockedTile` on both hover and click.)
+        2. **Pass 2 — matching zone:** if `definition.allowedArea !== undefined`, for each `point` in `footprint`, if `tile.area !== definition.allowedArea` → `{ code: "needsZone", requiredArea: definition.allowedArea }`.
+        3. **Pass 3 — connected road access:** if `type === "busTerminal"` and `!hasAdjacentRoad(state, footprint)` → `needsAdjacentRoad`.
+    - `busStopPlacementFailure(state, anchor)` (`canPlaceBusStop` delegates to `=== null`, mirroring `crates/caelum-core/src/transit.rs:304-325`):
       1. `tile === null` → `outOfBounds`
       2. `tile.kind === "road"` → `stopOnRoad`
-      3. Non-empty / `hasTrack` / `roadStructureId` / building or transit node occupied → `blockedTile`
+      3. `tile.kind !== "empty" || tile.hasTrack === true || tile.roadStructureId !== undefined || isBuildingOccupied(state, anchor) || isTransitNodeAt(state, anchor)` → `blockedTile`
       4. `!hasAdjacentRoad(state, [anchor])` → `needsAdjacentRoad`
     - `areaPaintFailure(state, point)` (`isAreaPaintable` delegates to `=== null`):
       1. `tile === null` → `outOfBounds`
@@ -122,13 +130,15 @@ Make repeated building fast and placement feedback plain and truthful:
     - `blockedTile` → `"Tile is blocked"`
     - `stopOnRoad` → `"Place beside a road, not on it"`
     - `trackRequired` → `"Needs metro track"`
+    - `stationAlreadyExists` → `"Station already here"`
     - `needsZone` → `` `Needs ${AREA_LABELS[failure.requiredArea]} zone` `` (e.g., `"Needs Industrial zone"`)
-    - `needsAdjacentRoad` → `"Needs a road next to it"`
-  - In `mapTextOverlay.ts`, check `!isBuildingAffordableForPresentation(state, type)` first (matching Rust's `place_building_costed` / `add_bus_stop_costed` budget-first order) so Standard-mode budget shortfalls surface `"Not enough money"` while Creative never does; otherwise use the geometry failure above.
+    - `needsAdjacentRoad` → `"Needs a connected road nearby"`
+  - In `mapTextOverlay.ts`, check `!isBuildingAffordableForPresentation(state, type)` first (matching Rust's `place_building_costed` / `add_bus_stop_costed` / `add_metro_station_costed` budget-first order) so Standard-mode budget shortfalls surface `"Not enough money"` while Creative never does; otherwise use the geometry failure above.
 - **Hover chip rendering (`src/render/mapTextOverlay.ts`, `src/components/MapTextOverlay.svelte`, `src/styles.css`):**
   - Extend the `cursorBadge` variant of `MapTextOverlayItem` with optional `reason?: string` and `tone?: "warning" | "danger"`.
   - When a local placement failure exists, lead with `⊘` (replacing `⦿`), set `reason: placementFailureLabel(failure)`, `tone: "danger"`, and set `a11yText` to plain spoken text without `⊘` (e.g., `"Factory, $16,000, Needs Industrial zone"`).
-  - In `MapTextOverlay.svelte`, render `{item.text}{#if item.kind === "cursorBadge" && item.reason !== undefined} · <span class="map-text-reason">{item.reason}</span>{/if}`, include the reason length in the badge width estimate for edge-flipping, and style `.map-text-danger` (`border-color: var(--danger-line)`) and `.map-text-reason` (`color: var(--danger-ink); font-weight: 600`) to match `r4-feedback.png`.
+  - In `MapTextOverlay.svelte:160-169`, wire `item.kind === "cursorBadge" && item.tone === "danger" && "map-text-danger"` right beside `"map-text-warning"`, render `{item.text}{#if item.kind === "cursorBadge" && item.reason !== undefined} · <span class="map-text-reason">{item.reason}</span>{/if}`, and include the reason length in the badge width estimate for edge-flipping.
+  - In `src/styles.css` (right beside `.map-text-warning` at `:563-566`), style `.map-text-danger` using existing tokens (`border-color: color-mix(in srgb, var(--danger) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent)`) and `.map-text-reason` (`color: var(--danger-ink); font-weight: 600`) to match `r4-feedback.png` without introducing undefined CSS variables.
 - **Rust wrong-zone rejection context (`crates/caelum-core/src/rejection.rs`, `crates/caelum-core/src/buildings.rs`, `src/domain/types.ts`, `src/runtime/rejectionMessages.ts`):**
   - Add three optional, `skip_serializing_if = "Option::is_none"` fields to Rust `RejectionContext` (and matching optional camelCase fields on TS `RejectionContext`):
     - `building_type: Option<String>` (`buildingType?: BuildingType`)
@@ -146,7 +156,7 @@ Make repeated building fast and placement feedback plain and truthful:
 ### 5. Player-facing labels (L7)
 
 - **Shelf Active mode readout (`src/runtime/types.ts`, `src/runtime/runtimeSelectors.ts`, `src/components/hud/CommandShelf.svelte`):**
-  - Add `activeModeEyebrow: string` beside `activeModeLabel: string` on `ShellCommandState` (derived by a single pure `selectActiveMode(ui)` helper replacing `formatActiveTool`'s ALL-CAPS output):
+  - Add `activeModeEyebrow: string` and `buildToolActive: boolean` beside `activeModeLabel: string` on `ShellCommandState`, derived together by one pure `selectActiveMode(ui)` helper in `src/runtime/runtimeSelectors.ts` (replacing `formatActiveTool`'s ALL-CAPS output and keeping tool classification in one place):
     - Zone active (`selectedArea !== null`): eyebrow `"Painting"`, label `` `${AREA_LABELS[ui.selectedArea]} zone` `` (e.g., `Painting` / `Residential zone`).
     - Building active (`selectedBuilding !== null`): eyebrow `"Placing"`, label `` `${BUILDING_CATALOG[ui.selectedBuilding].label} · ${ui.buildingRotation}°` `` (e.g., `Placing` / `Factory · 0°`).
     - Road / Roundabout / Track / Bus Stop / Metro Station: eyebrow `"Placing"`, label `"Road"` / `"Roundabout"` / `"Track"` / `"Bus Stop"` / `"Metro Station"`.
