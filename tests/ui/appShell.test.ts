@@ -23,6 +23,7 @@ import { writeLastPlayedCityId } from "../../src/ui/lastPlayedCity";
 import { createUiState } from "../../src/ui/uiState";
 import { selectShellState } from "../../src/runtime/runtimeSelectors";
 import { HUD_INSET } from "../../src/render/boardTransform";
+import { AREA_KINDS } from "../../src/domain/catalog/areas";
 import type { GameplayRejection } from "../../src/domain/types";
 import type {
   RuntimeController,
@@ -240,7 +241,37 @@ function createRuntimeHarness(
       };
       return publish();
     }),
-    setArea: vi.fn(() => publish()),
+    // Mirrors nextAreaUiState: arms the area tool on the picked zone and
+    // keepBuildDock preserves an open Build dock and its group.
+    setArea: vi.fn((area) => {
+      ui = {
+        ...ui,
+        activeTool: "area",
+        selectedId: null,
+        selectedNodeKind: null,
+        selectedVehicleId: null,
+        selectedBuilding: null,
+        selectedArea: area,
+        activeCommandDestination:
+          ui.activeCommandDestination === "build" ? "build" : null,
+        activeBuildGroup:
+          ui.activeCommandDestination === "build" ? ui.activeBuildGroup : null,
+        buildingRotation: 0,
+        routeDraft: null,
+        routeDraftHistory: { past: [], future: [] },
+        routeDraftNotice: null,
+        routeDraftCommandBlocked: false,
+        routePreviewError: null,
+        routePreviewHostError: null,
+        roadMutationPreview: null,
+        roadMutationPreviewError: null,
+        roadMutationPreviewPending: false,
+        selectedRouteId: null,
+        routeFailureFocus: null,
+        drag: null,
+      };
+      return publish();
+    }),
     setBuilding: vi.fn(() => publish()),
     setRoadPreset: vi.fn(() => publish()),
     armRoad: vi.fn(() => publish()),
@@ -2652,10 +2683,29 @@ describe("App command shell", () => {
     });
     render(App, { props: { runtime } });
 
-    await fireEvent.keyDown(window, { key: "2" });
-    expect(runtime.setArea).toHaveBeenCalledWith("commercial");
-    await fireEvent.keyDown(window, { key: "6" });
-    expect(runtime.setArea).toHaveBeenCalledWith("park");
+    // Keys 1–6 follow the Zones group's catalog order; each pick must keep
+    // the dock open on Zones and re-arm painting on the new zone.
+    for (const [index, area] of AREA_KINDS.entries()) {
+      await fireEvent.keyDown(window, { key: String(index + 1) });
+      expect(runtime.setArea).toHaveBeenLastCalledWith(area);
+      const ui = runtime.getSnapshot().ui;
+      expect(ui.activeTool).toBe("area");
+      expect(ui.selectedArea).toBe(area);
+      expect(ui.activeCommandDestination).toBe("build");
+      expect(ui.activeBuildGroup).toBe("zones");
+    }
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close Build" }));
+    await tick();
+    vi.mocked(runtime.setArea).mockClear();
+    for (const key of ["1", "2", "3", "4", "5", "6"]) {
+      await fireEvent.keyDown(window, { key });
+    }
+    expect(runtime.setArea).not.toHaveBeenCalled();
+    const closedUi = runtime.getSnapshot().ui;
+    expect(closedUi.selectedArea).toBe("park");
+    expect(closedUi.activeCommandDestination).toBeNull();
+    expect(closedUi.activeBuildGroup).toBeNull();
   });
 
   it("keeps number keys inert for an armed zone once Build is closed", async () => {
