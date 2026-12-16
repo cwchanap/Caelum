@@ -1925,12 +1925,27 @@ for (const viewport of buildGridViewports) {
                 Math.abs(rect.top - textRects[0].top) <= 1 &&
                 Math.abs(rect.height - textRects[0].height) <= 1,
             );
+          // Union of the fragment bounds: the element box alone can sit
+          // inside the card while nowrap glyphs overflow it, so the text
+          // bounds get their own containment check below.
+          const textLeft =
+            textRects.length === 0
+              ? metaRect.left
+              : Math.min(...textRects.map((rect) => rect.left));
+          const textRight =
+            textRects.length === 0
+              ? metaRect.right
+              : Math.max(...textRects.map((rect) => rect.right));
+          const price = item.querySelector<HTMLElement>(".build-item__price");
           return {
             id: item.dataset.buildItem ?? "?",
             elementRects: metaLine.getClientRects().length,
             singleLine,
             metaLeft: metaRect.left,
             metaRight: metaRect.right,
+            textLeft,
+            textRight,
+            priceText: price?.textContent?.trim() ?? "",
             contentLeft:
               itemRect.left +
               parseFloat(itemStyle.borderLeftWidth) +
@@ -1958,6 +1973,35 @@ for (const viewport of buildGridViewports) {
           measured.metaRight,
           `${label} meta right inside the card content box`,
         ).toBeLessThanOrEqual(measured.contentRight + 1);
+        expect(
+          measured.textLeft,
+          `${label} meta glyphs left inside the card content box`,
+        ).toBeGreaterThanOrEqual(measured.contentLeft - 1);
+        expect(
+          measured.textRight,
+          `${label} meta glyphs right inside the card content box`,
+        ).toBeLessThanOrEqual(measured.contentRight + 1);
+      }
+      // Pin the longest price strings so the single-line measurement is
+      // proven on the cases that actually stress the card width.
+      const prices = new Map(
+        measurements.map((measured) => [measured.id, measured.priceText]),
+      );
+      if (group === "transit") {
+        expect(
+          prices.get("track"),
+          "track keeps the longest per-tile price",
+        ).toBe("$500/tile");
+        expect(
+          prices.get("metroStation"),
+          "metro station keeps the longest transit price",
+        ).toBe("$25,000");
+      }
+      if (group === "buildings") {
+        expect(prices.get("officeTower"), "office tower keeps $18,000").toBe(
+          "$18,000",
+        );
+        expect(prices.get("school"), "school keeps $18,000").toBe("$18,000");
       }
 
       if (group === "buildings") {
@@ -1968,17 +2012,25 @@ for (const viewport of buildGridViewports) {
         await expect(rotate).toBeVisible();
         await expect(page.getByTestId("build-group-tip")).toHaveCount(0);
         // Three columns: the first grid row's cards sit at three distinct
-        // x positions on the same row.
+        // x positions on the same row, and the fourth card drops to the
+        // next row — together these rule out both narrower and wider
+        // grids.
         const firstRow = measurements.slice(0, 3);
+        const firstRowMaxY = Math.max(
+          ...firstRow.map((measured) => measured.y),
+        );
         expect(
           new Set(firstRow.map((measured) => Math.round(measured.x))).size,
           "first Buildings row spans three columns",
         ).toBe(3);
         expect(
-          Math.max(...firstRow.map((measured) => measured.y)) -
-            Math.min(...firstRow.map((measured) => measured.y)),
+          firstRowMaxY - Math.min(...firstRow.map((measured) => measured.y)),
           "first Buildings row cards share one row",
         ).toBeLessThanOrEqual(1);
+        expect(
+          measurements[3].y,
+          "the fourth Buildings card starts the next row",
+        ).toBeGreaterThan(firstRowMaxY + 1);
       } else {
         await expect(panel.locator(".rotate-control")).toHaveCount(0);
         await expect(page.getByTestId("build-group-tip")).toBeVisible();
