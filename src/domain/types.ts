@@ -172,6 +172,10 @@ export interface RejectionContext {
   actualRevision?: number;
   requiredBudget?: number;
   availableBudget?: number;
+  /** Wrong-zone building context; `foundArea` absent means unzoned land. */
+  buildingType?: BuildingType;
+  requiredArea?: AreaKind;
+  foundArea?: AreaKind;
   /** Present on every Rust rejection; optional so omitted serde payloads normalize cleanly. */
   affectedRouteIds?: string[];
   savedWithoutFleet?: boolean;

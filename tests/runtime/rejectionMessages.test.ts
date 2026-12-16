@@ -54,6 +54,79 @@ describe("rejectionMessage", () => {
     );
   });
 
+  it("names the needed and found zones on a wrong-zone rejection", () => {
+    const rejection = {
+      code: "buildingRequiresMatchingZone",
+      context: {
+        ...gameplayRejectionContext(),
+        buildingType: "factory",
+        requiredArea: "industrial",
+        foundArea: "residential",
+      },
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "A factory needs Industrial land. Paint an Industrial zone here first, or pick a home for Residential land.",
+    );
+  });
+
+  it("uses an before vowel-initial building and zone names", () => {
+    const rejection = {
+      code: "buildingRequiresMatchingZone",
+      context: {
+        ...gameplayRejectionContext(),
+        buildingType: "officeTower",
+        requiredArea: "office",
+        foundArea: "civic",
+      },
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "An office tower needs Office land. Paint an Office zone here first, or pick a clinic or school for Civic land.",
+    );
+  });
+
+  it.each([
+    ["residential", "a home", "Residential"],
+    ["commercial", "a shop or cinema", "Commercial"],
+    ["industrial", "a factory or warehouse", "Industrial"],
+    ["office", "an office", "Office"],
+    ["civic", "a clinic or school", "Civic"],
+    ["park", "a park plaza", "Park"],
+  ] as const)(
+    "suggests %s land with its matching building",
+    (foundArea, suggestion, label) => {
+      const rejection = {
+        code: "buildingRequiresMatchingZone",
+        context: {
+          ...gameplayRejectionContext(),
+          buildingType: "factory",
+          requiredArea: "industrial",
+          foundArea,
+        },
+      } satisfies GameplayRejection;
+
+      expect(rejectionMessage(rejection)).toBe(
+        `A factory needs Industrial land. Paint an Industrial zone here first, or pick ${suggestion} for ${label} land.`,
+      );
+    },
+  );
+
+  it("keeps the generic zoning guidance when the footprint is unzoned", () => {
+    const rejection = {
+      code: "buildingRequiresMatchingZone",
+      context: {
+        ...gameplayRejectionContext(),
+        buildingType: "factory",
+        requiredArea: "industrial",
+      },
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "Buildings need zoned land. Paint a matching zone here first.",
+    );
+  });
+
   it("maps stopMustBeBesideRoad to the on-road stop guidance", () => {
     const rejection = {
       code: "stopMustBeBesideRoad",
