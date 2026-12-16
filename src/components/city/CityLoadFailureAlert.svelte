@@ -13,16 +13,22 @@
 
   // cityLoadFailureCopy wraps the name in fixed affixes; slicing them off
   // keeps the rendered text identical while CSS clamps only the name span.
-  // The affix match is verified so a future copy change degrades to the
-  // plain strings instead of a broken layout. lastIndexOf picks the name
-  // inside the trailing "Delete … or open another city." guidance.
+  // The detail match anchors on the full trailing guidance sentence, not
+  // the bare name: a name like "city" or "er" also appears inside the
+  // "or open another city." boilerplate, and a bare lastIndexOf would
+  // clamp the wrong occurrence. No match degrades to the plain strings.
   const titleSuffix = $derived(
     cityName.length > 0 && title.startsWith(cityName)
       ? title.slice(cityName.length)
       : null,
   );
+  const detailSuffix = $derived(
+    cityName.length > 0 ? `Delete ${cityName} or open another city.` : null,
+  );
   const detailNameAt = $derived(
-    cityName.length > 0 ? detail.lastIndexOf(cityName) : -1,
+    detailSuffix !== null && detail.endsWith(detailSuffix)
+      ? detail.length - detailSuffix.length + "Delete ".length
+      : -1,
   );
   const detailBefore = $derived(
     detailNameAt >= 0 ? detail.slice(0, detailNameAt) : null,

@@ -1147,12 +1147,15 @@ describe("App command shell", () => {
     );
 
     // The Load press lands while the rename still holds the gate: the
-    // button is disabled, so the click is refused and nothing is queued.
+    // button is aria-disabled (never natively disabled, so keyboard
+    // focus survives the flush) and the press is dropped, not queued.
     const loadButton = () =>
       within(screen.getByTestId("city-row-city-old")).getByRole("button", {
         name: /^Load /,
       });
-    expect(loadButton()).toBeDisabled();
+    expect(loadButton()).not.toBeDisabled();
+    expect(loadButton()).toHaveAttribute("aria-disabled", "true");
+    await fireEvent.click(loadButton());
     expect(harness.runtime.persistence.load).not.toHaveBeenCalled();
 
     renameDone.resolve({
@@ -1160,7 +1163,9 @@ describe("App command shell", () => {
       value: { ...CITY_OLD, name: "Old Harbour" },
     });
     // The gate release replays nothing; only a fresh click loads the city.
-    await waitFor(() => expect(loadButton()).toBeEnabled());
+    await waitFor(() =>
+      expect(loadButton()).not.toHaveAttribute("aria-disabled"),
+    );
     expect(harness.runtime.persistence.load).not.toHaveBeenCalled();
     await fireEvent.click(loadButton());
     await waitFor(() =>
@@ -1514,9 +1519,11 @@ describe("App command shell", () => {
 
     expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "New City" })).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeDisabled();
+    // Row Load follows the library's Continue/New City focus contract:
+    // aria-disabled while busy, never natively disabled.
+    const load = screen.getByRole("button", { name: "Load Harbour City" });
+    expect(load).not.toBeDisabled();
+    expect(load).toHaveAttribute("aria-disabled", "true");
     expect(
       screen.getByRole("button", { name: "Rename Harbour City" }),
     ).toBeDisabled();
@@ -2860,9 +2867,11 @@ describe("App command shell", () => {
     setPersistence({ save: "failed" });
     expect(status()).toHaveAttribute("data-state", "failed");
     expect(check()).toBeNull();
-    // The failed chip still composes label, separator and Retry exactly —
-    // the e2e contract pins a non-breaking space before the dot.
-    expect(status().textContent).toBe("Couldn't save\u00a0· Retry");
+    // The failed chip still composes label, separator and Retry exactly;
+    // ordinary spaces keep textContent readable while the flex gap gives
+    // symmetric spacing around the dot (a non-breaking space would not
+    // collapse and would widen only the left side).
+    expect(status().textContent).toBe("Couldn't save · Retry");
 
     setPersistence({ save: "idle", dirty: true, playerDirty: true });
     expect(status()).toHaveAttribute("data-state", "dirty");

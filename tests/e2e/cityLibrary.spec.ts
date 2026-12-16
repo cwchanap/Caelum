@@ -1808,17 +1808,18 @@ test("autosaves a paused city through reload and skips a clean city", async ({
   const beforeBaseline = await runtimeSnapshot(page);
   await openCommandDestination(page, "city");
   await cityPanel.getByRole("button", { name: "Save Now" }).click();
-  await expect(cityPanel.getByTestId("city-save-status")).toHaveAttribute(
-    "data-state",
-    "saved",
-  );
+  // Poll the persisted savedAt itself: the chip can already read "saved"
+  // after Resume (simulation-only dirty never ambers it), so waiting on
+  // data-state could resolve before the Save Now write lands.
+  await expect
+    .poll(
+      async () => (await runtimeSnapshot(page)).persistence.activeCity?.savedAt,
+    )
+    .not.toBe(beforeBaseline.persistence.activeCity?.savedAt);
 
   const baseline = await runtimeSnapshot(page);
   const baselineSavedAt = baseline.persistence.activeCity?.savedAt;
   expect(baselineSavedAt).toBeTruthy();
-  expect(baselineSavedAt).not.toBe(
-    beforeBaseline.persistence.activeCity?.savedAt,
-  );
   const baselineSavedAtMs = Date.parse(baselineSavedAt!);
   const baselineTime = baseline.state.time;
   expect(baseline.persistence.playerDirty).toBe(false);
