@@ -2769,7 +2769,9 @@ describe("ShellCommandState and ShellCityState", () => {
 
     expect(shell.command).toMatchObject({
       activeDestination: null,
-      activeModeLabel: "SELECT",
+      activeModeEyebrow: "Active mode",
+      activeModeLabel: "Select",
+      buildToolActive: false,
       routeDraftActive: false,
       selectActive: true,
       demolishActive: false,
@@ -2788,7 +2790,8 @@ describe("ShellCommandState and ShellCityState", () => {
         activeOverlay: "coverage",
       }).command,
     ).toMatchObject({
-      activeModeLabel: "SELECT",
+      activeModeEyebrow: "Active mode",
+      activeModeLabel: "Select",
       activeOverlayLabel: "Coverage",
     });
     expect(
@@ -2797,7 +2800,9 @@ describe("ShellCommandState and ShellCityState", () => {
         activeTool: "remove",
       }).command,
     ).toMatchObject({
-      activeModeLabel: "DEMOLISH",
+      activeModeEyebrow: "Active mode",
+      activeModeLabel: "Demolish",
+      buildToolActive: false,
       demolishActive: true,
       selectActive: false,
     });
@@ -2820,16 +2825,67 @@ describe("ShellCommandState and ShellCityState", () => {
     });
   });
 
-  it("formats a single active placement label", () => {
+  it("formats a zone placement as Painting plus the zone name", () => {
     const state = createTestGameState();
     const ui = {
       ...createUiState(),
       activeTool: "area" as const,
       selectedArea: "commercial" as const,
     };
-    expect(selectShellState(state, ui).command.activeModeLabel).toBe(
-      "AREA COMMERCIAL",
-    );
+    expect(selectShellState(state, ui).command).toMatchObject({
+      activeModeEyebrow: "Painting",
+      activeModeLabel: "Commercial zone",
+      buildToolActive: true,
+    });
+  });
+
+  it("formats building and tool placements with the Placing eyebrow", () => {
+    const state = createTestGameState();
+
+    const building = selectShellState(state, {
+      ...createUiState(),
+      selectedBuilding: "factory",
+      buildingRotation: 90,
+    }).command;
+    expect(building).toMatchObject({
+      activeModeEyebrow: "Placing",
+      activeModeLabel: "Factory · 90°",
+      buildToolActive: true,
+    });
+
+    const stop = selectShellState(state, {
+      ...createUiState(),
+      activeTool: "busStop",
+    }).command;
+    expect(stop).toMatchObject({
+      activeModeEyebrow: "Placing",
+      activeModeLabel: "Bus Stop",
+      buildToolActive: true,
+    });
+
+    const road = selectShellState(state, {
+      ...createUiState(),
+      activeTool: "road",
+      roadPreset: "oneWay",
+    }).command;
+    expect(road).toMatchObject({
+      activeModeEyebrow: "Placing",
+      activeModeLabel: "Road",
+      buildToolActive: true,
+    });
+  });
+
+  it("keeps line drafts on the Active mode eyebrow without lighting Build", () => {
+    const state = createTestGameState();
+    const command = selectShellState(state, {
+      ...createUiState(),
+      activeTool: "busRoute",
+    }).command;
+    expect(command).toMatchObject({
+      activeModeEyebrow: "Active mode",
+      activeModeLabel: "Bus line",
+      buildToolActive: false,
+    });
   });
 
   it("returns city summary values from the current sandbox snapshot", () => {

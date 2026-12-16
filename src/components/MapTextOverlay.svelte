@@ -60,6 +60,11 @@
   const PAD_PX = 16;
   const EDGE_PX = 8;
 
+  // Sits between a badge's price and its failure reason. A constant (not a
+  // bare {" · "} mustache) because the linter rejects literal mustaches and
+  // Svelte trims literal text whitespace at block edges.
+  const REASON_SEPARATOR = " · ";
+
   type PlacedItem = MapTextOverlayItem & {
     left: number;
     top: number;
@@ -116,7 +121,12 @@
       // flip is by *estimated fit*, not board thirds: center when the whole
       // label fits around the anchor, otherwise the side with the most room.
       // maxWidth caps the box inside the board with an ellipsis as backstop.
-      const width = item.text.length * CHAR_PX + PAD_PX;
+      // A danger badge appends " · <reason>", so count it in the estimate.
+      const reasonChars =
+        item.kind === "cursorBadge" && item.reason !== undefined
+          ? item.reason.length + 3
+          : 0;
+      const width = (item.text.length + reasonChars) * CHAR_PX + PAD_PX;
       const spaceLeft = Math.max(0, left - EDGE_PX);
       const spaceRight = Math.max(0, boardWidth - left - EDGE_PX);
       const spaceCenter = Math.max(0, Math.min(2 * spaceLeft, 2 * spaceRight));
@@ -166,12 +176,18 @@
         item.kind === "cursorBadge" &&
           item.tone === "warning" &&
           "map-text-warning",
+        item.kind === "cursorBadge" &&
+          item.tone === "danger" &&
+          "map-text-danger",
       ]}
       data-kind={item.kind}
       style="left: {item.left}px; top: {item.top}px"
       style:max-width={item.maxWidth === null
         ? undefined
-        : `${item.maxWidth}px`}>{item.text}</span
+        : `${item.maxWidth}px`}
+      >{item.text}{#if item.kind === "cursorBadge" && item.reason !== undefined}{REASON_SEPARATOR}<span
+          class="map-text-reason">{item.reason}</span
+        >{/if}</span
     >
   {/each}
 </div>

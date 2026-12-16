@@ -162,6 +162,39 @@ export function rejectionMessage(rejection: GameplayRejection): string {
   }
 }
 
+/**
+ * Short hover reason for a local placement failure. Placement helpers only
+ * ever emit the geometry/budget codes below; anything else falls back to the
+ * full {@link rejectionMessage} sentence so an unexpected code still reads
+ * sensibly instead of crashing the badge.
+ */
+export function placementFailureReason(rejection: GameplayRejection): string {
+  const { code, context } = rejection;
+  switch (code) {
+    case "insufficientBudget":
+      return "Not enough money";
+    case "outOfBounds":
+      return "Outside the map";
+    case "blockedFootprint":
+    case "blockedTile":
+      return "Tile is blocked";
+    case "stopMustBeBesideRoad":
+      return "Place beside a road, not on it";
+    case "trackRequired":
+      return "Needs metro track";
+    case "nodeAlreadyExists":
+      return "Station already here";
+    case "buildingRequiresMatchingZone":
+      return context.requiredArea === undefined
+        ? "Needs matching zone"
+        : `Needs ${AREA_LABELS[context.requiredArea]} zone`;
+    case "noRoadAccess":
+      return "Needs a connected road nearby";
+    default:
+      return rejectionMessage(rejection);
+  }
+}
+
 export function routeFailureGuidance(
   reason: RouteFailureRow["reason"],
   context: { isLoopClosing: boolean; legKind: RouteLegKind },

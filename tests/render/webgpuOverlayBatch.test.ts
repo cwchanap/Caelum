@@ -2160,22 +2160,13 @@ describe("buildOverlayRanges placement and mutation previews", () => {
       true,
     );
 
-    // Adjacent bare road -> valid tint.
-    const roadState = {
-      ...state,
-      map: {
-        ...state.map,
-        tiles: state.map.tiles.map((tile) =>
-          tile.x === 4 && tile.y === 3
-            ? {
-                ...tile,
-                kind: "road" as const,
-                roadConnections: ["east" as const],
-              }
-            : tile,
-        ),
-      },
-    };
+    // Adjacent connected road -> valid tint. The pair is required: a lone
+    // road tile has no reciprocal edge and is not usable_road for stop
+    // access under the Rust parity rules.
+    const roadState = withRoads(state, [
+      { x: 4, y: 3 },
+      { x: 5, y: 3 },
+    ]);
     const { underRoutes: valid } = buildOverlayRanges(roadState, {
       ...createUiState(),
       activeTool: "busStop",

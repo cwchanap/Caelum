@@ -648,9 +648,13 @@ describe("selectMapTextOverlayItems", () => {
 
     it("labels a selected building with its catalog name, rotation, and validity", () => {
       let state = createTestGameState();
+      // 2x2 residential block so both the 0° (2x1) and 90° (1x2) footprints
+      // from origin (3,3) stay inside the zone.
       state = withAreas(state, "residential", [
         { x: 3, y: 3 },
         { x: 4, y: 3 },
+        { x: 3, y: 4 },
+        { x: 4, y: 4 },
       ]);
       const ui: UiState = {
         ...createUiState(),
@@ -659,19 +663,30 @@ describe("selectMapTextOverlayItems", () => {
       };
 
       expect(itemsOfKind(state, ui, "cursorBadge")[0]).toMatchObject({
-        text: "⦿ Small House 0° · $4,000",
-        a11yText: "Small House 0°, $4,000",
+        text: "⦿ Small House · $4,000",
+        a11yText: "Small House, $4,000",
       });
 
-      // Off the residential zone the footprint is unplaceable -> ⊘ flag.
+      // A rotated footprint keeps the degree readout before the price.
+      expect(
+        itemsOfKind(state, { ...ui, buildingRotation: 90 }, "cursorBadge")[0],
+      ).toMatchObject({
+        text: "⦿ Small House · 90° · $4,000",
+        a11yText: "Small House · 90°, $4,000",
+      });
+
+      // Off the residential zone the footprint is unplaceable -> ⊘ flag with
+      // the zone reason spoken and shown in the danger tone.
       const offZone = itemsOfKind(
         state,
         { ...ui, hoverTile: { x: 8, y: 8 } },
         "cursorBadge",
       );
       expect(offZone[0]).toMatchObject({
-        text: "⦿ Small House 0° · $4,000 ⊘",
-        a11yText: "Small House 0°, $4,000, cannot place",
+        text: "⊘ Small House · $4,000",
+        a11yText: "Small House, $4,000, Needs Residential zone",
+        reason: "Needs Residential zone",
+        tone: "danger",
       });
     });
 
@@ -732,7 +747,12 @@ describe("selectMapTextOverlayItems", () => {
     });
 
     it("labels the stop and station tools with their catalog prices", () => {
-      let state = withRoads(createTestGameState(), [{ x: 2, y: 3 }]);
+      // Two connected road tiles: a lone road has no reciprocal edge and is
+      // not usable_road for stop access under the Rust parity rules.
+      let state = withRoads(createTestGameState(), [
+        { x: 2, y: 3 },
+        { x: 2, y: 4 },
+      ]);
       state = withTracks(state, [{ x: 4, y: 4 }]);
       const stopUi: UiState = {
         ...createUiState(),
@@ -749,41 +769,49 @@ describe("selectMapTextOverlayItems", () => {
         text: "⦿ Bus Stop · $2,000",
         a11yText: "Bus Stop, $2,000",
       });
-      expect(
-        itemsOfKind(
-          state,
-          { ...stopUi, hoverTile: { x: 6, y: 6 } },
-          "cursorBadge",
-        )[0],
-      ).toMatchObject({
-        text: "⦿ Bus Stop · $2,000 ⊘",
-        a11yText: "Bus Stop, $2,000, cannot place",
+      // No adjacent road at all -> the danger chip names the missing access.
+      const noRoad = itemsOfKind(
+        state,
+        { ...stopUi, hoverTile: { x: 6, y: 6 } },
+        "cursorBadge",
+      );
+      expect(noRoad[0]).toMatchObject({
+        text: "⊘ Bus Stop · $2,000",
+        a11yText: "Bus Stop, $2,000, Needs a connected road nearby",
+        reason: "Needs a connected road nearby",
+        tone: "danger",
       });
       expect(itemsOfKind(state, stationUi, "cursorBadge")[0]).toMatchObject({
         text: "⦿ Metro Station · $25,000",
         a11yText: "Metro Station, $25,000",
       });
-      expect(
-        itemsOfKind(
-          state,
-          { ...stationUi, hoverTile: { x: 5, y: 5 } },
-          "cursorBadge",
-        )[0],
-      ).toMatchObject({
-        text: "⦿ Metro Station · $25,000 ⊘",
-        a11yText: "Metro Station, $25,000, cannot place",
+      // Off track the station chip leads with ⊘ and says why.
+      const offTrack = itemsOfKind(
+        state,
+        { ...stationUi, hoverTile: { x: 5, y: 5 } },
+        "cursorBadge",
+      );
+      expect(offTrack[0]).toMatchObject({
+        text: "⊘ Metro Station · $25,000",
+        a11yText: "Metro Station, $25,000, Needs metro track",
+        reason: "Needs metro track",
+        tone: "danger",
       });
 
       // Unaffordable anchors flag the same ⊘ as unplaceable ones — the
       // backend rejects them with InsufficientBudget either way.
       const broke = { ...state, budget: 100 };
       expect(itemsOfKind(broke, stopUi, "cursorBadge")[0]).toMatchObject({
-        text: "⦿ Bus Stop · $2,000 ⊘",
-        a11yText: "Bus Stop, $2,000, cannot place",
+        text: "⊘ Bus Stop · $2,000",
+        a11yText: "Bus Stop, $2,000, Not enough money",
+        reason: "Not enough money",
+        tone: "danger",
       });
       expect(itemsOfKind(broke, stationUi, "cursorBadge")[0]).toMatchObject({
-        text: "⦿ Metro Station · $25,000 ⊘",
-        a11yText: "Metro Station, $25,000, cannot place",
+        text: "⊘ Metro Station · $25,000",
+        a11yText: "Metro Station, $25,000, Not enough money",
+        reason: "Not enough money",
+        tone: "danger",
       });
     });
 
@@ -793,7 +821,10 @@ describe("selectMapTextOverlayItems", () => {
         ...base,
         rules: { ...base.rules, economyPreset: "creative" },
       };
-      let state = withRoads(creative, [{ x: 2, y: 3 }]);
+      let state = withRoads(creative, [
+        { x: 2, y: 3 },
+        { x: 2, y: 4 },
+      ]);
       state = withTracks(state, [{ x: 4, y: 4 }]);
       state = withAreas(state, "residential", [
         { x: 6, y: 6 },
@@ -839,8 +870,8 @@ describe("selectMapTextOverlayItems", () => {
           "cursorBadge",
         )[0],
       ).toMatchObject({
-        text: "⦿ Small House 0° · Free",
-        a11yText: "Small House 0°, Free",
+        text: "⦿ Small House · Free",
+        a11yText: "Small House, Free",
       });
     });
 
@@ -909,21 +940,27 @@ describe("selectMapTextOverlayItems", () => {
       };
 
       expect(itemsOfKind(state, ui, "cursorBadge")).toHaveLength(0);
-      expect(
-        itemsOfKind(
-          state,
-          { ...ui, selectedArea: "residential" },
-          "cursorBadge",
-        )[0]?.text,
-      ).toBe("⦿ Area Residential");
-      // Tracked tiles are not paintable.
-      expect(
-        itemsOfKind(
-          withTracks(state, [{ x: 2, y: 2 }]),
-          { ...ui, selectedArea: "residential" },
-          "cursorBadge",
-        )[0]?.text,
-      ).toBe("⦿ Area Residential ⊘");
+      const residential = itemsOfKind(
+        state,
+        { ...ui, selectedArea: "residential" },
+        "cursorBadge",
+      )[0];
+      expect(residential).toMatchObject({
+        text: "⦿ Residential zone · Free",
+        a11yText: "Residential zone, Free",
+      });
+      // Tracked tiles are not paintable -> ⊘ with the blocked reason.
+      const tracked = itemsOfKind(
+        withTracks(state, [{ x: 2, y: 2 }]),
+        { ...ui, selectedArea: "residential" },
+        "cursorBadge",
+      )[0];
+      expect(tracked).toMatchObject({
+        text: "⊘ Residential zone · Free",
+        a11yText: "Residential zone, Free, Tile is blocked",
+        reason: "Tile is blocked",
+        tone: "danger",
+      });
     });
 
     it.each(["inspect", "busRoute", "metroLine"] as const)(

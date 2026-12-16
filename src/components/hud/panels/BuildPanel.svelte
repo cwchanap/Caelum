@@ -59,6 +59,7 @@
     formatBudget,
     formatQuote,
   } from "../../../runtime/runtimeSelectors";
+  import { isBuildItemActive } from "../../../ui/activeBuildItem";
   import CommandPlateGrid from "../CommandPlateGrid.svelte";
   import {
     ROTATE_KEY,
@@ -143,35 +144,16 @@
     ].join(" · ");
   });
 
+  const buildSelection = $derived({
+    activeTool,
+    selectedArea,
+    selectedBuilding,
+    roadPreset,
+    roundaboutSize,
+  });
+
   function isItemActive(action: BuildItemAction): boolean {
-    if (action.kind === "building") {
-      return selectedBuilding === action.building;
-    }
-    if (action.kind === "area") {
-      return (
-        selectedBuilding === null &&
-        activeTool === "area" &&
-        action.area === selectedArea
-      );
-    }
-    if (action.kind === "road") {
-      return (
-        selectedBuilding === null &&
-        activeTool === "road" &&
-        roadPreset === action.roadPreset
-      );
-    }
-    if (action.kind === "roundabout") {
-      return (
-        selectedBuilding === null &&
-        activeTool === "roundabout" &&
-        roundaboutSize === action.size
-      );
-    }
-    if (action.kind === "tool") {
-      return selectedBuilding === null && activeTool === action.tool;
-    }
-    return selectedBuilding === null && activeTool === "track";
+    return isBuildItemActive(buildSelection, action);
   }
 
   const activeItem = $derived.by((): BuildMenuItem | null => {

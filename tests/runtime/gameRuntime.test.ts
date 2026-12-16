@@ -3774,7 +3774,9 @@ describe("Game Runtime", () => {
     expect(snapshot.ui.activeTool).toBe("inspect");
     expect(snapshot.ui.selectedBuilding).toBe("busTerminal");
     expect(snapshot.ui.buildingRotation).toBe(180);
-    expect(snapshot.shell.command.activeModeLabel).toBe("BUS TERMINAL 180");
+    expect(snapshot.shell.command.activeModeEyebrow).toBe("Placing");
+    expect(snapshot.shell.command.activeModeLabel).toBe("Bus Terminal · 180°");
+    expect(snapshot.shell.command.buildToolActive).toBe(true);
   });
 
   it("dispatches selected building placement through the backend on tile click", async () => {
@@ -8587,7 +8589,7 @@ describe("route creation and management", () => {
       runtime.setArea("residential");
       const fromArea = runtime.focusWaitLocation("route-001", "stop-001");
       expect(fromArea.ui.selectedArea).toBeNull();
-      expect(fromArea.shell.command.activeModeLabel).toBe("SELECT");
+      expect(fromArea.shell.command.activeModeLabel).toBe("Select");
     });
 
     it("focuses a station wait location with station parity", async () => {
@@ -9641,9 +9643,11 @@ describe("runtime area drag", () => {
       selectedBuilding: null,
       drag: null,
     });
-    expect(runtime.getSnapshot().shell.command.activeModeLabel).toBe(
-      "AREA RESIDENTIAL",
-    );
+    expect(runtime.getSnapshot().shell.command).toMatchObject({
+      activeModeEyebrow: "Painting",
+      activeModeLabel: "Residential zone",
+      buildToolActive: true,
+    });
   });
 
   it("paints an area rectangle from startDrag -> move -> commitDrag", async () => {

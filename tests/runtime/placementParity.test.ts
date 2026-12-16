@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildingPlacementFailure,
+  busStopPlacementFailure,
+  isBuildingAffordableForPresentation,
+} from "../../src/render/placementValidation";
+import { applyPresentationUpdate } from "../../src/runtime/presentationView";
+import type {
+  GameIntent,
+  GameplayUpdateResult,
+} from "../../src/runtime/backend/types";
+import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
+import type {
+  BuildingType,
+  GameState,
+  GameplayRejection,
+  Point,
+} from "../../src/domain/types";
+
+/**
+ * Real-WASM parity: the read-only TS placement validators must predict the
+ * exact `RejectionCode` caelum-core returns for the same intent, including
+ * the budget-first ordering of the `_costed` paths and the `usable_road`
+ * connected-road rule. Geometry helpers stay economy-independent, so the
+ * affordability gate is composed here exactly like the hover badge does.
+ */
+describe("placement validation parity with caelum-core", () => {
+  it("predicts rejection codes for building, stop, station, and budget probes", async () => {
+    const backend = await createWasmBackend();
+    const city = await backend.buildSandboxSnapshot({
+      templateId: "blankGrid",
+      mapSize: "small",
+      economyPreset: "standard",
+      startingCapital: 120_000,
+      demandMultiplier: 1,
+    });
+    if (!city.ok) {
+      throw new Error(`sandbox build failed: ${city.error.code}`);
+    }
+    const restored = await backend.restoreSnapshot(city.snapshot);
+    if (!restored.ok) {
+      throw new Error(`snapshot restore failed: ${restored.error.code}`);
+    }
+    let state: GameState = applyPresentationUpdate(null, restored.update);
+
+    const dispatch = async (intent: GameIntent) => {
+      const result: GameplayUpdateResult = await backend.dispatch(intent);
+      state = applyPresentationUpdate(state, result.update);
+      return result;
+    };
+
+    // Fixture city: a residential block, a lone road tile, a connected road
+    // pair, a track pair with a station on it, and a roundabout whose tiles
+    // are structure-owned.
+    for (const intent of [
+      {
+        type: "paintAreaRectangle",
+        area: "residential",
+        start: { x: 4, y: 4 },
+        end: { x: 8, y: 7 },
+      },
+      { type: "layRoad", point: { x: 20, y: 4 } },
+      {
+        type: "layRoadLine",
+        points: [
+          { x: 10, y: 12 },
+          { x: 11, y: 12 },
+        ],
+        preset: "twoWay",
+      },
+      {
+        type: "layTrackLine",
+        points: [
+          { x: 14, y: 4 },
+          { x: 15, y: 4 },
+        ],
+      },
+      { type: "placeRoundabout", origin: { x: 20, y: 10 }, size: "compact2x2" },
+    ] satisfies GameIntent[]) {
+      const result = await dispatch(intent);
+      expect(result.applied).toBe(true);
+    }
+    const station = await dispatch({
+      type: "addMetroStation",
+      point: { x: 14, y: 4 },
+    });
+    expect(station.applied).toBe(true);
+
+    const insufficientBudget = (): GameplayRejection => ({
+      code: "insufficientBudget",
+      context: {},
+    });
+    const buildingFailure = (
+      buildingType: BuildingType,
+      origin: Point,
+      rotation: 0 | 90 | 180 | 270 = 0,
+    ): GameplayRejection | null =>
+      isBuildingAffordableForPresentation(state, buildingType)
+        ? buildingPlacementFailure(state, buildingType, origin, rotation)
+        : insufficientBudget();
+    const stopFailure = (point: Point): GameplayRejection | null =>
+      isBuildingAffordableForPresentation(state, "busStop")
+        ? busStopPlacementFailure(state, point)
+        : insufficientBudget();
+
+    const probe = async (
+      intent: GameIntent,
+      tsFailure: GameplayRejection | null,
+    ) => {
+      const result = await dispatch(intent);
+      expect(result.rejection?.code ?? null).toBe(tsFailure?.code ?? null);
+      return result;
+    };
+
+    // Factory needs Industrial land: residential zoning and unzoned land
+    // both fail the same zone check Rust runs after the footprint pass.
+    await probe(
+      {
+        type: "placeBuilding",
+        buildingType: "factory",
+        origin: { x: 5, y: 5 },
+        rotation: 0,
+      },
+      buildingFailure("factory", { x: 5, y: 5 }),
+    );
+    await probe(
+      {
+        type: "placeBuilding",
+        buildingType: "factory",
+        origin: { x: 16, y: 5 },
+        rotation: 0,
+      },
+      buildingFailure("factory", { x: 16, y: 5 }),
+    );
+    // A 3x2 footprint starting on the last column leaves the map.
+    await probe(
+      {
+        type: "placeBuilding",
+        buildingType: "factory",
+        origin: { x: 27, y: 5 },
+        rotation: 0,
+      },
+      buildingFailure("factory", { x: 27, y: 5 }),
+    );
+
+    // The lone road tile has no reciprocal edge, so it is not usable_road:
+    // both hover and click must agree on noRoadAccess.
+    await probe(
+      { type: "addBusStop", point: { x: 20, y: 3 } },
+      stopFailure({ x: 20, y: 3 }),
+    );
+    // Anchoring directly on a road tile is its own rejection.
+    await probe(
+      { type: "addBusStop", point: { x: 20, y: 4 } },
+      stopFailure({ x: 20, y: 4 }),
+    );
+
+    // Metro stations are single-tile track placements, not footprints; the
+    // station tool still pays the catalog price first like every _costed path.
+    await probe(
+      { type: "addMetroStation", point: { x: 18, y: 8 } },
+      buildingFailure("metroStation", { x: 18, y: 8 }),
+    );
+    await probe(
+      { type: "addMetroStation", point: { x: 14, y: 4 } },
+      buildingFailure("metroStation", { x: 14, y: 4 }),
+    );
+    // trackRequired wins even on a structure-owned roundabout tile.
+    await probe(
+      { type: "addMetroStation", point: { x: 20, y: 10 } },
+      buildingFailure("metroStation", { x: 20, y: 10 }),
+    );
+
+    // Success probes: a stop beside the connected road and a house inside
+    // the residential block must both come back clean on each side.
+    const connectedStop = await probe(
+      { type: "addBusStop", point: { x: 10, y: 11 } },
+      stopFailure({ x: 10, y: 11 }),
+    );
+    expect(connectedStop.applied).toBe(true);
+    const house = await probe(
+      {
+        type: "placeBuilding",
+        buildingType: "smallHouse",
+        origin: { x: 5, y: 5 },
+        rotation: 0,
+      },
+      buildingFailure("smallHouse", { x: 5, y: 5 }),
+    );
+    expect(house.applied).toBe(true);
+
+    // Budget is checked before geometry on every _costed path.
+    const broke = await dispatch({ type: "setBudget", budget: 100 });
+    expect(broke.applied).toBe(true);
+    await probe(
+      {
+        type: "placeBuilding",
+        buildingType: "smallHouse",
+        origin: { x: 5, y: 5 },
+        rotation: 0,
+      },
+      buildingFailure("smallHouse", { x: 5, y: 5 }),
+    );
+  });
+});

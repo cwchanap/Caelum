@@ -4,7 +4,9 @@ import CommandShelf from "../../src/components/hud/CommandShelf.svelte";
 
 const command = {
   activeDestination: null,
-  activeModeLabel: "SELECT",
+  activeModeEyebrow: "Active mode",
+  activeModeLabel: "Select",
+  buildToolActive: false,
   routeDraftActive: false,
   selectActive: true,
   demolishActive: false,
@@ -170,6 +172,50 @@ describe("CommandShelf", () => {
         "route-draft-shelf-gate",
       );
     }
+  });
+
+  it("renders the active-mode eyebrow and label pair", () => {
+    render(CommandShelf, {
+      props: {
+        command: {
+          ...command,
+          activeModeEyebrow: "Painting",
+          activeModeLabel: "Residential zone",
+        },
+        onSetDestination: vi.fn(),
+        onSetTool: vi.fn(),
+      },
+    });
+
+    const mode = screen.getByTestId("command-active-mode");
+    expect(mode).toHaveTextContent("Painting");
+    expect(mode).toHaveTextContent("Residential zone");
+    expect(mode.querySelector(".command-shelf__eyebrow")).toHaveTextContent(
+      "Painting",
+    );
+    expect(mode.querySelector(".command-shelf__mode-value")).toHaveTextContent(
+      "Residential zone",
+    );
+  });
+
+  it("lights Build for an armed build tool without expanding its panel", () => {
+    render(CommandShelf, {
+      props: {
+        command: {
+          ...command,
+          activeModeEyebrow: "Placing",
+          activeModeLabel: "Factory · 0°",
+          buildToolActive: true,
+        },
+        onSetDestination: vi.fn(),
+        onSetTool: vi.fn(),
+      },
+    });
+
+    const build = screen.getByTestId("command-destination-build");
+    expect(build.classList.contains("is-active")).toBe(true);
+    // The panel stays closed: aria-expanded tracks the destination only.
+    expect(build).toHaveAttribute("aria-expanded", "false");
   });
 
   it("keeps destination labels accessible", () => {

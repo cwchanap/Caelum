@@ -92,7 +92,11 @@ export interface ShellTopbarState {
 
 export interface ShellCommandState {
   activeDestination: CommandDestination | null;
+  /** Small caps line above the mode value ("Painting", "Placing", "Active mode"). */
+  activeModeEyebrow: string;
   activeModeLabel: string;
+  /** True while a Build-menu tool is armed, even with the Build panel closed. */
+  buildToolActive: boolean;
   routeDraftActive: boolean;
   selectActive: boolean;
   demolishActive: boolean;

@@ -9,7 +9,6 @@ import type {
   RouteLegPath,
   Stop,
   Tile,
-  Tool,
   Point,
   WaitingLocationView,
 } from "../domain/types";
@@ -21,6 +20,7 @@ import {
   stopCoverageRadius,
 } from "../domain/catalog/transit";
 import { OVERLAY_CATALOG } from "../ui/overlayCatalog";
+import { activeBuildItem } from "../ui/activeBuildItem";
 import { resolveNodeAtTile } from "../ui/actions";
 import { isPresentTransitNode } from "./presentationView";
 import { canSaveRouteDraft } from "../ui/routeDraft";
@@ -162,28 +162,67 @@ function formatSnapshotClock(state: GameState): string {
   return `Day ${state.day + 1} ${pad2(hours)}:${pad2(minutes)}`;
 }
 
-export function formatActiveTool(ui: UiState): string {
-  if (ui.selectedArea !== null) {
-    return `AREA ${AREA_LABELS[ui.selectedArea].toUpperCase()}`;
-  }
+export interface ActiveModeView {
+  /** Small caps line above the mode value ("Painting", "Placing", "Active mode"). */
+  eyebrow: string;
+  /** Player-facing mode name ("Residential zone", "Factory · 90°", "Select"). */
+  label: string;
+  /** True while a Build-menu tool is armed, so the Build destination can
+   *  light up even though its panel is not the open destination. */
+  buildToolActive: boolean;
+}
 
-  if (ui.selectedBuilding !== null) {
-    return `${BUILDING_CATALOG[ui.selectedBuilding].label.toUpperCase()} ${ui.buildingRotation}`;
+/** The command shelf's Active mode readout, derived from the single armed
+ *  Build item (or the non-build tool that owns the shell). */
+export function selectActiveMode(ui: UiState): ActiveModeView {
+  const item = activeBuildItem(ui);
+  if (item !== null) {
+    switch (item.action.kind) {
+      case "area":
+        return {
+          eyebrow: "Painting",
+          label: `${AREA_LABELS[item.action.area]} zone`,
+          buildToolActive: true,
+        };
+      case "building":
+        return {
+          eyebrow: "Placing",
+          label: `${BUILDING_CATALOG[item.action.building].label} · ${ui.buildingRotation}°`,
+          buildToolActive: true,
+        };
+      case "tool":
+        return {
+          eyebrow: "Placing",
+          label: BUILDING_CATALOG[item.action.tool].label,
+          buildToolActive: true,
+        };
+      case "road":
+        return { eyebrow: "Placing", label: "Road", buildToolActive: true };
+      case "roundabout":
+        return {
+          eyebrow: "Placing",
+          label: "Roundabout",
+          buildToolActive: true,
+        };
+      case "track":
+        return { eyebrow: "Placing", label: "Track", buildToolActive: true };
+    }
   }
-
-  const labels: Record<Tool, string> = {
-    inspect: "SELECT",
-    busStop: "BUS STOP",
-    busRoute: "BUS LINE",
-    metroStation: "METRO STATION",
-    metroLine: "METRO LINE",
-    area: "AREA",
-    road: "ROAD",
-    roundabout: "ROUNDABOUT",
-    track: "TRACK",
-    remove: "DEMOLISH",
-  };
-  return labels[ui.activeTool];
+  if (ui.activeTool === "busRoute" || ui.activeTool === "metroLine") {
+    return {
+      eyebrow: "Active mode",
+      label: ui.activeTool === "busRoute" ? "Bus line" : "Metro line",
+      buildToolActive: false,
+    };
+  }
+  if (ui.activeTool === "remove") {
+    return {
+      eyebrow: "Active mode",
+      label: "Demolish",
+      buildToolActive: false,
+    };
+  }
+  return { eyebrow: "Active mode", label: "Select", buildToolActive: false };
 }
 
 export function parseSelectedPoint(selectedId: string | null): {
@@ -1122,7 +1161,7 @@ export function selectShellState(
 ): ShellState {
   const inspector = selectInspector(state, ui);
   const draftActive = ui.routeDraft !== null;
-  const activeToolLabel = formatActiveTool(ui);
+  const activeMode = selectActiveMode(ui);
   const templateLabel = SANDBOX_TEMPLATE_LABELS[state.rules.sandbox.templateId];
   const lineCount =
     state.transit.routes.length + state.transit.metroLines.length;
@@ -1138,7 +1177,9 @@ export function selectShellState(
 
   const command: ShellCommandState = {
     activeDestination: ui.activeCommandDestination,
-    activeModeLabel: activeToolLabel,
+    activeModeEyebrow: activeMode.eyebrow,
+    activeModeLabel: activeMode.label,
+    buildToolActive: activeMode.buildToolActive,
     routeDraftActive: draftActive,
     selectActive: isSelectMode(ui),
     demolishActive: ui.activeTool === "remove",

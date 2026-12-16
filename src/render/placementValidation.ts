@@ -1,10 +1,14 @@
 import {
+  ROAD_DIRECTION_OFFSET,
   samePoint,
   type BuildingRotation,
   type BuildingType,
   type GameMap,
   type GameState,
+  type GameplayRejection,
+  type Heading,
   type Point,
+  type RejectionContext,
   type Tile,
 } from "../domain/types";
 import {
@@ -45,34 +49,222 @@ export function isTransitNodeAt(state: GameState, point: Point): boolean {
   );
 }
 
-export function canPlaceBusStop(state: GameState, anchor: Point): boolean {
-  const tile = getTile(state.map, anchor);
+/** Canonical N/E/S/W order, matching `heading::canonical_headings`. */
+const CANONICAL_HEADINGS: readonly Heading[] = [
+  "north",
+  "east",
+  "south",
+  "west",
+];
+
+const OPPOSITE_HEADING: Record<Heading, Heading> = {
+  north: "south",
+  east: "west",
+  south: "north",
+  west: "east",
+};
+
+/** `road::reciprocal_connection`: the neighbour across `heading` is a road
+ *  whose authored edges include the way back. Structure ids on the neighbour
+ *  are not consulted, exactly like Rust. */
+function reciprocalConnection(
+  map: GameMap,
+  point: Point,
+  heading: Heading,
+): boolean {
+  const offset = ROAD_DIRECTION_OFFSET[heading];
+  const neighbor = getTile(map, {
+    x: point.x + offset.x,
+    y: point.y + offset.y,
+  });
   return (
-    tile?.kind === "empty" &&
-    tile.hasTrack !== true &&
-    tile.roadStructureId === undefined &&
-    !isBuildingOccupied(state, anchor) &&
-    !isTransitNodeAt(state, anchor) &&
-    hasAdjacentRoad(state, [anchor])
+    neighbor?.kind === "road" &&
+    neighbor.roadConnections.includes(OPPOSITE_HEADING[heading])
   );
 }
 
+/** `stop_access::usable_road`: a road tile only serves stop access when at
+ *  least one canonical heading satisfies the one-way constraint and finds a
+ *  reciprocal edge — an isolated road tile is not a valid neighbour. */
+function usableRoad(map: GameMap, point: Point): boolean {
+  const tile = getTile(map, point);
+  if (tile?.kind !== "road" || tile.roadStructureId !== undefined) {
+    return false;
+  }
+  return CANONICAL_HEADINGS.some(
+    (heading) =>
+      (tile.oneWay === undefined || tile.oneWay === heading) &&
+      reciprocalConnection(map, point, heading),
+  );
+}
+
+/** `derive_stop_access_for_footprint` reduced to a boolean: some tile next to
+ *  the footprint is a usable road. */
 function hasAdjacentRoad(state: GameState, footprint: Point[]): boolean {
-  const offsets: Point[] = [
-    { x: 0, y: -1 },
-    { x: 1, y: 0 },
-    { x: 0, y: 1 },
-    { x: -1, y: 0 },
-  ];
   return footprint.some((point) =>
-    offsets.some((offset) => {
-      const road = getTile(state.map, {
+    CANONICAL_HEADINGS.some((heading) => {
+      const offset = ROAD_DIRECTION_OFFSET[heading];
+      return usableRoad(state.map, {
         x: point.x + offset.x,
         y: point.y + offset.y,
       });
-      return road?.kind === "road" && road.roadStructureId === undefined;
     }),
   );
+}
+
+function placementRejection(
+  code: GameplayRejection["code"],
+  context: RejectionContext = {},
+): GameplayRejection {
+  return { code, context };
+}
+
+/**
+ * Read-only mirror of `add_metro_station_costed`'s rejection order for the
+ * single-tile station tool: outOfBounds → trackRequired (which wins even on a
+ * structure-owned or occupied tile) → nodeAlreadyExists → blockedTile.
+ */
+function metroStationPlacementFailure(
+  state: GameState,
+  point: Point,
+): GameplayRejection | null {
+  const tile = getTile(state.map, point);
+  if (tile === null) {
+    return placementRejection("outOfBounds");
+  }
+  if (tile.hasTrack !== true) {
+    return placementRejection("trackRequired");
+  }
+  if (
+    state.transit.stations.some(
+      (station) =>
+        station.status === "present" && samePoint(station.position, point),
+    )
+  ) {
+    return placementRejection("nodeAlreadyExists");
+  }
+  if (
+    tile.roadStructureId !== undefined ||
+    (tile.kind !== "empty" && tile.kind !== "road") ||
+    isBuildingOccupied(state, point)
+  ) {
+    return placementRejection("blockedTile");
+  }
+  return null;
+}
+
+/**
+ * Read-only mirror of `buildings::can_place_building`'s rejection order —
+ * bounds and blockers per footprint tile in row-major order, then the
+ * matching-zone pass, then the bus-terminal road-access check. `metroStation`
+ * is not a footprint placement in the UI (the tool dispatches
+ * `addMetroStation`), so it routes through the station order instead.
+ * Geometry only: affordability stays with the caller, matching Rust's
+ * `_costed` budget-first composition.
+ */
+export function buildingPlacementFailure(
+  state: GameState,
+  type: BuildingType,
+  origin: Point,
+  rotation: BuildingRotation,
+): GameplayRejection | null {
+  if (type === "metroStation") {
+    return metroStationPlacementFailure(state, origin);
+  }
+
+  const definition = BUILDING_CATALOG[type];
+  const footprint = getBuildingFootprint(type, origin, rotation);
+
+  for (const point of footprint) {
+    const tile = getTile(state.map, point);
+    if (tile === null) {
+      return placementRejection("outOfBounds");
+    }
+    if (
+      tile.roadStructureId !== undefined ||
+      tile.kind !== "empty" ||
+      tile.hasTrack === true ||
+      isBuildingOccupied(state, point) ||
+      isTransitNodeAt(state, point)
+    ) {
+      return placementRejection("blockedFootprint");
+    }
+  }
+
+  if (definition.allowedArea !== undefined) {
+    for (const point of footprint) {
+      const tile = getTile(state.map, point);
+      if (tile?.area !== definition.allowedArea) {
+        return placementRejection("buildingRequiresMatchingZone", {
+          requiredArea: definition.allowedArea,
+        });
+      }
+    }
+  }
+
+  if (type === "busTerminal" && !hasAdjacentRoad(state, footprint)) {
+    return placementRejection("noRoadAccess");
+  }
+
+  return null;
+}
+
+/**
+ * Read-only mirror of `add_bus_stop_costed`'s rejection order:
+ * outOfBounds → stopMustBeBesideRoad → blockedTile → noRoadAccess.
+ */
+export function busStopPlacementFailure(
+  state: GameState,
+  anchor: Point,
+): GameplayRejection | null {
+  const tile = getTile(state.map, anchor);
+  if (tile === null) {
+    return placementRejection("outOfBounds");
+  }
+  if (tile.kind === "road") {
+    return placementRejection("stopMustBeBesideRoad");
+  }
+  if (
+    tile.kind !== "empty" ||
+    tile.hasTrack === true ||
+    tile.roadStructureId !== undefined ||
+    isBuildingOccupied(state, anchor) ||
+    isTransitNodeAt(state, anchor)
+  ) {
+    return placementRejection("blockedTile");
+  }
+  if (!hasAdjacentRoad(state, [anchor])) {
+    return placementRejection("noRoadAccess");
+  }
+  return null;
+}
+
+/**
+ * Read-only mirror of `areas::is_area_paintable` for a single tile:
+ * outOfBounds off the map, blockedTile on anything not freely paintable.
+ */
+export function areaPaintFailure(
+  state: GameState,
+  point: Point,
+): GameplayRejection | null {
+  const tile = getTile(state.map, point);
+  if (tile === null) {
+    return placementRejection("outOfBounds");
+  }
+  if (
+    tile.kind !== "empty" ||
+    tile.hasTrack === true ||
+    tile.roadStructureId !== undefined ||
+    isBuildingOccupied(state, point) ||
+    isTransitNodeAt(state, point)
+  ) {
+    return placementRejection("blockedTile");
+  }
+  return null;
+}
+
+export function canPlaceBusStop(state: GameState, anchor: Point): boolean {
+  return busStopPlacementFailure(state, anchor) === null;
 }
 
 /**
@@ -89,37 +281,7 @@ export function canPlaceBuilding(
   origin: Point,
   rotation: BuildingRotation,
 ): boolean {
-  const definition = BUILDING_CATALOG[type];
-  const footprint = getBuildingFootprint(type, origin, rotation);
-
-  const footprintIsClear = footprint.every((point) => {
-    const tile = getTile(state.map, point);
-    const kindOk =
-      type === "metroStation"
-        ? tile?.kind === "empty" || tile?.kind === "road"
-        : tile?.kind === "empty";
-    const trackOk =
-      type === "metroStation"
-        ? tile?.hasTrack === true
-        : tile?.hasTrack !== true;
-    const areaOk =
-      definition.allowedArea === undefined ||
-      tile?.area === definition.allowedArea;
-
-    return (
-      kindOk &&
-      trackOk &&
-      areaOk &&
-      tile?.roadStructureId === undefined &&
-      !isBuildingOccupied(state, point) &&
-      !isTransitNodeAt(state, point)
-    );
-  });
-
-  return (
-    footprintIsClear &&
-    (type !== "busTerminal" || hasAdjacentRoad(state, footprint))
-  );
+  return buildingPlacementFailure(state, type, origin, rotation) === null;
 }
 
 export function isBuildingAffordableForPresentation(
@@ -133,12 +295,5 @@ export function isBuildingAffordableForPresentation(
 }
 
 export function isAreaPaintable(state: GameState, point: Point): boolean {
-  const tile = getTile(state.map, point);
-  return (
-    tile?.kind === "empty" &&
-    tile?.hasTrack !== true &&
-    tile?.roadStructureId === undefined &&
-    !isBuildingOccupied(state, point) &&
-    !isTransitNodeAt(state, point)
-  );
+  return areaPaintFailure(state, point) === null;
 }
