@@ -9,7 +9,6 @@ import {
   type BuildItemAction,
   type BuildMenuGroup,
 } from "../../src/domain/catalog/buildGroups";
-import { ROAD_PRESET_KEYS } from "../../src/ui/shortcuts";
 import type {
   AreaKind,
   BuildingRotation,
@@ -430,28 +429,20 @@ describe("BuildPanel shortcuts", () => {
     }
   });
 
-  it("keeps Roads 1/2/3 in step with the global road presets", () => {
+  it("keeps Roads 1-5 aligned with the group's item order", () => {
     renderPanel({ activeBuildGroup: "roads" });
-    for (const preset of ["twoWay", "oneWay", "dualBidirectional"] as const) {
-      const item = groupItems(BUILD_GROUPS[0]).find(
-        (candidate) =>
-          candidate.action.kind === "road" &&
-          candidate.action.roadPreset === preset,
-      );
-      expect(item).toBeDefined();
-      expect(screen.getByTestId(`build-item-${item!.id}`)).toHaveAttribute(
+    for (const [id, key] of [
+      ["road-twoWay", "1"],
+      ["road-oneWay", "2"],
+      ["road-dual", "3"],
+      ["compactRoundabout", "4"],
+      ["standardRoundabout", "5"],
+    ]) {
+      expect(screen.getByTestId(`build-item-${id}`)).toHaveAttribute(
         "aria-keyshortcuts",
-        ROAD_PRESET_KEYS[preset],
+        key,
       );
     }
-    expect(screen.getByTestId("build-item-compactRoundabout")).toHaveAttribute(
-      "aria-keyshortcuts",
-      "4",
-    );
-    expect(screen.getByTestId("build-item-standardRoundabout")).toHaveAttribute(
-      "aria-keyshortcuts",
-      "5",
-    );
   });
 
   it("labels a shortcut in the card title without changing its name", () => {

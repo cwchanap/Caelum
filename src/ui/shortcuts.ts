@@ -1,4 +1,3 @@
-import type { RoadPreset } from "../domain/types";
 import {
   buildGroupItems,
   type BuildMenuGroup,
@@ -10,19 +9,11 @@ export const ROTATE_KEY = "r";
 export const TRACK_KEY = "t";
 export const DEMOLISH_KEY = "d";
 export const SELECT_KEY = "v";
-
-/** Keyboard shortcut for each road preset. The Record is exhaustive, so a
- *  new preset without a key fails to compile — and both the handler
- *  (key → preset) and the panel hint (preset → key) read this one table. */
-export const ROAD_PRESET_KEYS: Record<RoadPreset, string> = {
-  twoWay: "1",
-  oneWay: "2",
-  dualBidirectional: "3",
-};
+export const PAUSE_KEY = "p";
 
 /** First nine visible leaf items in the order they render, keyed by item ID.
- *  Card badges and the window key handler share this table; while a Build
- *  leaf group is open its keys take priority over the global road presets. */
+ *  Card badges and the window key handler share this table; the keys apply
+ *  only while that Build leaf group is open. */
 export function buildGroupShortcuts(
   group: BuildMenuGroup,
 ): Record<string, string> {

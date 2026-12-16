@@ -571,15 +571,17 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
     "lines",
   );
 
-  // Escape prioritises the dock: the first press closes Lines and leaves the
-  // Inspector visible; the second clears the selection.
+  // Escape clears the Inspect popover first; the second press closes Lines.
   await clickMapTile(canvas, ROUTE_STOPS[1]);
   await expect(inspector).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("command-panel")).toHaveCount(0);
-  await expect(inspector).toBeVisible();
-  await page.keyboard.press("Escape");
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "lines",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
 
   // One dock round trip covers the building and the vacant zone: the
   // dock-side building card must stay inside the visible stage and HUD-safe

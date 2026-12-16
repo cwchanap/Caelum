@@ -4464,7 +4464,7 @@ describe("command destination navigation", () => {
     expect(runtime.setBuildGroup(null).ui.activeBuildGroup).toBeNull();
   });
 
-  it("selecting a tool/area/building resets the Build drill-down", async () => {
+  it("selecting a tool/area/building keeps the Build dock and drill-down open", async () => {
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -4472,13 +4472,43 @@ describe("command destination navigation", () => {
     });
     runtime.setCommandDestination("build");
     runtime.setBuildGroup("buildings");
-    expect(runtime.setBuilding("smallHouse").ui.activeBuildGroup).toBeNull();
-    runtime.setCommandDestination("build");
-    runtime.setBuildGroup("roads");
-    expect(runtime.setTool("track").ui.activeBuildGroup).toBeNull();
+    const building = runtime.setBuilding("smallHouse").ui;
+    expect(building.activeCommandDestination).toBe("build");
+    expect(building.activeBuildGroup).toBe("buildings");
+    expect(building.selectedBuilding).toBe("smallHouse");
+
+    runtime.setBuildGroup("transit");
+    const track = runtime.setTool("track").ui;
+    expect(track.activeCommandDestination).toBe("build");
+    expect(track.activeBuildGroup).toBe("transit");
+
+    runtime.setBuildGroup("zones");
+    const area = runtime.setArea("residential").ui;
+    expect(area.activeCommandDestination).toBe("build");
+    expect(area.activeBuildGroup).toBe("zones");
+    expect(area.selectedArea).toBe("residential");
+  });
+
+  it("keeps Build open on Zones while Residential paints and Commercial switches in one action", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+    });
     runtime.setCommandDestination("build");
     runtime.setBuildGroup("zones");
-    expect(runtime.setArea("residential").ui.activeBuildGroup).toBeNull();
+
+    const residential = runtime.setArea("residential").ui;
+    expect(residential.activeTool).toBe("area");
+    expect(residential.selectedArea).toBe("residential");
+    expect(residential.activeCommandDestination).toBe("build");
+    expect(residential.activeBuildGroup).toBe("zones");
+
+    const commercial = runtime.setArea("commercial").ui;
+    expect(commercial.activeTool).toBe("area");
+    expect(commercial.selectedArea).toBe("commercial");
+    expect(commercial.activeCommandDestination).toBe("build");
+    expect(commercial.activeBuildGroup).toBe("zones");
   });
 
   it("opens one destination and resets Build drill-down when leaving Build", async () => {
@@ -4713,7 +4743,7 @@ describe("command destination navigation", () => {
     expect(escaped.ui.activeOverlay).toBe("coverage");
   });
 
-  it("Escape clears a road placement's command panel then restores inspect", async () => {
+  it("Escape stops a road placement before closing the Build dock", async () => {
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -4722,14 +4752,14 @@ describe("command destination navigation", () => {
     runtime.setTool("road");
     runtime.setCommandDestination("build");
     const firstEscape = runtime.handleEscape();
-    expect(firstEscape.ui.activeCommandDestination).toBeNull();
-    expect(firstEscape.ui.activeTool).toBe("road");
+    expect(firstEscape.ui.activeTool).toBe("inspect");
+    expect(firstEscape.ui.activeCommandDestination).toBe("build");
     const secondEscape = runtime.handleEscape();
     expect(secondEscape.ui.activeCommandDestination).toBeNull();
-    expect(secondEscape.ui.activeTool).toBe("inspect");
+    expect(secondEscape.ui.activeBuildGroup).toBeNull();
   });
 
-  it("Escape clears a demolish placement's command panel then restores inspect", async () => {
+  it("Escape stops a demolish placement before closing the Build dock", async () => {
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
@@ -4738,11 +4768,52 @@ describe("command destination navigation", () => {
     runtime.setTool("remove");
     runtime.setCommandDestination("build");
     const firstEscape = runtime.handleEscape();
-    expect(firstEscape.ui.activeCommandDestination).toBeNull();
-    expect(firstEscape.ui.activeTool).toBe("remove");
+    expect(firstEscape.ui.activeTool).toBe("inspect");
+    expect(firstEscape.ui.activeCommandDestination).toBe("build");
     const secondEscape = runtime.handleEscape();
     expect(secondEscape.ui.activeCommandDestination).toBeNull();
-    expect(secondEscape.ui.activeTool).toBe("inspect");
+    expect(secondEscape.ui.activeBuildGroup).toBeNull();
+  });
+
+  it("Escape clears the Inspect popover before closing an open dock", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(snapshotWithTwoStops()),
+    });
+    runtime.setCommandDestination("lines");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    expect(runtime.getSnapshot().shell.inspector?.kind).toBe("transit");
+
+    const firstEscape = runtime.handleEscape();
+    expect(firstEscape.ui.selectedId).toBeNull();
+    expect(firstEscape.ui.activeCommandDestination).toBe("lines");
+    expect(firstEscape.shell.inspector).toBeNull();
+
+    const secondEscape = runtime.handleEscape();
+    expect(secondEscape.ui.activeCommandDestination).toBeNull();
+    expect(secondEscape.ui.activeBuildGroup).toBeNull();
+  });
+
+  it("Escape stops painting before closing the open Build group", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+    });
+    runtime.setCommandDestination("build");
+    runtime.setBuildGroup("zones");
+    runtime.setArea("residential");
+
+    const firstEscape = runtime.handleEscape();
+    expect(firstEscape.ui.activeTool).toBe("inspect");
+    expect(firstEscape.ui.selectedArea).toBeNull();
+    expect(firstEscape.ui.activeCommandDestination).toBe("build");
+    expect(firstEscape.ui.activeBuildGroup).toBe("zones");
+
+    const secondEscape = runtime.handleEscape();
+    expect(secondEscape.ui.activeCommandDestination).toBeNull();
+    expect(secondEscape.ui.activeBuildGroup).toBeNull();
   });
 
   it("keeps the exact UI object on idle Select Escape with nothing selected", async () => {
@@ -9622,28 +9693,57 @@ describe("runtime area drag", () => {
   });
 });
 
-describe("Build destination auto-hide", () => {
-  it("closes the panel when a tool, building, or area is selected, but not on preset change", async () => {
+describe("Build destination persistence", () => {
+  it("keeps the Build dock open on its group when any Build item is picked", async () => {
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
       hoverPreviewDebounceMs: 0,
       backend: backendSpy(),
     });
     runtime.setCommandDestination("build");
-    runtime.setTool("road");
-    expect(runtime.getSnapshot().ui.activeCommandDestination).toBeNull();
+    runtime.setBuildGroup("roads");
 
-    runtime.setCommandDestination("build");
-    runtime.setRoadPreset("oneWay");
+    const road = runtime.armRoad("oneWay").ui;
+    expect(road.activeTool).toBe("road");
+    expect(road.activeCommandDestination).toBe("build");
+    expect(road.activeBuildGroup).toBe("roads");
+
+    runtime.setRoadPreset("dualBidirectional");
     expect(runtime.getSnapshot().ui.activeCommandDestination).toBe("build");
 
-    runtime.setCommandDestination("build");
-    runtime.setBuilding("smallHouse");
-    expect(runtime.getSnapshot().ui.activeCommandDestination).toBeNull();
+    runtime.setBuildGroup("buildings");
+    const building = runtime.setBuilding("smallHouse").ui;
+    expect(building.activeCommandDestination).toBe("build");
+    expect(building.activeBuildGroup).toBe("buildings");
 
+    runtime.setBuildGroup("roads");
+    const roundabout = runtime.armRoundabout("compact2x2").ui;
+    expect(roundabout.activeTool).toBe("roundabout");
+    expect(roundabout.activeCommandDestination).toBe("build");
+    expect(roundabout.activeBuildGroup).toBe("roads");
+
+    const select = runtime.setTool("inspect").ui;
+    expect(select.activeCommandDestination).toBe("build");
+    expect(select.activeBuildGroup).toBe("roads");
+
+    const demolish = runtime.setTool("remove").ui;
+    expect(demolish.activeCommandDestination).toBe("build");
+    expect(demolish.activeBuildGroup).toBe("roads");
+  });
+
+  it("still opens Lines over Build and clears the drill-down", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+    });
     runtime.setCommandDestination("build");
-    runtime.setArea("commercial");
-    expect(runtime.getSnapshot().ui.activeCommandDestination).toBeNull();
+    runtime.setBuildGroup("roads");
+
+    const draft = runtime.setTool("busRoute").ui;
+    expect(draft.routeDraft).not.toBeNull();
+    expect(draft.activeCommandDestination).toBe("lines");
+    expect(draft.activeBuildGroup).toBeNull();
   });
 });
 
