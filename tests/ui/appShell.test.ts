@@ -2698,10 +2698,20 @@ describe("App command shell", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Close Build" }));
     await tick();
     vi.mocked(runtime.setArea).mockClear();
+    vi.mocked(runtime.setBuilding).mockClear();
+    vi.mocked(runtime.setTool).mockClear();
+    vi.mocked(runtime.armRoad).mockClear();
+    vi.mocked(runtime.armRoundabout).mockClear();
+    vi.mocked(runtime.setRoadPreset).mockClear();
     for (const key of ["1", "2", "3", "4", "5", "6"]) {
       await fireEvent.keyDown(window, { key });
     }
     expect(runtime.setArea).not.toHaveBeenCalled();
+    expect(runtime.setBuilding).not.toHaveBeenCalled();
+    expect(runtime.setTool).not.toHaveBeenCalled();
+    expect(runtime.armRoad).not.toHaveBeenCalled();
+    expect(runtime.armRoundabout).not.toHaveBeenCalled();
+    expect(runtime.setRoadPreset).not.toHaveBeenCalled();
     const closedUi = runtime.getSnapshot().ui;
     expect(closedUi.selectedArea).toBe("park");
     expect(closedUi.activeCommandDestination).toBeNull();
