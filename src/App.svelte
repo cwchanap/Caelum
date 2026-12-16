@@ -929,9 +929,13 @@
       let unmounted = false;
       let unlisten: (() => void) | undefined;
       const beforeUnload = (event: BeforeUnloadEvent): void => {
-        // Only unsaved player edits prompt: clock/tick progress stays on the
-        // durable `dirty` bit for autosave and the native close-save path.
-        if (currentRuntime.getSnapshot().persistence.playerDirty) {
+        const persistence = currentRuntime.getSnapshot().persistence;
+        // Clock/tick progress stays quiet while autosave is healthy; once a
+        // save has failed, every durable pending bit is unprotected.
+        if (
+          persistence.playerDirty ||
+          (persistence.dirty && persistence.save === "failed")
+        ) {
           event.preventDefault();
           event.returnValue = "";
         }

@@ -2881,8 +2881,9 @@ describe("App command shell", () => {
     expect(check()).toBeNull();
   });
 
-  it("prevents browser unload only for unsaved player edits and removes the listener on unmount", async () => {
-    const store = createMemoryCitySaveStore();
+  it("prevents browser unload for unsaved progress and removes the listener on unmount", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
     await seed(store, record(CITY_NEW));
     let current = createRustSnapshot({ paused: false });
     const backend = {
@@ -2948,13 +2949,21 @@ describe("App command shell", () => {
       });
       expect(unload().defaultPrevented).toBe(false);
 
-      // An unsaved player edit prompts.
-      await runtime.debugSetBudget(90_000);
-      expect(runtime.getSnapshot().persistence.playerDirty).toBe(true);
+      // Once the save layer has failed, even clock-only durable progress is
+      // unprotected and the browser must warn before discarding it.
+      failures.failNext("updateCity", "failed");
+      await expect(runtime.persistence.save()).resolves.toMatchObject({
+        ok: false,
+      });
+      expect(runtime.getSnapshot().persistence).toMatchObject({
+        dirty: true,
+        playerDirty: false,
+        save: "failed",
+      });
       expect(unload().defaultPrevented).toBe(true);
 
-      // The real save clears both flags through its result and the prompt
-      // lifts.
+      // A successful retry clears both flags and the failure state, so the
+      // prompt lifts.
       await expect(runtime.persistence.save()).resolves.toMatchObject({
         ok: true,
       });
