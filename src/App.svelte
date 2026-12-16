@@ -372,7 +372,13 @@
     }
 
     // Only a successful delete drops the session mark; a failed delete
-    // keeps the badge so the row still warns it cannot be opened.
+    // keeps the badge so the row still warns it cannot be opened. Drop the
+    // summary first: clearing the mark while the deleted city is still
+    // listed would immediately re-target Continue at it until the refresh
+    // lands.
+    if (cities !== null) {
+      cities = cities.filter((city) => city.id !== cityId);
+    }
     failedIds.delete(cityId);
 
     await refreshCities();
@@ -929,13 +935,10 @@
       let unmounted = false;
       let unlisten: (() => void) | undefined;
       const beforeUnload = (event: BeforeUnloadEvent): void => {
-        const persistence = currentRuntime.getSnapshot().persistence;
-        // Clock/tick progress stays quiet while autosave is healthy; once a
-        // save has failed, every durable pending bit is unprotected.
-        if (
-          persistence.playerDirty ||
-          (persistence.dirty && persistence.save === "failed")
-        ) {
+        // Only unsaved player edits prompt: clock/tick progress stays on
+        // the durable `dirty` bit for autosave and the native close-save
+        // path, and a failed clock-only save never prompts either.
+        if (currentRuntime.getSnapshot().persistence.playerDirty) {
           event.preventDefault();
           event.returnValue = "";
         }
