@@ -950,11 +950,17 @@ describe("CityList", () => {
     await waitFor(() => expect(thirdLoad).not.toHaveAttribute("aria-disabled"));
   });
 
-  it("disables city mutations while persistence is busy", () => {
-    renderList(true);
-    expect(
-      screen.getByRole("button", { name: "Load Harbour City" }),
-    ).toBeDisabled();
+  it("disables city mutations while persistence is busy", async () => {
+    const { onLoad } = renderList(true);
+    // Load stays focusable like the library's Continue/New City: it is
+    // aria-disabled (and the press is dropped) instead of natively
+    // disabled, so a flush or autosave flipping busy cannot drop
+    // keyboard focus to <body>.
+    const load = screen.getByRole("button", { name: "Load Harbour City" });
+    expect(load).not.toBeDisabled();
+    expect(load).toHaveAttribute("aria-disabled", "true");
+    await fireEvent.click(load);
+    expect(onLoad).not.toHaveBeenCalled();
     for (const pencil of screen.getAllByRole("button", { name: /^Rename / })) {
       expect(pencil).toBeDisabled();
     }
@@ -1555,6 +1561,29 @@ describe("CityLibraryScreen", () => {
     expect(
       screen.getByRole("button", { name: /^Continue Maple Junction/ }),
     ).toBeVisible();
+  });
+
+  it("clamps the name in the Delete guidance, not a boilerplate substring", () => {
+    // A city named "city" also matches the trailing "another city." —
+    // the clamped span must wrap the guided name, so the text after the
+    // span is the full remainder of the sentence.
+    renderLibrary(
+      vi.fn(async () => true),
+      {
+        loadFailure: {
+          title: "city couldn't be opened",
+          detail:
+            "The save couldn't be read. Delete city or open another city.",
+          cityName: "city",
+        },
+      },
+    );
+
+    const detailName = screen
+      .getByTestId("city-load-failure")
+      .querySelector(".city-load-failure-detail .city-load-failure-name");
+    expect(detailName?.textContent).toBe("city");
+    expect(detailName?.nextSibling?.textContent).toBe(" or open another city.");
   });
 
   it("lets a city error take priority over the load-failure card", () => {

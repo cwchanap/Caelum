@@ -177,7 +177,7 @@
   // list mid-flush must not be retried without a fresh user action.
   async function handleLoadClick(cityId: string): Promise<void> {
     pendingDeleteId = null;
-    if (loadPending) return;
+    if (busy || loadPending) return;
     loadPending = true;
     try {
       if (!(await flushCityNames()) || destroyed) return;
@@ -280,8 +280,7 @@
             type="button"
             class="btn"
             aria-label={`Load ${city.name}`}
-            disabled={busy}
-            aria-disabled={loadPending ? "true" : undefined}
+            aria-disabled={busy || loadPending ? "true" : undefined}
             onmousedown={(event) => event.preventDefault()}
             onclick={() => void handleLoadClick(city.id)}>Load</button
           >
