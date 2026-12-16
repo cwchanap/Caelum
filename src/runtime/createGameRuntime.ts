@@ -59,7 +59,11 @@ import {
 } from "./createGameHost";
 import type { Camera } from "../render/boardTransform";
 import { createPreviewCoordinator } from "./previewCoordinator";
-import { budgetShortfall, selectShellState } from "./runtimeSelectors";
+import {
+  budgetShortfall,
+  selectInspector,
+  selectShellState,
+} from "./runtimeSelectors";
 import { createSerializedQueue } from "./serializedQueue";
 import { applyPresentationUpdate } from "./presentationView";
 import { createWorkingSaveRuntime } from "./workingSaveRuntime";
@@ -176,7 +180,22 @@ export interface CreateGameRuntimeOptions {
   createHost?: CreateGameHost;
 }
 
+/** Picking any Build item keeps the dock open on the group it came from;
+ *  every other destination (and a closed dock) still clears the drill-down. */
+function keepBuildDock(current: UiState): {
+  activeCommandDestination: CommandDestination | null;
+  activeBuildGroup: BuildGroup | null;
+} {
+  return current.activeCommandDestination === "build"
+    ? {
+        activeCommandDestination: "build",
+        activeBuildGroup: current.activeBuildGroup,
+      }
+    : { activeCommandDestination: null, activeBuildGroup: null };
+}
+
 function nextToolUiState(activeTool: Tool, current = createUiState()): UiState {
+  const buildDock = keepBuildDock(current);
   return {
     ...current,
     activeTool,
@@ -187,7 +206,7 @@ function nextToolUiState(activeTool: Tool, current = createUiState()): UiState {
       activeTool === "inspect" ? current.selectedVehicleId : null,
     selectedBuilding: null,
     selectedArea: null,
-    activeBuildGroup: null,
+    activeBuildGroup: buildDock.activeBuildGroup,
     buildingRotation: 0 as const,
     routeDraft:
       activeTool === "busRoute" || activeTool === "metroLine"
@@ -212,7 +231,9 @@ function nextToolUiState(activeTool: Tool, current = createUiState()): UiState {
     roadPreset: current.roadPreset,
     drag: null,
     activeCommandDestination:
-      activeTool === "inspect" ? current.activeCommandDestination : null,
+      activeTool === "inspect"
+        ? current.activeCommandDestination
+        : buildDock.activeCommandDestination,
   };
 }
 
@@ -225,7 +246,7 @@ function nextAreaUiState(area: AreaKind, current = createUiState()): UiState {
     selectedVehicleId: null,
     selectedBuilding: null,
     selectedArea: area,
-    activeBuildGroup: null,
+    ...keepBuildDock(current),
     buildingRotation: 0 as const,
     routeDraft: null,
     routeDraftHistory: emptyRouteDraftHistory(),
@@ -240,7 +261,6 @@ function nextAreaUiState(area: AreaKind, current = createUiState()): UiState {
     routeFailureFocus: null,
     roadPreset: current.roadPreset,
     drag: null,
-    activeCommandDestination: null,
   };
 }
 
@@ -256,7 +276,7 @@ function nextBuildingUiState(
     selectedVehicleId: null,
     selectedBuilding,
     selectedArea: null,
-    activeBuildGroup: null,
+    ...keepBuildDock(current),
     buildingRotation: 0 as const,
     routeDraft: null,
     routeDraftHistory: emptyRouteDraftHistory(),
@@ -271,7 +291,6 @@ function nextBuildingUiState(
     routeFailureFocus: null,
     roadPreset: current.roadPreset,
     drag: null,
-    activeCommandDestination: null,
   };
 }
 
@@ -1680,16 +1699,20 @@ export async function createGameRuntime(
     if (workingSave.isBusy()) return getSnapshot();
     if (ui.drag !== null) return api.cancelDrag();
     if (ui.routeDraft !== null) return cancelRouteDraft();
+    // The visible Inspect popover closes before any dock: checking the
+    // resolved inspector (not raw selectedId) keeps a bare grass click with
+    // no popover from swallowing an Escape meant for the dock.
+    if (selectInspector(state, ui) !== null) return clearSelection();
+    if (!isSelectMode(ui)) {
+      invalidateRoadPreview();
+      return commit(state, nextToolUiState("inspect", ui));
+    }
     if (ui.activeCommandDestination !== null) {
       return commit(state, {
         ...ui,
         activeCommandDestination: null,
         activeBuildGroup: null,
       });
-    }
-    if (!isSelectMode(ui)) {
-      invalidateRoadPreview();
-      return commit(state, nextToolUiState("inspect", ui));
     }
     return clearSelection();
   };
@@ -1996,6 +2019,7 @@ export async function createGameRuntime(
         next.routePreviewError = null;
         next.routePreviewHostError = null;
         next.activeCommandDestination = "lines";
+        next.activeBuildGroup = null;
         return commitWithRoadPreview(clearGameplayFeedback(next));
       }
       return commitWithRoadPreview(next);
@@ -2076,9 +2100,9 @@ export async function createGameRuntime(
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
       if (ui.routeDraft !== null) return blockedByDraft();
-      // Single commit: switch to the road tool (which clears building/area and
-      // closes the drawer via nextToolUiState) and set the preset together, so
-      // one click fully arms the tool with no intermediate render.
+      // Single commit: switch to the road tool (which clears building/area
+      // while keepBuildDock preserves an open Build dock) and set the preset
+      // together, so one click fully arms the tool with no intermediate render.
       previewCoordinator.invalidateRoute();
       invalidateRoadPreview();
       return commitWithRoadPreview({

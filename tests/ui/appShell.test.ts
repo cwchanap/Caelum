@@ -2594,19 +2594,6 @@ describe("App command shell", () => {
     expect(runtime.setRoadPreset).not.toHaveBeenCalled();
   });
 
-  it("keeps global road presets while the Build category grid is showing", async () => {
-    const { runtime } = createRuntimeHarness({
-      ui: { ...createUiState(), activeTool: "road" },
-    });
-    render(App, { props: { runtime } });
-
-    await fireEvent.click(screen.getByTestId("command-destination-build"));
-    await fireEvent.keyDown(window, { key: "2" });
-
-    expect(runtime.setRoadPreset).toHaveBeenCalledWith("oneWay");
-    expect(runtime.armRoad).not.toHaveBeenCalled();
-  });
-
   it("ignores Build item shortcuts while a route draft is active", async () => {
     const { runtime } = createRuntimeHarness({
       ui: {
@@ -2651,6 +2638,38 @@ describe("App command shell", () => {
 
     expect(runtime.armRoundabout).toHaveBeenCalledWith("compact2x2");
     expect(runtime.setRoadPreset).not.toHaveBeenCalled();
+  });
+
+  it("switches the painted zone with number keys while Build > Zones stays open", async () => {
+    const { runtime } = createRuntimeHarness({
+      ui: {
+        ...createUiState(),
+        activeTool: "area",
+        selectedArea: "residential",
+        activeCommandDestination: "build",
+        activeBuildGroup: "zones",
+      },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.keyDown(window, { key: "2" });
+    expect(runtime.setArea).toHaveBeenCalledWith("commercial");
+    await fireEvent.keyDown(window, { key: "6" });
+    expect(runtime.setArea).toHaveBeenCalledWith("park");
+  });
+
+  it("keeps number keys inert for an armed zone once Build is closed", async () => {
+    const { runtime } = createRuntimeHarness({
+      ui: {
+        ...createUiState(),
+        activeTool: "area",
+        selectedArea: "residential",
+      },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.keyDown(window, { key: "2" });
+    expect(runtime.setArea).not.toHaveBeenCalled();
   });
 
   it("returns focus to the Build trigger after Escape closes a leaf group", async () => {
@@ -2811,8 +2830,8 @@ describe("App command shell", () => {
     const pauseButton = screen.getByRole("button", { name: "Pause" });
     expect(pauseButton).toBeVisible();
     expect(pauseButton).toHaveAttribute("aria-label", "Pause");
-    expect(pauseButton).toHaveAttribute("title", "Pause (Space)");
-    expect(pauseButton).toHaveAttribute("aria-keyshortcuts", "Space");
+    expect(pauseButton).toHaveAttribute("title", "Pause (Space / P)");
+    expect(pauseButton).toHaveAttribute("aria-keyshortcuts", "Space P");
     expect(pauseButton).not.toHaveAttribute("aria-pressed");
     expect(screen.getByText("Time")).toBeVisible();
     expect(screen.getByRole("button", { name: "1x" })).toBeVisible();
@@ -2871,8 +2890,8 @@ describe("App command shell", () => {
 
     const resumeButton = screen.getByRole("button", { name: "Resume" });
     expect(resumeButton).toHaveAttribute("data-paused", "true");
-    expect(resumeButton).toHaveAttribute("title", "Resume (Space)");
-    expect(resumeButton).toHaveAttribute("aria-keyshortcuts", "Space");
+    expect(resumeButton).toHaveAttribute("title", "Resume (Space / P)");
+    expect(resumeButton).toHaveAttribute("aria-keyshortcuts", "Space P");
     expect(resumeButton).not.toHaveAttribute("aria-pressed");
   });
 
@@ -4125,15 +4144,17 @@ describe("App command shell", () => {
     );
   });
 
-  it("routes B/R/T/D/V and road presets through guarded runtime methods", async () => {
+  it("routes B/R/T/D/V through guarded runtime methods", async () => {
     const { runtime } = createRuntimeHarness();
     render(App, { props: { runtime } });
     await fireEvent.keyDown(window, { key: "b" });
     expect(runtime.setCommandDestination).toHaveBeenCalledWith("build");
     await fireEvent.keyDown(window, { key: "r" });
     expect(runtime.setTool).toHaveBeenCalledWith("road");
+    // With no Build group open, digit keys own nothing: the deleted global
+    // road-preset fallback must not resurrect them.
     await fireEvent.keyDown(window, { key: "1" });
-    expect(runtime.setRoadPreset).toHaveBeenCalledWith("twoWay");
+    expect(runtime.setRoadPreset).not.toHaveBeenCalled();
     await fireEvent.keyDown(window, { key: "t" });
     expect(runtime.setTool).toHaveBeenCalledWith("track");
     await fireEvent.keyDown(window, { key: "x" });
@@ -4153,6 +4174,45 @@ describe("App command shell", () => {
       key: "d",
     });
     expect(runtime.setTool).not.toHaveBeenCalled();
+  });
+
+  it("toggles pause with P during active gameplay", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    await fireEvent.keyDown(window, { key: "p" });
+    expect(runtime.togglePause).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(window, { key: "P" });
+    expect(runtime.togglePause).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores P while typing, on modifiers, on repeat, and without a city", async () => {
+    const { runtime } = createRuntimeHarness();
+    render(App, { props: { runtime } });
+
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    // The dock's active row name is read-only; open the header rename editor.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour City" }),
+    );
+    await fireEvent.keyDown(screen.getByTestId("active-city-name"), {
+      key: "p",
+    });
+    expect(runtime.togglePause).not.toHaveBeenCalled();
+
+    await fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "p", repeat: true });
+    expect(runtime.togglePause).not.toHaveBeenCalled();
+  });
+
+  it("ignores P when no city is active", async () => {
+    const { runtime } = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.keyDown(window, { key: "p" });
+    expect(runtime.togglePause).not.toHaveBeenCalled();
   });
 
   it("pans with arrows on the map and zooms with +, - and 0", async () => {

@@ -372,7 +372,7 @@ function buildVehicleInspector(
   };
 }
 
-function buildInspector(
+export function selectInspector(
   state: GameState,
   ui: UiState,
 ): ShellInspectorState | null {
@@ -1120,7 +1120,7 @@ export function selectShellState(
   ui: UiState,
   rejection: GameplayRejection | null = null,
 ): ShellState {
-  const inspector = buildInspector(state, ui);
+  const inspector = selectInspector(state, ui);
   const draftActive = ui.routeDraft !== null;
   const activeToolLabel = formatActiveTool(ui);
   const templateLabel = SANDBOX_TEMPLATE_LABELS[state.rules.sandbox.templateId];

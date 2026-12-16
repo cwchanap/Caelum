@@ -16,12 +16,7 @@
   import DayEndNotice from "./components/DayEndNotice.svelte";
   import NewCityScreen from "./components/NewCityScreen.svelte";
   import CityLibraryScreen from "./components/city/CityLibraryScreen.svelte";
-  import type {
-    Overlay,
-    RoadPreset,
-    ServicePattern,
-    Tool,
-  } from "./domain/types";
+  import type { Overlay, ServicePattern, Tool } from "./domain/types";
   import type {
     RouteDraft,
     RuntimeCommandResult,
@@ -32,7 +27,7 @@
   import {
     BUILD_KEY,
     DEMOLISH_KEY,
-    ROAD_PRESET_KEYS,
+    PAUSE_KEY,
     ROTATE_KEY,
     SELECT_KEY,
     TRACK_KEY,
@@ -866,11 +861,20 @@
       setSnapshot(runtime.setTool("inspect"));
       return;
     }
+    if (
+      key === PAUSE_KEY &&
+      !showNewCity &&
+      snapshot?.persistence.activeCity != null &&
+      !event.repeat
+    ) {
+      event.preventDefault();
+      handleTogglePause();
+      return;
+    }
 
-    // An open Build leaf group owns 1–9 ahead of the global road presets; the
-    // category grid and every other destination keep the existing 1/2/3.
-    // Do not filter on event.shiftKey: layouts like AZERTY, Czech and Slovak
-    // require Shift to type digits.
+    // An open Build leaf group owns 1–9; the category grid and every other
+    // destination leave digit keys inert. Do not filter on event.shiftKey:
+    // layouts like AZERTY, Czech and Slovak require Shift to type digits.
     if (
       !routeDraftActive &&
       snapshot?.ui.activeCommandDestination === "build" &&
@@ -886,14 +890,6 @@
         handleSelectBuildItem(item.action);
         return;
       }
-    }
-
-    if (snapshot?.ui.activeTool !== "road") return;
-    const roadPreset = (Object.keys(ROAD_PRESET_KEYS) as RoadPreset[]).find(
-      (preset) => ROAD_PRESET_KEYS[preset] === key,
-    );
-    if (roadPreset !== undefined) {
-      setSnapshot(runtime.setRoadPreset(roadPreset));
     }
   }
 

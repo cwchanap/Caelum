@@ -333,6 +333,13 @@ export async function selectBuildLeaf(
   if (await back.isVisible()) await back.click();
   await page.getByTestId(`build-group-${group}`).click();
   await page.getByTestId(`build-item-${item}`).click();
+  // Picking a Build item keeps the dock open on its group; callers get the
+  // same end state (Build closed) via the panel's close button, never Escape.
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "build",
+  );
+  await page.getByRole("button", { name: "Close Build" }).click();
   await expect(page.getByTestId("command-panel")).toHaveCount(0);
   await settleLayout(page);
 }

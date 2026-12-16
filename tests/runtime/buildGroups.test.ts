@@ -7,7 +7,7 @@ import {
   type BuildMenuGroup,
   itemDescription,
 } from "../../src/domain/catalog/buildGroups";
-import { ROAD_PRESET_KEYS, buildGroupShortcuts } from "../../src/ui/shortcuts";
+import { buildGroupShortcuts } from "../../src/ui/shortcuts";
 
 const items = () =>
   BUILD_GROUPS.flatMap((group) =>
@@ -216,19 +216,6 @@ describe("buildGroupShortcuts", () => {
     }
     expect(Object.keys(buildGroupShortcuts(BUILD_GROUPS[3]))).toHaveLength(9);
     expect(Object.keys(buildGroupShortcuts(BUILD_GROUPS[1]))).toHaveLength(4);
-  });
-
-  it("keeps Roads 1/2/3 aligned with ROAD_PRESET_KEYS", () => {
-    const shortcuts = buildGroupShortcuts(BUILD_GROUPS[0]);
-    for (const preset of ["twoWay", "oneWay", "dualBidirectional"] as const) {
-      const entry = groupItems(BUILD_GROUPS[0]).find(
-        (candidate) =>
-          candidate.action.kind === "road" &&
-          candidate.action.roadPreset === preset,
-      );
-      expect(entry).toBeDefined();
-      expect(shortcuts[entry!.id]).toBe(ROAD_PRESET_KEYS[preset]);
-    }
   });
 });
 
