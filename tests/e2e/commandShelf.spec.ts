@@ -1790,3 +1790,199 @@ test("overlay badge ellipsizes at 1024px with the dock open", async ({
     "badge content overflows its cap (truncated, not clipped bare)",
   ).toBeGreaterThan(metrics.clientWidth);
 });
+
+test("keeps the Build dock open on Zones across tile and hotkey switches", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createDefaultCity(page, "Zone Dock", "blankGrid");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await expect(canvas).toBeVisible();
+
+  await openCommandDestination(page, "build");
+  await page.getByTestId("command-plate-zones").click();
+  await expect(page.getByTestId("build-back")).toBeVisible();
+
+  const panel = page.getByTestId("command-panel");
+  const buildShelf = page.getByTestId("command-destination-build");
+  const eyebrow = page
+    .getByTestId("command-active-mode")
+    .locator(".command-shelf__eyebrow");
+  const modeValue = page
+    .getByTestId("command-active-mode")
+    .locator(".command-shelf__mode-value");
+
+  const expectZoneArmed = async (
+    area: "residential" | "commercial",
+    zoneLabel: string,
+  ) => {
+    const item = page.getByTestId(`build-item-${area}`);
+    // The dock stays open on the Zones drill-down and the shelf Build
+    // button stays lit while the zone paint tool is armed.
+    await expect(panel).toHaveAttribute("data-command-panel", "build");
+    await expect(page.getByTestId("build-back")).toBeVisible();
+    await expect(buildShelf).toHaveClass(/is-active/);
+    await expect(item).toHaveClass(/active/);
+    await expect(item).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      item.locator('[data-testid="build-item-active-badge"]'),
+    ).toHaveText("Painting");
+    await expect(
+      page
+        .getByTestId("panel-build")
+        .locator('[data-testid="build-item-active-badge"]'),
+    ).toHaveCount(1);
+    await expect(eyebrow).toHaveText("Painting");
+    await expect(modeValue).toHaveText(`${zoneLabel} zone`);
+    const ui = (await runtimeSnapshot(page)).ui;
+    expect(ui.activeCommandDestination).toBe("build");
+    expect(ui.activeBuildGroup).toBe("zones");
+    expect(ui.activeTool).toBe("area");
+    expect(ui.selectedArea).toBe(area);
+  };
+
+  await page.getByTestId("build-item-residential").click();
+  await expectZoneArmed("residential", "Residential");
+
+  // The armed paint tool still paints with the dock open.
+  await dragMapTiles(page, canvas, { x: 4, y: 4 }, { x: 5, y: 5 });
+  await expect
+    .poll(
+      async () =>
+        (await runtimeSnapshot(page)).state.map.tiles.filter(
+          (tile) => tile.area === "residential",
+        ).length,
+    )
+    .toBe(4);
+
+  // One click on the next zone tile switches the armed zone in place: no
+  // Back, no group re-navigation, and the dock never closes.
+  await page.getByTestId("build-item-commercial").click();
+  await expectZoneArmed("commercial", "Commercial");
+
+  await page.getByTestId("build-item-residential").click();
+  await expectZoneArmed("residential", "Residential");
+
+  // Digit 2 is the Zones group's Commercial shortcut; it switches the armed
+  // zone through the same open-dock path as the tile click.
+  await page.keyboard.press("2");
+  await expectZoneArmed("commercial", "Commercial");
+});
+
+const buildGridViewports = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+] as const;
+
+for (const viewport of buildGridViewports) {
+  test(`keeps Build tiles on a three-column grid with single-line card meta at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await createDefaultCity(page, "Build Grid", "blankGrid");
+    await openCommandDestination(page, "build");
+    // Card text width depends on the bundled display/body fonts; wait for
+    // the font set so the meta measurements are not taken mid-swap.
+    await page.evaluate(() => document.fonts.ready.then(() => null));
+    const panel = page.getByTestId("panel-build");
+
+    const expectedItems = {
+      roads: 5,
+      transit: 4,
+      zones: 6,
+      buildings: 11,
+    } as const;
+
+    for (const group of ["roads", "transit", "zones", "buildings"] as const) {
+      const back = page.getByTestId("build-back");
+      if (await back.isVisible()) await back.click();
+      await page.getByTestId(`command-plate-${group}`).click();
+      const items = panel.locator(".build-items .build-item");
+      await expect(items).toHaveCount(expectedItems[group]);
+
+      const measurements = await items.evaluateAll((els) =>
+        els.map((el) => {
+          const item = el as HTMLElement;
+          const metaLine = item.querySelector<HTMLElement>(
+            ".build-item__meta-line",
+          );
+          if (metaLine === null) {
+            throw new Error("build item is missing its meta line");
+          }
+          const range = document.createRange();
+          range.selectNodeContents(metaLine);
+          const itemRect = item.getBoundingClientRect();
+          const itemStyle = getComputedStyle(item);
+          const metaRect = metaLine.getBoundingClientRect();
+          // Range.getClientRects() returns one rect per inline fragment
+          // (footprint span, "·" text, price span), not per line; the meta
+          // text is single-line iff every fragment shares one line box.
+          const textRects = [...range.getClientRects()];
+          const singleLine =
+            textRects.length > 0 &&
+            textRects.every(
+              (rect) =>
+                Math.abs(rect.top - textRects[0].top) <= 1 &&
+                Math.abs(rect.height - textRects[0].height) <= 1,
+            );
+          return {
+            id: item.dataset.buildItem ?? "?",
+            elementRects: metaLine.getClientRects().length,
+            singleLine,
+            metaLeft: metaRect.left,
+            metaRight: metaRect.right,
+            contentLeft:
+              itemRect.left +
+              parseFloat(itemStyle.borderLeftWidth) +
+              parseFloat(itemStyle.paddingLeft),
+            contentRight:
+              itemRect.right -
+              parseFloat(itemStyle.borderRightWidth) -
+              parseFloat(itemStyle.paddingRight),
+            x: itemRect.left,
+            y: itemRect.top,
+          };
+        }),
+      );
+      for (const measured of measurements) {
+        const label = `${group}/${measured.id}`;
+        expect(measured.elementRects, `${label} meta rects`).toBe(1);
+        expect(measured.singleLine, `${label} meta stays on one line`).toBe(
+          true,
+        );
+        expect(
+          measured.metaLeft,
+          `${label} meta left inside the card content box`,
+        ).toBeGreaterThanOrEqual(measured.contentLeft - 1);
+        expect(
+          measured.metaRight,
+          `${label} meta right inside the card content box`,
+        ).toBeLessThanOrEqual(measured.contentRight + 1);
+      }
+
+      if (group === "buildings") {
+        // Rotate belongs to Buildings only; the other groups carry the
+        // soft-accent placement tip in its place.
+        const rotate = panel.locator(".rotate-control");
+        await expect(rotate).toHaveCount(1);
+        await expect(rotate).toBeVisible();
+        await expect(page.getByTestId("build-group-tip")).toHaveCount(0);
+        // Three columns: the first grid row's cards sit at three distinct
+        // x positions on the same row.
+        const firstRow = measurements.slice(0, 3);
+        expect(
+          new Set(firstRow.map((measured) => Math.round(measured.x))).size,
+          "first Buildings row spans three columns",
+        ).toBe(3);
+        expect(
+          Math.max(...firstRow.map((measured) => measured.y)) -
+            Math.min(...firstRow.map((measured) => measured.y)),
+          "first Buildings row cards share one row",
+        ).toBeLessThanOrEqual(1);
+      } else {
+        await expect(panel.locator(".rotate-control")).toHaveCount(0);
+        await expect(page.getByTestId("build-group-tip")).toBeVisible();
+      }
+    }
+  });
+}
