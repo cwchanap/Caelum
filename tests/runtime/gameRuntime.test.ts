@@ -8828,6 +8828,41 @@ describe("runtime road drag", () => {
     expect(runtime.getSnapshot().ui.drag).toBeNull();
   });
 
+  it.each([
+    ["a different preset", "oneWay"],
+    ["the same preset", "twoWay"],
+  ] as const)(
+    "keeps an in-progress road drag when arming %s",
+    async (_label, preset) => {
+      const backend = backendSpy();
+      const runtime = await createGameRuntime({
+        createHost: createFakeGameHost,
+        hoverPreviewDebounceMs: 0,
+        backend,
+      });
+
+      runtime.setTool("road");
+      runtime.startDrag({ x: 1, y: 0 });
+      runtime.setDragCurrent({ x: 3, y: 0 });
+      const drag = runtime.getSnapshot().ui.drag;
+
+      const armed = runtime.armRoad(preset);
+      expect(armed.ui.drag).toEqual(drag);
+      expect(armed.ui.roadPreset).toBe(preset);
+
+      await runtime.commitDrag();
+      expect(backend.intents).toContainEqual({
+        type: "layRoadLine",
+        points: [
+          { x: 1, y: 0 },
+          { x: 2, y: 0 },
+          { x: 3, y: 0 },
+        ],
+        preset,
+      });
+    },
+  );
+
   it("does not let a slow drag completion clear a newer drag", async () => {
     const backend = deferredDispatchBackend();
     const runtime = await createGameRuntime({

@@ -2111,6 +2111,9 @@ export async function createGameRuntime(
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
       if (ui.routeDraft !== null) return blockedByDraft();
+      // Re-arming the already active road tool is only a preset change: keep
+      // any in-flight stroke and let the preview derivation replace it.
+      if (ui.activeTool === "road") return api.setRoadPreset(preset);
       // Single commit: switch to the road tool (which clears building/area
       // while keepBuildDock preserves an open Build dock) and set the preset
       // together, so one click fully arms the tool with no intermediate render.
