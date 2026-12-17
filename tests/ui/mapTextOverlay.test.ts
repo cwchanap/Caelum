@@ -368,6 +368,29 @@ describe("MapTextOverlay", () => {
     expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
       "Bus Stop, $2,000, Needs a connected road nearby",
     );
+    // The ⊘ invalid marker keeps its literal glyph — no CSS bullseye.
+    expect(badge.querySelector(".map-text-dot")).toBeNull();
+  });
+
+  it("keeps exact badge text while drawing the ⦿ marker as a CSS dot", async () => {
+    await renderOverlay(createTestGameState(), {
+      activeTool: "area",
+      selectedArea: "residential",
+      hoverTile: { x: 8, y: 8 },
+    });
+
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    // U+29BF has no font coverage on Linux: the glyph stays in an sr-only
+    // span so textContent is byte-identical, and .map-text-dot draws the
+    // visible bullseye ahead of the unchanged remainder.
+    expect(badge.textContent).toBe("⦿ Residential zone · Free");
+    const dot = badge.querySelector(".map-text-dot");
+    expect(dot).not.toBeNull();
+    expect(dot).toHaveAttribute("aria-hidden", "true");
+    expect(dot?.textContent).toBe("");
+    expect(badge.querySelector(".sr-only")?.textContent).toBe("⦿");
   });
 
   it("mirrors the preview badge in a non-live accessible readout", async () => {
@@ -428,6 +451,8 @@ describe("MapTextOverlay", () => {
     expect(numbers[0]!.style.top).toBe(
       `${BOARD_FRAME_OUTSET_PX + 1 * tileSize + tileSize / 2 + HUD_INSET.top}px`,
     );
+    // Non-cursor labels never get the cursor badge's CSS marker.
+    expect(document.querySelector(".map-text-dot")).toBeNull();
   });
 
   it("measures the shared board box reactively on resize", async () => {

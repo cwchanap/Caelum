@@ -575,6 +575,33 @@ body {
   font-weight: 600;
 }
 
+/* Font-independent stand-in for the ⦿ badge prefix (U+29BF has no coverage
+ * in the Linux fonts this app ships/tests against). The real glyph stays in
+ * an sr-only span for textContent parity; this ring + center dot inherits
+ * currentColor so warning/danger tones carry through. Sized to the 12px
+ * badge text and centered on the line's x-height. */
+.map-text-dot {
+  display: inline-block;
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.map-text-dot::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  border-radius: 50%;
+}
+
 .overlay-legend {
   position: absolute;
   z-index: 31;
