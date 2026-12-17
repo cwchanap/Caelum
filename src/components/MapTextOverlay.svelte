@@ -65,6 +65,12 @@
   // Svelte trims literal text whitespace at block edges.
   const REASON_SEPARATOR = " · ";
 
+  // U+29BF (⦿) has no coverage in the fonts installed on the Linux test and
+  // browser image, so it painted as a missing-glyph box. The badge keeps the
+  // raw glyph in an sr-only span — textContent stays byte-identical for the
+  // unit and e2e text assertions — while .map-text-dot draws the bullseye.
+  const BULLET_GLYPH = "⦿";
+
   type PlacedItem = MapTextOverlayItem & {
     left: number;
     top: number;
@@ -185,7 +191,11 @@
       style:max-width={item.maxWidth === null
         ? undefined
         : `${item.maxWidth}px`}
-      >{item.text}{#if item.kind === "cursorBadge" && item.reason !== undefined}{REASON_SEPARATOR}<span
+      >{#if item.kind === "cursorBadge" && item.text.startsWith(BULLET_GLYPH)}<span
+          class="sr-only">{BULLET_GLYPH}</span
+        ><span class="map-text-dot" aria-hidden="true"></span>{item.text.slice(
+          BULLET_GLYPH.length,
+        )}{:else}{item.text}{/if}{#if item.kind === "cursorBadge" && item.reason !== undefined}{REASON_SEPARATOR}<span
           class="map-text-reason">{item.reason}</span
         >{/if}</span
     >
