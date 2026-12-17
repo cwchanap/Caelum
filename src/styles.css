@@ -595,10 +595,14 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 3px;
-  height: 3px;
+  width: 0;
+  height: 0;
   transform: translate(-50%, -50%);
-  background: currentColor;
+
+  /* Forced-colors mode overrides `background`, which would drop the center;
+   * a zero-box border disk paints the same 3px filled dot from border-color
+   * (currentColor), which forced colors keeps visible. */
+  border: 1.5px solid currentColor;
   border-radius: 50%;
 }
 
