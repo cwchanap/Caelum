@@ -280,9 +280,12 @@ test("P toggles pause and resume while the clock stops and advances", async ({
     .locator(".readout", { hasText: "Time" })
     .locator(".readout-value");
 
-  // A new city starts paused; P is the plain-letter pause shortcut.
+  // A new city starts paused on the initial clock; P is the plain-letter
+  // pause shortcut.
   await expect(pauseButton).toHaveAttribute("aria-label", "Resume");
   expect((await runtimeSnapshot(page)).state.paused).toBe(true);
+  const initialClockText = (await clockValue.textContent())?.trim() ?? "";
+  expect(initialClockText).toBe("Day 1 00:00");
 
   await page.keyboard.press("p");
   await expect(pauseButton).toHaveAttribute("aria-label", "Pause");
@@ -297,6 +300,9 @@ test("P toggles pause and resume while the clock stops and advances", async ({
   await expect
     .poll(async () => (await clockValue.textContent())?.trim() ?? "")
     .toMatch(/^Day 1 (?!00:00$)\d{2}:\d{2}$/);
+  const resumedClockText = (await clockValue.textContent())?.trim() ?? "";
+  expect(resumedClockText).toMatch(/^Day 1 (?!00:00$)\d{2}:\d{2}$/);
+  expect(resumedClockText).not.toBe(initialClockText);
 
   await page.keyboard.press("p");
   await expect(pauseButton).toHaveAttribute("aria-label", "Resume");

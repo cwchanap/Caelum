@@ -1936,6 +1936,48 @@ for (const viewport of buildGridViewports) {
             textRects.length === 0
               ? metaRect.right
               : Math.max(...textRects.map((rect) => rect.right));
+          const textTop =
+            textRects.length === 0
+              ? metaRect.top
+              : Math.min(...textRects.map((rect) => rect.top));
+          const textBottom =
+            textRects.length === 0
+              ? metaRect.bottom
+              : Math.max(...textRects.map((rect) => rect.bottom));
+          // Containment is not enough: an ancestor between the meta line
+          // and the card could clip the nowrap glyphs while every box still
+          // measures inside. Walk that short chain and compare the text
+          // union against each clipping ancestor's padding box (border box
+          // minus border widths). The walk stops at the card itself —
+          // outer scroll containers are deliberately out of scope so an
+          // offscreen-but-scrollable card cannot false-fail.
+          const clippedBy: string[] = [];
+          let clipAncestor: HTMLElement | null = metaLine;
+          while (clipAncestor !== null && clipAncestor !== item) {
+            const style = getComputedStyle(clipAncestor);
+            const rect = clipAncestor.getBoundingClientRect();
+            const clipLeft = rect.left + parseFloat(style.borderLeftWidth);
+            const clipTop = rect.top + parseFloat(style.borderTopWidth);
+            const clipRight = rect.right - parseFloat(style.borderRightWidth);
+            const clipBottom =
+              rect.bottom - parseFloat(style.borderBottomWidth);
+            const name =
+              clipAncestor.className.trim().split(/\s+/)[0] ||
+              clipAncestor.tagName.toLowerCase();
+            if (
+              ["hidden", "clip", "auto", "scroll"].includes(style.overflowX) &&
+              (textLeft < clipLeft - 1 || textRight > clipRight + 1)
+            ) {
+              clippedBy.push(`${name} overflow-x`);
+            }
+            if (
+              ["hidden", "clip", "auto", "scroll"].includes(style.overflowY) &&
+              (textTop < clipTop - 1 || textBottom > clipBottom + 1)
+            ) {
+              clippedBy.push(`${name} overflow-y`);
+            }
+            clipAncestor = clipAncestor.parentElement;
+          }
           const price = item.querySelector<HTMLElement>(".build-item__price");
           return {
             id: item.dataset.buildItem ?? "?",
@@ -1945,6 +1987,7 @@ for (const viewport of buildGridViewports) {
             metaRight: metaRect.right,
             textLeft,
             textRight,
+            clippedBy: clippedBy.length === 0 ? null : clippedBy.join(", "),
             priceText: price?.textContent?.trim() ?? "",
             contentLeft:
               itemRect.left +
@@ -1981,6 +2024,10 @@ for (const viewport of buildGridViewports) {
           measured.textRight,
           `${label} meta glyphs right inside the card content box`,
         ).toBeLessThanOrEqual(measured.contentRight + 1);
+        expect(
+          measured.clippedBy,
+          `${label} meta glyphs are not clipped by an ancestor`,
+        ).toBeNull();
       }
       // Pin the longest price strings so the single-line measurement is
       // proven on the cases that actually stress the card width.
