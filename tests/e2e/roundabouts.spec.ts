@@ -9,6 +9,7 @@ import {
   dragMapTiles,
   drainGameplayQueue,
   hoverMapTile,
+  mapTileViewportPoint,
   openCommandDestination,
   removeMapTile,
   runtimeSnapshot,
@@ -439,4 +440,93 @@ test("settles the roundabout badge after rejected and applied clicks without mov
   );
   await expect(badge).toHaveClass(/map-text-warning/);
   await expect(feedback).toHaveCount(0);
+});
+
+test("a Roads group hotkey mid-drag abandons the stroke without placing the newly armed roundabout", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Mid-drag Hotkey", "blankGrid");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+
+  // Arm 1-Lane through the open Roads leaf so digit 4 owns Compact
+  // Roundabout while the dock stays open for the group hotkey.
+  await openCommandDestination(page, "build");
+  await page.getByTestId("command-plate-roads").click();
+  await page.getByTestId("build-item-road-twoWay").click();
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.activeTool)
+    .toBe("road");
+
+  const dragFrom = await mapTileViewportPoint(canvas, { x: 4, y: 4 });
+  const dragTo = await mapTileViewportPoint(canvas, { x: 8, y: 4 });
+  await page.mouse.move(dragFrom.x, dragFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(dragTo.x, dragTo.y, { steps: 4 });
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.drag)
+    .not.toBeNull();
+
+  // Digit 4 is the Roads leaf's Compact Roundabout shortcut: it arms the
+  // click tool and clears the in-flight drag while the button is held.
+  await page.keyboard.press("4");
+  await expect
+    .poll(async () => {
+      const ui = (await runtimeSnapshot(page)).ui;
+      return {
+        tool: ui.activeTool,
+        size: ui.roundaboutSize,
+        drag: ui.drag,
+      };
+    })
+    .toEqual({ tool: "roundabout", size: "compact2x2", drag: null });
+
+  await page.mouse.up();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
+  // The release must not commit the abandoned stroke nor let its
+  // synthesized click place the roundabout: no map mutation, no budget drop.
+  const released = await runtimeSnapshot(page);
+  expect(released.ui.drag).toBeNull();
+  expect(released.ui.activeTool).toBe("roundabout");
+  expect(released.state.budget).toBe(120_000);
+  expect(
+    released.state.map.roadStructures.filter(
+      (structure) => structure.kind === "roundabout",
+    ),
+  ).toHaveLength(0);
+  for (const x of [4, 5, 6, 7, 8]) {
+    const tile = released.state.map.tiles.find(
+      (candidate) => candidate.x === x && candidate.y === 4,
+    );
+    expect(tile?.kind).toBe("empty");
+  }
+
+  // Suppression is one release only: a fresh click still places the
+  // roundabout the hotkey armed (and proves the release placed nothing —
+  // exactly one structure exists afterwards, at the fresh-click origin).
+  await clickMapTile(canvas, { x: 10, y: 6 });
+  await expect
+    .poll(async () => {
+      const snapshot = await runtimeSnapshot(page);
+      return {
+        roundabouts: snapshot.state.map.roadStructures.filter(
+          (structure) => structure.kind === "roundabout",
+        ).length,
+        roundaboutOrigins: snapshot.state.map.roadStructures.flatMap(
+          (structure) =>
+            structure.kind === "roundabout" ? [structure.origin] : [],
+        ),
+        budget: snapshot.state.budget,
+      };
+    })
+    .toEqual({
+      roundabouts: 1,
+      roundaboutOrigins: [{ x: 10, y: 6 }],
+      budget: 119_000,
+    });
 });

@@ -1198,6 +1198,9 @@ export function createGameHostWithRenderer(
       if (dragPointerId !== null) {
         releasePointer(dragPointerId);
         dragPointerId = null;
+        // The press may still be held across the blur; its release must not
+        // become a click for whatever tool is armed on return.
+        suppressClick = true;
       }
       dragMapping = null;
       if (pan === null) nextCanvas.style.cursor = "";
@@ -1250,6 +1253,8 @@ export function createGameHostWithRenderer(
       if (dragPointerId !== null) {
         releasePointer(dragPointerId);
         dragPointerId = null;
+        // Same as blur: the interrupted press can still release on-canvas.
+        suppressClick = true;
       }
       dragMapping = null;
     };
@@ -1391,6 +1396,23 @@ export function createGameHostWithRenderer(
         endPan(event.pointerId);
         return;
       }
+      // The runtime drag can be cleared while its pointer is still held — a
+      // Build group hotkey or dock pick switches tools mid-stroke and
+      // nextToolUiState drops `drag`. That release owns nothing to commit,
+      // but it must not become a click for the newly armed tool either: the
+      // press began as a drag stroke, not a placement click. Drop the
+      // orphaned capture/ownership and swallow exactly this release's click.
+      if (
+        dragPointerId !== null &&
+        event.pointerId === dragPointerId &&
+        ctx.getUi().drag === null
+      ) {
+        releasePointer(dragPointerId);
+        dragPointerId = null;
+        dragMapping = null;
+        suppressClick = true;
+        return;
+      }
       // Only the primary button commits; a stray right/middle release mid-drag
       // must not place the road early.
       if (ctx.getUi().drag === null || event.button !== 0) {
@@ -1426,6 +1448,9 @@ export function createGameHostWithRenderer(
             dragPointerId = null;
           }
           dragMapping = null;
+          // The press is still held: whatever release it ends in must not
+          // turn into a click for a tool armed after this commit.
+          suppressClick = true;
         }
       }
       ctx.onHoverTile(null);
@@ -1458,6 +1483,17 @@ export function createGameHostWithRenderer(
           }
           dragMapping = null;
         }
+      }
+      // pointercancel ends the stream — no pointerup follows to reclaim an
+      // orphaned drag pointer (runtime drag cleared mid-press), so drop its
+      // ownership here or it would gate every later pointer's moves.
+      if (
+        ctx.getUi().drag === null &&
+        dragPointerId !== null &&
+        event.pointerId === dragPointerId
+      ) {
+        dragPointerId = null;
+        dragMapping = null;
       }
       ctx.onHoverTile(null);
       releasePointer(event.pointerId);

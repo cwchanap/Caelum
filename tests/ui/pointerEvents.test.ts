@@ -180,10 +180,10 @@ async function flushRuntime(): Promise<void> {
 }
 
 /** Mount the runtime canvas against the real board size and return it. */
-async function mount() {
+async function mount(backend: GameBackend = backendSpy()) {
   const runtime = await createGameRuntime({
     hoverPreviewDebounceMs: 0,
-    backend: backendSpy(),
+    backend,
     // This test's subject is the real host pointer lifecycle, so it injects
     // the real WebGPU host logic over a no-op renderer (jsdom-safe).
     createHost: createJsdomGameHost,
@@ -433,5 +433,76 @@ describe("runtime canvas pointer wiring", () => {
     dispatch(canvas, "pointerleave", center({ x: 10, y: 10 }));
 
     expect(runtime.getSnapshot().ui.hoverTile).toBeNull();
+  });
+
+  it("a tool switch mid-drag abandons the stroke and swallows only its release click", async () => {
+    const backend = backendSpy();
+    const dispatched: GameIntent[] = [];
+    const { runtime, canvas } = await mount({
+      ...backend,
+      dispatch: (intent: GameIntent) => {
+        dispatched.push(intent);
+        return backend.dispatch(intent);
+      },
+    });
+    const roundaboutDispatches = () =>
+      dispatched.filter((intent) => intent.type === "placeRoundabout");
+    const releaseCapture = Element.prototype
+      .releasePointerCapture as unknown as { mock: { calls: number[][] } };
+    runtime.setTool("road");
+
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 1, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    dispatch(canvas, "pointermove", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    expect(runtime.getSnapshot().ui.drag).not.toBeNull();
+
+    // The Build group hotkey path: arming another tool clears ui.drag while
+    // the press is still held, orphaning the host's drag pointer ownership.
+    runtime.armRoundabout("compact2x2");
+    expect(runtime.getSnapshot().ui.drag).toBeNull();
+    expect(runtime.getSnapshot().ui.activeTool).toBe("roundabout");
+
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 0,
+    });
+    await flushRuntime();
+    await flushRuntime();
+
+    // The abandoned stroke commits nothing, capture is reclaimed, and the
+    // release's synthesized click must not place the newly armed roundabout.
+    expect(tileKind(runtime, 1, 0)).toBe("empty");
+    expect(tileKind(runtime, 3, 0)).toBe("empty");
+    expect(releaseCapture.mock.calls).toContainEqual([3]);
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 3, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(0);
+
+    // Suppression is one release only: a fresh click still places.
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 1,
+    });
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 5, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(1);
   });
 });

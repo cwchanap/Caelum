@@ -215,14 +215,20 @@ describe("placement validation parity with caelum-core", () => {
       point: { x: 15, y: 4 },
     });
     expect(drained.applied).toBe(true);
-    await probe(
+    // Pin the concrete code on both sides like the blockedFootprint probe
+    // above: the equality check alone would still pass if the fixture
+    // economy stopped draining and TS/WASM agreed on some other verdict.
+    const tsBudgetFailure = buildingFailure("smallHouse", { x: 5, y: 5 });
+    expect(tsBudgetFailure?.code).toBe("insufficientBudget");
+    const budgetProbe = await probe(
       {
         type: "placeBuilding",
         buildingType: "smallHouse",
         origin: { x: 5, y: 5 },
         rotation: 0,
       },
-      buildingFailure("smallHouse", { x: 5, y: 5 }),
+      tsBudgetFailure,
     );
+    expect(budgetProbe.rejection?.code).toBe("insufficientBudget");
   });
 });
