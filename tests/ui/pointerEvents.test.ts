@@ -505,4 +505,164 @@ describe("runtime canvas pointer wiring", () => {
     await flushRuntime();
     expect(roundaboutDispatches()).toHaveLength(1);
   });
+
+  it("a chorded mouse release of an abandoned drag swallows the imminent click", async () => {
+    const backend = backendSpy();
+    const dispatched: GameIntent[] = [];
+    const { runtime, canvas } = await mount({
+      ...backend,
+      dispatch: (intent: GameIntent) => {
+        dispatched.push(intent);
+        return backend.dispatch(intent);
+      },
+    });
+    const roundaboutDispatches = () =>
+      dispatched.filter((intent) => intent.type === "placeRoundabout");
+    const releaseCapture = Element.prototype
+      .releasePointerCapture as unknown as { mock: { calls: number[][] } };
+    runtime.setTool("road");
+
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 1, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    dispatch(canvas, "pointermove", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    expect(runtime.getSnapshot().ui.drag).not.toBeNull();
+
+    // The hotkey orphans the host's drag ownership; the middle-button press
+    // that follows chords onto the same pointer and begins a pan.
+    runtime.armRoundabout("compact2x2");
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      button: 1,
+      buttons: 5,
+    });
+
+    // Chromium reports the primary release as a pointermove (button 0, middle
+    // still held) and synthesizes the click before the final pointerup.
+    dispatch(canvas, "pointermove", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      button: 0,
+      buttons: 4,
+    });
+
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 3, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(0);
+    // The chorded pan still owns the capture until its own release.
+    expect(releaseCapture.mock.calls).not.toContainEqual([3]);
+
+    // The final release ends the pan and reclaims the orphaned ownership.
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      button: 1,
+      buttons: 0,
+    });
+    await flushRuntime();
+    expect(releaseCapture.mock.calls).toContainEqual([3]);
+
+    // The abandoned stroke committed nothing.
+    expect(tileKind(runtime, 1, 0)).toBe("empty");
+    expect(tileKind(runtime, 3, 0)).toBe("empty");
+
+    // A fresh click still places.
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 1,
+    });
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 5, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(1);
+  });
+
+  it("pointerleave reclaims an orphaned drag pointer without committing a stroke", async () => {
+    const backend = backendSpy();
+    const dispatched: GameIntent[] = [];
+    const { runtime, canvas } = await mount({
+      ...backend,
+      dispatch: (intent: GameIntent) => {
+        dispatched.push(intent);
+        return backend.dispatch(intent);
+      },
+    });
+    const roundaboutDispatches = () =>
+      dispatched.filter((intent) => intent.type === "placeRoundabout");
+    const releaseCapture = Element.prototype
+      .releasePointerCapture as unknown as { mock: { calls: number[][] } };
+    runtime.setTool("road");
+
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 1, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    dispatch(canvas, "pointermove", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    expect(runtime.getSnapshot().ui.drag).not.toBeNull();
+
+    runtime.armRoundabout("compact2x2");
+
+    // Capture missing or lost lets pointerleave reach the host mid-press;
+    // the orphaned ownership is reclaimed without committing the stroke.
+    dispatch(canvas, "pointerleave", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 1,
+    });
+    await flushRuntime();
+
+    expect(tileKind(runtime, 1, 0)).toBe("empty");
+    expect(tileKind(runtime, 3, 0)).toBe("empty");
+    expect(releaseCapture.mock.calls).toContainEqual([3]);
+
+    // The still-held press's release and click stay swallowed.
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 3, y: 0 }),
+      pointerId: 3,
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 3, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(0);
+
+    // A fresh click still places.
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 1,
+    });
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 5, y: 0 }),
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 5, y: 0 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+    expect(roundaboutDispatches()).toHaveLength(1);
+  });
 });

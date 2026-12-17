@@ -1263,6 +1263,20 @@ export function createGameHostWithRenderer(
       if (foreignDuringGesture(event)) {
         return;
       }
+      // Chorded mouse buttons report an intermediate primary release as a
+      // pointermove while another button remains held; that is the drag's
+      // release even though pointerup waits for the final button. When the
+      // runtime drag was already abandoned mid-press, reclaim the orphaned
+      // ownership now — before the pan branch can consume the move — so the
+      // click Chromium synthesizes next cannot actuate the newly armed tool.
+      if (
+        event.pointerType === "mouse" &&
+        event.button === 0 &&
+        event.buttons !== 0 &&
+        (event.buttons & 1) === 0
+      ) {
+        releaseOrphanedDragPointer(event.pointerId);
+      }
       if (pan !== null && event.pointerId === pan.pointerId) {
         if (!pan.moved) {
           const travel = Math.hypot(
@@ -1335,6 +1349,33 @@ export function createGameHostWithRenderer(
       }
     };
 
+    /** Reclaim drag-pointer ownership whose runtime drag is already gone — a
+     *  tool switch, Escape, or cancel cleared `ui.drag` while the press was
+     *  still held. The press's tail click (release or chorded primary
+     *  release) must never actuate the tool armed after the drag began, so
+     *  the one-shot click suppression is armed here too. Returns true when
+     *  `pointerId` owned the orphaned drag. */
+    const releaseOrphanedDragPointer = (pointerId: number): boolean => {
+      if (
+        dragPointerId === null ||
+        pointerId !== dragPointerId ||
+        ctx.getUi().drag !== null
+      ) {
+        return false;
+      }
+      // A chorded middle-button press can share this pointerId — it began a
+      // pan during the orphan window — and that gesture owns the capture
+      // until its own release, so only drop capture when nothing else holds
+      // the pointer.
+      if (pan?.pointerId !== pointerId) {
+        releasePointer(pointerId);
+      }
+      dragPointerId = null;
+      dragMapping = null;
+      suppressClick = true;
+      return true;
+    };
+
     const handlePointerDown = (event: PointerEvent): void => {
       // Space + pointer is a pan gesture, not a tap-to-pause: consume the
       // armed tap even for a press that never moves.
@@ -1394,23 +1435,17 @@ export function createGameHostWithRenderer(
         // press that never moved is an ordinary click.
         suppressClick = pan.moved;
         endPan(event.pointerId);
+        // A chorded drag press can share this pointer (a middle-button press
+        // during the orphan window); its ownership ends with this release.
+        releaseOrphanedDragPointer(event.pointerId);
         return;
       }
       // The runtime drag can be cleared while its pointer is still held — a
       // Build group hotkey or dock pick switches tools mid-stroke and
       // nextToolUiState drops `drag`. That release owns nothing to commit,
       // but it must not become a click for the newly armed tool either: the
-      // press began as a drag stroke, not a placement click. Drop the
-      // orphaned capture/ownership and swallow exactly this release's click.
-      if (
-        dragPointerId !== null &&
-        event.pointerId === dragPointerId &&
-        ctx.getUi().drag === null
-      ) {
-        releasePointer(dragPointerId);
-        dragPointerId = null;
-        dragMapping = null;
-        suppressClick = true;
+      // press began as a drag stroke, not a placement click.
+      if (releaseOrphanedDragPointer(event.pointerId)) {
         return;
       }
       // Only the primary button commits; a stray right/middle release mid-drag
@@ -1452,6 +1487,11 @@ export function createGameHostWithRenderer(
           // turn into a click for a tool armed after this commit.
           suppressClick = true;
         }
+      } else {
+        // Orphaned drag pointer (runtime drag cleared mid-press) leaving
+        // without capture: reclaim ownership without committing a stroke;
+        // the helper keeps the press's release click suppressed.
+        releaseOrphanedDragPointer(event.pointerId);
       }
       ctx.onHoverTile(null);
     };
@@ -1460,6 +1500,7 @@ export function createGameHostWithRenderer(
       lastPointer = null;
       if (pan !== null && event.pointerId === pan.pointerId) {
         endPan(event.pointerId);
+        releaseOrphanedDragPointer(event.pointerId);
         return;
       }
       // pointercancel means the browser interrupted the stream (window focus
@@ -1487,14 +1528,7 @@ export function createGameHostWithRenderer(
       // pointercancel ends the stream — no pointerup follows to reclaim an
       // orphaned drag pointer (runtime drag cleared mid-press), so drop its
       // ownership here or it would gate every later pointer's moves.
-      if (
-        ctx.getUi().drag === null &&
-        dragPointerId !== null &&
-        event.pointerId === dragPointerId
-      ) {
-        dragPointerId = null;
-        dragMapping = null;
-      }
+      releaseOrphanedDragPointer(event.pointerId);
       ctx.onHoverTile(null);
       releasePointer(event.pointerId);
     };
