@@ -530,3 +530,109 @@ test("a Roads group hotkey mid-drag abandons the stroke without placing the newl
       budget: 119_000,
     });
 });
+
+test("a chorded mouse release of an abandoned drag does not place the armed roundabout", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Chorded Release", "blankGrid");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+
+  // Same setup as the mid-drag hotkey test: 1-Lane armed through the open
+  // Roads leaf so digit 4 owns Compact Roundabout.
+  await openCommandDestination(page, "build");
+  await page.getByTestId("command-plate-roads").click();
+  await page.getByTestId("build-item-road-twoWay").click();
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.activeTool)
+    .toBe("road");
+
+  const dragFrom = await mapTileViewportPoint(canvas, { x: 4, y: 4 });
+  const dragTo = await mapTileViewportPoint(canvas, { x: 8, y: 4 });
+  await page.mouse.move(dragFrom.x, dragFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(dragTo.x, dragTo.y, { steps: 4 });
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).ui.drag)
+    .not.toBeNull();
+
+  await page.keyboard.press("4");
+  await expect
+    .poll(async () => {
+      const ui = (await runtimeSnapshot(page)).ui;
+      return {
+        tool: ui.activeTool,
+        size: ui.roundaboutSize,
+        drag: ui.drag,
+      };
+    })
+    .toEqual({ tool: "roundabout", size: "compact2x2", drag: null });
+
+  // Middle-button chord while left stays held begins a pan on the same
+  // pointer. Releasing left reports to the page as pointermove(button=0,
+  // buttons=4) and Chromium synthesizes the click before the middle-button
+  // pointerup — the window where the abandoned drag's release used to
+  // actuate the newly armed roundabout.
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.up({ button: "left" });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
+  // Nothing may mutate while the middle button is still down.
+  const chorded = await runtimeSnapshot(page);
+  expect(chorded.state.budget).toBe(120_000);
+  expect(
+    chorded.state.map.roadStructures.filter(
+      (structure) => structure.kind === "roundabout",
+    ),
+  ).toHaveLength(0);
+
+  await page.mouse.up({ button: "middle" });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
+  const released = await runtimeSnapshot(page);
+  expect(released.ui.drag).toBeNull();
+  expect(released.ui.activeTool).toBe("roundabout");
+  expect(released.state.budget).toBe(120_000);
+  expect(
+    released.state.map.roadStructures.filter(
+      (structure) => structure.kind === "roundabout",
+    ),
+  ).toHaveLength(0);
+  for (const x of [4, 5, 6, 7, 8]) {
+    const tile = released.state.map.tiles.find(
+      (candidate) => candidate.x === x && candidate.y === 4,
+    );
+    expect(tile?.kind).toBe("empty");
+  }
+
+  // A fresh click still places exactly one roundabout at the click origin.
+  await clickMapTile(canvas, { x: 10, y: 6 });
+  await expect
+    .poll(async () => {
+      const snapshot = await runtimeSnapshot(page);
+      return {
+        roundabouts: snapshot.state.map.roadStructures.filter(
+          (structure) => structure.kind === "roundabout",
+        ).length,
+        roundaboutOrigins: snapshot.state.map.roadStructures.flatMap(
+          (structure) =>
+            structure.kind === "roundabout" ? [structure.origin] : [],
+        ),
+        budget: snapshot.state.budget,
+      };
+    })
+    .toEqual({
+      roundabouts: 1,
+      roundaboutOrigins: [{ x: 10, y: 6 }],
+      budget: 119_000,
+    });
+});
