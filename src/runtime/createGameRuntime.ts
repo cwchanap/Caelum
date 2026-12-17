@@ -61,6 +61,7 @@ import type { Camera } from "../render/boardTransform";
 import { createPreviewCoordinator } from "./previewCoordinator";
 import {
   budgetShortfall,
+  parseSelectedPoint,
   selectInspector,
   selectShellState,
 } from "./runtimeSelectors";
@@ -1701,8 +1702,18 @@ export async function createGameRuntime(
     if (ui.routeDraft !== null) return cancelRouteDraft();
     // The visible Inspect popover closes before any dock: checking the
     // resolved inspector (not raw selectedId) keeps a bare grass click with
-    // no popover from swallowing an Escape meant for the dock.
-    if (selectInspector(state, ui) !== null) return clearSelection();
+    // no popover from swallowing an Escape meant for the dock. When the
+    // popover's anchor is off-stage or under the HUD the card itself is
+    // hidden, so Escape falls through to the next visible layer instead.
+    const inspector = selectInspector(state, ui);
+    const inspectorPoint = parseSelectedPoint(ui.selectedId);
+    if (
+      inspector !== null &&
+      (inspectorPoint === null ||
+        gameHost.isInspectorAnchorVisible(inspectorPoint))
+    ) {
+      return clearSelection();
+    }
     if (!isSelectMode(ui)) {
       invalidateRoadPreview();
       return commit(state, nextToolUiState("inspect", ui));

@@ -16,6 +16,7 @@ import {
   type Camera,
   type CameraAction,
 } from "../render/boardTransform";
+import { inspectorAnchorVisible } from "../render/inspectorPlacement";
 import {
   SOLID_VERTEX_FLOATS,
   shapeTriangleCountsOf,
@@ -119,6 +120,9 @@ export interface GameHost {
   cameraForAction(action: CameraAction): Camera | null | undefined;
   /** Apply a button/key camera action against the current board size. */
   adjustCamera(action: CameraAction): void;
+  /** Whether the Inspector's selected-tile anchor is inside the visible stage
+   *  area on the current board. */
+  isInspectorAnchorVisible(point: Point): boolean;
   /** Rebuilds the current frame and reads its pixels back (WebGPU draws into
    *  an offscreen target because canvas presentation never reaches the
    *  compositor under software Vulkan; Canvas2D draws onto the mounted
@@ -897,6 +901,19 @@ export function createGameHostWithRenderer(
     requestDragCameraRepaint?.();
     ctx.onCameraChange(next);
     retrackPointer?.();
+  };
+
+  const isInspectorAnchorVisible = (point: Point): boolean => {
+    const rect = surfaceHost?.getBoundingClientRect();
+    if (rect === undefined || !(rect.width > 0) || !(rect.height > 0)) {
+      return false;
+    }
+    return inspectorAnchorVisible({
+      stage: { width: rect.width, height: rect.height },
+      tile: point,
+      map: ctx.getState().map,
+      camera: ctx.getCamera(),
+    });
   };
 
   const mount = (host: HTMLElement): (() => void) => {
@@ -1730,6 +1747,7 @@ export function createGameHostWithRenderer(
     isRunning: () => running,
     cameraForAction,
     adjustCamera,
+    isInspectorAnchorVisible,
     captureFrame,
     destroy,
   };
