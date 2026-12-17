@@ -534,8 +534,11 @@ describe("runtime canvas pointer wiring", () => {
     });
     expect(runtime.getSnapshot().ui.drag).not.toBeNull();
 
-    // The hotkey orphans the host's drag ownership; the middle-button press
-    // that follows chords onto the same pointer and begins a pan.
+    // The hotkey orphans the host's drag ownership. Real Chromium reports
+    // the chorded middle press as pointermove(button=1, buttons=5), not a
+    // pointerdown; this pointerdown is deliberate defensive coverage of the
+    // shared-pan ownership path for engines that deliver chorded presses
+    // that way — it begins a pan on the same pointer.
     runtime.armRoundabout("compact2x2");
     dispatch(canvas, "pointerdown", {
       ...center({ x: 3, y: 0 }),

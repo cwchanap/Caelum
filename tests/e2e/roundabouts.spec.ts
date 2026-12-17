@@ -567,11 +567,11 @@ test("a chorded mouse release of an abandoned drag does not place the armed roun
     })
     .toEqual({ tool: "roundabout", size: "compact2x2", drag: null });
 
-  // Middle-button chord while left stays held begins a pan on the same
-  // pointer. Releasing left reports to the page as pointermove(button=0,
-  // buttons=4) and Chromium synthesizes the click before the middle-button
-  // pointerup — the window where the abandoned drag's release used to
-  // actuate the newly armed roundabout.
+  // Chromium's chorded ordering: the middle press arrives as
+  // pointermove(button=1, buttons=5) — not a pointerdown — the left release
+  // as pointermove(button=0, buttons=4), then the synthesized click, and
+  // only then the middle-button pointerup. That window is where the
+  // abandoned drag's release used to actuate the newly armed roundabout.
   await page.mouse.down({ button: "middle" });
   await page.mouse.up({ button: "left" });
   await page.evaluate(
