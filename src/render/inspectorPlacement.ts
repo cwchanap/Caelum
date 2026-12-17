@@ -12,16 +12,79 @@ interface Size {
   height: number;
 }
 
-interface InspectorPopoverInput {
+interface InspectorAnchorInput {
   stage: Size;
-  card: Size;
   tile: Point;
   map: Pick<GameMap, "width" | "height">;
   camera: Camera | null;
 }
 
+interface InspectorPopoverInput extends InspectorAnchorInput {
+  card: Size;
+}
+
 function isPositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
+}
+
+function visibleInspectorAnchor({
+  stage,
+  tile,
+  map,
+  camera,
+}: InspectorAnchorInput): {
+  centerX: number;
+  centerY: number;
+  tileCssSize: number;
+  safeLeft: number;
+  safeTop: number;
+  safeRight: number;
+  safeBottom: number;
+} | null {
+  if (!isPositive(stage.width) || !isPositive(stage.height)) {
+    return null;
+  }
+
+  const safeLeft = INSPECTOR_POPOVER_EDGE;
+  const safeTop = HUD_INSET.top;
+  const safeRight = stage.width - INSPECTOR_POPOVER_EDGE;
+  const safeBottom = stage.height - HUD_INSET.bottom;
+  if (safeRight <= safeLeft || safeBottom <= safeTop) {
+    return null;
+  }
+
+  const transform = getBoardTransform(stage, map, camera);
+  if (!(transform.scale > 0)) {
+    return null;
+  }
+
+  const tileCssSize = tileSize * transform.scale;
+  const centerX = transform.offsetX + (tile.x + 0.5) * tileCssSize;
+  const centerY = transform.offsetY + (tile.y + 0.5) * tileCssSize;
+  if (
+    centerX < 0 ||
+    centerX > stage.width ||
+    centerY < safeTop ||
+    centerY > safeBottom
+  ) {
+    return null;
+  }
+
+  return {
+    centerX,
+    centerY,
+    tileCssSize,
+    safeLeft,
+    safeTop,
+    safeRight,
+    safeBottom,
+  };
+}
+
+/** Whether the selected tile's center is in the part of the stage the
+ *  Inspector treats as visible (not off-stage or under the HUD bands). */
+export function inspectorAnchorVisible(input: InspectorAnchorInput): boolean {
+  return visibleInspectorAnchor(input) !== null;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -57,44 +120,27 @@ export function placeInspectorPopover({
   /** Arrow position along its edge, in CSS px from the card's left/top. */
   arrowOffset: number;
 } | null {
-  if (
-    !isPositive(stage.width) ||
-    !isPositive(stage.height) ||
-    !isPositive(card.width) ||
-    !isPositive(card.height)
-  ) {
+  if (!isPositive(card.width) || !isPositive(card.height)) {
     return null;
   }
-
-  const safeLeft = INSPECTOR_POPOVER_EDGE;
-  const safeTop = HUD_INSET.top;
-  const safeRight = stage.width - INSPECTOR_POPOVER_EDGE;
-  const safeBottom = stage.height - HUD_INSET.bottom;
-  if (safeRight <= safeLeft || safeBottom <= safeTop) {
+  const anchor = visibleInspectorAnchor({ stage, tile, map, camera });
+  if (anchor === null) {
     return null;
   }
+  const {
+    centerX,
+    centerY,
+    tileCssSize,
+    safeLeft,
+    safeTop,
+    safeRight,
+    safeBottom,
+  } = anchor;
 
-  const transform = getBoardTransform(stage, map, camera);
-  if (!(transform.scale > 0)) {
-    return null;
-  }
-
-  const size = tileSize * transform.scale;
-  const centerX = transform.offsetX + (tile.x + 0.5) * size;
-  const centerY = transform.offsetY + (tile.y + 0.5) * size;
-  if (
-    centerX < 0 ||
-    centerX > stage.width ||
-    centerY < safeTop ||
-    centerY > safeBottom
-  ) {
-    return null;
-  }
-
-  const tileLeft = centerX - size / 2;
-  const tileRight = centerX + size / 2;
-  const tileTop = centerY - size / 2;
-  const tileBottom = centerY + size / 2;
+  const tileLeft = centerX - tileCssSize / 2;
+  const tileRight = centerX + tileCssSize / 2;
+  const tileTop = centerY - tileCssSize / 2;
+  const tileBottom = centerY + tileCssSize / 2;
 
   // Prefer the roomier side so a tile near an edge flips before it clamps.
   const flippedLeft = safeRight - tileRight < tileLeft - safeLeft;

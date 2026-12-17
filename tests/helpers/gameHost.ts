@@ -22,6 +22,7 @@ export interface FakeGameHost extends GameHost {
   isRunning: Mock;
   cameraForAction: Mock;
   adjustCamera: Mock;
+  isInspectorAnchorVisible: Mock;
   captureFrame: Mock;
   destroy: Mock;
 }
@@ -44,6 +45,7 @@ export const createFakeGameHost: CreateGameHost = async (context) => {
     isRunning: vi.fn(() => running),
     cameraForAction: vi.fn(() => undefined),
     adjustCamera: vi.fn(),
+    isInspectorAnchorVisible: vi.fn(() => true),
     captureFrame: vi.fn(async () => null),
     destroy: vi.fn(),
   };

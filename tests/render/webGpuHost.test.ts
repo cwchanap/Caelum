@@ -700,6 +700,19 @@ describe("createGameHost lifecycle", () => {
     expect(fitted).toBeNull();
   });
 
+  it("reports Inspector anchor visibility against the measured board and camera", () => {
+    const { host } = createFixture();
+    const map = createTestGameState().map;
+    const farCorner = { x: map.width - 1, y: map.height - 1 };
+
+    expect(host.isInspectorAnchorVisible({ x: 0, y: 0 })).toBe(true);
+
+    host.adjustCamera({ kind: "centerOn", point: farCorner });
+
+    expect(host.isInspectorAnchorVisible({ x: 0, y: 0 })).toBe(false);
+    expect(host.isInspectorAnchorVisible(farCorner)).toBe(true);
+  });
+
   it("a key pan re-aims the hover at the tile under a still pointer", () => {
     const { host, canvas, callbacks } = createFixture({
       ui: { activeTool: "inspect" },

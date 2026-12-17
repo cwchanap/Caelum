@@ -11,6 +11,7 @@ import { encodeVehicleInstances } from "../../src/render/webgpu/vehicleInstances
 import type { Point } from "../../src/domain/types";
 import type { RuntimeSnapshot } from "../../src/runtime/types";
 import {
+  centerAtMaxZoom,
   clickMapTile,
   clickWorldPoint,
   createDefaultCity,
@@ -414,6 +415,28 @@ test("scrolls an overflowing anchored Inspector instead of zooming the map", asy
   await expect(inspector).toBeVisible();
   // Scrolled and clamped, the arrow still renders outside the card edge.
   await expect.poll(async () => (await probedArrowHit(page)).hit).toBe("card");
+});
+
+test("Escape closes Lines when the Inspector anchor is panned off-stage", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Hidden Inspector Escape", "smallTown");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  const inspector = page.getByTestId("panel-inspect");
+
+  await selectTool(page, "select");
+  await clickMapTile(canvas, { x: 21, y: 6 });
+  await expect(inspector).toBeVisible();
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("command-panel")).toBeVisible();
+
+  await centerAtMaxZoom(page, { x: 0, y: 0 });
+  await expect(inspector).toHaveClass(/inspection-card--hidden/);
+
+  await page.keyboard.press("Escape");
+
+  await expect(page.getByTestId("command-panel")).toHaveCount(0);
+  expect((await runtimeSnapshot(page)).ui.selectedId).toBe("21,6");
 });
 
 test("inspects a stop, building and vacant zoned land, then dismisses", async ({

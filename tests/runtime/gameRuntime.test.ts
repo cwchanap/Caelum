@@ -3642,6 +3642,7 @@ describe("Game Runtime", () => {
           captureFrame: async () => null,
           cameraForAction: () => undefined,
           adjustCamera: () => {},
+          isInspectorAnchorVisible: () => true,
           syncAnimationLoop: () => {
             const state = context.getState();
             const animate = running && !state.paused && state.speed !== 0;
@@ -4795,6 +4796,29 @@ describe("command destination navigation", () => {
     const secondEscape = runtime.handleEscape();
     expect(secondEscape.ui.activeCommandDestination).toBeNull();
     expect(secondEscape.ui.activeBuildGroup).toBeNull();
+  });
+
+  it("Escape closes an open dock when the Inspect popover anchor is hidden", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(snapshotWithTwoStops()),
+    });
+    runtime.setCommandDestination("lines");
+    await runtime.handleTileClick({ x: 14, y: 7 });
+    expect(runtime.getSnapshot().shell.inspector?.kind).toBe("transit");
+    lastFakeHost()!.isInspectorAnchorVisible.mockReturnValue(false);
+
+    const escaped = runtime.handleEscape();
+
+    expect(lastFakeHost()!.isInspectorAnchorVisible).toHaveBeenCalledWith({
+      x: 14,
+      y: 7,
+    });
+    expect(escaped.ui.activeCommandDestination).toBeNull();
+    expect(escaped.ui.activeBuildGroup).toBeNull();
+    expect(escaped.ui.selectedId).toBe("14,7");
+    expect(escaped.shell.inspector?.kind).toBe("transit");
   });
 
   it("Escape stops painting before closing the open Build group", async () => {
