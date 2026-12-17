@@ -34,7 +34,7 @@
     strong?: boolean;
   }
 
-  // Placement hints shown in place of the Buildings-only Rotate control.
+  // Placement hints shown in the footer when the Rotate control is absent.
   const GROUP_TIPS: Partial<Record<BuildGroup, GroupTipPart[]>> = {
     roads: [
       { text: "Build on the map. Pick another road here or press " },
@@ -438,7 +438,7 @@
           <p class="build-hint" data-testid="build-hint">{activeGroup.hint}</p>
         {/if}
 
-        {#if activeGroup.id === "buildings"}
+        {#if activeGroup.id === "buildings" || selectedBuilding !== null}
           <button
             type="button"
             class="rotate-control"
