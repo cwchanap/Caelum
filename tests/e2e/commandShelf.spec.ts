@@ -2052,8 +2052,8 @@ for (const viewport of buildGridViewports) {
       }
 
       if (group === "buildings") {
-        // Rotate belongs to Buildings only; the other groups carry the
-        // soft-accent placement tip in its place.
+        // With nothing armed, only Buildings uses the footer for Rotate; the
+        // other groups carry the soft-accent placement tip in its place.
         const rotate = panel.locator(".rotate-control");
         await expect(rotate).toHaveCount(1);
         await expect(rotate).toBeVisible();

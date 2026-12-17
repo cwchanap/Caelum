@@ -667,6 +667,18 @@ describe("BuildPanel footer", () => {
     }
   });
 
+  it("shows Rotate in Transit when the armed building came from Transit", () => {
+    renderPanel({
+      activeBuildGroup: "transit",
+      selectedBuilding: "busTerminal",
+    });
+
+    expect(
+      screen.getByRole("button", { name: /rotate building/i }),
+    ).toBeEnabled();
+    expect(screen.queryByTestId("build-group-tip")).toBeNull();
+  });
+
   it("explains the armed building and the group hint in the footer", () => {
     const building = renderView({
       activeBuildGroup: "buildings",
