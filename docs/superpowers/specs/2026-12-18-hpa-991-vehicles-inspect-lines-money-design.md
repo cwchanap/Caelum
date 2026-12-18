@@ -3,6 +3,7 @@
 - [Linear HPA-991 (Low)](https://linear.app/cwchanap/issue/HPA-991/make-vehicles-inspect-cards-and-lines-money-easier-to-read): UAT round 4 findings L3, L4, L5, L8 and L11.
 - Baseline: `main` `c6dc490a` (after HPA-989, #98).
 - Companion: [implementation plan](../plans/2026-12-18-hpa-991-vehicles-inspect-lines-money.md).
+- Revised after [design review](https://github.com/cwchanap/Caelum/pull/99#pullrequestreview-6417656385): zero-scale guard and renderer-neutral vehicle sizes (D1), `metricLabel` removed (D2), card description id and the missing-estimate warning kept (D3), catalog stays free of runtime formatters, two-line badge layout and `--warning-ink` (D4).
 - One PR for design and implementation. No Rust, wire, snapshot schema, new art or dependency changes. Prices stay as they are.
 
 ## Goal and scope
@@ -37,7 +38,7 @@ Read-only polish on the map, the Inspect popover and the Lines dock:
 
 ### D1. Vehicle look and minimum on-screen size (L3)
 
-**Clamp size, not zoom.** The host already knows the drawn tile size (`tileCssPx` in `createGameHost.buildFrame`). It passes `cssPxPerWorldPx = tileCssPx / tileSize` into `encodeVehicleInstances`, which writes per-axis clamped half extents: length `max(9, 13 / k)`, width `max(5, 6 / k)` world px (constants `VEHICLE_MIN_SCREEN_LENGTH_PX = 26`, `VEHICLE_MIN_SCREEN_WIDTH_PX = 12` in `gameplayRenderer.ts`). Zoomed in, the base size wins. The cull margin grows to cover a clamped half length. The 11-float instance layout, the projection, interpolation, picking and painter order are unchanged, and because both renderers consume the same `RenderFrame`, the clamp reaches the Canvas2D fallback for free.
+**Clamp size, not zoom.** The host already knows the drawn tile size (`tileCssPx` in `createGameHost.buildFrame`). It passes `cssPxPerWorldPx = tileCssPx / tileSize` into `encodeVehicleInstances`, which writes per-axis clamped half extents: length `max(9, 13 / k)`, width `max(5, 6 / k)` world px. Zoomed in, the base size wins. The host supports zero-fit frames (`board.scale === 0`), so a scale that is not finite and positive falls back to the base size instead of writing `Infinity`. The cull margin grows to cover a clamped half length. The base half extents (`VEHICLE_HALF_LENGTH`, `VEHICLE_HALF_WIDTH`) move from `webgpu/vehicleInstances.ts` to the renderer-neutral `gameplayRenderer.ts`, next to the new `VEHICLE_MIN_SCREEN_LENGTH_PX = 26` and `VEHICLE_MIN_SCREEN_WIDTH_PX = 12`, because both renderers now read them. The 11-float instance layout, the projection, interpolation, picking and painter order are unchanged, and because both renderers consume the same `RenderFrame`, the clamp reaches the Canvas2D fallback for free.
 
 **New silhouette, same instance.** Inside the existing extents, both renderers paint three disjoint regions at the instance alpha: a dark rim (`VEHICLE_OUTLINE_COLOR`) at the edge, a white body, and a line-coloured nose over the leading `VEHICLE_NOSE_FRACTION` (about 0.35) of the length, on the +x side that the heading already points along. Band widths scale with the clamp, derived from the instance itself (`extents.y / VEHICLE_HALF_WIDTH`), so the rim stays visible at Fit without a new instance field. `VEHICLE_RIM_PX` (the old white rim) is deleted; the outline width is retuned against the mockup. Parked and unrouted vehicles keep angle 0, so their nose points east; that is acceptable.
 
@@ -47,7 +48,7 @@ Trade-off: at Fit on Large a clamped vehicle covers about two tiles and vehicles
 
 **Coverage reuse, no new Rust data.** The zone popover's coverage helper (`zoneTransitHint`) is generalised to take a list of tiles: a building is covered when any occupied tile falls inside a present node's Chebyshev coverage square, using the same radii (`stopCoverageRadius`, `METRO_STATION_COVERAGE_RADIUS`) and the same order (stops before stations, first running line wins). `ShellZoneRunningHint` gains the serving node's label, so a card can say "Served by Bus 1 at Stop A".
 
-**Building view.** `ShellBuildingInspectorState` carries a kind label ("Home" for resident capacity, "Workplace" for jobs), occupancy and capacity, and the same coverage shape as the zone view. The card shows the kind and occupancy ("Home · 4 of 4 residents"), a bar, and either the served-by line (route chip plus stop or station label) or the zone popover's "Outside running transit coverage." hint and guidance. Workplace status and pattern rows stay. The uncovered hint markup is shared with the zone card through one Svelte snippet, not copied.
+**Building view.** `ShellBuildingInspectorState` carries a kind label ("Home" for resident capacity, "Workplace" for jobs) with its unit noun (residents or jobs), occupancy and capacity, and the same coverage shape as the zone view. The old `metricLabel` field is removed in the same change. The card shows the kind and occupancy ("Home · 4 of 4 residents"), a bar, and either the served-by line (route chip plus stop or station label) or the zone popover's "Outside running transit coverage." hint and guidance. Workplace status and pattern rows stay. The uncovered hint markup is shared with the zone card through one Svelte snippet, not copied.
 
 **One queue for one platform.** The transit subtitle reads "Bus stop · 1 platform". With one platform the per-platform head row (label and second queue) is omitted, the summary queue bar remains, and the platform's route rows (chip, waiting count, wait) render directly. Multi-platform cards are unchanged.
 
@@ -57,19 +58,21 @@ Trade-off: at Fit on Large a clamped vehicle covers about two tiles and vehicles
 
 **Structured view instead of sentences.** The selectors stop building "Needs …; only …" strings. Both the route editor's initial fleet view and the line card's service view expose one `shortfall` object or `null` (Standard only, through the existing `budgetShortfall`): vehicle count and mode noun, price label and balance label. It replaces `shortfall: boolean` + `shortfallReason` and `deployShortfallReason`; every caller (Save label and deferred style, Deploy guard) checks `shortfall !== null`.
 
-**One component.** A small `ShortfallCard.svelte` (amber surface from the existing `--warning` / `--warning-ink` tokens) takes a title, a body line, an optional note and an optional action snippet.
+**One component.** A small `ShortfallCard.svelte` (amber surface from the existing `--warning` token, text in `--warning-ink` for AA contrast) takes a title, a body line, an optional note, an optional action snippet and an optional `descriptionId` placed on the body and note container, so a button inside or outside the card can point `aria-describedby` at it.
 
 - Route editor: title "Saves without a train" (or bus), body "Needs $50,000; you have $45,300. Deploy from the line card later." It replaces the red paragraph. The "Save without fleet" button stays as is.
-- Line card (no-fleet state): title "Not enough money for a train", body "First train $50,000 · you have $45,300" (or "2 trains $100,000 …" when the quote is for more), the disabled Deploy fleet button inside the card, and a note "Fares add about $400 a day." only when the last closed day's net is positive (the same figure the Money card shows). When affordable, the card is absent and Deploy stays in the estimate row as today. The Deploy button keeps an `aria-describedby` target that always exists.
+- Line card (no-fleet state): title "Not enough money for a train", body "First train $50,000 · you have $45,300" (or "2 trains $100,000 …" when the quote is for more), the disabled Deploy fleet button inside the card, and a note "Fares add about $400 a day." only when the last closed day's net is positive (the same figure the Money card shows). When affordable, the card is absent and Deploy stays in the estimate row as today. The Deploy button's `aria-describedby` target (`route-deploy-shortfall-<id>`) always exists: in the shortfall branch it is the card's `descriptionId`, otherwise it is the existing note paragraph.
 
-The red `.route-shortfall` and the amber-text `.route-deploy-shortfall--warning` styles are removed with their markup. Creative never shows the card, as today.
+The red `.route-shortfall` style is removed with its markup. `.route-deploy-shortfall--warning` stays, now only for the missing-estimate note ("No estimate yet. Set a target interval."), so its existing unit and contrast tests keep passing. Creative never shows the card, as today.
 
 ### D4. Train price before metro spending (L11)
 
 **Catalog mirror, like station prices.** The read-only transit catalog (`src/domain/catalog/transit.ts`) gains the metro train price and daily running cost, mirroring `transit.rs::METRO_COST` and `operating_cost.rs::METRO_DAILY_OPERATING_COST`, pinned by the existing catalog price test the same way the station prices are. Rust stays authoritative on every charge; the shell only quotes.
 
-- **Build tile:** in Standard the Metro Station tile adds one amber line, "Trains $50,000", which must stay on one line inside the card at 1440 and 1024 wide. The item's Standard description (footer and screen-reader text) reads "Metro platform served by running track lines. Trains $50,000 each, plus $2,500 a day. The line runs once you can afford one." Creative keeps the price-free text.
-- **Map hover chip:** the metro station cursor badge gains an optional warning-tone note line, "Trains $50,000 each + $2,500/day", rendered under the price by `MapTextOverlay.svelte` and folded into the spoken text. Standard only.
+- **Catalog stays pure.** `domain/catalog/` never imports runtime formatters (`formatQuote` and `formatBudget` live in `runtimeSelectors.ts`). `BuildMenuItem` gains an optional `vehicleCost: { purchase, daily }`, set only on the Metro Station item from the transit catalog. The Standard description uses `{vehiclePrice}` and `{vehicleDailyCost}` placeholders that `itemDescription` fills from quotes `BuildPanel.svelte` formats, the same way `{price}` works today. No `item.id === "metroStation"` check in the panel.
+- **Build tile:** in Standard, any item with `vehicleCost` adds one amber line, "Trains $50,000", which must stay on one line inside the card at 1440 and 1024 wide. The Metro Station description (footer and screen-reader text) reads "Metro platform served by running track lines. Trains $50,000 each, plus $2,500 a day. The line runs once you can afford one." Creative keeps the price-free text.
+- **Map hover chip:** the metro station cursor badge gains an optional `note`, "Trains $50,000 each + $2,500/day", folded into the spoken text. Standard only. `MapTextOverlay.svelte` renders the main line and the note as two block lines inside the item, adds one line height to the rise used for the top-edge flip, and estimates width from the longer of the two lines for the side flip.
+- **Contrast:** the small amber text on the tile and the badge note uses `--warning-ink`, not `--warning`, which fails AA at these sizes.
 
 ### D5. Lines dock spacing (L8)
 
@@ -79,7 +82,7 @@ CSS only: a gap of about 10 px between `.lines-create` and `.lines-count`, and E
 
 Following the repo's testing rule (player operations plus one representative failure, no mirror matrices):
 
-- Render unit test: encoded extents meet the 26 × 12 CSS px minimum at a Medium Fit scale and fall back to the base size when zoomed in.
+- Render unit test: encoded extents meet the 26 × 12 CSS px minimum at a Medium Fit scale, fall back to the base size when zoomed in, and stay finite at scale 0.
 - Existing dual-renderer vehicle probe (`tests/e2e/vehicleAlignment.*`): replace the white-rim sample with white body, line-colour nose and dark rim samples, and add one small-scale case that measures the painted vehicle at no less than the minimum, for WebGPU and Canvas2D.
 - Selector and UI tests: house card (kind, occupancy, served-by), an uncovered house (coverage hint), a one-platform stop (one queue, no platform head), shortfall card in the route editor and on the line card (price, balance, disabled Deploy inside), Metro Station tile and hover chip train price in Standard and absent in Creative.
 - Playwright: extend the existing low-money and metro flows in `routes.spec.ts`, plus one Lines dock geometry check at 1024 × 768 and one house/stop inspection check.
