@@ -679,6 +679,18 @@ describe("BuildPanel footer", () => {
     expect(screen.queryByTestId("build-group-tip")).toBeNull();
   });
 
+  it.each(["roads", "transit", "zones"] as const)(
+    "keeps the %s placement tip when the armed building is outside the open group",
+    (activeBuildGroup) => {
+      renderPanel({ activeBuildGroup, selectedBuilding: "factory" });
+
+      expect(
+        screen.queryByRole("button", { name: /rotate building/i }),
+      ).toBeNull();
+      expect(screen.getByTestId("build-group-tip")).toBeVisible();
+    },
+  );
+
   it("explains the armed building and the group hint in the footer", () => {
     const building = renderView({
       activeBuildGroup: "buildings",

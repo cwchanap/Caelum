@@ -438,7 +438,7 @@
           <p class="build-hint" data-testid="build-hint">{activeGroup.hint}</p>
         {/if}
 
-        {#if activeGroup.id === "buildings" || selectedBuilding !== null}
+        {#if activeGroup.id === "buildings" || activeItem?.action.kind === "building"}
           <button
             type="button"
             class="rotate-control"
