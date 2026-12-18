@@ -146,6 +146,21 @@ export interface Canvas2dRasterResult {
   pixels: number[];
 }
 
+export interface Canvas2dBenchRequest {
+  width: number;
+  height: number;
+  vehicles: Canvas2dRasterVehicle[];
+  /** Measured frames after the warmup; defaults to 100. */
+  frames?: number;
+}
+
+export interface Canvas2dBenchResult {
+  /** Per-frame milliseconds, one entry per measured frame, in order. */
+  samples: number[];
+  vehicleDraws: number;
+  vehicleInstances: number;
+}
+
 export interface AlignmentProbeResult {
   renderer: AlignmentRenderer;
   motion: AlignmentMotion;
@@ -167,6 +182,11 @@ declare global {
       raster2d: (
         request: Canvas2dRasterRequest,
       ) => Promise<Canvas2dRasterResult>;
+      /** Times the production Canvas2D renderer's render() on a synthetic
+       *  vehicle-only frame. Each timed frame ends with a 1x1 getImageData
+       *  so deferred canvas raster work is flushed inside the measurement;
+       *  the full-frame readback cost is deliberately excluded. */
+      bench2d: (request: Canvas2dBenchRequest) => Promise<Canvas2dBenchResult>;
     };
   }
 }
@@ -749,10 +769,7 @@ function offSegmentDistance(
   const t =
     len2 === 0
       ? 0
-      : Math.max(
-          0,
-          Math.min(1, (apx * abx + apy * aby + apz * abz) / len2),
-        );
+      : Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / len2));
   const dx = apx - abx * t;
   const dy = apy - aby * t;
   const dz = apz - abz * t;
@@ -902,7 +919,11 @@ function pixelAt(
     throw new Error("dim-evidence sample fell outside the capture");
   }
   const index = (y * shot.width + x) * 4;
-  return [shot.pixels[index]!, shot.pixels[index + 1]!, shot.pixels[index + 2]!];
+  return [
+    shot.pixels[index]!,
+    shot.pixels[index + 1]!,
+    shot.pixels[index + 2]!,
+  ];
 }
 
 /** Samples the dimmed evidence vehicle across rim mid-band, the interior
@@ -1046,8 +1067,7 @@ function buildDimEvidence(
       let worstChannelDelta = 0;
       for (let channel = 0; channel < 3; channel += 1) {
         const expected =
-          alpha * probe.vehicle[channel]! +
-          (1 - alpha) * background[channel]!;
+          alpha * probe.vehicle[channel]! + (1 - alpha) * background[channel]!;
         worstChannelDelta = Math.max(
           worstChannelDelta,
           Math.abs(match.rgb[channel]! - expected),
@@ -1380,27 +1400,9 @@ async function raster2d(
   const { width, height } = request;
   target.width = width;
   target.height = height;
-  const floats: number[] = [];
-  for (const vehicle of request.vehicles) {
-    floats.push(
-      (2 * vehicle.cx) / width - 1,
-      1 - (2 * vehicle.cy) / height,
-      vehicle.angle,
-      vehicle.hx,
-      vehicle.hy,
-      vehicle.rgb[0],
-      vehicle.rgb[1],
-      vehicle.rgb[2],
-      vehicle.alpha,
-      (2 * vehicle.ex) / width,
-      (-2 * vehicle.ey) / height,
-    );
-  }
   const frame: RenderFrame = {
     solids: [],
-    vehicles: [
-      { instances: new Float32Array(floats) as Float32Array<ArrayBuffer> },
-    ],
+    vehicles: [{ instances: vehicleInstanceFloats(request) }],
   };
   const shot = await raster2dRenderer.captureFrame(frame);
   if (shot === null) {
@@ -1413,4 +1415,74 @@ async function raster2d(
   };
 }
 
-window.__caelumVehicleAlignment = { probe, raster2d };
+const BENCH_WARMUP_FRAMES = 20;
+
+function vehicleInstanceFloats(request: {
+  width: number;
+  height: number;
+  vehicles: Canvas2dRasterVehicle[];
+}): Float32Array<ArrayBuffer> {
+  const floats: number[] = [];
+  for (const vehicle of request.vehicles) {
+    floats.push(
+      (2 * vehicle.cx) / request.width - 1,
+      1 - (2 * vehicle.cy) / request.height,
+      vehicle.angle,
+      vehicle.hx,
+      vehicle.hy,
+      vehicle.rgb[0],
+      vehicle.rgb[1],
+      vehicle.rgb[2],
+      vehicle.alpha,
+      (2 * vehicle.ex) / request.width,
+      (-2 * vehicle.ey) / request.height,
+    );
+  }
+  return new Float32Array(floats) as Float32Array<ArrayBuffer>;
+}
+
+/** Times render() on the same detached canvas raster2d uses. The 1x1
+ *  getImageData inside each timed iteration forces the canvas to flush its
+ *  deferred drawing, so every issued fill/blit lands in the sample; it
+ *  reads back one pixel, not the frame. */
+async function bench2d(
+  request: Canvas2dBenchRequest,
+): Promise<Canvas2dBenchResult> {
+  if (raster2dRenderer === null || raster2dCanvas === null) {
+    raster2dCanvas = document.createElement("canvas");
+    raster2dRenderer = createCanvas2dRenderer([]);
+    raster2dRenderer.configure(raster2dCanvas);
+  }
+  const target = raster2dCanvas;
+  const { width, height } = request;
+  target.width = width;
+  target.height = height;
+  const frames = request.frames ?? 100;
+  const frame: RenderFrame = {
+    solids: [],
+    vehicles: [{ instances: vehicleInstanceFloats(request) }],
+  };
+  const flush = target.getContext("2d");
+  if (flush === null) {
+    throw new Error("canvas2d bench requires a 2d context");
+  }
+  let stats = { vehicleDraws: 0, vehicleInstances: 0 };
+  for (let index = 0; index < BENCH_WARMUP_FRAMES; index += 1) {
+    stats = raster2dRenderer.render(frame);
+    flush.getImageData(0, 0, 1, 1);
+  }
+  const samples: number[] = [];
+  for (let index = 0; index < frames; index += 1) {
+    const start = performance.now();
+    stats = raster2dRenderer.render(frame);
+    flush.getImageData(0, 0, 1, 1);
+    samples.push(performance.now() - start);
+  }
+  return {
+    samples,
+    vehicleDraws: stats.vehicleDraws,
+    vehicleInstances: stats.vehicleInstances,
+  };
+}
+
+window.__caelumVehicleAlignment = { probe, raster2d, bench2d };

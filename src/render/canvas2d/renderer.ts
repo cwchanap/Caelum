@@ -32,6 +32,13 @@ const CLEAR_COLOR = rgbString(EMPTY_R, EMPTY_G, EMPTY_B);
 const VEHICLE_BODY_COLOR = rgbString(1, 1, 1);
 const [bandR, bandG, bandB] = parseColor(VEHICLE_OUTLINE_COLOR);
 const VEHICLE_BAND_COLOR = rgbString(bandR, bandG, bandB);
+/** Antialiasing fringe pad (device px) around a vehicle sprite's exact
+ *  rotated bounds. */
+const VEHICLE_SPRITE_PAD = 2;
+/** Bounded LRU of rasterized translucent-vehicle sprites. Vehicle
+ *  size/colour/angle variants are few in real scenes, so a small dozens-
+ *  sized cache captures nearly every hit. */
+const VEHICLE_SPRITE_CACHE_MAX = 32;
 
 /**
  * Limited Canvas2D fallback gameplay renderer (HPA-1144): paints the same
@@ -69,19 +76,11 @@ export function createCanvas2dRenderer(
   const tintCache = new Map<string, HTMLCanvasElement>();
   let canvas: HTMLCanvasElement | null = null;
   let context: CanvasRenderingContext2D | null = null;
-  // Offscreen layers translucent vehicles are rasterized into before their
-  // single alpha composite: `vehicleLayer` is a grow-only bbox canvas for
-  // vehicles that overlap another vehicle (blitted in instance order), and
-  // `batchLayer` is a full-canvas layer shared by collision-free vehicles
-  // of one alpha, blitted once per alpha after the loop.
-  let vehicleLayer: {
-    canvas: HTMLCanvasElement;
-    context: CanvasRenderingContext2D;
-  } | null = null;
-  let batchLayer: {
-    canvas: HTMLCanvasElement;
-    context: CanvasRenderingContext2D;
-  } | null = null;
+  // Bounded LRU of opaque vehicle rasters for translucent instances: each
+  // sprite is vehicle-sized (never viewport-sized) and keyed by every
+  // parameter that determines the raster, so instance alpha and position
+  // stay out of the key and hits are shared across vehicles.
+  const vehicleSpriteCache = new Map<string, HTMLCanvasElement>();
 
   /** One vehicle's parsed instance row plus its device-space bounds. The
    *  paint transform `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)`
@@ -110,8 +109,8 @@ export function createCanvas2dRenderer(
   /** Rasterizes the opaque vehicle — gradient interior under the even-odd
    *  rim ring — at the given device-space translation. The caller owns
    *  `globalAlpha`: direct draws pass the instance alpha (always 1 on this
-   *  path), layer draws pass 1 so the blit applies alpha exactly once.
-   *  Returns the number of fill ops issued. */
+   *  path), sprite rasterization passes 1 so the blit applies alpha
+   *  exactly once. Returns the number of fill ops issued. */
   const paintVehicle = (
     vctx: CanvasRenderingContext2D,
     v: VehiclePaint,
@@ -140,12 +139,7 @@ export function createCanvas2dRenderer(
         v.band / 2,
       );
       vctx.beginPath();
-      vctx.rect(
-        innerX - eps,
-        innerY - eps,
-        innerW + eps * 2,
-        innerH + eps * 2,
-      );
+      vctx.rect(innerX - eps, innerY - eps, innerW + eps * 2, innerH + eps * 2);
       if (noseX0 < rightX) {
         const gradient = vctx.createLinearGradient(innerX, 0, rightX, 0);
         const tNose = (noseX0 - innerX) / innerW;
@@ -426,119 +420,70 @@ export function createCanvas2dRenderer(
           });
         }
       }
-      // A translucent vehicle may share the per-alpha batch layer only when
-      // its padded device box intersects no other vehicle's — deferred
-      // compositing would otherwise reorder it against overlapping
-      // neighbours. PAD covers the antialiased fringe and rounding; false
-      // positives only cost an individual layer, never correctness.
-      const count = paints.length;
-      const PAD = 2;
-      const involved = new Uint8Array(count);
-      {
-        const order = paints
-          .map((_, index) => index)
-          .sort((a, b) => paints[a]!.cx - paints[b]!.cx);
-        let maxBX = 0;
-        for (const v of paints) maxBX = Math.max(maxBX, v.bx);
-        for (let oi = 0; oi < count; oi += 1) {
-          const i = order[oi]!;
-          const pi = paints[i]!;
-          const xReach = pi.bx + maxBX + PAD * 2;
-          for (let oj = oi + 1; oj < count; oj += 1) {
-            const j = order[oj]!;
-            const pj = paints[j]!;
-            const dx = pj.cx - pi.cx;
-            if (dx > xReach) break;
-            if (
-              dx <= pi.bx + pj.bx + PAD * 2 &&
-              Math.abs(pj.cy - pi.cy) <= pi.by + pj.by + PAD * 2
-            ) {
-              involved[i] = 1;
-              involved[j] = 1;
-            }
-          }
+      // The opaque raster of a translucent vehicle depends only on its
+      // local extents, per-axis device scale, angle and line colour —
+      // never on position or instance alpha. Rasterize it once into a
+      // vehicle-sized sprite and reuse it; the blit then applies the
+      // instance alpha exactly once and instance order is the loop order,
+      // so overlapping vehicles need no classification, sweep, or
+      // viewport-sized layer.
+      const spriteFor = (v: VehiclePaint): HTMLCanvasElement => {
+        const key = `${v.hx},${v.hy},${v.ex},${v.ey},${v.angle},${v.r},${v.g},${v.b}`;
+        const cached = vehicleSpriteCache.get(key);
+        if (cached !== undefined) {
+          // LRU refresh: reinsert so the oldest entry stays first.
+          vehicleSpriteCache.delete(key);
+          vehicleSpriteCache.set(key, cached);
+          return cached;
         }
-      }
-      const translucentByAlpha = new Map<number, VehiclePaint[]>();
-      for (let i = 0; i < count; i += 1) {
-        const v = paints[i]!;
+        const w = Math.ceil(2 * (v.bx + VEHICLE_SPRITE_PAD));
+        const h = Math.ceil(2 * (v.by + VEHICLE_SPRITE_PAD));
+        const spriteCanvas = document.createElement("canvas");
+        spriteCanvas.width = w;
+        spriteCanvas.height = h;
+        const spriteContext = spriteCanvas.getContext("2d");
+        if (spriteContext === null) {
+          throw new Error("vehicle sprite requires a 2d canvas context");
+        }
+        spriteContext.setTransform(1, 0, 0, 1, 0, 0);
+        spriteContext.globalAlpha = 1;
+        // The silhouette centres on the sprite; sub-pixel centre phase is
+        // carried by the fractional blit destination instead of the raster.
+        vehicleDraws += paintVehicle(spriteContext, v, w / 2, h / 2);
+        vehicleSpriteCache.set(key, spriteCanvas);
+        if (vehicleSpriteCache.size > VEHICLE_SPRITE_CACHE_MAX) {
+          const oldest = vehicleSpriteCache.keys().next().value;
+          if (oldest !== undefined) vehicleSpriteCache.delete(oldest);
+        }
+        return spriteCanvas;
+      };
+      for (const v of paints) {
         if (!(v.alpha < 1)) {
-          // Opaque fast path: paint directly in instance order — no layer,
-          // no blit, same cost class as before layers existed.
+          // Opaque fast path: paint directly in instance order — no
+          // sprite, no blit, same cost class as before layers existed.
           ctx.globalAlpha = v.alpha;
           vehicleDraws += paintVehicle(ctx, v, v.cx, v.cy);
           continue;
         }
-        if (involved[i] === 1) {
-          // Overlaps another vehicle: private integer-origin layer blitted
-          // in instance order. The paint transform translates by the
-          // fractional (cx - origin) so sub-pixel centre phase survives;
-          // the 1:1 integer blit never resamples.
-          const x0 = Math.floor(v.cx - v.bx - PAD);
-          const y0 = Math.floor(v.cy - v.by - PAD);
-          const w = Math.ceil(v.cx + v.bx + PAD) - x0;
-          const h = Math.ceil(v.cy + v.by + PAD) - y0;
-          if (vehicleLayer === null) {
-            const layerCanvas = document.createElement("canvas");
-            const layerContext = layerCanvas.getContext("2d");
-            if (layerContext === null) {
-              throw new Error("vehicle layer requires a 2d canvas context");
-            }
-            vehicleLayer = { canvas: layerCanvas, context: layerContext };
-          }
-          const layer = vehicleLayer;
-          if (layer.canvas.width < w) layer.canvas.width = w;
-          if (layer.canvas.height < h) layer.canvas.height = h;
-          const lctx = layer.context;
-          lctx.setTransform(1, 0, 0, 1, 0, 0);
-          lctx.clearRect(0, 0, w, h);
-          lctx.globalAlpha = 1;
-          vehicleDraws += paintVehicle(lctx, v, v.cx - x0, v.cy - y0);
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.globalAlpha = v.alpha;
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(layer.canvas, 0, 0, w, h, x0, y0, w, h);
-          vehicleDraws += 1;
-          continue;
-        }
-        const group = translucentByAlpha.get(v.alpha);
-        if (group === undefined) {
-          translucentByAlpha.set(v.alpha, [v]);
-        } else {
-          group.push(v);
-        }
-      }
-      // Collision-free translucent vehicles composite after the loop, one
-      // alpha application per group; they intersect nothing, so deferral
-      // cannot reorder them against any other vehicle.
-      if (translucentByAlpha.size > 0) {
-        if (batchLayer === null) {
-          const layerCanvas = document.createElement("canvas");
-          const layerContext = layerCanvas.getContext("2d");
-          if (layerContext === null) {
-            throw new Error("vehicle batch layer requires a 2d canvas context");
-          }
-          batchLayer = { canvas: layerCanvas, context: layerContext };
-        }
-        const layer = batchLayer;
-        if (layer.canvas.width !== width || layer.canvas.height !== height) {
-          layer.canvas.width = width;
-          layer.canvas.height = height;
-        }
-        const lctx = layer.context;
-        for (const [alpha, group] of translucentByAlpha) {
-          lctx.setTransform(1, 0, 0, 1, 0, 0);
-          lctx.clearRect(0, 0, width, height);
-          lctx.globalAlpha = 1;
-          for (const v of group) {
-            vehicleDraws += paintVehicle(lctx, v, v.cx, v.cy);
-          }
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.globalAlpha = alpha;
-          ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(layer.canvas, 0, 0, width, height, 0, 0, width, height);
-          vehicleDraws += 1;
-        }
+        const sprite = spriteFor(v);
+        // The fractional destination plus smoothing shifts the sprite
+        // sub-pixel continuously; a 1:1 integer-size blit would snap.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = v.alpha;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(
+          sprite,
+          0,
+          0,
+          sprite.width,
+          sprite.height,
+          v.cx - sprite.width / 2,
+          v.cy - sprite.height / 2,
+          sprite.width,
+          sprite.height,
+        );
+        vehicleDraws += 1;
       }
     }
 
@@ -610,8 +555,7 @@ export function createCanvas2dRenderer(
       context = null;
       activeImages = [];
       tintCache.clear();
-      vehicleLayer = null;
-      batchLayer = null;
+      vehicleSpriteCache.clear();
     },
   };
 }
