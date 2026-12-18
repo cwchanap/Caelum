@@ -9,7 +9,13 @@ import type { UiState } from "../../ui/uiState";
 import { tileCenter, tileSize } from "../boardTransform";
 import { colors } from "../colors";
 import { pointAndTangentAt } from "../pathGeometry";
-import { VEHICLE_INSTANCE_FLOATS } from "../gameplayRenderer";
+import {
+  VEHICLE_HALF_LENGTH,
+  VEHICLE_HALF_WIDTH,
+  VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_MIN_SCREEN_LENGTH_PX,
+  VEHICLE_MIN_SCREEN_WIDTH_PX,
+} from "../gameplayRenderer";
 import { parseColor, withAlpha, type Rgba } from "./primitives";
 import {
   corridorsFor,
@@ -42,8 +48,6 @@ export function interpolationAlpha(
  *  a (pixels). The stride is the shader's 11 floats; transformInstances fills
  *  the two trailing slots with the world→clip factors. */
 const INSTANCE_FLOATS = VEHICLE_INSTANCE_FLOATS;
-export const VEHICLE_HALF_LENGTH = 9;
-export const VEHICLE_HALF_WIDTH = 5;
 const BUS_COLOR: Rgba = parseColor(colors.bus);
 const METRO_COLOR: Rgba = parseColor(colors.metro);
 
@@ -207,11 +211,17 @@ export interface EncodeVehicleInstancesInput {
   /** Pause or speed 0: every vehicle snaps to its latest cursor. */
   paused: boolean;
   viewport: WorldViewport;
+  /** Drawn CSS px per world px for this frame (`tileCssPx / tileSize`).
+   *  Clamps each axis's half extents so the vehicle never draws smaller
+   *  than the VEHICLE_MIN_SCREEN_* minimum; a scale that is not finite
+   *  and positive (zero-fit frames) keeps the base extents. */
+  cssPxPerWorldPx: number;
 }
 
 /** Interpolates the latest presented vehicles in path space against the
- *  previous accepted state, culls to the viewport plus one tile margin, and
- *  encodes visible instances in the presented (stable vehicle) order. */
+ *  previous accepted state, culls to the viewport plus a margin covering
+ *  the clamped half length, and encodes visible instances in the presented
+ *  (stable vehicle) order. */
 export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
   instances: Float32Array<ArrayBuffer>;
   /** Post-cull vehicle ids in submitted instance order; instance i's world
@@ -232,6 +242,20 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
     latest.transit.vehicles.length * INSTANCE_FLOATS,
   );
   const vehicleIds: string[] = [];
+  // Per-axis minimum-size clamp: the base half extents win once zoomed in;
+  // an unusable scale (zero-fit frame) falls back to the base size instead
+  // of writing non-finite extents.
+  const scale = input.cssPxPerWorldPx;
+  const usableScale = Number.isFinite(scale) && scale > 0;
+  const halfLength = usableScale
+    ? Math.max(VEHICLE_HALF_LENGTH, VEHICLE_MIN_SCREEN_LENGTH_PX / 2 / scale)
+    : VEHICLE_HALF_LENGTH;
+  const halfWidth = usableScale
+    ? Math.max(VEHICLE_HALF_WIDTH, VEHICLE_MIN_SCREEN_WIDTH_PX / 2 / scale)
+    : VEHICLE_HALF_WIDTH;
+  // Culling keeps the one-tile margin and grows to cover a clamped half
+  // length so minimum-size vehicles at the viewport edge are not dropped.
+  const margin = Math.max(tileSize, halfLength);
   let offset = 0;
   for (const vehicle of latest.transit.vehicles) {
     const previousVehicle = previousById.get(vehicle.id);
@@ -247,14 +271,13 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
             corridors,
           );
     if (sample === null) continue;
-    // 1. Route-emphasis opacity, 2. cull after sampling with a one-tile
-    // margin, 3. encode — in that order per the design's pipeline.
+    // 1. Route-emphasis opacity, 2. cull after sampling with the margin
+    // above, 3. encode — in that order per the design's pipeline.
     const color = withAlpha(
       lineColorsById.get(vehicle.lineId) ??
         (vehicle.mode === "bus" ? BUS_COLOR : METRO_COLOR),
       emphasizedOpacity(input, vehicle),
     );
-    const margin = tileSize;
     if (
       sample.point.x < input.viewport.minX - margin ||
       sample.point.x > input.viewport.maxX + margin ||
@@ -266,8 +289,8 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
     instances[offset] = sample.point.x;
     instances[offset + 1] = sample.point.y;
     instances[offset + 2] = sample.angle ?? 0;
-    instances[offset + 3] = VEHICLE_HALF_LENGTH;
-    instances[offset + 4] = VEHICLE_HALF_WIDTH;
+    instances[offset + 3] = halfLength;
+    instances[offset + 4] = halfWidth;
     instances[offset + 5] = color[0];
     instances[offset + 6] = color[1];
     instances[offset + 7] = color[2];

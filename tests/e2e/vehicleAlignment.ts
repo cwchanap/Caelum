@@ -14,9 +14,10 @@ import {
 } from "../../src/render/boardTransform";
 import { createCanvas2dRenderer } from "../../src/render/canvas2d/renderer";
 import {
+  VEHICLE_HALF_WIDTH,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_OUTLINE_COLOR,
   VEHICLE_OUTLINE_PX,
-  VEHICLE_RIM_PX,
   type CapturedFrame,
   type GameplayRenderer,
   type RenderFrame,
@@ -65,11 +66,19 @@ export interface OutlineSample {
 export interface OutlineEvidence {
   vehicleId: string;
   lineColor: [number, number, number];
-  /** Dark-outline band samples at the four rotated silhouette midpoints. */
+  /** Dark-rim band samples at the four rotated silhouette midpoints. */
   outline: OutlineSample[];
-  /** Adjacent white-rim and line-color body samples for distinctness. */
-  rim: OutlineSample;
+  /** Adjacent white-body and line-color nose samples for distinctness. */
   body: OutlineSample;
+  nose: OutlineSample;
+}
+
+export interface SizeEvidence {
+  vehicleId: string;
+  /** On-screen silhouette size in CSS px, measured from the dark rim on
+   *  the Fit (small-scale) frame. */
+  lengthCssPx: number;
+  widthCssPx: number;
 }
 
 export interface AlignmentProbeResult {
@@ -78,6 +87,7 @@ export interface AlignmentProbeResult {
   vehicles: AlignmentVehicleResult[];
   routeOverChevronRgb: [number, number, number];
   outlineEvidence: OutlineEvidence;
+  sizeEvidence: SizeEvidence;
 }
 
 declare global {
@@ -203,6 +213,11 @@ const VEHICLE_BASE_PROGRESS = new Map([
  *  with a rotated heading, so band samples sit at genuinely rotated geometry
  *  coordinates while every renderer consumes the same angle. */
 const EVIDENCE_VEHICLE_ID = "vehicle-turn";
+
+/** Minimum-size evidence is measured on the dual-east fixture: a straight
+ *  eastbound vehicle alone on its own road, far from every other fixture
+ *  vehicle, so its dark-rim bounding box is its own silhouette. */
+const SIZE_VEHICLE_ID = "vehicle-dual-east";
 
 function hexToRgb(css: string): [number, number, number] {
   const digits = /^#([0-9a-f]{6})$/i.exec(css)![1]!;
@@ -470,71 +485,87 @@ function vehicleRows(frame: RenderFrame): number[][] {
   return rows;
 }
 
+const RIM_RGB = hexToRgb(VEHICLE_OUTLINE_COLOR);
+// Rim pixels — including antialiased fringe blended toward the light map —
+// stay within this distance of the outline color; the road paint (#5f6d75)
+// sits ~91 away and every line color >130, so inside the silhouette bounds
+// only rim pixels qualify.
+const RIM_TOLERANCE = 72;
+const RIM_TOLERANCE_SQ = RIM_TOLERANCE * RIM_TOLERANCE;
+// Local-frame slack (device px) admitting the antialiased silhouette fringe
+// just outside the instance extents.
+const RIM_BOUNDS_SLACK = 3;
+
+interface RimMeasurement {
+  /** Midpoint of the opposing dark-rim outer edges. */
+  point: Point;
+  count: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Finds the vehicle silhouette by its dark rim: pixels near the outline
+ *  color inside the rotated half-extent bounds (plus raster slack). The
+ *  rim ring is centrally symmetric, so the bounding-box midpoint is the
+ *  painted center even though the nose breaks the colour symmetry. */
 function measureRimCenter(
   shot: CapturedFrame,
   center: Point,
   radius: number,
-): { point: Point; count: number } | null {
+  angle: number,
+  halfLengthDevice: number,
+  halfWidthDevice: number,
+): RimMeasurement | null {
   const minX = Math.max(0, Math.floor(center.x - radius));
   const maxX = Math.min(shot.width - 1, Math.ceil(center.x + radius));
   const minY = Math.max(0, Math.floor(center.y - radius));
   const maxY = Math.min(shot.height - 1, Math.ceil(center.y + radius));
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
   let count = 0;
   let left = Infinity;
   let right = -Infinity;
   let top = Infinity;
   let bottom = -Infinity;
-  let nearCount = 0;
-  let nearLeft = Infinity;
-  let nearRight = -Infinity;
-  let nearTop = Infinity;
-  let nearBottom = -Infinity;
   for (let y = minY; y <= maxY; y += 1) {
     for (let x = minX; x <= maxX; x += 1) {
       const index = (y * shot.width + x) * 4;
-      const red = shot.pixels[index]!;
-      const green = shot.pixels[index + 1]!;
-      const blue = shot.pixels[index + 2]!;
       const alpha = shot.pixels[index + 3]!;
-      if (red > 248 && green > 248 && blue > 248 && alpha > 240) {
-        count += 1;
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
+      if (alpha <= 200) continue;
+      const dr = shot.pixels[index]! - RIM_RGB[0];
+      const dg = shot.pixels[index + 1]! - RIM_RGB[1];
+      const db = shot.pixels[index + 2]! - RIM_RGB[2];
+      if (dr * dr + dg * dg + db * db > RIM_TOLERANCE_SQ) continue;
+      const dx = x + 0.5 - center.x;
+      const dy = y + 0.5 - center.y;
+      const lx = dx * cos + dy * sin;
+      const ly = -dx * sin + dy * cos;
+      if (
+        Math.abs(lx) > halfLengthDevice + RIM_BOUNDS_SLACK ||
+        Math.abs(ly) > halfWidthDevice + RIM_BOUNDS_SLACK
+      ) {
+        continue;
       }
-      // Near-white tier for collapsed-axis recovery below (see there): 228
-      // catches a diluted rim row (observed 238,244,229) while staying above
-      // cream centreline paint (215) and body/glass blends.
-      if (red > 228 && green > 228 && blue > 228 && alpha > 240) {
-        nearCount += 1;
-        nearLeft = Math.min(nearLeft, x);
-        nearRight = Math.max(nearRight, x);
-        nearTop = Math.min(nearTop, y);
-        nearBottom = Math.max(nearBottom, y);
-      }
+      count += 1;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
     }
   }
   if (count < 4) return null;
-  // Minified filtering can dilute one rim side below the pure-white tier
-  // (observed a south rim row at 238,244,229 over grass, collapsing the
-  // pure bbox to the north row). Recover only a collapsed axis from the
-  // near-white bbox; intact axes keep the pure extremes, which stray
-  // near-white blends beyond the rim would otherwise bias.
-  if (top === bottom && nearCount >= 4) {
-    top = nearTop;
-    bottom = nearBottom;
-  }
-  if (left === right && nearCount >= 4) {
-    left = nearLeft;
-    right = nearRight;
-  }
   return {
     point: {
       x: (left + right + 1) / 2,
       y: (top + bottom + 1) / 2,
     },
     count,
+    left,
+    right,
+    top,
+    bottom,
   };
 }
 
@@ -659,33 +690,39 @@ function buildOutlineEvidence(
       maxEdge,
       devicePerWorld,
     );
-  const bodyInset = VEHICLE_OUTLINE_PX + VEHICLE_RIM_PX;
+  // The rim band scales with the width clamp exactly like both renderers:
+  // VEHICLE_OUTLINE_PX world px at base half width, wider when clamped.
+  const band = VEHICLE_OUTLINE_PX * (halfWidth / VEHICLE_HALF_WIDTH);
+  const innerInset = 1.5;
   return {
     vehicleId: EVIDENCE_VEHICLE_ID,
     lineColor,
     outline: [
-      { x: halfLength - VEHICLE_OUTLINE_PX / 2, y: 0 },
-      { x: -(halfLength - VEHICLE_OUTLINE_PX / 2), y: 0 },
+      { x: halfLength - band / 2, y: 0 },
+      { x: -(halfLength - band / 2), y: 0 },
     ]
-      .map((local) => sample(local, "y", 3, 0, VEHICLE_OUTLINE_PX))
+      .map((local) => sample(local, "y", 3, 0, band))
       .concat(
         [
-          { x: 0, y: halfWidth - VEHICLE_OUTLINE_PX / 2 },
-          { x: 0, y: -(halfWidth - VEHICLE_OUTLINE_PX / 2) },
-        ].map((local) => sample(local, "x", 7, 0, VEHICLE_OUTLINE_PX)),
+          { x: 0, y: halfWidth - band / 2 },
+          { x: 0, y: -(halfWidth - band / 2) },
+        ].map((local) => sample(local, "x", 7, 0, band)),
       ),
-    rim: sample(
-      { x: halfLength - bodyInset + VEHICLE_RIM_PX / 2, y: 0 },
-      "y",
-      3,
-      VEHICLE_OUTLINE_PX,
-      bodyInset,
-    ),
+    // Body and nose samples pin lx on their own side of the nose boundary
+    // (alongAxis "x" with slack 3 keeps lx clear of it) while any depth
+    // inside the inner rect is the expected colour.
     body: sample(
-      { x: halfLength - bodyInset - 2.25, y: 0 },
-      "y",
+      { x: -(halfLength - band - innerInset), y: 0 },
+      "x",
       3,
-      bodyInset,
+      band,
+      Infinity,
+    ),
+    nose: sample(
+      { x: halfLength - band - innerInset, y: 0 },
+      "x",
+      3,
+      band,
       Infinity,
     ),
   };
@@ -727,8 +764,8 @@ async function probe(
     frame = rig.inputFrame;
 
     // Capture a 3x zoomed frame centered on the rotated evidence vehicle at
-    // the exact same frozen timestamp so the 0.75-world-px outer band is
-    // >2 device px wide — guaranteeing full-coverage interior pixels on both
+    // the exact same frozen timestamp so the ~1.25-world-px rim band is
+    // >3 device px wide — guaranteeing full-coverage interior pixels on both
     // WebGPU and MSAA/antialiased Canvas2D without changing the Fit oracles.
     if (shot !== null && frame !== null) {
       const fitBoard = getBoardTransform(
@@ -802,6 +839,8 @@ async function probe(
     );
   }
 
+  const devicePerWorld = board.scale * dpr;
+  const sizeMeasurements = new Map<string, RimMeasurement>();
   const results: AlignmentVehicleResult[] = rows.map((row, index) => {
     const vehicle = vehicles[index]!;
     const clipX = row[0]!;
@@ -816,10 +855,20 @@ async function probe(
       x: (board.offsetX + world.x * board.scale) * dpr,
       y: (board.offsetY + world.y * board.scale) * dpr,
     };
-    // Vehicle half-diagonal (~10.3 world px) plus raster slack, expressed in
+    // Search radius covers the clamped half-diagonal plus raster slack, in
     // capture pixels. The scenarios are spaced so no two rim boxes overlap.
-    const radius = Math.ceil(13 * board.scale * dpr);
-    const measured = measureRimCenter(shot, device, radius);
+    const radius = Math.ceil(Math.hypot(row[3]!, row[4]!) * devicePerWorld) + 4;
+    const measured = measureRimCenter(
+      shot,
+      device,
+      radius,
+      row[2]!,
+      row[3]! * devicePerWorld,
+      row[4]! * devicePerWorld,
+    );
+    if (vehicle.id === SIZE_VEHICLE_ID && measured !== null) {
+      sizeMeasurements.set(vehicle.id, measured);
+    }
     const measuredPoint = measured?.point ?? null;
     return {
       id: vehicle.id,
@@ -896,6 +945,17 @@ async function probe(
   if (outlineEvidence === null) {
     throw new Error("dark-outline evidence vehicle is missing from the scene");
   }
+  const sizeMeasurement = sizeMeasurements.get(SIZE_VEHICLE_ID);
+  if (sizeMeasurement === undefined) {
+    throw new Error("minimum-size evidence vehicle has no measurable rim");
+  }
+  // The dual-east vehicle runs due east at Fit, so its rim bounding box is
+  // the on-screen length by width in CSS px.
+  const sizeEvidence: SizeEvidence = {
+    vehicleId: SIZE_VEHICLE_ID,
+    lengthCssPx: (sizeMeasurement.right - sizeMeasurement.left + 1) / dpr,
+    widthCssPx: (sizeMeasurement.bottom - sizeMeasurement.top + 1) / dpr,
+  };
 
   const canvas = hostElement.querySelector("canvas");
   if (!(canvas instanceof HTMLCanvasElement)) {
@@ -925,6 +985,7 @@ async function probe(
     vehicles: results,
     routeOverChevronRgb,
     outlineEvidence,
+    sizeEvidence,
   };
 }
 

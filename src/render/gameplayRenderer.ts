@@ -108,12 +108,26 @@ export const SPRITE_TINT_OFFSET = 8;
 export const SPRITE_CLIP_OFFSET = 12;
 export const SPRITE_INSTANCE_FLOATS = 14;
 
-/** White outline width (world px) around each vehicle body. */
-export const VEHICLE_RIM_PX = 1.5;
+/** Vehicle body half-extents in world px at base size; both renderers read
+ *  them for the band-width scale (`extents.y / VEHICLE_HALF_WIDTH`). */
+export const VEHICLE_HALF_LENGTH = 9;
+export const VEHICLE_HALF_WIDTH = 5;
 
-/** Thin dark outline width (world px) at the vehicle silhouette edge;
- *  initial value, tuned against the mockup in CP4. Occupies the outermost
- *  band inside the existing extents, disjoint from the white rim and body. */
-export const VEHICLE_OUTLINE_PX = 0.75;
-/** Shared dark outline color for the WebGPU fragment and Canvas2D fills. */
+/** Minimum on-screen vehicle size in CSS px (full length by full width).
+ *  `encodeVehicleInstances` clamps the world half extents so a vehicle never
+ *  draws smaller than this at Fit on small-zoom maps. */
+export const VEHICLE_MIN_SCREEN_LENGTH_PX = 26;
+export const VEHICLE_MIN_SCREEN_WIDTH_PX = 12;
+
+/** Share of the vehicle length, on the leading +x side the heading points
+ *  along, painted in the serving line's color as the nose. */
+export const VEHICLE_NOSE_FRACTION = 0.35;
+
+/** Dark rim width in world px at base extents, at the vehicle silhouette
+ *  edge; scales with `extents.y / VEHICLE_HALF_WIDTH` so it keeps its
+ *  on-screen thickness when the minimum-size clamp grows the body.
+ *  Retuned against the uat4-fix mockup (1.5 CSS px on the 12 px minimum
+ *  width). */
+export const VEHICLE_OUTLINE_PX = 1.25;
+/** Shared dark rim color for the WebGPU fragment and Canvas2D fills. */
 export const VEHICLE_OUTLINE_COLOR = "#263746";

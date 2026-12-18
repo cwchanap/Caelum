@@ -2,10 +2,11 @@ import { colors } from "../colors";
 import { SOLID_VERTEX_FLOATS, parseColor } from "./primitives";
 import {
   SPRITE_INSTANCE_FLOATS,
+  VEHICLE_HALF_WIDTH,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_NOSE_FRACTION,
   VEHICLE_OUTLINE_COLOR,
   VEHICLE_OUTLINE_PX,
-  VEHICLE_RIM_PX,
   type BatchRole,
   type CapturedFrame,
   type GameplayRenderer,
@@ -111,15 +112,18 @@ fn fsMain(output: VertexOutput) -> @location(0) vec4f {
     output.extents.x - abs(output.quad.x),
     output.extents.y - abs(output.quad.y),
   );
-  // Disjoint bands inside the existing extents, all at the instance alpha:
-  // dark outline first, white rim next, then the line-color body.
-  if (edge < ${wgslFloat(VEHICLE_OUTLINE_PX)}) {
+  // Disjoint regions inside the existing extents, all at the instance
+  // alpha: the dark rim at the edge (its width scales with the minimum-size
+  // clamp via extents.y so it keeps its on-screen thickness at Fit), the
+  // white body, and the line-color nose over the leading fraction on +x.
+  let band = ${wgslFloat(VEHICLE_OUTLINE_PX)} * output.extents.y / ${wgslFloat(VEHICLE_HALF_WIDTH)};
+  if (edge < band) {
     return vec4f(${wgslFloat(outlineR)}, ${wgslFloat(outlineG)}, ${wgslFloat(outlineB)}, output.color.a);
   }
-  if (edge < ${wgslFloat(VEHICLE_OUTLINE_PX + VEHICLE_RIM_PX)}) {
-    return vec4f(1.0, 1.0, 1.0, output.color.a);
+  if (output.quad.x > output.extents.x * (1.0 - 2.0 * ${wgslFloat(VEHICLE_NOSE_FRACTION)})) {
+    return output.color;
   }
-  return output.color;
+  return vec4f(1.0, 1.0, 1.0, output.color.a);
 }
 `;
 

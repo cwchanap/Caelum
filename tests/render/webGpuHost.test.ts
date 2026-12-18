@@ -25,14 +25,13 @@ import {
 } from "../../src/runtime/createGameHost";
 import {
   SPRITE_INSTANCE_FLOATS,
+  VEHICLE_HALF_LENGTH,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_MIN_SCREEN_LENGTH_PX,
+  VEHICLE_MIN_SCREEN_WIDTH_PX,
   type GameplayRenderer,
   type RenderFrame,
 } from "../../src/render/gameplayRenderer";
-import {
-  VEHICLE_HALF_LENGTH,
-  VEHICLE_HALF_WIDTH,
-} from "../../src/render/webgpu/vehicleInstances";
 import {
   BOARD_FRAME_OUTSET_PX,
   canvasToWorld,
@@ -3737,10 +3736,12 @@ describe("createGameHost frame contents", () => {
     fx.host.stop();
   });
 
-  it("keeps raw world angle and extents and appends clip factors to instances", () => {
+  it("keeps raw world angle and clamped extents and appends clip factors to instances", () => {
     // Southbound bus: world tangent (0, 1) -> world angle +π/2, passed
     // through raw (the y-flip lives in the clip factors). Body extents stay
-    // world px. The trailing clip factors come from a board at DPR 1 that is
+    // world px; at the fixture's 1:1 board scale the minimum-size clamp
+    // lands exactly on the 26x12 CSS px minimum. The trailing clip factors
+    // come from a board at DPR 1 that is
     // 928x808 px (28x18 tiles plus the rim outset and HUD insets), where the
     // 928x608 safe rect fits the framed map exactly at scale 1:
     // sx = 2/928, sy = -2/808.
@@ -3752,8 +3753,12 @@ describe("createGameHost frame contents", () => {
 
     const instances = fx.renderer.frames.at(-1)!.vehicles[0]!.instances;
     expect(instances[2]).toBeCloseTo(Math.PI / 2, 5);
-    expect(instances[3]).toBeCloseTo(VEHICLE_HALF_LENGTH, 5);
-    expect(instances[4]).toBeCloseTo(VEHICLE_HALF_WIDTH, 5);
+    expect(instances[3]).toBeCloseTo(VEHICLE_MIN_SCREEN_LENGTH_PX / 2, 5);
+    expect(instances[4]).toBeCloseTo(VEHICLE_MIN_SCREEN_WIDTH_PX / 2, 5);
+    // Sanity: the clamp is wider than the base half extents here.
+    expect(VEHICLE_MIN_SCREEN_LENGTH_PX / 2).toBeGreaterThan(
+      VEHICLE_HALF_LENGTH,
+    );
     // Vehicle color stays at slots 5-8 and clip factors sit in trailing slots
     // 9-10, matching sprite rows. The route color is #e04f39 at full opacity.
     const routeColor = parseColor("#e04f39");

@@ -12,12 +12,16 @@ import type {
 import {
   encodeVehicleInstances,
   interpolationAlpha,
-  VEHICLE_HALF_LENGTH,
-  VEHICLE_HALF_WIDTH,
   type WorldViewport,
 } from "../../src/render/webgpu/vehicleInstances";
 import { createWebGpuRenderer } from "../../src/render/webgpu/renderer";
-import { VEHICLE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
+import {
+  VEHICLE_HALF_LENGTH,
+  VEHICLE_HALF_WIDTH,
+  VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_MIN_SCREEN_LENGTH_PX,
+  VEHICLE_MIN_SCREEN_WIDTH_PX,
+} from "../../src/render/gameplayRenderer";
 import { createFakeCanvas, createFakeDevice } from "../helpers/fakeWebGpu";
 import { pointAndTangentAt } from "../../src/render/pathGeometry";
 import { tileSize } from "../../src/render/boardTransform";
@@ -206,6 +210,7 @@ function encode(options?: {
   alpha?: number;
   paused?: boolean;
   viewport?: WorldViewport;
+  cssPxPerWorldPx?: number;
 }): Float32Array<ArrayBuffer> {
   return encodeVehicleInstances({
     previous: options?.previous ?? null,
@@ -214,6 +219,8 @@ function encode(options?: {
     alpha: options?.alpha ?? 1,
     paused: options?.paused ?? false,
     viewport: options?.viewport ?? FULL_MAP,
+    // Default to a zoomed-in scale so the base half extents apply.
+    cssPxPerWorldPx: options?.cssPxPerWorldPx ?? 2,
   }).instances;
 }
 
@@ -654,6 +661,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: uiSelecting("route-001"),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
@@ -666,6 +674,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: uiSelecting("route-002"),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
@@ -687,6 +696,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: uiEditing("route-002"),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
@@ -786,12 +796,138 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: { minX: 400, minY: 0, maxX: 432, maxY: 64 },
       }).instances,
     );
     expect(instances).toHaveLength(4);
     expectNear(instances[0][0], 368);
     expectNear(instances[3][0], 464);
+  });
+
+  it("clamps half extents to the 26x12 CSS px minimum at a small Fit scale", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 5, y: 1 })]);
+    const latest = stateWithVehicles(legs, [busVehicle({ stepProgress: 0.5 })]);
+    // Fit on the 28x18 sandbox map draws ~0.99 CSS px per world px.
+    const scale = 0.987;
+    const instances = instancesOf(
+      encodeVehicleInstances({
+        previous: null,
+        latest,
+        ui: createUiState(),
+        alpha: 1,
+        paused: false,
+        viewport: FULL_MAP,
+        cssPxPerWorldPx: scale,
+      }).instances,
+    );
+
+    // 13/scale and 6/scale world px half extents draw exactly the minimum.
+    expect(instances[0][3]!).toBeCloseTo(
+      VEHICLE_MIN_SCREEN_LENGTH_PX / 2 / scale,
+      5,
+    );
+    expect(instances[0][4]!).toBeCloseTo(
+      VEHICLE_MIN_SCREEN_WIDTH_PX / 2 / scale,
+      5,
+    );
+    expect(instances[0][3]! * scale * 2).toBeCloseTo(
+      VEHICLE_MIN_SCREEN_LENGTH_PX,
+      5,
+    );
+    expect(instances[0][4]! * scale * 2).toBeCloseTo(
+      VEHICLE_MIN_SCREEN_WIDTH_PX,
+      5,
+    );
+  });
+
+  it("clamps the length and width axes independently", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 5, y: 1 })]);
+    const latest = stateWithVehicles(legs, [busVehicle({ stepProgress: 0.5 })]);
+    // At 1.3 CSS px per world px the length needs 13/1.3 = 10 world px but
+    // the width only needs 6/1.3 < the 5 px base half width.
+    const instances = instancesOf(
+      encodeVehicleInstances({
+        previous: null,
+        latest,
+        ui: createUiState(),
+        alpha: 1,
+        paused: false,
+        viewport: FULL_MAP,
+        cssPxPerWorldPx: 1.3,
+      }).instances,
+    );
+
+    expect(instances[0][3]!).toBeCloseTo(10, 5);
+    expect(instances[0][4]).toBe(VEHICLE_HALF_WIDTH);
+  });
+
+  it("keeps the base half extents when zoomed in", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 5, y: 1 })]);
+    const latest = stateWithVehicles(legs, [busVehicle({ stepProgress: 0.5 })]);
+    const instances = instancesOf(encode({ latest, alpha: 1 }));
+
+    expect(instances[0][3]).toBe(VEHICLE_HALF_LENGTH);
+    expect(instances[0][4]).toBe(VEHICLE_HALF_WIDTH);
+  });
+
+  it("falls back to the base half extents for an unusable scale", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 5, y: 1 })]);
+    const latest = stateWithVehicles(legs, [busVehicle({ stepProgress: 0.5 })]);
+    for (const cssPxPerWorldPx of [
+      0,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      const instances = instancesOf(
+        encodeVehicleInstances({
+          previous: null,
+          latest,
+          ui: createUiState(),
+          alpha: 1,
+          paused: false,
+          viewport: FULL_MAP,
+          cssPxPerWorldPx,
+        }).instances,
+      );
+      expect(instances[0][3]).toBe(VEHICLE_HALF_LENGTH);
+      expect(instances[0][4]).toBe(VEHICLE_HALF_WIDTH);
+    }
+  });
+
+  it("grows the cull margin to cover a clamped half length", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 40, y: 1 })]);
+    // Same five vehicles as the one-tile-margin test (centers x = 368, 400,
+    // 432, 464, 496). At 0.3 CSS px per world px the clamped half length is
+    // 13/0.3 ≈ 43.3 world px, wider than the 32 px tile margin, so the
+    // viewport [433, 465] keeps centers in [389.7, 508.3]: four vehicles,
+    // with 368 culled where the tile margin alone would have kept it.
+    const vehicles = [11, 12, 13, 14, 15].map((tileX, index) =>
+      busVehicle({
+        id: `vehicle-${String(index).padStart(3, "0")}`,
+        stepProgress: (tileX - 1) / 39,
+      }),
+    );
+    const latest = stateWithVehicles(legs, vehicles);
+    const instances = instancesOf(
+      encodeVehicleInstances({
+        previous: null,
+        latest,
+        ui: createUiState(),
+        alpha: 1,
+        paused: false,
+        viewport: { minX: 433, minY: 0, maxX: 465, maxY: 64 },
+        cssPxPerWorldPx: 0.3,
+      }).instances,
+    );
+    expect(instances).toHaveLength(4);
+    expectNear(instances[0][0], 400);
+    expectNear(instances[3][0], 496);
+    expect(instances[0][3]).toBeCloseTo(
+      VEHICLE_MIN_SCREEN_LENGTH_PX / 2 / 0.3,
+      5,
+    );
   });
 
   it("drops every instance when the viewport misses the fleet", () => {
@@ -804,6 +940,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: { minX: 5000, minY: 5000, maxX: 6000, maxY: 6000 },
       }).instances,
     );
@@ -825,6 +962,7 @@ describe("emphasis, culling, and instance encoding", () => {
       ui: createUiState(),
       alpha: 1,
       paused: false,
+      cssPxPerWorldPx: 2,
       viewport: { minX: 400, minY: 0, maxX: 432, maxY: 64 },
     });
     expect(vehicleIds).toEqual(["vehicle-000"]);
@@ -861,6 +999,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: {
           minX: 0,
           minY: 0,
@@ -890,6 +1029,7 @@ describe("emphasis, culling, and instance encoding", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: { minX: 3568, minY: 0, maxX: 16272, maxY: 100 },
       }).instances,
     );
@@ -907,6 +1047,7 @@ describe("emphasis, culling, and instance encoding", () => {
       ui: createUiState(),
       alpha: 1,
       paused: false,
+      cssPxPerWorldPx: 2,
       viewport: {
         minX: 0,
         minY: 0,
@@ -1007,6 +1148,7 @@ describe("corridor-offset lane sampling", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
@@ -1048,6 +1190,7 @@ describe("corridor-offset lane sampling", () => {
         ui: createUiState(),
         alpha: 1,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
@@ -1084,6 +1227,7 @@ describe("corridor-offset lane sampling", () => {
         ui: createUiState(),
         alpha: 0.5,
         paused: false,
+        cssPxPerWorldPx: 2,
         viewport: FULL_MAP,
       }).instances,
     );
