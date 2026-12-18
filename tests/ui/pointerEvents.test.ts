@@ -490,6 +490,50 @@ describe("runtime canvas pointer wiring", () => {
     ]);
   });
 
+  it("a drag-tool press that misses the map swallows a mid-press tool switch", async () => {
+    const backend = backendSpy();
+    const dispatched: GameIntent[] = [];
+    const { runtime, canvas } = await mount({
+      ...backend,
+      dispatch: (intent: GameIntent) => {
+        dispatched.push(intent);
+        return backend.dispatch(intent);
+      },
+    });
+    const roundaboutDispatches = () =>
+      dispatched.filter((intent) => intent.type === "placeRoundabout");
+    runtime.setTool("road");
+
+    // A press in the canvas rim outside the map starts no drag, so there is
+    // no drag pointer to reclaim when the Build hotkey changes the tool.
+    dispatch(canvas, "pointerdown", {
+      clientX: 2,
+      clientY: center({ x: 1, y: 0 }).clientY,
+      buttons: 1,
+    });
+    runtime.armRoundabout("compact2x2");
+    const release = center({ x: 3, y: 0 });
+    dispatch(canvas, "pointerup", { ...release, buttons: 0 });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...release, bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+
+    expect(roundaboutDispatches()).toHaveLength(0);
+
+    // Suppression is one release only: the next fresh click still places.
+    dispatch(canvas, "pointerdown", { ...release, buttons: 1 });
+    dispatch(canvas, "pointerup", { ...release, buttons: 0 });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...release, bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+
+    expect(roundaboutDispatches()).toHaveLength(1);
+  });
+
   it("a tool switch mid-drag abandons the stroke and swallows only its release click", async () => {
     const backend = backendSpy();
     const dispatched: GameIntent[] = [];
