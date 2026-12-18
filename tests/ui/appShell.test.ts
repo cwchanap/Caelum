@@ -2671,6 +2671,34 @@ describe("App command shell", () => {
     expect(runtime.setRoadPreset).not.toHaveBeenCalled();
   });
 
+  it("ignores a repeated Build digit key during a live zone stroke while shifted digits still select", async () => {
+    const stroke = {
+      tool: "area" as const,
+      area: "residential" as const,
+      start: { x: 1, y: 1 },
+      current: { x: 2, y: 2 },
+    };
+    const { runtime } = createRuntimeHarness({
+      ui: {
+        ...createUiState(),
+        activeTool: "area",
+        selectedArea: "residential",
+        activeCommandDestination: "build",
+        activeBuildGroup: "zones",
+        drag: stroke,
+      },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.keyDown(window, { key: "1", repeat: true });
+
+    expect(runtime.setArea).not.toHaveBeenCalled();
+    expect(runtime.getSnapshot().ui.drag).toEqual(stroke);
+
+    await fireEvent.keyDown(window, { key: "2", shiftKey: true });
+    expect(runtime.setArea).toHaveBeenCalledWith("commercial");
+  });
+
   it("switches the painted zone with number keys while Build > Zones stays open", async () => {
     const { runtime } = createRuntimeHarness({
       ui: {

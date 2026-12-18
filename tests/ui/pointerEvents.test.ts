@@ -435,6 +435,61 @@ describe("runtime canvas pointer wiring", () => {
     expect(runtime.getSnapshot().ui.hoverTile).toBeNull();
   });
 
+  it("a building switch mid-press swallows only that click", async () => {
+    const backend = backendSpy();
+    const dispatched: GameIntent[] = [];
+    const { runtime, canvas } = await mount({
+      ...backend,
+      dispatch: (intent: GameIntent) => {
+        dispatched.push(intent);
+        return backend.dispatch(intent);
+      },
+    });
+    const buildingDispatches = () =>
+      dispatched.filter((intent) => intent.type === "placeBuilding");
+    runtime.setBuilding("smallHouse");
+
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 2, y: 3 }),
+      buttons: 1,
+    });
+    runtime.setBuilding("largeHouse");
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 2, y: 3 }),
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 2, y: 3 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+
+    expect(buildingDispatches()).toHaveLength(0);
+
+    dispatch(canvas, "pointerdown", {
+      ...center({ x: 2, y: 3 }),
+      buttons: 1,
+    });
+    dispatch(canvas, "pointerup", {
+      ...center({ x: 2, y: 3 }),
+      buttons: 0,
+    });
+    canvas.dispatchEvent(
+      new MouseEvent("click", { ...center({ x: 2, y: 3 }), bubbles: true }),
+    );
+    await flushRuntime();
+    await flushRuntime();
+
+    expect(buildingDispatches()).toEqual([
+      {
+        type: "placeBuilding",
+        buildingType: "largeHouse",
+        origin: { x: 2, y: 3 },
+        rotation: 0,
+      },
+    ]);
+  });
+
   it("a tool switch mid-drag abandons the stroke and swallows only its release click", async () => {
     const backend = backendSpy();
     const dispatched: GameIntent[] = [];

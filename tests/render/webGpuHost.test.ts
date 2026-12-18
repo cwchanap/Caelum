@@ -1630,6 +1630,28 @@ describe("createGameHost lifecycle", () => {
     expect(callbacks.onTileClick).toHaveBeenCalledTimes(1);
   });
 
+  it("suppresses a click when the armed roundabout changes mid-press", () => {
+    const { canvas, callbacks, setUi } = createFixture({
+      ui: { activeTool: "roundabout", roundaboutSize: "compact2x2" },
+    });
+    const at = center({ x: 2, y: 3 });
+
+    dispatchPointer(canvas, "pointerdown", {
+      ...at,
+      button: 0,
+      buttons: 1,
+    });
+    setUi({ roundaboutSize: "standard3x3" });
+    dispatchPointer(canvas, "pointerup", {
+      ...at,
+      button: 0,
+      buttons: 0,
+    });
+    canvas.dispatchEvent(new MouseEvent("click", { ...at, bubbles: true }));
+
+    expect(callbacks.onTileClick).not.toHaveBeenCalled();
+  });
+
   it("pointercancel mid-drag commits a mouse stroke at the last tracked tile and aborts other pointers", () => {
     const { canvas, callbacks, setUi } = createFixture({
       ui: { activeTool: "road" },

@@ -877,6 +877,7 @@
     // layouts like AZERTY, Czech and Slovak require Shift to type digits.
     if (
       !routeDraftActive &&
+      !event.repeat &&
       snapshot?.ui.activeCommandDestination === "build" &&
       snapshot.ui.activeBuildGroup !== null
     ) {
