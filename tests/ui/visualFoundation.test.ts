@@ -397,14 +397,14 @@ describe("sunny diorama visual foundation", () => {
     );
   });
 
-  it("keeps zone status and guidance colors at AA contrast on the inspector card", () => {
+  it("keeps inspector coverage-hint colors at AA contrast on the card", () => {
     const token = (name: string): string =>
       styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))?.[1] ?? "";
     const surface = token("--surface-raised");
     expect(blockFor(".card")).toContain("background: var(--surface-raised)");
     for (const [selector, signal] of [
-      [".zone-panel .zone-hint--uncovered", "--warning"],
-      [".zone-panel .zone-hint--guidance", "--accent"],
+      [".inspect-hint--uncovered", "--warning"],
+      [".inspect-hint--guidance", "--accent"],
     ]) {
       const color = blockFor(selector).match(
         /color:\s*color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\(--ink\)\)/,

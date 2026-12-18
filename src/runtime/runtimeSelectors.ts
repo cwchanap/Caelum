@@ -49,6 +49,7 @@ import type {
   ShellRouteListState,
   ShellRouteWaitLocation,
   ShellState,
+  ShellNearbyNodeKind,
   ShellZoneInspectorState,
   ShellZoneRunningHint,
 } from "./types";
@@ -282,7 +283,12 @@ function runningRouteForNode(
   );
   return running === undefined
     ? null
-    : { nodeKind, routeName: running.name, routeColor: running.color };
+    : {
+        nodeKind,
+        nodeLabel: waypointLabel(state, nodeId),
+        routeName: running.name,
+        routeColor: running.color,
+      };
 }
 
 function zoneNodeKind(stop: Stop): "busStop" | "busTerminal" {
@@ -293,18 +299,22 @@ function zoneNodeKind(stop: Stop): "busStop" | "busTerminal" {
  *  the overlay draws, stops before stations. `nearbyNodeKind` names a node in
  *  reach even when no line is running, so uncovered guidance targets that
  *  node (and its actual bus stop/terminal kind) instead of telling the player
- *  to place a second one. */
+ *  to place a second one. A node covers the inspected tiles when ANY of them
+ *  falls inside its coverage square, so multi-tile buildings qualify through
+ *  a single covered footprint tile. */
 function zoneTransitHint(
   state: GameState,
-  point: Point,
+  points: readonly Point[],
 ): {
   running: ShellZoneRunningHint | null;
-  nearbyNodeKind: "busStop" | "busTerminal" | "metroStation" | null;
+  nearbyNodeKind: ShellNearbyNodeKind | null;
 } {
+  const covers = (center: Point, radius: number): boolean =>
+    points.some((point) => chebyshevWithin(center, point, radius));
   const nearbyStops = state.transit.stops.filter(
     (stop) =>
       isPresentTransitNode(stop) &&
-      chebyshevWithin(stop.position, point, stopCoverageRadius(stop)),
+      covers(stop.position, stopCoverageRadius(stop)),
   );
   for (const stop of nearbyStops) {
     const hint = runningRouteForNode(state, "stop", stop.id);
@@ -315,7 +325,7 @@ function zoneTransitHint(
   const nearbyStations = state.transit.stations.filter(
     (station) =>
       isPresentTransitNode(station) &&
-      chebyshevWithin(station.position, point, METRO_STATION_COVERAGE_RADIUS),
+      covers(station.position, METRO_STATION_COVERAGE_RADIUS),
   );
   for (const station of nearbyStations) {
     const hint = runningRouteForNode(state, "station", station.id);
@@ -368,7 +378,7 @@ function buildZoneInspector(
   ) {
     return null;
   }
-  const transit = zoneTransitHint(state, point);
+  const transit = zoneTransitHint(state, [point]);
   return {
     kind: "zone",
     zoneLabel: `${AREA_LABELS[tile.area]} Zone`,
@@ -482,13 +492,8 @@ export function selectInspector(
   }
 
   const definition = BUILDING_CATALOG[building.type];
-  const metricLabel =
-    definition.residentCapacity > 0
-      ? ("Residents" as const)
-      : definition.jobCapacity > 0
-        ? ("Jobs" as const)
-        : null;
-  if (metricLabel === null) {
+  const isHome = definition.residentCapacity > 0;
+  if (!isHome && definition.jobCapacity <= 0) {
     return null;
   }
 
@@ -504,16 +509,18 @@ export function selectInspector(
           .filter((row) => includesPoint(building.occupiedTiles, row.point))
           .reduce((sum, row) => sum + row.count, 0);
 
+  const coverage = zoneTransitHint(state, building.occupiedTiles);
+
   return {
     kind: "building",
     buildingId: building.id,
     buildingLabel: definition.label,
-    metricLabel,
+    kindLabel: isHome ? "Home" : "Workplace",
+    unitNoun: isHome ? "residents" : "jobs",
     occupancy,
-    capacity:
-      metricLabel === "Residents"
-        ? definition.residentCapacity
-        : definition.jobCapacity,
+    capacity: isHome ? definition.residentCapacity : definition.jobCapacity,
+    runningHint: coverage.running,
+    nearbyNodeKind: coverage.nearbyNodeKind,
     workPattern,
     currentDestinationDemand,
   };

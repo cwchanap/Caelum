@@ -102,9 +102,12 @@ describe("selectShellState inspector", () => {
       kind: "building",
       buildingId: building.id,
       buildingLabel: "Small House",
-      metricLabel: "Residents",
+      kindLabel: "Home",
+      unitNoun: "residents",
       occupancy: 1,
       capacity: 4,
+      runningHint: null,
+      nearbyNodeKind: null,
       workPattern: null,
       currentDestinationDemand: null,
     });
@@ -125,9 +128,12 @@ describe("selectShellState inspector", () => {
       kind: "building",
       buildingId: building.id,
       buildingLabel: "Supermarket",
-      metricLabel: "Jobs",
+      kindLabel: "Workplace",
+      unitNoun: "jobs",
       occupancy: 1,
       capacity: 4,
+      runningHint: null,
+      nearbyNodeKind: null,
       workPattern: null,
       currentDestinationDemand: null,
     });
@@ -143,7 +149,8 @@ describe("selectShellState inspector", () => {
 
     expect(shell.inspector).toMatchObject({
       kind: "building",
-      metricLabel: "Jobs",
+      kindLabel: "Workplace",
+      unitNoun: "jobs",
       occupancy: 0,
       capacity: 4,
       workPattern: BUILDING_CATALOG.officeTower.workPattern,
@@ -2954,6 +2961,7 @@ describe("selectShellState vacant zone", () => {
       zoneLabel: "Residential Zone",
       runningHint: {
         nodeKind: "stop",
+        nodeLabel: "Stop A",
         routeName: "Bus 1",
         routeColor,
       },
@@ -3107,6 +3115,100 @@ describe("selectShellState vacant zone", () => {
     const inspector = selectShellState(state, inspectAt("12,8")).inspector;
 
     expect(inspector?.kind).toBe("building");
+  });
+});
+
+describe("selectShellState building transit coverage", () => {
+  function inspectAt(selectedId: string) {
+    return {
+      ...createUiState(),
+      activeTool: "inspect" as const,
+      selectedId,
+    };
+  }
+
+  function runningBusState(): GameState {
+    let state = createTestGameState();
+    state = withRoads(state, pointsOnRow(1, 2, 6));
+    state = addTestBusStop(state, { x: 2, y: 1 });
+    state = addTestBusStop(state, { x: 6, y: 1 });
+    state = addTestBusRoute(
+      state,
+      state.transit.stops.map((s) => s.id),
+    );
+    return assignTestVehicle(state, "bus", state.transit.routes[0].id);
+  }
+
+  it("names the serving line and stop on a covered house", () => {
+    let state = runningBusState();
+    state = placeTestBuilding(state, "smallHouse", { x: 3, y: 2 }, 0);
+    const building = state.buildings[0];
+    state = { ...state, buildingOccupancy: [buildingRow(building.id, 4)] };
+    const routeColor = state.transit.routes[0].color;
+
+    const inspector = selectShellState(state, inspectAt("3,2")).inspector;
+
+    expect(inspector).toEqual({
+      kind: "building",
+      buildingId: building.id,
+      buildingLabel: "Small House",
+      kindLabel: "Home",
+      unitNoun: "residents",
+      occupancy: 4,
+      capacity: 4,
+      runningHint: {
+        nodeKind: "stop",
+        nodeLabel: "Stop A",
+        routeName: "Bus 1",
+        routeColor,
+      },
+      nearbyNodeKind: "busStop",
+      workPattern: null,
+      currentDestinationDemand: null,
+    });
+  });
+
+  it("covers a multi-tile building through any occupied tile", () => {
+    let state = runningBusState();
+    state = placeTestBuilding(state, "largeHouse", { x: 2, y: 3 }, 0);
+    const building = state.buildings[0];
+    state = { ...state, buildingOccupancy: [buildingRow(building.id, 2)] };
+
+    // (2,4) sits outside every coverage square, but the footprint's y=3 row
+    // still reaches the running stop — the hint must not depend on which
+    // occupied tile was clicked.
+    const inspector = selectShellState(state, inspectAt("2,4")).inspector;
+
+    expect(inspector).toMatchObject({
+      kind: "building",
+      kindLabel: "Home",
+      unitNoun: "residents",
+      runningHint: {
+        nodeKind: "stop",
+        nodeLabel: "Stop A",
+        routeName: "Bus 1",
+      },
+      nearbyNodeKind: "busStop",
+    });
+  });
+
+  it("leaves a house outside coverage without a running hint", () => {
+    let state = runningBusState();
+    state = placeTestBuilding(state, "smallHouse", { x: 12, y: 8 }, 0);
+    const building = state.buildings[0];
+    state = { ...state, buildingOccupancy: [buildingRow(building.id, 1)] };
+
+    const inspector = selectShellState(state, inspectAt("12,8")).inspector;
+
+    expect(inspector).toMatchObject({
+      kind: "building",
+      kindLabel: "Home",
+      unitNoun: "residents",
+      occupancy: 1,
+      capacity: 4,
+      runningHint: null,
+      nearbyNodeKind: null,
+    });
   });
 });
 

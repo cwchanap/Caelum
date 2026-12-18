@@ -135,7 +135,7 @@ test("creates Small Town through the real WASM New City flow", async ({
   await clickMapTile(canvas, { x: 21, y: 6 });
   const inspector = page.getByTestId("panel-inspect");
   await expect(inspector.getByText("Office Tower")).toBeVisible();
-  await expect(inspector.getByText("Jobs 0 / 4")).toBeVisible();
+  await expect(inspector.getByText("Workplace · 0 of 4 jobs")).toBeVisible();
   await expect(inspector.getByTestId("workplace-status")).toHaveText(
     "Unstaffed",
   );
@@ -149,7 +149,7 @@ test("creates Small Town through the real WASM New City flow", async ({
   await expect(inspector).toHaveCount(0);
   await clickMapTile(canvas, { x: 15, y: 11 });
   await expect(inspector.getByText("Factory")).toBeVisible();
-  await expect(inspector.getByText("Jobs 0 / 6")).toBeVisible();
+  await expect(inspector.getByText("Workplace · 0 of 6 jobs")).toBeVisible();
   await expect(inspector.getByTestId("workplace-status")).toHaveText(
     "Unstaffed",
   );

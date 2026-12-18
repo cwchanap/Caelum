@@ -556,7 +556,7 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId("inspect-title")).toHaveText("Stop B");
   await expect(inspector.getByTestId("inspect-subtitle")).toHaveText(
-    "Bus stop · Platform A",
+    "Bus stop · 1 platform",
   );
   await expect(inspector.getByTestId("inspect-queue-bar")).toHaveAttribute(
     "aria-hidden",

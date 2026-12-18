@@ -148,9 +148,14 @@ export interface ShellBuildingInspectorState {
   kind: "building";
   buildingId: string;
   buildingLabel: string;
-  metricLabel: "Residents" | "Jobs";
+  /** "Home" for resident capacity, "Workplace" for jobs. */
+  kindLabel: "Home" | "Workplace";
+  /** Plural unit noun for the occupancy line ("residents" / "jobs"). */
+  unitNoun: "residents" | "jobs";
   occupancy: number;
   capacity: number;
+  runningHint: ShellZoneRunningHint | null;
+  nearbyNodeKind: ShellNearbyNodeKind | null;
   workPattern: string | null;
   currentDestinationDemand: number | null;
 }
@@ -167,11 +172,17 @@ export interface ShellVehicleInspectorState {
   destinationLabel: string;
 }
 
+/** A present stop or station in reach of the inspected tile(s), so
+ *  uncovered guidance can point at the real blocker. */
+export type ShellNearbyNodeKind = "busStop" | "busTerminal" | "metroStation";
+
 /** Proximity hint for vacant zoned land: a serving node on a running line
  *  near the tile. A hint, not a growth guarantee — Rust active-services and
  *  building-footprint checks still govern outcomes. */
 export interface ShellZoneRunningHint {
   nodeKind: "stop" | "station";
+  /** Player-facing serving-node label ("Stop A", "Station B"). */
+  nodeLabel: string;
   routeName: string;
   routeColor: string;
 }
@@ -182,7 +193,7 @@ export interface ShellZoneInspectorState {
   runningHint: ShellZoneRunningHint | null;
   /** A present stop or station in the same coverage square even when it has
    *  no running line, so uncovered guidance can point at the real blocker. */
-  nearbyNodeKind: "busStop" | "busTerminal" | "metroStation" | null;
+  nearbyNodeKind: ShellNearbyNodeKind | null;
 }
 
 export type ShellInspectorState =
