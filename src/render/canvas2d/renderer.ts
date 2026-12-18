@@ -69,6 +69,12 @@ export function createCanvas2dRenderer(
   const tintCache = new Map<string, HTMLCanvasElement>();
   let canvas: HTMLCanvasElement | null = null;
   let context: CanvasRenderingContext2D | null = null;
+  // Offscreen layer each vehicle is rasterized into before its single
+  // alpha composite; grown on demand, never shrunk.
+  let vehicleLayer: {
+    canvas: HTMLCanvasElement;
+    context: CanvasRenderingContext2D;
+  } | null = null;
 
   /** Fills each stage's solid batches with normalized winding: triangles
    *  within one shape always merge into one path (no internal seams), while
@@ -288,8 +294,7 @@ export function createCanvas2dRenderer(
           const cy = (1 - instances[i + 1]!) * halfHeight;
           const ex = instances[i + 9]! * halfWidth;
           const ey = -instances[i + 10]! * halfHeight;
-          ctx.setTransform(ex, 0, 0, ey, cx, cy);
-          ctx.rotate(instances[i + 2]!);
+          const angle = instances[i + 2]!;
           const alpha = instances[i + 8]!;
           const hx = instances[i + 3]!;
           const hy = instances[i + 4]!;
@@ -298,7 +303,47 @@ export function createCanvas2dRenderer(
           // extents, matching the WebGPU fragment shader).
           const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
           const hasBand = hx > band && hy > band;
-          ctx.globalAlpha = alpha;
+          // Rasterize the whole opaque vehicle — interior plus rim — into a
+          // layer canvas, then composite it once at the instance alpha.
+          // Overlapping region edges are harmless while opaque, and no
+          // region can double-blend or leak background at any alpha.
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          let boundX = 0;
+          let boundY = 0;
+          for (const [lx, ly] of [
+            [-hx, -hy],
+            [hx, -hy],
+            [hx, hy],
+            [-hx, hy],
+          ] as const) {
+            const ox = ex * cos * lx - ey * sin * ly;
+            const oy = ex * sin * lx + ey * cos * ly;
+            boundX = Math.max(boundX, Math.abs(ox));
+            boundY = Math.max(boundY, Math.abs(oy));
+          }
+          const layerW = Math.ceil(2 * (boundX + 1));
+          const layerH = Math.ceil(2 * (boundY + 1));
+          if (vehicleLayer === null) {
+            const layerCanvas = document.createElement("canvas");
+            const layerContext = layerCanvas.getContext("2d");
+            if (layerContext === null) {
+              throw new Error("vehicle layer requires a 2d canvas context");
+            }
+            vehicleLayer = { canvas: layerCanvas, context: layerContext };
+          }
+          const layer = vehicleLayer;
+          if (layer.canvas.width < layerW || layer.canvas.height < layerH) {
+            layer.canvas.width = Math.max(layer.canvas.width, layerW);
+            layer.canvas.height = Math.max(layer.canvas.height, layerH);
+          }
+          const lctx = layer.context;
+          lctx.setTransform(1, 0, 0, 1, 0, 0);
+          lctx.clearRect(0, 0, layerW, layerH);
+          lctx.globalAlpha = 1;
+          // Same linear map as the main canvas, origin at the layer centre.
+          lctx.setTransform(ex, 0, 0, ey, layerW / 2, layerH / 2);
+          lctx.rotate(angle);
           if (hasBand) {
             const innerX = band - hx;
             const innerY = band - hy;
@@ -321,36 +366,51 @@ export function createCanvas2dRenderer(
               1.5 / Math.min(Math.abs(ex), Math.abs(ey)),
               band / 2,
             );
-            ctx.beginPath();
-            ctx.rect(
+            lctx.beginPath();
+            lctx.rect(
               innerX - eps,
               innerY - eps,
               innerW + eps * 2,
               innerH + eps * 2,
             );
             if (noseX0 < rightX) {
-              const gradient = ctx.createLinearGradient(innerX, 0, rightX, 0);
+              const gradient = lctx.createLinearGradient(innerX, 0, rightX, 0);
               const tNose = (noseX0 - innerX) / innerW;
               gradient.addColorStop(0, VEHICLE_BODY_COLOR);
               gradient.addColorStop(tNose, VEHICLE_BODY_COLOR);
               gradient.addColorStop(tNose, lineColor);
               gradient.addColorStop(1, lineColor);
-              ctx.fillStyle = gradient;
+              lctx.fillStyle = gradient;
             } else {
-              ctx.fillStyle = VEHICLE_BODY_COLOR;
+              lctx.fillStyle = VEHICLE_BODY_COLOR;
             }
-            ctx.fill();
-            vehicleDraws += 1;
+            lctx.fill();
           }
           // Dark rim as an even-odd outer-minus-inset ring over the
-          // interior, so dimmed vehicles never double-blend.
-          ctx.beginPath();
-          ctx.rect(-hx, -hy, hx * 2, hy * 2);
+          // interior.
+          lctx.beginPath();
+          lctx.rect(-hx, -hy, hx * 2, hy * 2);
           if (hasBand) {
-            ctx.rect(band - hx, band - hy, (hx - band) * 2, (hy - band) * 2);
+            lctx.rect(band - hx, band - hy, (hx - band) * 2, (hy - band) * 2);
           }
-          ctx.fillStyle = VEHICLE_BAND_COLOR;
-          ctx.fill("evenodd");
+          lctx.fillStyle = VEHICLE_BAND_COLOR;
+          lctx.fill("evenodd");
+          // One alpha application for the whole vehicle. Nearest-neighbour
+          // keeps the 1:1 blit crisp at fractional positions.
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = alpha;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(
+            layer.canvas,
+            0,
+            0,
+            layerW,
+            layerH,
+            cx - layerW / 2,
+            cy - layerH / 2,
+            layerW,
+            layerH,
+          );
           vehicleDraws += 1;
         }
       }
@@ -358,6 +418,7 @@ export function createCanvas2dRenderer(
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = true;
     const overVehicles = drawSolids(
       frame.overVehicles ?? [],
       halfWidth,
@@ -423,6 +484,7 @@ export function createCanvas2dRenderer(
       context = null;
       activeImages = [];
       tintCache.clear();
+      vehicleLayer = null;
     },
   };
 }
