@@ -213,9 +213,7 @@ test("paints vehicle centers on their presented samples and pick targets", async
   }
 });
 
-test("composites dimmed vehicles as a single alpha group", async ({
-  page,
-}) => {
+test("composites dimmed vehicles as a single alpha group", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/tests/e2e/vehicleAlignment.html");
   await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
@@ -271,11 +269,7 @@ function vehiclePixelPositions(
   result: Canvas2dRasterResult,
   xMax: number,
 ): { x: number; y: number }[] {
-  const bg = [
-    result.pixels[0]!,
-    result.pixels[1]!,
-    result.pixels[2]!,
-  ];
+  const bg = [result.pixels[0]!, result.pixels[1]!, result.pixels[2]!];
   const points: { x: number; y: number }[] = [];
   for (let y = 0; y < result.height; y += 1) {
     for (let x = 0; x <= xMax && x < result.width; x += 1) {
@@ -329,8 +323,8 @@ test("canvas2d rasterizes anisotropic rotated translucent vehicles unclipped", a
   // ex=4, ey=1 at 90°: rotate-then-scale gives silhouette half-bounds
   // bx = 4*(0*9 + 1*5) = 20 and by = 1*(1*9 + 0*5) = 9 — a 40x18 px
   // vehicle. The cross-multiplied bounds used before produced ~13 px.
-  // The opaque partner's padded box overlaps the translucent vehicle's
-  // (forcing the private-layer path) while its silhouette stays 2 px clear.
+  // The translucent vehicle takes the cached-sprite path; the opaque
+  // partner's silhouette stays 2 px clear of the measurement mask.
   const result = await raster2d(page, {
     width: 200,
     height: 200,
@@ -367,10 +361,22 @@ test("canvas2d rasterizes anisotropic rotated translucent vehicles unclipped", a
   const box = bboxOf(points);
   const width = box.right - box.left + 1;
   const height = box.bottom - box.top + 1;
-  expect(width, `aniso vehicle width ${width}px (expected ~40)`).toBeGreaterThanOrEqual(34);
-  expect(width, `aniso vehicle width ${width}px (expected ~40)`).toBeLessThanOrEqual(46);
-  expect(height, `aniso vehicle height ${height}px (expected ~18)`).toBeGreaterThanOrEqual(13);
-  expect(height, `aniso vehicle height ${height}px (expected ~18)`).toBeLessThanOrEqual(23);
+  expect(
+    width,
+    `aniso vehicle width ${width}px (expected ~40)`,
+  ).toBeGreaterThanOrEqual(34);
+  expect(
+    width,
+    `aniso vehicle width ${width}px (expected ~40)`,
+  ).toBeLessThanOrEqual(46);
+  expect(
+    height,
+    `aniso vehicle height ${height}px (expected ~18)`,
+  ).toBeGreaterThanOrEqual(13);
+  expect(
+    height,
+    `aniso vehicle height ${height}px (expected ~18)`,
+  ).toBeLessThanOrEqual(23);
 });
 
 test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
@@ -380,9 +386,8 @@ test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
   await page.goto("/tests/e2e/vehicleAlignment.html");
   await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
 
-  // The translucent vehicle's padded device box overlaps the opaque
-  // partner's, forcing the private-layer path — the path whose blit must
-  // preserve fractional centre phase. The partner sits below it (y >= 112
+  // The translucent vehicle takes the cached-sprite path — its fractional
+  // blit must preserve centre phase. The partner sits below it (y >= 112
   // vs the evidence silhouette's y <= 110), so a y <= 110 mask sees only
   // the evidence vehicle at full width. Centres 0.35 device px apart must
   // shift the coverage-weighted centroid by ~0.35 px each step; the old
@@ -422,11 +427,7 @@ test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
     );
   }
   const centroids = captures.map((capture) => {
-    const bg = [
-      capture.pixels[0]!,
-      capture.pixels[1]!,
-      capture.pixels[2]!,
-    ];
+    const bg = [capture.pixels[0]!, capture.pixels[1]!, capture.pixels[2]!];
     let weightedX = 0;
     let weight = 0;
     for (let y = 0; y <= 110 && y < capture.height; y += 1) {
@@ -454,11 +455,116 @@ test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
     const differing = captures[index]!.pixels.filter(
       (value, pixel) => value !== captures[index - 1]!.pixels[pixel],
     ).length;
-    expect(differing, `frame ${index} identical to previous`).toBeGreaterThan(0);
+    expect(differing, `frame ${index} identical to previous`).toBeGreaterThan(
+      0,
+    );
   }
   const total = deltas[deltas.length - 1]! - deltas[0]!;
   expect(
     Math.abs(centroids[centroids.length - 1]! - centroids[0]! - total),
     `total centroid displacement for ${total}px centre shift`,
   ).toBeLessThanOrEqual(0.3);
+});
+
+test("canvas2d composites overlapping translucent vehicles in instance order", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto("/tests/e2e/vehicleAlignment.html");
+  await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
+
+  // Two translucent vehicles overlap: the bottom (drawn first) has a red
+  // nose pointing +x, the top (drawn second) a blue nose pointing -x.
+  // Where their silhouettes cross, the top vehicle's body (white) covers
+  // the bottom's nose and the top's nose covers the bottom's body — so
+  // instance order is visible in the pixels. Both composite at alpha 0.5,
+  // once each, over the frame background.
+  const result = await raster2d(page, {
+    width: 200,
+    height: 200,
+    vehicles: [
+      {
+        cx: 96,
+        cy: 100,
+        ex: 2,
+        ey: 2,
+        angle: 0,
+        hx: 9,
+        hy: 5,
+        rgb: [0.9, 0.1, 0.1],
+        alpha: 0.5,
+      },
+      {
+        cx: 104,
+        cy: 100,
+        ex: 2,
+        ey: 2,
+        angle: Math.PI,
+        hx: 9,
+        hy: 5,
+        rgb: [0.1, 0.1, 0.9],
+        alpha: 0.5,
+      },
+    ],
+  });
+  const pixel = (x: number, y: number): number[] => {
+    const index = (y * result.width + x) * 4;
+    return [
+      result.pixels[index]!,
+      result.pixels[index + 1]!,
+      result.pixels[index + 2]!,
+    ];
+  };
+  const bg = pixel(0, 0);
+  const white = [255, 255, 255];
+  // The renderer stringifies line colours as rgb(round(c*255)) — the same
+  // values the sprite gradient stops carry.
+  const noseA = [230, 26, 26];
+  const noseB = [26, 26, 230];
+  const a = 0.5;
+  // Sequential source-over: bottom vehicle over background, then top.
+  const composite = (top: number[], bottom: number[]): number[] =>
+    top.map(
+      (channel, index) =>
+        a * channel + (1 - a) * (a * bottom[index]! + (1 - a) * bg[index]!),
+    );
+  const distance = (lhs: number[], rhs: number[]): number =>
+    Math.hypot(...lhs.map((channel, index) => channel - rhs[index]!));
+
+  // (106,100): bottom=A nose over bg, top=B body (white) over that.
+  // (92,100): bottom=A body (white), top=B nose over that.
+  // Both sit >=3 device px inside uniform interior regions, clear of the
+  // rim band, silhouette edge and the body/nose gradient boundary.
+  const probes: {
+    x: number;
+    expected: number[];
+    swapped: number[];
+    label: string;
+  }[] = [
+    {
+      x: 106,
+      expected: composite(white, noseA),
+      swapped: composite(noseA, white),
+      label: "top body over bottom nose",
+    },
+    {
+      x: 92,
+      expected: composite(noseB, white),
+      swapped: composite(white, noseB),
+      label: "top nose over bottom body",
+    },
+  ];
+  for (const probe of probes) {
+    const measured = pixel(probe.x, 100);
+    expect(
+      distance(measured, probe.expected),
+      `overlap pixel @${probe.x},100 (${probe.label}): ` +
+        `measured ${measured} expected ${probe.expected} bg ${bg}`,
+    ).toBeLessThanOrEqual(10);
+    expect(
+      distance(measured, probe.swapped),
+      `overlap pixel @${probe.x},100 must not match swapped order ` +
+        `(measured ${measured} swapped ${probe.swapped})`,
+    ).toBeGreaterThan(15);
+  }
 });

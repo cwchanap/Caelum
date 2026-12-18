@@ -927,34 +927,38 @@ describe("createCanvas2dRenderer", () => {
     });
 
     const context = contexts[0]!;
-    // The dimmed bus's padded device box overlaps both opaque vehicles, so
-    // it takes the private-layer path: its fills rasterize on the layer
-    // context at full alpha, then one integer-origin drawImage composites
-    // it at the instance alpha. The opaque tiny and rotated buses draw
-    // directly on the game canvas — no layer, no blit.
-    const layer = contexts[1]!;
+    // The dimmed bus takes the translucent sprite path: its opaque raster
+    // (clipScale [0.5,-0.5] on 200x100 -> |ex| = 50, |ey| = 25 device px
+    // per world unit, angle 0, hx 9 hy 5 -> bx 450 by 125) is cached on a
+    // 904x254 sprite canvas, then one fractional-origin drawImage
+    // composites it at the instance alpha. The opaque tiny and rotated
+    // buses draw directly on the game canvas — no sprite, no blit.
+    const sprite = contexts[1]!;
     expect(contexts).toHaveLength(2);
+    expect([sprite.canvas.width, sprite.canvas.height]).toEqual([904, 254]);
     const vehicleDraws = context.ops.filter(
       (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
         op.op === "drawImage",
     );
     expect(vehicleDraws).toHaveLength(1);
     const blit = vehicleDraws[0]!;
-    expect(blit.image).toBe(layer.canvas);
+    expect(blit.image).toBe(sprite.canvas);
     expect(blit.state.globalAlpha).toBe(0.5);
     expect(blit.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
-    expect(blit.state.imageSmoothingEnabled).toBe(false);
-    // Integer origin and size: the 1:1 blit never resamples, and the
-    // fractional centre phase lives in the layer paint transform instead.
-    for (const v of [blit.dx, blit.dy, blit.dw, blit.dh]) {
-      expect(Number.isInteger(v)).toBe(true);
-    }
-    expect(blit.dw).toBeGreaterThan(0);
-    expect(blit.dh).toBeGreaterThan(0);
+    // Fractional destination + smoothing: the sprite shifts sub-pixel
+    // continuously instead of snapping to whole device pixels.
+    expect(blit.state.imageSmoothingEnabled).toBe(true);
+    expect(blit.state.imageSmoothingQuality).toBe("high");
+    expect([blit.sx, blit.sy, blit.sw, blit.sh]).toEqual([0, 0, 904, 254]);
+    // cx = 100, cy = 50 device px; the sprite centres the silhouette, so
+    // the destination is cx - w/2, cy - h/2 — fractional in general.
+    expect(blit.dx).toBeCloseTo(100 - 452, 6);
+    expect(blit.dy).toBeCloseTo(50 - 127, 6);
+    expect([blit.dw, blit.dh]).toEqual([904, 254]);
 
-    const solidFills = fills([layer]);
+    const solidFills = fills([sprite]);
     // One gradient interior + dark rim ring for the dimmed bus — opaque
-    // on the layer.
+    // on the sprite.
     expect(solidFills).toHaveLength(2);
 
     const [busInterior, busRim] = solidFills;
@@ -962,7 +966,7 @@ describe("createCanvas2dRenderer", () => {
     // Interior is a single fill — one alpha group — covering the inner
     // rect expanded under the rim, with the line color as a hard gradient
     // stop at the nose boundary so body and nose never seam against
-    // background. The layer rasterizes it opaque; instance alpha is applied
+    // background. The sprite rasterizes it opaque; instance alpha is applied
     // once by the composite drawImage.
     expect(busInterior!.rule).toBeUndefined();
     expect(busInterior!.state.globalAlpha).toBe(1);
@@ -1039,23 +1043,24 @@ describe("createCanvas2dRenderer", () => {
     });
   });
 
-  it("batches collision-free translucent vehicles into one alpha composite", () => {
+  it("blits each translucent vehicle's cached sprite in instance order", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 200;
     canvas.height = 100;
     const renderer = createCanvas2dRenderer(makeImages());
     renderer.configure(canvas);
 
-    // Two dimmed buses whose padded device boxes cannot intersect (the y
-    // ranges are disjoint), so both defer to the shared per-alpha layer:
-    // four opaque fills on it, then a single full-canvas blit at 0.5.
+    // Two dimmed buses with different line colours: each rasterizes its
+    // own sprite (95x30 device px at clipScale [0.05,-0.05] — float32
+    // scale fuzz pushes the padded bounds just past the integer edge)
+    // and blits it in instance order at the instance alpha — overlap
+    // classification is unnecessary because the loop order IS the paint
+    // order.
     const stats = renderer.render({
       solids: [],
       vehicles: [
         vehicleRow([0, 0], 0, 9, 5, [0.2, 0.4, 0.8, 0.5], [0.05, -0.05]),
-        vehicleRow([-0.8, 0.8], 0, 9, 5, [0.9, 0.3, 0.1, 0.5], [
-          0.05, -0.05,
-        ]),
+        vehicleRow([-0.8, 0.8], 0, 9, 5, [0.9, 0.3, 0.1, 0.5], [0.05, -0.05]),
       ],
       overVehicles: [
         solid("dynamic", BLUE, [
@@ -1068,43 +1073,121 @@ describe("createCanvas2dRenderer", () => {
       ],
     });
 
-    expect(contexts).toHaveLength(2);
+    // Main canvas + one sprite context per distinct raster.
+    expect(contexts).toHaveLength(3);
     const context = contexts[0]!;
-    const layer = contexts[1]!;
     const blits = context.ops.filter(
       (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
         op.op === "drawImage",
     );
-    expect(blits).toHaveLength(1);
-    expect(blits[0]!.image).toBe(layer.canvas);
-    expect(blits[0]!.state.globalAlpha).toBe(0.5);
-    expect(blits[0]!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
-    expect([blits[0]!.dx, blits[0]!.dy, blits[0]!.dw, blits[0]!.dh]).toEqual([
-      0, 0, 200, 100,
-    ]);
-
-    // Both vehicles' interior + rim fills land on the shared layer at full
-    // alpha, in instance order.
-    const layerFills = fills([layer]);
-    expect(layerFills).toHaveLength(4);
-    for (const fill of layerFills) {
-      expect(fill.state.globalAlpha).toBe(1);
+    expect(blits).toHaveLength(2);
+    expect(blits[0]!.image).toBe(contexts[1]!.canvas);
+    expect(blits[1]!.image).toBe(contexts[2]!.canvas);
+    for (const blit of blits) {
+      expect(blit.state.globalAlpha).toBe(0.5);
+      expect(blit.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+      expect(blit.state.imageSmoothingEnabled).toBe(true);
+      expect([blit.dw, blit.dh]).toEqual([95, 30]);
     }
-    expect(layerFills[0]!.rule).toBeUndefined();
-    expect(layerFills[1]!.rule).toBe("evenodd");
-    expect(layerFills[2]!.rule).toBeUndefined();
-    expect(layerFills[3]!.rule).toBe("evenodd");
+    // cx/cy 100,50 and 20,10 -> destinations cx-47.5, cy-15.
+    // Instance rows ride a Float32Array, so centres carry ~1e-6 fuzz.
+    expect(blits[0]!.dx).toBeCloseTo(52.5, 4);
+    expect(blits[0]!.dy).toBeCloseTo(35, 4);
+    expect(blits[1]!.dx).toBeCloseTo(-27.5, 4);
+    expect(blits[1]!.dy).toBeCloseTo(-5, 4);
+
+    // Each sprite rasterizes interior + rim once at full alpha.
+    for (const sprite of [contexts[1]!, contexts[2]!]) {
+      const spriteFills = fills([sprite]);
+      expect(spriteFills).toHaveLength(2);
+      for (const fill of spriteFills) {
+        expect(fill.state.globalAlpha).toBe(1);
+      }
+      expect(spriteFills[0]!.rule).toBeUndefined();
+      expect(spriteFills[1]!.rule).toBe("evenodd");
+    }
 
     // Only the overVehicles solid fills on the game canvas, after the
-    // deferred composite.
+    // in-order blits.
     const mainFills = fills([context]);
     expect(mainFills).toHaveLength(1);
     expect(mainFills[0]!.state.fillStyle).toBe("rgb(0,0,255)");
     expect(mainFills[0]!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
 
-    // Stats count the ops actually issued: 4 layer fills + 1 blit.
+    // Stats count the ops actually issued: 4 sprite fills + 2 blits.
     expect(stats.vehicleInstances).toBe(2);
-    expect(stats.vehicleDraws).toBe(5);
+    expect(stats.vehicleDraws).toBe(6);
+  });
+
+  it("reuses vehicle sprites by raster key across frames and alphas", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    // Same raster key (extents, scale, angle, colour) but different
+    // position and instance alpha: one sprite serves both blits, and the
+    // per-instance alpha applies only at composite time.
+    const frame: RenderFrame = {
+      solids: [],
+      vehicles: [
+        vehicleRow([0, 0], 0, 9, 5, [0.2, 0.4, 0.8, 0.5], [0.05, -0.05]),
+        vehicleRow([0.4, 0.2], 0, 9, 5, [0.2, 0.4, 0.8, 0.3], [0.05, -0.05]),
+      ],
+    };
+    const first = renderer.render(frame);
+    expect(contexts).toHaveLength(2);
+    expect(first.vehicleDraws).toBe(4); // 2 sprite fills + 2 blits
+
+    const second = renderer.render(frame);
+    // Cache hits issue no raster fills: two more blits only.
+    expect(contexts).toHaveLength(2);
+    expect(second.vehicleDraws).toBe(2);
+
+    const context = contexts[0]!;
+    const blits = context.ops.filter(
+      (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
+        op.op === "drawImage",
+    );
+    expect(blits).toHaveLength(4);
+    // Instance rows ride a Float32Array, so 0.3 reads back as float32.
+    blits.forEach((blit, index) => {
+      expect(blit.state.globalAlpha).toBeCloseTo(
+        index % 2 === 0 ? 0.5 : 0.3,
+        6,
+      );
+    });
+    for (const blit of blits) {
+      expect(blit.image).toBe(contexts[1]!.canvas);
+    }
+    expect(fills([contexts[1]!])).toHaveLength(2);
+  });
+
+  it("evicts the oldest vehicle sprite past the cache bound", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    // 33 distinct raster keys exceed the 32-entry bound: the first
+    // vehicle's sprite is evicted when the last one inserts.
+    const rows = Array.from({ length: 33 }, (_, index) =>
+      vehicleRow([0, 0], 0, 9, 5, [index * 0.02, 0.4, 0.8, 0.5], [0.05, -0.05]),
+    );
+    renderer.render({ solids: [], vehicles: rows });
+    expect(contexts).toHaveLength(34); // main + 33 sprite contexts
+
+    // The evicted first key rasterizes again (new context) ...
+    renderer.render({ solids: [], vehicles: [rows[0]!] });
+    expect(contexts).toHaveLength(35);
+    // ... while the most recent key still hits.
+    renderer.render({ solids: [], vehicles: [rows[32]!] });
+    expect(contexts).toHaveLength(35);
+    // Reinserting rows[0] evicted rows[1], so it misses too.
+    renderer.render({ solids: [], vehicles: [rows[1]!] });
+    expect(contexts).toHaveLength(36);
   });
 
   it("restores frame defaults on every render and survives resize, remount, capture and destroy", async () => {
