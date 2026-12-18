@@ -33,11 +33,10 @@ const VEHICLE_BODY_COLOR = rgbString(1, 1, 1);
 const [bandR, bandG, bandB] = parseColor(VEHICLE_OUTLINE_COLOR);
 const VEHICLE_BAND_COLOR = rgbString(bandR, bandG, bandB);
 /** Antialiasing fringe pad (device px) around a vehicle sprite's exact
- *  rotated bounds. */
+ *  unrotated scaled bounds. */
 const VEHICLE_SPRITE_PAD = 2;
-/** Bounded LRU of rasterized translucent-vehicle sprites. Vehicle
- *  size/colour/angle variants are few in real scenes, so a small dozens-
- *  sized cache captures nearly every hit. */
+/** Bounded LRU of rasterized translucent-vehicle sprites. The key excludes
+ *  heading, so a small dozens-sized cache captures nearly every hit. */
 const VEHICLE_SPRITE_CACHE_MAX = 32;
 
 /**
@@ -78,15 +77,17 @@ export function createCanvas2dRenderer(
   let context: CanvasRenderingContext2D | null = null;
   // Bounded LRU of opaque vehicle rasters for translucent instances: each
   // sprite is vehicle-sized (never viewport-sized) and keyed by every
-  // parameter that determines the raster, so instance alpha and position
-  // stay out of the key and hits are shared across vehicles.
+  // parameter that determines the raster — heading excluded, since the
+  // composite's conjugated transform carries rotation — so position,
+  // instance alpha and angle stay out of the key and hits are shared
+  // across vehicles.
   const vehicleSpriteCache = new Map<string, HTMLCanvasElement>();
 
-  /** One vehicle's parsed instance row plus its device-space bounds. The
-   *  paint transform `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)`
-   *  rotates first, then applies the anisotropic scale, then translates:
-   *  `x' = ex*(cos·lx - sin·ly) + tx`, `y' = ey*(sin·lx + cos·ly) + ty`, so
-   *  each axis bound uses only its own scale factor. */
+  /** One vehicle's parsed instance row. The direct paint transform
+   *  `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)` rotates first,
+   *  then applies the anisotropic scale, then translates:
+   *  `x' = ex*(cos·lx - sin·ly) + tx`, `y' = ey*(sin·lx + cos·ly) + ty`;
+   *  `cos`/`sin` build the sprite composite's conjugated matrix. */
   type VehiclePaint = {
     cx: number;
     cy: number;
@@ -101,9 +102,8 @@ export function createCanvas2dRenderer(
     b: number;
     band: number;
     hasBand: boolean;
-    /** Device-px half extents of the rotated silhouette (no padding). */
-    bx: number;
-    by: number;
+    cos: number;
+    sin: number;
   };
 
   /** Rasterizes the opaque vehicle — gradient interior under the even-odd
@@ -399,8 +399,6 @@ export function createCanvas2dRenderer(
           const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
           const cos = Math.cos(angle);
           const sin = Math.sin(angle);
-          const ac = Math.abs(cos);
-          const as = Math.abs(sin);
           paints.push({
             cx,
             cy,
@@ -415,20 +413,23 @@ export function createCanvas2dRenderer(
             b: instances[i + 7]!,
             band,
             hasBand: hx > band && hy > band,
-            bx: Math.abs(ex) * (ac * hx + as * hy),
-            by: Math.abs(ey) * (as * hx + ac * hy),
+            cos,
+            sin,
           });
         }
       }
       // The opaque raster of a translucent vehicle depends only on its
-      // local extents, per-axis device scale, angle and line colour —
-      // never on position or instance alpha. Rasterize it once into a
-      // vehicle-sized sprite and reuse it; the blit then applies the
-      // instance alpha exactly once and instance order is the loop order,
-      // so overlapping vehicles need no classification, sweep, or
-      // viewport-sized layer.
+      // local extents, per-axis device scale and line colour — never on
+      // position, instance alpha or heading. Rasterize the canonical
+      // unrotated sprite once (angle 0 on the scaled local axes, so its
+      // pixels are u = S·q) and composite it under the conjugated affine
+      // M = S·R·S⁻¹, which lands u at exactly S·R·q — the direct paint
+      // transform's device geometry. Headings therefore share one sprite:
+      // the cache key carries no angle, instance order stays the loop
+      // order, and overlapping vehicles need no classification, sweep,
+      // or viewport-sized layer.
       const spriteFor = (v: VehiclePaint): HTMLCanvasElement => {
-        const key = `${v.hx},${v.hy},${v.ex},${v.ey},${v.angle},${v.r},${v.g},${v.b}`;
+        const key = `${v.hx},${v.hy},${v.ex},${v.ey},${v.r},${v.g},${v.b}`;
         const cached = vehicleSpriteCache.get(key);
         if (cached !== undefined) {
           // LRU refresh: reinsert so the oldest entry stays first.
@@ -436,8 +437,12 @@ export function createCanvas2dRenderer(
           vehicleSpriteCache.set(key, cached);
           return cached;
         }
-        const w = Math.ceil(2 * (v.bx + VEHICLE_SPRITE_PAD));
-        const h = Math.ceil(2 * (v.by + VEHICLE_SPRITE_PAD));
+        const w = Math.ceil(
+          2 * (Math.abs(v.ex) * v.hx + VEHICLE_SPRITE_PAD),
+        );
+        const h = Math.ceil(
+          2 * (Math.abs(v.ey) * v.hy + VEHICLE_SPRITE_PAD),
+        );
         const spriteCanvas = document.createElement("canvas");
         spriteCanvas.width = w;
         spriteCanvas.height = h;
@@ -447,9 +452,15 @@ export function createCanvas2dRenderer(
         }
         spriteContext.setTransform(1, 0, 0, 1, 0, 0);
         spriteContext.globalAlpha = 1;
-        // The silhouette centres on the sprite; sub-pixel centre phase is
-        // carried by the fractional blit destination instead of the raster.
-        vehicleDraws += paintVehicle(spriteContext, v, w / 2, h / 2);
+        // The canonical silhouette centres on the sprite; heading and
+        // sub-pixel centre phase are carried by the composite transform
+        // and its fractional translation instead of the raster.
+        vehicleDraws += paintVehicle(
+          spriteContext,
+          { ...v, angle: 0 },
+          w / 2,
+          h / 2,
+        );
         vehicleSpriteCache.set(key, spriteCanvas);
         if (vehicleSpriteCache.size > VEHICLE_SPRITE_CACHE_MAX) {
           const oldest = vehicleSpriteCache.keys().next().value;
@@ -465,10 +476,33 @@ export function createCanvas2dRenderer(
           vehicleDraws += paintVehicle(ctx, v, v.cx, v.cy);
           continue;
         }
+        // A zero or non-finite per-axis scale collapses the silhouette to
+        // zero area — and S⁻¹ in the composite would divide by it — so
+        // there is nothing visible to blit.
+        if (
+          !Number.isFinite(v.ex) ||
+          !Number.isFinite(v.ey) ||
+          v.ex === 0 ||
+          v.ey === 0
+        ) {
+          continue;
+        }
         const sprite = spriteFor(v);
-        // The fractional destination plus smoothing shifts the sprite
-        // sub-pixel continuously; a 1:1 integer-size blit would snap.
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        // Composite under M = S·R·S⁻¹ around the fractional centre:
+        // setTransform(a,b,c,d,e,f) with a = d = cos, b = (ey/ex)·sin,
+        // c = −(ex/ey)·sin maps each sprite offset u = S·q to
+        // S·R·q + (cx,cy) — the same device geometry the direct paint
+        // transform produces. det(M) = 1, so the blit rotates and shears
+        // without rescaling; smoothing plus the fractional e/f keeps
+        // sub-pixel centre phase (an integer 1:1 blit would snap).
+        ctx.setTransform(
+          v.cos,
+          (v.ey / v.ex) * v.sin,
+          -(v.ex / v.ey) * v.sin,
+          v.cos,
+          v.cx,
+          v.cy,
+        );
         ctx.globalAlpha = v.alpha;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
@@ -478,8 +512,8 @@ export function createCanvas2dRenderer(
           0,
           sprite.width,
           sprite.height,
-          v.cx - sprite.width / 2,
-          v.cy - sprite.height / 2,
+          -sprite.width / 2,
+          -sprite.height / 2,
           sprite.width,
           sprite.height,
         );

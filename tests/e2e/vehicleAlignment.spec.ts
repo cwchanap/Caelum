@@ -323,8 +323,10 @@ test("canvas2d rasterizes anisotropic rotated translucent vehicles unclipped", a
   // ex=4, ey=1 at 90°: rotate-then-scale gives silhouette half-bounds
   // bx = 4*(0*9 + 1*5) = 20 and by = 1*(1*9 + 0*5) = 9 — a 40x18 px
   // vehicle. The cross-multiplied bounds used before produced ~13 px.
-  // The translucent vehicle takes the cached-sprite path; the opaque
-  // partner's silhouette stays 2 px clear of the measurement mask.
+  // The translucent vehicle takes the cached-sprite path: its canonical
+  // unrotated raster composites under the conjugated S·R·S⁻¹ transform,
+  // which must reproduce this same anisotropic rotated geometry; the
+  // opaque partner's silhouette stays 2 px clear of the measurement mask.
   const result = await raster2d(page, {
     width: 200,
     height: 200,
@@ -386,12 +388,13 @@ test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
   await page.goto("/tests/e2e/vehicleAlignment.html");
   await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
 
-  // The translucent vehicle takes the cached-sprite path — its fractional
-  // blit must preserve centre phase. The partner sits below it (y >= 112
-  // vs the evidence silhouette's y <= 110), so a y <= 110 mask sees only
-  // the evidence vehicle at full width. Centres 0.35 device px apart must
-  // shift the coverage-weighted centroid by ~0.35 px each step; the old
-  // nearest-neighbour fractional blit snapped to whole pixels instead.
+  // The translucent vehicle takes the cached-sprite path — its composite
+  // transform's fractional translation must preserve centre phase. The
+  // partner sits below it (y >= 112 vs the evidence silhouette's
+  // y <= 110), so a y <= 110 mask sees only the evidence vehicle at full
+  // width. Centres 0.35 device px apart must shift the coverage-weighted
+  // centroid by ~0.35 px each step; snapping the composite to whole
+  // pixels would repeat frames instead.
   const captures: Canvas2dRasterResult[] = [];
   const deltas = [0, 0.35, 0.7, 1.05];
   for (const delta of deltas) {
@@ -477,8 +480,10 @@ test("canvas2d composites overlapping translucent vehicles in instance order", a
   // nose pointing +x, the top (drawn second) a blue nose pointing -x.
   // Where their silhouettes cross, the top vehicle's body (white) covers
   // the bottom's nose and the top's nose covers the bottom's body — so
-  // instance order is visible in the pixels. Both composite at alpha 0.5,
-  // once each, over the frame background.
+  // instance order is visible in the pixels. Both take the cached-sprite
+  // path — canonical rasters composited under each vehicle's own
+  // conjugated transform — at alpha 0.5, once each, over the frame
+  // background.
   const result = await raster2d(page, {
     width: 200,
     height: 200,

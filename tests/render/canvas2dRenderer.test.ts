@@ -927,12 +927,12 @@ describe("createCanvas2dRenderer", () => {
     });
 
     const context = contexts[0]!;
-    // The dimmed bus takes the translucent sprite path: its opaque raster
-    // (clipScale [0.5,-0.5] on 200x100 -> |ex| = 50, |ey| = 25 device px
-    // per world unit, angle 0, hx 9 hy 5 -> bx 450 by 125) is cached on a
-    // 904x254 sprite canvas, then one fractional-origin drawImage
-    // composites it at the instance alpha. The opaque tiny and rotated
-    // buses draw directly on the game canvas — no sprite, no blit.
+    // The dimmed bus takes the translucent sprite path: its canonical
+    // unrotated raster (clipScale [0.5,-0.5] on 200x100 -> ex = 50,
+    // ey = 25 device px per world unit, hx 9 hy 5 -> 904x254 sprite) is
+    // cached once, then one drawImage composites it under the conjugated
+    // transform at the instance alpha. The opaque tiny and rotated buses
+    // draw directly on the game canvas — no sprite, no blit.
     const sprite = contexts[1]!;
     expect(contexts).toHaveLength(2);
     expect([sprite.canvas.width, sprite.canvas.height]).toEqual([904, 254]);
@@ -944,16 +944,18 @@ describe("createCanvas2dRenderer", () => {
     const blit = vehicleDraws[0]!;
     expect(blit.image).toBe(sprite.canvas);
     expect(blit.state.globalAlpha).toBe(0.5);
-    expect(blit.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
-    // Fractional destination + smoothing: the sprite shifts sub-pixel
-    // continuously instead of snapping to whole device pixels.
+    // Angle 0 -> M = S·R·S⁻¹ has identity linear part; the fractional
+    // centre rides the translation while the sprite draws centred at the
+    // transform origin (-w/2,-h/2) rather than at cx-w/2, cy-h/2.
+    const blitCtm = blit.state.ctm;
+    [1, 0, 0, 1, 100, 50].forEach((expected, index) => {
+      expect(blitCtm[index]).toBeCloseTo(expected, 6);
+    });
     expect(blit.state.imageSmoothingEnabled).toBe(true);
     expect(blit.state.imageSmoothingQuality).toBe("high");
     expect([blit.sx, blit.sy, blit.sw, blit.sh]).toEqual([0, 0, 904, 254]);
-    // cx = 100, cy = 50 device px; the sprite centres the silhouette, so
-    // the destination is cx - w/2, cy - h/2 — fractional in general.
-    expect(blit.dx).toBeCloseTo(100 - 452, 6);
-    expect(blit.dy).toBeCloseTo(50 - 127, 6);
+    expect(blit.dx).toBeCloseTo(-452, 6);
+    expect(blit.dy).toBeCloseTo(-127, 6);
     expect([blit.dw, blit.dh]).toEqual([904, 254]);
 
     const solidFills = fills([sprite]);
@@ -1051,11 +1053,11 @@ describe("createCanvas2dRenderer", () => {
     renderer.configure(canvas);
 
     // Two dimmed buses with different line colours: each rasterizes its
-    // own sprite (95x30 device px at clipScale [0.05,-0.05] — float32
-    // scale fuzz pushes the padded bounds just past the integer edge)
-    // and blits it in instance order at the instance alpha — overlap
-    // classification is unnecessary because the loop order IS the paint
-    // order.
+    // own canonical sprite (95x30 device px at clipScale [0.05,-0.05] —
+    // float32 scale fuzz pushes the padded bounds just past the integer
+    // edge) and composites it in instance order at the instance alpha
+    // under its own conjugated transform — overlap classification is
+    // unnecessary because the loop order IS the paint order.
     const stats = renderer.render({
       solids: [],
       vehicles: [
@@ -1083,18 +1085,27 @@ describe("createCanvas2dRenderer", () => {
     expect(blits).toHaveLength(2);
     expect(blits[0]!.image).toBe(contexts[1]!.canvas);
     expect(blits[1]!.image).toBe(contexts[2]!.canvas);
-    for (const blit of blits) {
+    // Angle 0 -> identity linear part; each blit's translation carries
+    // its fractional centre (cx/cy 100,50 and 20,10 — instance rows ride
+    // a Float32Array, so centres carry ~1e-6 fuzz) while the sprite-
+    // centred destination stays identical for equal-sized sprites.
+    const centres: [number, number][] = [
+      [100, 50],
+      [20, 10],
+    ];
+    blits.forEach((blit, index) => {
       expect(blit.state.globalAlpha).toBe(0.5);
-      expect(blit.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+      const m = blit.state.ctm;
+      [1, 0, 0, 1, centres[index]![0], centres[index]![1]].forEach(
+        (expected, coefficient) => {
+          expect(m[coefficient]).toBeCloseTo(expected, 4);
+        },
+      );
       expect(blit.state.imageSmoothingEnabled).toBe(true);
       expect([blit.dw, blit.dh]).toEqual([95, 30]);
-    }
-    // cx/cy 100,50 and 20,10 -> destinations cx-47.5, cy-15.
-    // Instance rows ride a Float32Array, so centres carry ~1e-6 fuzz.
-    expect(blits[0]!.dx).toBeCloseTo(52.5, 4);
-    expect(blits[0]!.dy).toBeCloseTo(35, 4);
-    expect(blits[1]!.dx).toBeCloseTo(-27.5, 4);
-    expect(blits[1]!.dy).toBeCloseTo(-5, 4);
+      expect(blit.dx).toBeCloseTo(-47.5, 4);
+      expect(blit.dy).toBeCloseTo(-15, 4);
+    });
 
     // Each sprite rasterizes interior + rim once at full alpha.
     for (const sprite of [contexts[1]!, contexts[2]!]) {
@@ -1126,9 +1137,10 @@ describe("createCanvas2dRenderer", () => {
     const renderer = createCanvas2dRenderer(makeImages());
     renderer.configure(canvas);
 
-    // Same raster key (extents, scale, angle, colour) but different
-    // position and instance alpha: one sprite serves both blits, and the
-    // per-instance alpha applies only at composite time.
+    // Same raster key (extents, scale, colour — the canonical sprite
+    // carries no heading) but different position and instance alpha: one
+    // sprite serves both blits, and the per-instance alpha applies only
+    // at composite time.
     const frame: RenderFrame = {
       solids: [],
       vehicles: [
@@ -1162,6 +1174,173 @@ describe("createCanvas2dRenderer", () => {
       expect(blit.image).toBe(contexts[1]!.canvas);
     }
     expect(fills([contexts[1]!])).toHaveLength(2);
+  });
+
+  it("reuses one canonical sprite across headings under the conjugated composite", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    // Same extents, anisotropic scale and colour at three headings:
+    // clipScale [0.5,-0.25] -> ex = 50, ey = 12.5 device px per world
+    // unit. The canonical sprite rasterizes once — angle is not in the
+    // cache key — while each blit carries its own conjugated
+    // M = S·R·S⁻¹ transform around the fractional centre.
+    const angles = [0, Math.PI / 2, Math.PI / 4];
+    const origins: [number, number][] = [
+      [0, 0],
+      [0.5, 0],
+      [-0.5, 0.5],
+    ];
+    const frame: RenderFrame = {
+      solids: [],
+      vehicles: [
+        {
+          instances: (() => {
+            const rows = angles.map((angle, index) =>
+              vehicleRow(
+                origins[index]!,
+                angle,
+                9,
+                5,
+                [0.2, 0.4, 0.8, 0.5],
+                [0.5, -0.25],
+              ).instances,
+            );
+            const out = new Float32Array(rows.length * rows[0]!.length);
+            rows.forEach((row, index) => out.set(row, index * row.length));
+            return out;
+          })() as VehicleBatch["instances"],
+        },
+      ],
+    };
+    const first = renderer.render(frame);
+
+    // Main canvas + exactly one sprite context for all three headings:
+    // one canonical raster (interior + rim) at angle 0, sized from the
+    // unrotated scaled extents 2*(50*9+2) x 2*(12.5*5+2) = 904x129.
+    expect(contexts).toHaveLength(2);
+    const sprite = contexts[1]!;
+    expect([sprite.canvas.width, sprite.canvas.height]).toEqual([904, 129]);
+    expect(fills([sprite])).toHaveLength(2);
+
+    const context = contexts[0]!;
+    const blits = context.ops.filter(
+      (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
+        op.op === "drawImage",
+    );
+    expect(blits).toHaveLength(3);
+    const centres: [number, number][] = [
+      [100, 50],
+      [150, 50],
+      [50, 25],
+    ];
+    const ex = 50;
+    const ey = 12.5;
+    angles.forEach((angle, index) => {
+      const blit = blits[index]!;
+      expect(blit.image).toBe(sprite.canvas);
+      expect(blit.state.globalAlpha).toBe(0.5);
+      expect(blit.state.imageSmoothingEnabled).toBe(true);
+      expect(blit.state.imageSmoothingQuality).toBe("high");
+      // Instance rows ride a Float32Array, so the angle reads back
+      // float32-rounded; expected coefficients use the same stored value.
+      const stored = Math.fround(angle);
+      const cos = Math.cos(stored);
+      const sin = Math.sin(stored);
+      const m = blit.state.ctm;
+      // M = S·R·S⁻¹ in setTransform(a,b,c,d,e,f) form:
+      // a = d = cos, b = (ey/ex)·sin, c = −(ex/ey)·sin, e/f = centre.
+      [
+        cos,
+        (ey / ex) * sin,
+        -(ex / ey) * sin,
+        cos,
+        centres[index]![0],
+        centres[index]![1],
+      ].forEach((expected, coefficient) => {
+        expect(m[coefficient]).toBeCloseTo(expected, 6);
+      });
+      // The matrix must reproduce the direct paint transform's device
+      // geometry: sprite offset u = S·q lands at centre + S·R·q.
+      for (const [qx, qy] of [
+        [9, 5],
+        [-4, 2],
+        [0, -5],
+      ] as const) {
+        const mapped = applyCtm(m, { x: ex * qx, y: ey * qy });
+        expect(mapped.x).toBeCloseTo(
+          centres[index]![0] + ex * (cos * qx - sin * qy),
+          4,
+        );
+        expect(mapped.y).toBeCloseTo(
+          centres[index]![1] + ey * (sin * qx + cos * qy),
+          4,
+        );
+      }
+    });
+    // Three distinct composite transforms for three headings.
+    const linearParts = blits.map((blit) => blit.state.ctm.slice(0, 4));
+    expect(new Set(linearParts.map((m) => m.join(","))).size).toBe(3);
+    // Stats count the ops actually issued: 2 sprite fills + 3 blits.
+    expect(first.vehicleInstances).toBe(3);
+    expect(first.vehicleDraws).toBe(5);
+
+    // A second identical frame hits the cache for every heading: three
+    // blits, no raster fills, no new sprite context.
+    const second = renderer.render(frame);
+    expect(contexts).toHaveLength(2);
+    expect(second.vehicleDraws).toBe(3);
+  });
+
+  it("composites an isotropic sprite under a pure rotation", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    // clipScale [0.5,-1] -> ex = ey = 50: the conjugated matrix collapses
+    // to the plain rotation [cos, sin, -sin, cos] around each centre.
+    const angles = [Math.PI / 3, -Math.PI / 3];
+    renderer.render({
+      solids: [],
+      vehicles: [
+        vehicleRow([0, 0], angles[0]!, 9, 5, [0.7, 0.2, 0.4, 0.5], [
+          0.5, -1,
+        ]),
+        vehicleRow([0.5, -0.5], angles[1]!, 9, 5, [0.7, 0.2, 0.4, 0.5], [
+          0.5, -1,
+        ]),
+      ],
+    });
+
+    expect(contexts).toHaveLength(2);
+    const blits = contexts[0]!.ops.filter(
+      (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
+        op.op === "drawImage",
+    );
+    expect(blits).toHaveLength(2);
+    for (const blit of blits) {
+      expect(blit.image).toBe(contexts[1]!.canvas);
+    }
+    const centres: [number, number][] = [
+      [100, 50],
+      [150, 75],
+    ];
+    angles.forEach((angle, index) => {
+      const stored = Math.fround(angle);
+      const cos = Math.cos(stored);
+      const sin = Math.sin(stored);
+      const m = blits[index]!.state.ctm;
+      [cos, sin, -sin, cos, centres[index]![0], centres[index]![1]].forEach(
+        (expected, coefficient) => {
+          expect(m[coefficient]).toBeCloseTo(expected, 6);
+        },
+      );
+    });
   });
 
   it("evicts the oldest vehicle sprite past the cache bound", () => {

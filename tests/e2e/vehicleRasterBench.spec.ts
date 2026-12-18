@@ -36,6 +36,24 @@ const LINE_COLORS: [number, number, number][] = [
   [0.86, 0.53, 0.0],
 ];
 
+/** Nine distinct line colours for the varied working-set row. */
+const VARIED_COLORS: [number, number, number][] = [
+  [0.88, 0.31, 0.22],
+  [0.18, 0.62, 0.27],
+  [0.86, 0.53, 0.0],
+  [0.25, 0.45, 0.85],
+  [0.75, 0.25, 0.65],
+  [0.35, 0.7, 0.75],
+  [0.9, 0.75, 0.2],
+  [0.45, 0.3, 0.8],
+  [0.55, 0.55, 0.55],
+];
+
+/** Four headings interleaved with the nine colours: 36 distinct
+ *  colour/heading pairs — the working set that thrashed the old
+ *  angle-keyed 32-entry sprite cache (9x4 > 32). */
+const VARIED_HEADINGS = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4];
+
 /** A 20x10 grid of 36x20 px vehicles (hx=9, hy=5 world px at ex=ey=2)
  *  packed below their own footprint so every vehicle overlaps several
  *  neighbours — the route-selection density the overlap findings measured. */
@@ -60,7 +78,40 @@ function cluster(alphaFor: (index: number) => number): Canvas2dRasterVehicle[] {
   return vehicles;
 }
 
-const SCENARIOS: { name: string; request: Canvas2dBenchRequest }[] = [
+/** The reviewer's thrash repro on the same packed grid: 200 overlapping
+ *  dimmed vehicles cycling nine line colours across four headings.
+ *  Angle-free sprite keys collapse this to nine cached rasters, so the
+ *  warm-cache steady state is one blit per vehicle. */
+function varied(): Canvas2dRasterVehicle[] {
+  const vehicles: Canvas2dRasterVehicle[] = [];
+  for (let row = 0; row < 10; row += 1) {
+    for (let col = 0; col < 20; col += 1) {
+      const index = row * 20 + col;
+      vehicles.push({
+        cx: 440 + col * 22 + (row % 2) * 6,
+        cy: 300 + row * 16,
+        ex: 2,
+        ey: 2,
+        angle: VARIED_HEADINGS[index % VARIED_HEADINGS.length]!,
+        hx: 9,
+        hy: 5,
+        rgb: VARIED_COLORS[index % VARIED_COLORS.length]!,
+        alpha: 0.42,
+      });
+    }
+  }
+  return vehicles;
+}
+
+const SCENARIOS: {
+  name: string;
+  request: Canvas2dBenchRequest;
+  /** vehicleDraws the warm-cache final frame must report: one blit per
+   *  translucent vehicle plus direct fills per opaque one. Deterministic
+   *  — it catches sprite-cache thrash (repeated raster fills) without
+   *  timing. */
+  expectedDraws: number;
+}[] = [
   {
     name: "canvas2d/dimmed-200-overlap/1280x800",
     request: {
@@ -69,6 +120,17 @@ const SCENARIOS: { name: string; request: Canvas2dBenchRequest }[] = [
       vehicles: cluster(() => 0.42),
       frames: 100,
     },
+    expectedDraws: 200,
+  },
+  {
+    name: "canvas2d/dimmed-200-varied/1280x800",
+    request: {
+      width: 1280,
+      height: 800,
+      vehicles: varied(),
+      frames: 100,
+    },
+    expectedDraws: 200,
   },
   {
     name: "canvas2d/half-dimmed-200-overlap/1280x800",
@@ -78,6 +140,7 @@ const SCENARIOS: { name: string; request: Canvas2dBenchRequest }[] = [
       vehicles: cluster((index) => (index % 2 === 0 ? 1 : 0.42)),
       frames: 100,
     },
+    expectedDraws: 300,
   },
   {
     name: "canvas2d/opaque-200-overlap/1280x800",
@@ -87,12 +150,14 @@ const SCENARIOS: { name: string; request: Canvas2dBenchRequest }[] = [
       vehicles: cluster(() => 1),
       frames: 100,
     },
+    expectedDraws: 400,
   },
   {
     // Frame-clear + flush floor on the 4K canvas: the isolated-dimmed row's
     // vehicle-stage cost is the difference between the two.
     name: "canvas2d/empty/3840x2160",
     request: { width: 3840, height: 2160, vehicles: [], frames: 60 },
+    expectedDraws: 0,
   },
   {
     name: "canvas2d/isolated-dimmed-1/3840x2160",
@@ -114,6 +179,7 @@ const SCENARIOS: { name: string; request: Canvas2dBenchRequest }[] = [
       ],
       frames: 60,
     },
+    expectedDraws: 1,
   },
 ];
 
@@ -135,6 +201,10 @@ test("records Canvas2D vehicle raster benchmark rows", async ({ page }) => {
     );
     expect(result.samples).toHaveLength(scenario.request.frames ?? 100);
     expect(result.vehicleInstances).toBe(scenario.request.vehicles.length);
+    // Warm-cache draw count is deterministic: one blit per translucent
+    // vehicle plus direct fills per opaque one. An angle-keyed cache
+    // thrashes on the varied row and reports ~600 here instead of 200.
+    expect(result.vehicleDraws).toBe(scenario.expectedDraws);
     expect(med).toBeGreaterThan(0);
     expect(p95).toBeGreaterThanOrEqual(med);
   }
