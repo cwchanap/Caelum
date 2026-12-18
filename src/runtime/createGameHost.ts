@@ -1,4 +1,5 @@
 import type { GameMap, GameState, Point, Tool } from "../domain/types";
+import { activeBuildItem } from "../ui/activeBuildItem";
 import { isSelectMode, type UiState } from "../ui/uiState";
 import {
   applyCameraAction,
@@ -975,6 +976,9 @@ export function createGameHostWithRenderer(
     let dragMapping: ReturnType<typeof pointerMapping> | null = null;
     let dragCameraRepaintPin: ReturnType<typeof pointerMapping> | null = null;
     let suppressClick = false;
+    // Click tools commit on release, so a Build shortcut must not turn the
+    // held press into a different armed item's placement click.
+    let pressBuildItemId: string | null | undefined;
     let spaceHeld = false;
     // Armed on the first eligible Space keydown and consumed by any canvas
     // pointerdown (a Space+pointer press is a pan, never a tap-to-pause);
@@ -1224,12 +1228,21 @@ export function createGameHostWithRenderer(
     };
 
     const handleClick = (event: MouseEvent): void => {
+      const startedBuildItemId = pressBuildItemId;
+      pressBuildItemId = undefined;
       if (suppressClick) {
         suppressClick = false;
         return;
       }
-      if (DRAG_TOOLS.has(ctx.getUi().activeTool)) {
+      const ui = ctx.getUi();
+      if (DRAG_TOOLS.has(ui.activeTool)) {
         return; // drag tools are driven by pointerdown/up below.
+      }
+      if (
+        startedBuildItemId !== undefined &&
+        startedBuildItemId !== (activeBuildItem(ui)?.id ?? null)
+      ) {
+        return;
       }
 
       const target = pointerTarget(event.clientX, event.clientY);
@@ -1245,7 +1258,6 @@ export function createGameHostWithRenderer(
         drawnTargets.revision === ctx.getSceneRevision()
           ? drawnTargets
           : null;
-      const ui = ctx.getUi();
       ctx.onTileClick(
         target.tile,
         isSelectMode(ui)
@@ -1400,6 +1412,7 @@ export function createGameHostWithRenderer(
         spaceTap = false;
       }
       suppressClick = false;
+      pressBuildItemId = undefined;
       const dragTool = DRAG_TOOLS.has(ctx.getUi().activeTool);
       if (
         ctx.getUi().drag === null &&
@@ -1410,6 +1423,7 @@ export function createGameHostWithRenderer(
         return;
       }
       if (event.button === 0 && !dragTool && ctx.getUi().drag === null) {
+        pressBuildItemId = activeBuildItem(ctx.getUi())?.id ?? null;
         beginPan(event, false);
         return;
       }
