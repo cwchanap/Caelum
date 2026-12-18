@@ -1412,7 +1412,12 @@ export function createGameHostWithRenderer(
         spaceTap = false;
       }
       suppressClick = false;
-      pressBuildItemId = undefined;
+      // Capture every primary press before the tool branches: a drag-tool
+      // press outside the map starts no drag to reclaim, so only the captured
+      // item can still tell that the release click belongs to a new tool.
+      if (event.button === 0) {
+        pressBuildItemId = activeBuildItem(ctx.getUi())?.id ?? null;
+      }
       const dragTool = DRAG_TOOLS.has(ctx.getUi().activeTool);
       if (
         ctx.getUi().drag === null &&
@@ -1423,7 +1428,6 @@ export function createGameHostWithRenderer(
         return;
       }
       if (event.button === 0 && !dragTool && ctx.getUi().drag === null) {
-        pressBuildItemId = activeBuildItem(ctx.getUi())?.id ?? null;
         beginPan(event, false);
         return;
       }
