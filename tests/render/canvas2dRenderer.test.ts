@@ -88,7 +88,7 @@ type RecordedOp =
     }
   | {
       op: "drawImage";
-      image: HTMLImageElement;
+      image: CanvasImageSource;
       sx: number;
       sy: number;
       sw: number;
@@ -217,12 +217,14 @@ class Recording2dContext {
     });
   }
 
+  clearRect(_x: number, _y: number, _w: number, _h: number): void {}
+
   fillRect(x: number, y: number, width: number, height: number): void {
     this.ops.push({ op: "fillRect", x, y, width, height, state: this.state() });
   }
 
   drawImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     sx: number,
     sy: number,
     sw: number,
@@ -925,11 +927,32 @@ describe("createCanvas2dRenderer", () => {
     });
 
     const context = contexts[0]!;
-    const solidFills = fills([context]);
+    // The vehicle layer canvas gets its own recording context: region fills
+    // rasterize there at full alpha, then each vehicle composites onto the
+    // game canvas in a single drawImage at the instance alpha.
+    const layer = contexts[1]!;
+    expect(contexts).toHaveLength(2);
+    const vehicleDraws = context.ops.filter(
+      (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
+        op.op === "drawImage",
+    );
+    expect(vehicleDraws).toHaveLength(3);
+    expect(vehicleDraws.map((op) => op.state.globalAlpha)).toEqual([
+      0.5, 1, 1,
+    ]);
+    for (const op of vehicleDraws) {
+      expect(op.image).toBe(layer.canvas);
+      expect(op.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+      expect(op.state.imageSmoothingEnabled).toBe(false);
+      expect(op.dw).toBeGreaterThan(0);
+      expect(op.dh).toBeGreaterThan(0);
+    }
+
+    const solidFills = fills([layer]);
     // One gradient interior + dark rim ring for the dimmed bus, a single
     // dark rim fill for the tiny bus whose extents stop inside the band,
-    // the same two fills for the rotated bus, then the overVehicles run.
-    expect(solidFills).toHaveLength(6);
+    // and the same two fills for the rotated bus — all opaque on the layer.
+    expect(solidFills).toHaveLength(5);
 
     const [
       busInterior,
@@ -937,15 +960,15 @@ describe("createCanvas2dRenderer", () => {
       tinyRim,
       rotatedInterior,
       rotatedRim,
-      after,
     ] = solidFills;
 
     // Interior is a single fill — one alpha group — covering the inner
     // rect expanded under the rim, with the line color as a hard gradient
     // stop at the nose boundary so body and nose never seam against
-    // background. Same per-instance alpha.
+    // background. The layer rasterizes it opaque; instance alpha is applied
+    // once by the composite drawImage.
     expect(busInterior!.rule).toBeUndefined();
-    expect(busInterior!.state.globalAlpha).toBe(0.5);
+    expect(busInterior!.state.globalAlpha).toBe(1);
     expect(busInterior!.subpaths).toEqual([interiorRect]);
     const busStyle = busInterior!.state.fillStyle;
     expect(typeof busStyle).not.toBe("string");
@@ -960,10 +983,10 @@ describe("createCanvas2dRenderer", () => {
     ]);
 
     // Dark rim as an even-odd outer-minus-inset rectangle (1.25px band)
-    // painted over the interior, same per-instance alpha.
+    // painted over the interior.
     expect(busRim!.rule).toBe("evenodd");
     expect(busRim!.state.fillStyle).toBe("rgb(38,55,70)");
-    expect(busRim!.state.globalAlpha).toBe(0.5);
+    expect(busRim!.state.globalAlpha).toBe(1);
     expect(busRim!.subpaths).toEqual([rimOuter, rimHole]);
 
     // Half-length 1 stops inside the 1.25 rim band: the whole silhouette
@@ -979,16 +1002,10 @@ describe("createCanvas2dRenderer", () => {
         { x: -1, y: 5 },
       ],
     ]);
-    expect(tinyRim!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
 
-    // No extra lane offset applies in the rotated frame: the rotated bus's
-    // transform origin is exactly its sampled center (float32-stored, hence
-    // the loose precision).
-    const m = rotatedInterior!.state.ctm;
-    expect(m[4]).toBeCloseTo(150, 4);
-    expect(m[5]).toBeCloseTo(25, 4);
-
-    // The rotated bus's interior and rim keep their own full alpha.
+    // The rotated bus's layer transform maps local coords through the same
+    // linear part as the main canvas (origin at the layer centre instead of
+    // the sampled centre), so its fills carry identical local geometry.
     expect(rotatedInterior!.rule).toBeUndefined();
     expect(rotatedInterior!.state.globalAlpha).toBe(1);
     expect(typeof rotatedInterior!.state.fillStyle).not.toBe("string");
@@ -996,8 +1013,10 @@ describe("createCanvas2dRenderer", () => {
     expect(rotatedRim!.state.fillStyle).toBe("rgb(38,55,70)");
     expect(rotatedRim!.state.globalAlpha).toBe(1);
 
-    // After the vehicle loop the overVehicles fill resets to identity/full
-    // alpha — no per-instance alpha or transform leaks between stages.
+    // After the vehicle loop the overVehicles fill on the game canvas
+    // resets to identity/full alpha — no per-instance alpha or transform
+    // leaks between stages.
+    const [after] = fills([context]);
     expect(after!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
     expect(after!.state.globalAlpha).toBe(1);
     expect(after!.state.fillStyle).toBe("rgb(0,0,255)");

@@ -43,6 +43,9 @@ export type AlignmentMotion = "paused" | "moving";
 export interface AlignmentProbeRequest {
   renderer: AlignmentRenderer;
   motion: AlignmentMotion;
+  /** When set, selects this route so every other route's vehicles render
+   *  at UNRELATED_ROUTE_OPACITY; dimEvidence is then collected. */
+  emphasizeRouteId?: string;
 }
 
 export interface AlignmentVehicleResult {
@@ -87,6 +90,32 @@ export interface SizeEvidence {
   widthCssPx: number;
 }
 
+export interface DimEvidence {
+  vehicleId: string;
+  /** Instance alpha read back from the captured row (0.42 when dimmed). */
+  alpha: number;
+  /** Captured instance geometry the samples were placed against. */
+  angle: number;
+  halfLength: number;
+  halfWidth: number;
+  devicePerWorld: number;
+  /** Vehicle-colored pixels sampled on the 3x evidence frame; each must
+   *  equal alpha*vehicle + (1-alpha)*background — proof the whole vehicle
+   *  composites as one alpha group rather than double-blending overlaps.
+   *  `background` is the same device pixel captured with the evidence
+   *  vehicle removed, so route paint and terrain variation are exact. */
+  samples: {
+    region: "rim" | "body" | "nose";
+    vehicle: [number, number, number];
+    rgb: [number, number, number];
+    background: [number, number, number];
+    pixel: { x: number; y: number };
+    /** Worst per-channel |rgb - expected composite| over the search
+     *  neighbourhood — the spec's actual assertion quantity. */
+    worstChannelDelta: number;
+  }[];
+}
+
 export interface AlignmentProbeResult {
   renderer: AlignmentRenderer;
   motion: AlignmentMotion;
@@ -94,6 +123,7 @@ export interface AlignmentProbeResult {
   routeOverChevronRgb: [number, number, number];
   outlineEvidence: OutlineEvidence;
   sizeEvidence: SizeEvidence;
+  dimEvidence: DimEvidence | null;
 }
 
 declare global {
@@ -825,6 +855,179 @@ function measureSeamOffSegment(
   return worst;
 }
 
+/** Reads the capture pixel nearest a device coordinate. */
+function pixelAt(
+  shot: CapturedFrame,
+  x: number,
+  y: number,
+): [number, number, number] {
+  if (x < 0 || y < 0 || x >= shot.width || y >= shot.height) {
+    throw new Error("dim-evidence sample fell outside the capture");
+  }
+  const index = (y * shot.width + x) * 4;
+  return [shot.pixels[index]!, shot.pixels[index + 1]!, shot.pixels[index + 2]!];
+}
+
+/** Samples the dimmed evidence vehicle across rim mid-band, the interior
+ *  rim-overlap strip, body and nose. Every vehicle-colored pixel must equal
+ *  alpha*vehicle + (1-alpha)*background — a whole-vehicle alpha group;
+ *  separately blended regions double-apply alpha on their overlaps and read
+ *  brighter. Pixels are chosen by sampleBand's region search (edge distance
+ *  + along-track slack), so raster/rounding offsets cannot drift a sample
+ *  into a neighbouring region the way a fixed local point can. */
+function buildDimEvidence(
+  shot: CapturedFrame,
+  backgroundShot: CapturedFrame,
+  worldOrigin: Point,
+  deviceCenter: Point,
+  angle: number,
+  halfLength: number,
+  halfWidth: number,
+  alpha: number,
+  lineColor: [number, number, number],
+  devicePerWorld: number,
+): DimEvidence {
+  const band = VEHICLE_OUTLINE_PX * (halfWidth / VEHICLE_HALF_WIDTH);
+  const rim = hexToRgb(VEHICLE_OUTLINE_COLOR);
+  const white: [number, number, number] = [255, 255, 255];
+  // Same overlap margin the renderer expands the interior by; the strip
+  // probes are constrained to edge distances inside rim ∩ expanded
+  // interior, where a double-blended composite would show.
+  const eps = Math.min(1.5 / devicePerWorld, band / 2);
+  const stripEdge = band - Math.min(eps, 0.45);
+  const stripX = halfLength - band + eps / 2;
+  const midX = halfLength - band / 2;
+  const midY = halfWidth - band / 2;
+  const interiorEdge = band + 0.4;
+  const probes: {
+    region: DimEvidence["samples"][number]["region"];
+    vehicle: [number, number, number];
+    local: Point;
+    alongAxis: "x" | "y";
+    alongSlack: number;
+    minEdge: number;
+    maxEdge: number;
+  }[] = [
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: midX, y: 0 },
+      alongAxis: "x",
+      alongSlack: 1,
+      minEdge: band * 0.3,
+      maxEdge: band * 0.7,
+    },
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: -midX, y: 0 },
+      alongAxis: "x",
+      alongSlack: 1,
+      minEdge: band * 0.3,
+      maxEdge: band * 0.7,
+    },
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: 0, y: midY },
+      alongAxis: "y",
+      alongSlack: 1,
+      minEdge: band * 0.3,
+      maxEdge: band * 0.7,
+    },
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: 0, y: -midY },
+      alongAxis: "y",
+      alongSlack: 1,
+      minEdge: band * 0.3,
+      maxEdge: band * 0.7,
+    },
+    // The interior/rim overlap strip on both length ends: rim-over-
+    // interior double-blending shows up here first.
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: stripX, y: 0 },
+      alongAxis: "x",
+      alongSlack: 0.6,
+      minEdge: stripEdge,
+      maxEdge: band,
+    },
+    {
+      region: "rim",
+      vehicle: rim,
+      local: { x: -stripX, y: 0 },
+      alongAxis: "x",
+      alongSlack: 0.6,
+      minEdge: stripEdge,
+      maxEdge: band,
+    },
+    {
+      region: "body",
+      vehicle: white,
+      local: { x: -6, y: 0 },
+      alongAxis: "x",
+      alongSlack: 2,
+      minEdge: interiorEdge,
+      maxEdge: Number.POSITIVE_INFINITY,
+    },
+    {
+      region: "nose",
+      vehicle: lineColor,
+      local: { x: 6, y: 0 },
+      alongAxis: "x",
+      alongSlack: 1,
+      minEdge: interiorEdge,
+      maxEdge: Number.POSITIVE_INFINITY,
+    },
+  ];
+  return {
+    vehicleId: EVIDENCE_VEHICLE_ID,
+    alpha,
+    angle,
+    halfLength,
+    halfWidth,
+    devicePerWorld,
+    samples: probes.map((probe) => {
+      const match = sampleBand(
+        shot,
+        worldOrigin,
+        deviceCenter,
+        angle,
+        halfLength,
+        halfWidth,
+        probe.local,
+        probe.alongAxis,
+        probe.alongSlack,
+        probe.minEdge,
+        probe.maxEdge,
+        devicePerWorld,
+      );
+      const background = pixelAt(backgroundShot, match.pixel.x, match.pixel.y);
+      let worstChannelDelta = 0;
+      for (let channel = 0; channel < 3; channel += 1) {
+        const expected =
+          alpha * probe.vehicle[channel]! +
+          (1 - alpha) * background[channel]!;
+        worstChannelDelta = Math.max(
+          worstChannelDelta,
+          Math.abs(match.rgb[channel]! - expected),
+        );
+      }
+      return {
+        region: probe.region,
+        vehicle: probe.vehicle,
+        rgb: match.rgb,
+        background,
+        pixel: match.pixel,
+        worstChannelDelta,
+      };
+    }),
+  };
+}
+
 async function probe(
   request: AlignmentProbeRequest,
 ): Promise<AlignmentProbeResult> {
@@ -837,10 +1040,14 @@ async function probe(
   let outlineShot: CapturedFrame | null = null;
   let outlineFrame: RenderFrame | null = null;
   let outlineCamera: Camera | null = null;
+  let dimBackgroundShot: CapturedFrame | null = null;
   const rect = hostElement.getBoundingClientRect();
   try {
     camera = null;
     sceneRevision += 1;
+    if (request.emphasizeRouteId !== undefined) {
+      ui.selectedRouteId = request.emphasizeRouteId;
+    }
     const moving = request.motion === "moving";
     state = alignmentState(!moving, moving ? 0 : 0.1);
     rig.gameHost.render();
@@ -888,6 +1095,16 @@ async function probe(
         rig.inputFrame = null;
         outlineShot = await rig.gameHost.captureFrame();
         outlineFrame = rig.inputFrame;
+        if (request.emphasizeRouteId !== undefined) {
+          // Same frozen camera/timestamp with the evidence vehicle removed:
+          // the exact background under every dim-evidence sample point.
+          const sceneVehicles = state.transit.vehicles;
+          state.transit.vehicles = sceneVehicles.filter(
+            (vehicle) => vehicle.id !== EVIDENCE_VEHICLE_ID,
+          );
+          dimBackgroundShot = await rig.gameHost.captureFrame();
+          state.transit.vehicles = sceneVehicles;
+        }
       }
     }
 
@@ -899,6 +1116,7 @@ async function probe(
     clock.flushAnimationFrame();
   } finally {
     camera = null;
+    ui.selectedRouteId = null;
     clock.restore();
   }
   if (shot === null || frame === null) {
@@ -983,6 +1201,7 @@ async function probe(
   });
 
   let outlineEvidence: OutlineEvidence | null = null;
+  let dimEvidence: DimEvidence | null = null;
   if (outlineShot !== null && outlineFrame !== null && outlineCamera !== null) {
     const outlineBoard = getBoardTransform(
       { width: rect.width, height: rect.height },
@@ -1024,6 +1243,10 @@ async function probe(
         x: (outlineBoard.offsetX + world.x * outlineBoard.scale) * outlineDpr,
         y: (outlineBoard.offsetY + world.y * outlineBoard.scale) * outlineDpr,
       };
+      const lineColor = hexToRgb(
+        state.transit.routes.find((route) => route.id === turnVehicle.lineId)!
+          .color,
+      );
       outlineEvidence = buildOutlineEvidence(
         outlineShot,
         world,
@@ -1031,12 +1254,26 @@ async function probe(
         turnRow[2]!,
         turnRow[3]!,
         turnRow[4]!,
-        hexToRgb(
-          state.transit.routes.find((route) => route.id === turnVehicle.lineId)!
-            .color,
-        ),
+        lineColor,
         outlineBoard.scale * outlineDpr,
       );
+      if (
+        request.emphasizeRouteId !== undefined &&
+        dimBackgroundShot !== null
+      ) {
+        dimEvidence = buildDimEvidence(
+          outlineShot,
+          dimBackgroundShot,
+          world,
+          deviceCenter,
+          turnRow[2]!,
+          turnRow[3]!,
+          turnRow[4]!,
+          turnRow[8]!,
+          lineColor,
+          outlineBoard.scale * outlineDpr,
+        );
+      }
     }
   }
   if (outlineEvidence === null) {
@@ -1083,6 +1320,7 @@ async function probe(
     routeOverChevronRgb,
     outlineEvidence,
     sizeEvidence,
+    dimEvidence,
   };
 }
 

@@ -210,3 +210,54 @@ test("paints vehicle centers on their presented samples and pick targets", async
     }
   }
 });
+
+test("composites dimmed vehicles as a single alpha group", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/tests/e2e/vehicleAlignment.html");
+  await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
+
+  // Emphasizing route-dual-east leaves the size-evidence vehicle opaque
+  // while vehicle-turn renders at UNRELATED_ROUTE_OPACITY (0.42). Every
+  // vehicle-colored pixel must equal alpha*vehicle + (1-alpha)*background:
+  // a whole-vehicle alpha group. Regions blended separately — the canvas2d
+  // rim-over-expanded-interior overlap — apply alpha twice and read
+  // measurably brighter (>=9 RGB units off, typically ~15-47).
+  const DIM_ALPHA = 0.42;
+  const CHANNEL_TOLERANCE = 12;
+  for (const request of [
+    {
+      renderer: "webgpu",
+      motion: "paused",
+      emphasizeRouteId: "route-dual-east",
+    },
+    {
+      renderer: "canvas2d",
+      motion: "paused",
+      emphasizeRouteId: "route-dual-east",
+    },
+  ] satisfies AlignmentProbeRequest[]) {
+    const result = await page.evaluate((probe) => {
+      return window.__caelumVehicleAlignment.probe(probe);
+    }, request);
+    const label = `${result.renderer} dimmed`;
+    const dim = result.dimEvidence;
+    expect(dim, `${label} evidence`).not.toBeNull();
+    expect(dim!.vehicleId, `${label} evidence vehicle`).toBe("vehicle-turn");
+    expect(dim!.alpha, `${label} instance alpha`).toBeCloseTo(DIM_ALPHA, 2);
+    for (const sample of dim!.samples) {
+      // The probe searched a small neighbourhood for the pixel best
+      // matching alpha*vehicle + (1-alpha)*background; worstChannelDelta
+      // is the residual of that best match. A correctly grouped vehicle
+      // composites every covered pixel within a few 8-bit levels; the
+      // old separately-blended rim/interior overlap deviated ~15-47.
+      expect(
+        sample.worstChannelDelta,
+        `${label} ${sample.region} @${sample.pixel.x},${sample.pixel.y} ` +
+          `(rgb ${sample.rgb} bg ${sample.background} ` +
+          `vehicle ${sample.vehicle})`,
+      ).toBeLessThanOrEqual(CHANNEL_TOLERANCE);
+    }
+  }
+});
