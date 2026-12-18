@@ -119,6 +119,14 @@ test("paints vehicle centers on their presented samples and pick targets", async
       rgbDistance(evidence.nose.rgb, evidence.lineColor),
       `${label} adjacent nose sample stays the line color`,
     ).toBeLessThanOrEqual(40);
+    // The body/nose boundary must not leak background: every seam pixel
+    // stays on the white-to-line-colour segment (separately antialiased
+    // fills leaked ~15 RGB units off it; the alpha-group interior sits at
+    // ~0 on both renderers).
+    expect(
+      evidence.seamOffSegment,
+      `${label} body/nose seam leaks no background`,
+    ).toBeLessThan(10);
 
     // Minimum-size evidence on the isolated straight dual-east vehicle at
     // Fit: the clamped silhouette measures about the 26x12 CSS px minimum —

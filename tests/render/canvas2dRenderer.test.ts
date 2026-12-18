@@ -54,10 +54,19 @@ interface PathPoint {
   y: number;
 }
 
+interface RecordedGradient {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  stops: { offset: number; color: string }[];
+  addColorStop(offset: number, color: string): void;
+}
+
 interface DrawState {
   ctm: Matrix;
   globalAlpha: number;
-  fillStyle: string;
+  fillStyle: string | RecordedGradient;
   imageSmoothingEnabled: boolean;
   imageSmoothingQuality: string;
 }
@@ -109,7 +118,7 @@ class Recording2dContext {
   private current: PathPoint[] | null = null;
   globalAlpha = 1;
   globalCompositeOperation = "source-over";
-  fillStyle = "#000";
+  fillStyle: string | RecordedGradient = "#000";
   imageSmoothingEnabled = true;
   imageSmoothingQuality = "low";
 
@@ -178,6 +187,25 @@ class Recording2dContext {
       { x, y: y + h },
     ]);
     this.current = null;
+  }
+
+  createLinearGradient(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): RecordedGradient {
+    const stops: RecordedGradient["stops"] = [];
+    return {
+      x0,
+      y0,
+      x1,
+      y1,
+      stops,
+      addColorStop(offset: number, color: string) {
+        stops.push({ offset, color });
+      },
+    };
   }
 
   fill(rule?: string): void {
@@ -806,7 +834,7 @@ describe("createCanvas2dRenderer", () => {
     }
   });
 
-  it("draws vehicles as disjoint dark rim, white body, and same-alpha line nose and resets before overVehicles", () => {
+  it("draws vehicles as a gradient interior under a same-alpha rim ring and resets before overVehicles", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 200;
     canvas.height = 100;
@@ -815,14 +843,37 @@ describe("createCanvas2dRenderer", () => {
 
     // Shared local geometry for the 9x5 half-extent rows: the rim band is
     // VEHICLE_OUTLINE_PX (hy === VEHICLE_HALF_WIDTH), the inner rect insets
-    // by it, and the nose takes the leading VEHICLE_NOSE_FRACTION on +x.
+    // by it, the interior expands under the rim by eps, and the nose takes
+    // the leading VEHICLE_NOSE_FRACTION on +x as a gradient stop.
     const band = VEHICLE_OUTLINE_PX;
     const innerX = band - 9;
     const innerY = band - 5;
+    const innerW = (9 - band) * 2;
     const innerH = (5 - band) * 2;
+    const rightX = 9 - band;
     const noseX0 = 9 * (1 - 2 * VEHICLE_NOSE_FRACTION);
-    const bodyRight = innerX + (Math.min(noseX0, 9 - band) - innerX);
-    const noseRight = noseX0 + (9 - band - noseX0);
+    // clipScale [0.5,-0.5] on a 200x100 canvas gives |ex| = 50, |ey| = 25
+    // device px per world unit, so eps = min(1.5/25, band/2) = 0.06.
+    const eps = Math.min(1.5 / 25, band / 2);
+    const tNose = (noseX0 - innerX) / innerW;
+    const interiorRect = [
+      { x: innerX - eps, y: innerY - eps },
+      { x: rightX + eps, y: innerY - eps },
+      { x: rightX + eps, y: innerY + innerH + eps },
+      { x: innerX - eps, y: innerY + innerH + eps },
+    ];
+    const rimHole = [
+      { x: innerX, y: innerY },
+      { x: rightX, y: innerY },
+      { x: rightX, y: innerY + innerH },
+      { x: innerX, y: innerY + innerH },
+    ];
+    const rimOuter = [
+      { x: -9, y: -5 },
+      { x: 9, y: -5 },
+      { x: 9, y: 5 },
+      { x: -9, y: 5 },
+    ];
 
     renderer.render({
       solids: [],
@@ -875,75 +926,52 @@ describe("createCanvas2dRenderer", () => {
 
     const context = contexts[0]!;
     const solidFills = fills([context]);
-    // Dark rim + white body + line nose for the dimmed bus, a single dark
-    // rim fill for the tiny bus whose extents stop inside the band, the
-    // same three fills for the rotated bus, then the overVehicles run.
-    expect(solidFills).toHaveLength(8);
+    // One gradient interior + dark rim ring for the dimmed bus, a single
+    // dark rim fill for the tiny bus whose extents stop inside the band,
+    // the same two fills for the rotated bus, then the overVehicles run.
+    expect(solidFills).toHaveLength(6);
 
     const [
-      busBand,
-      busBody,
-      busNose,
-      tinyBand,
-      rotatedBand,
-      rotatedBody,
-      rotatedNose,
+      busInterior,
+      busRim,
+      tinyRim,
+      rotatedInterior,
+      rotatedRim,
       after,
     ] = solidFills;
 
-    // Dark rim as an even-odd outer-minus-inset rectangle (1.25px band),
-    // disjoint from the body and nose.
-    expect(busBand!.rule).toBe("evenodd");
-    expect(busBand!.state.fillStyle).toBe("rgb(38,55,70)");
-    expect(busBand!.state.globalAlpha).toBe(0.5);
-    expect(busBand!.subpaths).toEqual([
-      [
-        { x: -9, y: -5 },
-        { x: 9, y: -5 },
-        { x: 9, y: 5 },
-        { x: -9, y: 5 },
-      ],
-      [
-        { x: innerX, y: innerY },
-        { x: innerX + (9 - band) * 2, y: innerY },
-        { x: innerX + (9 - band) * 2, y: innerY + innerH },
-        { x: innerX, y: innerY + innerH },
-      ],
+    // Interior is a single fill — one alpha group — covering the inner
+    // rect expanded under the rim, with the line color as a hard gradient
+    // stop at the nose boundary so body and nose never seam against
+    // background. Same per-instance alpha.
+    expect(busInterior!.rule).toBeUndefined();
+    expect(busInterior!.state.globalAlpha).toBe(0.5);
+    expect(busInterior!.subpaths).toEqual([interiorRect]);
+    const busStyle = busInterior!.state.fillStyle;
+    expect(typeof busStyle).not.toBe("string");
+    const busGradient = busStyle as RecordedGradient;
+    expect(busGradient.x0).toBeCloseTo(innerX, 6);
+    expect(busGradient.x1).toBeCloseTo(rightX, 6);
+    expect(busGradient.stops).toEqual([
+      { offset: 0, color: "rgb(255,255,255)" },
+      { offset: tNose, color: "rgb(255,255,255)" },
+      { offset: tNose, color: "rgb(51,102,204)" },
+      { offset: 1, color: "rgb(51,102,204)" },
     ]);
 
-    // White body fills the inner rect behind the nose, same per-instance
-    // alpha, disjoint from the rim and nose.
-    expect(busBody!.rule).toBeUndefined();
-    expect(busBody!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(busBody!.state.globalAlpha).toBe(0.5);
-    expect(busBody!.subpaths).toEqual([
-      [
-        { x: innerX, y: innerY },
-        { x: bodyRight, y: innerY },
-        { x: bodyRight, y: innerY + innerH },
-        { x: innerX, y: innerY + innerH },
-      ],
-    ]);
-
-    // Line-color nose over the leading fraction on +x, same alpha.
-    expect(busNose!.rule).toBeUndefined();
-    expect(busNose!.state.fillStyle).toBe("rgb(51,102,204)");
-    expect(busNose!.state.globalAlpha).toBe(0.5);
-    expect(busNose!.subpaths).toEqual([
-      [
-        { x: noseX0, y: innerY },
-        { x: noseRight, y: innerY },
-        { x: noseRight, y: innerY + innerH },
-        { x: noseX0, y: innerY + innerH },
-      ],
-    ]);
+    // Dark rim as an even-odd outer-minus-inset rectangle (1.25px band)
+    // painted over the interior, same per-instance alpha.
+    expect(busRim!.rule).toBe("evenodd");
+    expect(busRim!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(busRim!.state.globalAlpha).toBe(0.5);
+    expect(busRim!.subpaths).toEqual([rimOuter, rimHole]);
 
     // Half-length 1 stops inside the 1.25 rim band: the whole silhouette
-    // paints dark with no body or nose fill.
-    expect(tinyBand!.rule).toBe("evenodd");
-    expect(tinyBand!.state.fillStyle).toBe("rgb(38,55,70)");
-    expect(tinyBand!.state.globalAlpha).toBe(1);
-    expect(tinyBand!.subpaths).toEqual([
+    // paints dark with no interior fill.
+    expect(tinyRim!.rule).toBe("evenodd");
+    expect(tinyRim!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(tinyRim!.state.globalAlpha).toBe(1);
+    expect(tinyRim!.subpaths).toEqual([
       [
         { x: -1, y: -5 },
         { x: 1, y: -5 },
@@ -951,25 +979,22 @@ describe("createCanvas2dRenderer", () => {
         { x: -1, y: 5 },
       ],
     ]);
-    expect(tinyBand!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
+    expect(tinyRim!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
 
     // No extra lane offset applies in the rotated frame: the rotated bus's
     // transform origin is exactly its sampled center (float32-stored, hence
     // the loose precision).
-    const m = rotatedBand!.state.ctm;
+    const m = rotatedInterior!.state.ctm;
     expect(m[4]).toBeCloseTo(150, 4);
     expect(m[5]).toBeCloseTo(25, 4);
 
-    // The rotated bus's body and nose keep their own full alpha.
-    expect(rotatedBand!.rule).toBe("evenodd");
-    expect(rotatedBand!.state.fillStyle).toBe("rgb(38,55,70)");
-    expect(rotatedBand!.state.globalAlpha).toBe(1);
-    expect(rotatedBody!.rule).toBeUndefined();
-    expect(rotatedBody!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(rotatedBody!.state.globalAlpha).toBe(1);
-    expect(rotatedNose!.rule).toBeUndefined();
-    expect(rotatedNose!.state.fillStyle).toBe("rgb(51,102,204)");
-    expect(rotatedNose!.state.globalAlpha).toBe(1);
+    // The rotated bus's interior and rim keep their own full alpha.
+    expect(rotatedInterior!.rule).toBeUndefined();
+    expect(rotatedInterior!.state.globalAlpha).toBe(1);
+    expect(typeof rotatedInterior!.state.fillStyle).not.toBe("string");
+    expect(rotatedRim!.rule).toBe("evenodd");
+    expect(rotatedRim!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(rotatedRim!.state.globalAlpha).toBe(1);
 
     // After the vehicle loop the overVehicles fill resets to identity/full
     // alpha — no per-instance alpha or transform leaks between stages.
