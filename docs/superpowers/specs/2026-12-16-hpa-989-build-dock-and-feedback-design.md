@@ -10,7 +10,7 @@
 Make repeated building fast and placement feedback plain and truthful:
 
 - Picking any Build item keeps the Build dock open on its current group, marks the picked tile (`Painting` or `Placing`), keeps `Build` lit on the shelf, and keeps `1–9` working for the open group while placing/painting.
-- Polish the Build panel: show the Rotate control only on Buildings (with a short placement tip in its place on Roads, Transit, and Zones), keep tile size and price on one line inside each card at both 1440 and 1024 wide, and lay Buildings out in three columns like the other groups while keeping each building's required zone visible in the armed footer.
+- Polish the Build panel: show the Rotate control on Buildings and for an armed building item in the open group (Transit's Bus Terminal), with a short placement tip otherwise on Roads, Transit, and Zones, keep tile size and price on one line inside each card at both 1440 and 1024 wide, and lay Buildings out in three columns like the other groups while keeping each building's required zone visible in the armed footer.
 - Fix Escape priority so the topmost transient layer closes first: active drag → route draft → Inspect popover → active placement/paint tool → open dock.
 - Bind `P` as a plain pause/resume letter shortcut alongside `Space`.
 - Show the first failing placement rule directly in the hover chip before clicking (read-only, reusing `RejectionCode`, no new backend call), and carry the required/actual zone on Rust's `BuildingRequiresMatchingZone` rejection so the click toast names what the building needs and distinguishes wrong-zone land from unzoned land.
@@ -59,9 +59,9 @@ Make repeated building fast and placement feedback plain and truthful:
 
 ### 2. Build panel layout details (L6)
 
-- **Rotate row only on Buildings; short placement tip on other groups (`src/components/hud/panels/BuildPanel.svelte`):**
-  - Render `.rotate-control` **only** when `activeGroup.id === "buildings"`. (Keyboard `R` in `App.svelte:849` continues to rotate any armed `selectedBuilding`, including `Bus Terminal` from Transit.)
-  - For Roads, Transit, and Zones, render a soft-accent tip box (`data-testid="build-group-tip"`, styled via `background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-deep)`) in its place:
+- **Rotate row on Buildings or an armed building item; short placement tip otherwise (`src/components/hud/panels/BuildPanel.svelte`):**
+  - Render `.rotate-control` when `activeGroup.id === "buildings"` or the open group's active item is a building (`activeItem?.action.kind === "building"`, currently Transit's `Bus Terminal`). (Keyboard `R` in `App.svelte:849` rotates the same armed `selectedBuilding`.)
+  - When Rotate is absent on Roads, Transit, and Zones, render a soft-accent tip box (`data-testid="build-group-tip"`, styled via `background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-deep)`) in its place:
     - **Zones**: `Paint on the map. Pick another zone here or press 1–6. Esc stops painting.` (with `1–6` and `Esc` emphasized, matching `r4-build.png` — placed beneath the existing `activeGroup.hint` growth paragraph).
     - **Roads**: `Build on the map. Pick another road here or press 1–5. Esc stops placing.`
     - **Transit**: `Place on the map. Pick another item here or press 1–4. Esc stops placing.`
