@@ -927,40 +927,37 @@ describe("createCanvas2dRenderer", () => {
     });
 
     const context = contexts[0]!;
-    // The vehicle layer canvas gets its own recording context: region fills
-    // rasterize there at full alpha, then each vehicle composites onto the
-    // game canvas in a single drawImage at the instance alpha.
+    // The dimmed bus's padded device box overlaps both opaque vehicles, so
+    // it takes the private-layer path: its fills rasterize on the layer
+    // context at full alpha, then one integer-origin drawImage composites
+    // it at the instance alpha. The opaque tiny and rotated buses draw
+    // directly on the game canvas — no layer, no blit.
     const layer = contexts[1]!;
     expect(contexts).toHaveLength(2);
     const vehicleDraws = context.ops.filter(
       (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
         op.op === "drawImage",
     );
-    expect(vehicleDraws).toHaveLength(3);
-    expect(vehicleDraws.map((op) => op.state.globalAlpha)).toEqual([
-      0.5, 1, 1,
-    ]);
-    for (const op of vehicleDraws) {
-      expect(op.image).toBe(layer.canvas);
-      expect(op.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
-      expect(op.state.imageSmoothingEnabled).toBe(false);
-      expect(op.dw).toBeGreaterThan(0);
-      expect(op.dh).toBeGreaterThan(0);
+    expect(vehicleDraws).toHaveLength(1);
+    const blit = vehicleDraws[0]!;
+    expect(blit.image).toBe(layer.canvas);
+    expect(blit.state.globalAlpha).toBe(0.5);
+    expect(blit.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+    expect(blit.state.imageSmoothingEnabled).toBe(false);
+    // Integer origin and size: the 1:1 blit never resamples, and the
+    // fractional centre phase lives in the layer paint transform instead.
+    for (const v of [blit.dx, blit.dy, blit.dw, blit.dh]) {
+      expect(Number.isInteger(v)).toBe(true);
     }
+    expect(blit.dw).toBeGreaterThan(0);
+    expect(blit.dh).toBeGreaterThan(0);
 
     const solidFills = fills([layer]);
-    // One gradient interior + dark rim ring for the dimmed bus, a single
-    // dark rim fill for the tiny bus whose extents stop inside the band,
-    // and the same two fills for the rotated bus — all opaque on the layer.
-    expect(solidFills).toHaveLength(5);
+    // One gradient interior + dark rim ring for the dimmed bus — opaque
+    // on the layer.
+    expect(solidFills).toHaveLength(2);
 
-    const [
-      busInterior,
-      busRim,
-      tinyRim,
-      rotatedInterior,
-      rotatedRim,
-    ] = solidFills;
+    const [busInterior, busRim] = solidFills;
 
     // Interior is a single fill — one alpha group — covering the inner
     // rect expanded under the rim, with the line color as a hard gradient
@@ -989,8 +986,14 @@ describe("createCanvas2dRenderer", () => {
     expect(busRim!.state.globalAlpha).toBe(1);
     expect(busRim!.subpaths).toEqual([rimOuter, rimHole]);
 
-    // Half-length 1 stops inside the 1.25 rim band: the whole silhouette
-    // paints dark with no interior fill.
+    // The opaque vehicles fill directly on the game canvas in instance
+    // order: the tiny bus's half-length 1 stops inside the 1.25 rim band
+    // (whole silhouette dark, no interior fill), then the rotated bus's
+    // interior and rim.
+    const mainFills = fills([context]);
+    expect(mainFills).toHaveLength(4);
+    const [tinyRim, rotatedInterior, rotatedRim, after] = mainFills;
+
     expect(tinyRim!.rule).toBe("evenodd");
     expect(tinyRim!.state.fillStyle).toBe("rgb(38,55,70)");
     expect(tinyRim!.state.globalAlpha).toBe(1);
@@ -1002,12 +1005,17 @@ describe("createCanvas2dRenderer", () => {
         { x: -1, y: 5 },
       ],
     ]);
+    expect(tinyRim!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
 
-    // The rotated bus's layer transform maps local coords through the same
-    // linear part as the main canvas (origin at the layer centre instead of
-    // the sampled centre), so its fills carry identical local geometry.
+    // The rotated bus's direct transform maps local coords through
+    // rotate-then-scale: [ex·cos, ey·sin, -ex·sin, ey·cos, cx, cy]
+    // (float32 π/2 leaves ~1e-6 residue in the cos terms).
     expect(rotatedInterior!.rule).toBeUndefined();
     expect(rotatedInterior!.state.globalAlpha).toBe(1);
+    const rotatedCtm = rotatedInterior!.state.ctm;
+    [0, 25, -50, 0, 150, 25].forEach((expected, index) => {
+      expect(rotatedCtm[index]).toBeCloseTo(expected, 4);
+    });
     expect(typeof rotatedInterior!.state.fillStyle).not.toBe("string");
     expect(rotatedRim!.rule).toBe("evenodd");
     expect(rotatedRim!.state.fillStyle).toBe("rgb(38,55,70)");
@@ -1016,7 +1024,6 @@ describe("createCanvas2dRenderer", () => {
     // After the vehicle loop the overVehicles fill on the game canvas
     // resets to identity/full alpha — no per-instance alpha or transform
     // leaks between stages.
-    const [after] = fills([context]);
     expect(after!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
     expect(after!.state.globalAlpha).toBe(1);
     expect(after!.state.fillStyle).toBe("rgb(0,0,255)");
@@ -1030,6 +1037,74 @@ describe("createCanvas2dRenderer", () => {
       vehicleInstances: 0,
       vehicleDraws: 0,
     });
+  });
+
+  it("batches collision-free translucent vehicles into one alpha composite", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 200;
+    canvas.height = 100;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    // Two dimmed buses whose padded device boxes cannot intersect (the y
+    // ranges are disjoint), so both defer to the shared per-alpha layer:
+    // four opaque fills on it, then a single full-canvas blit at 0.5.
+    const stats = renderer.render({
+      solids: [],
+      vehicles: [
+        vehicleRow([0, 0], 0, 9, 5, [0.2, 0.4, 0.8, 0.5], [0.05, -0.05]),
+        vehicleRow([-0.8, 0.8], 0, 9, 5, [0.9, 0.3, 0.1, 0.5], [
+          0.05, -0.05,
+        ]),
+      ],
+      overVehicles: [
+        solid("dynamic", BLUE, [
+          [
+            [-1, 1],
+            [1, 1],
+            [1, -1],
+          ],
+        ]),
+      ],
+    });
+
+    expect(contexts).toHaveLength(2);
+    const context = contexts[0]!;
+    const layer = contexts[1]!;
+    const blits = context.ops.filter(
+      (op): op is Extract<RecordedOp, { op: "drawImage" }> =>
+        op.op === "drawImage",
+    );
+    expect(blits).toHaveLength(1);
+    expect(blits[0]!.image).toBe(layer.canvas);
+    expect(blits[0]!.state.globalAlpha).toBe(0.5);
+    expect(blits[0]!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+    expect([blits[0]!.dx, blits[0]!.dy, blits[0]!.dw, blits[0]!.dh]).toEqual([
+      0, 0, 200, 100,
+    ]);
+
+    // Both vehicles' interior + rim fills land on the shared layer at full
+    // alpha, in instance order.
+    const layerFills = fills([layer]);
+    expect(layerFills).toHaveLength(4);
+    for (const fill of layerFills) {
+      expect(fill.state.globalAlpha).toBe(1);
+    }
+    expect(layerFills[0]!.rule).toBeUndefined();
+    expect(layerFills[1]!.rule).toBe("evenodd");
+    expect(layerFills[2]!.rule).toBeUndefined();
+    expect(layerFills[3]!.rule).toBe("evenodd");
+
+    // Only the overVehicles solid fills on the game canvas, after the
+    // deferred composite.
+    const mainFills = fills([context]);
+    expect(mainFills).toHaveLength(1);
+    expect(mainFills[0]!.state.fillStyle).toBe("rgb(0,0,255)");
+    expect(mainFills[0]!.state.ctm).toEqual([1, 0, 0, 1, 0, 0]);
+
+    // Stats count the ops actually issued: 4 layer fills + 1 blit.
+    expect(stats.vehicleInstances).toBe(2);
+    expect(stats.vehicleDraws).toBe(5);
   });
 
   it("restores frame defaults on every render and survives resize, remount, capture and destroy", async () => {

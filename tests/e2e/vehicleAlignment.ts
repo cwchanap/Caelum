@@ -116,6 +116,36 @@ export interface DimEvidence {
   }[];
 }
 
+export interface Canvas2dRasterVehicle {
+  /** Device-px centre on the raster canvas. */
+  cx: number;
+  cy: number;
+  /** Device px per world unit along each axis after rotation — may be
+   *  anisotropic to exercise the layer bounds math. */
+  ex: number;
+  ey: number;
+  angle: number;
+  /** Local half extents (world px). */
+  hx: number;
+  hy: number;
+  /** Line/nose colour, normalized 0..1. */
+  rgb: [number, number, number];
+  alpha: number;
+}
+
+export interface Canvas2dRasterRequest {
+  width: number;
+  height: number;
+  vehicles: Canvas2dRasterVehicle[];
+}
+
+export interface Canvas2dRasterResult {
+  width: number;
+  height: number;
+  /** Row-tight RGBA8, top-left origin — same layout as CapturedFrame. */
+  pixels: number[];
+}
+
 export interface AlignmentProbeResult {
   renderer: AlignmentRenderer;
   motion: AlignmentMotion;
@@ -130,6 +160,13 @@ declare global {
   interface Window {
     __caelumVehicleAlignment: {
       probe: (request: AlignmentProbeRequest) => Promise<AlignmentProbeResult>;
+      /** Renders a synthetic vehicle-only frame through the real Canvas2D
+       *  renderer and reads back device pixels — for raster assertions the
+       *  game-host fixtures cannot express (anisotropic clip scales,
+       *  fractional centres, overlapping translucent pairs). */
+      raster2d: (
+        request: Canvas2dRasterRequest,
+      ) => Promise<Canvas2dRasterResult>;
     };
   }
 }
@@ -1324,4 +1361,56 @@ async function probe(
   };
 }
 
-window.__caelumVehicleAlignment = { probe };
+let raster2dRenderer: GameplayRenderer | null = null;
+let raster2dCanvas: HTMLCanvasElement | null = null;
+
+/** Drives the production Canvas2D renderer directly with a vehicle-only
+ *  frame. Instance rows carry device-space centres and per-axis scales via
+ *  the same clip projection the host applies, so anisotropic scales and
+ *  fractional centres are expressible. */
+async function raster2d(
+  request: Canvas2dRasterRequest,
+): Promise<Canvas2dRasterResult> {
+  if (raster2dRenderer === null) {
+    raster2dCanvas = document.createElement("canvas");
+    raster2dRenderer = createCanvas2dRenderer([]);
+    raster2dRenderer.configure(raster2dCanvas);
+  }
+  const target = raster2dCanvas!;
+  const { width, height } = request;
+  target.width = width;
+  target.height = height;
+  const floats: number[] = [];
+  for (const vehicle of request.vehicles) {
+    floats.push(
+      (2 * vehicle.cx) / width - 1,
+      1 - (2 * vehicle.cy) / height,
+      vehicle.angle,
+      vehicle.hx,
+      vehicle.hy,
+      vehicle.rgb[0],
+      vehicle.rgb[1],
+      vehicle.rgb[2],
+      vehicle.alpha,
+      (2 * vehicle.ex) / width,
+      (-2 * vehicle.ey) / height,
+    );
+  }
+  const frame: RenderFrame = {
+    solids: [],
+    vehicles: [
+      { instances: new Float32Array(floats) as Float32Array<ArrayBuffer> },
+    ],
+  };
+  const shot = await raster2dRenderer.captureFrame(frame);
+  if (shot === null) {
+    throw new Error("canvas2d raster capture produced no frame");
+  }
+  return {
+    width: shot.width,
+    height: shot.height,
+    pixels: Array.from(shot.pixels),
+  };
+}
+
+window.__caelumVehicleAlignment = { probe, raster2d };

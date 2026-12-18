@@ -1,7 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type {
   AlignmentProbeRequest,
   AlignmentProbeResult,
+  Canvas2dRasterRequest,
+  Canvas2dRasterResult,
 } from "./vehicleAlignment";
 
 // Pinned independently of the production constant: if the renderer's outline
@@ -260,4 +262,203 @@ test("composites dimmed vehicles as a single alpha group", async ({
       ).toBeLessThanOrEqual(CHANNEL_TOLERANCE);
     }
   }
+});
+
+/** Device pixels differing from the frame's background corner, optionally
+ *  restricted to x <= xMax so an overlap-forcing partner vehicle stays out
+ *  of the measurement. */
+function vehiclePixelPositions(
+  result: Canvas2dRasterResult,
+  xMax: number,
+): { x: number; y: number }[] {
+  const bg = [
+    result.pixels[0]!,
+    result.pixels[1]!,
+    result.pixels[2]!,
+  ];
+  const points: { x: number; y: number }[] = [];
+  for (let y = 0; y < result.height; y += 1) {
+    for (let x = 0; x <= xMax && x < result.width; x += 1) {
+      const index = (y * result.width + x) * 4;
+      const delta = Math.max(
+        Math.abs(result.pixels[index]! - bg[0]!),
+        Math.abs(result.pixels[index + 1]! - bg[1]!),
+        Math.abs(result.pixels[index + 2]! - bg[2]!),
+      );
+      if (delta > 12) points.push({ x, y });
+    }
+  }
+  return points;
+}
+
+function bboxOf(points: { x: number; y: number }[]): {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+} {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const point of points) {
+    left = Math.min(left, point.x);
+    right = Math.max(right, point.x);
+    top = Math.min(top, point.y);
+    bottom = Math.max(bottom, point.y);
+  }
+  return { left, right, top, bottom };
+}
+
+async function raster2d(
+  page: Page,
+  request: Canvas2dRasterRequest,
+): Promise<Canvas2dRasterResult> {
+  return page.evaluate((req) => {
+    return window.__caelumVehicleAlignment.raster2d(req);
+  }, request);
+}
+
+test("canvas2d rasterizes anisotropic rotated translucent vehicles unclipped", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto("/tests/e2e/vehicleAlignment.html");
+  await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
+
+  // ex=4, ey=1 at 90°: rotate-then-scale gives silhouette half-bounds
+  // bx = 4*(0*9 + 1*5) = 20 and by = 1*(1*9 + 0*5) = 9 — a 40x18 px
+  // vehicle. The cross-multiplied bounds used before produced ~13 px.
+  // The opaque partner's padded box overlaps the translucent vehicle's
+  // (forcing the private-layer path) while its silhouette stays 2 px clear.
+  const result = await raster2d(page, {
+    width: 200,
+    height: 200,
+    vehicles: [
+      {
+        cx: 124,
+        cy: 105,
+        ex: 1,
+        ey: 1,
+        angle: 0,
+        hx: 2,
+        hy: 2,
+        rgb: [0.8, 0.2, 0.2],
+        alpha: 1,
+      },
+      {
+        cx: 100,
+        cy: 105,
+        ex: 4,
+        ey: 1,
+        angle: Math.PI / 2,
+        hx: 9,
+        hy: 5,
+        rgb: [0.1, 0.5, 0.8],
+        alpha: 0.5,
+      },
+    ],
+  });
+  // x <= 120 keeps every evidence pixel (silhouette ends at 120 plus its
+  // antialiased fringe) and excludes the partner (silhouette starts at
+  // 122, fringe ~121.5).
+  const points = vehiclePixelPositions(result, 120);
+  expect(points.length).toBeGreaterThan(100);
+  const box = bboxOf(points);
+  const width = box.right - box.left + 1;
+  const height = box.bottom - box.top + 1;
+  expect(width, `aniso vehicle width ${width}px (expected ~40)`).toBeGreaterThanOrEqual(34);
+  expect(width, `aniso vehicle width ${width}px (expected ~40)`).toBeLessThanOrEqual(46);
+  expect(height, `aniso vehicle height ${height}px (expected ~18)`).toBeGreaterThanOrEqual(13);
+  expect(height, `aniso vehicle height ${height}px (expected ~18)`).toBeLessThanOrEqual(23);
+});
+
+test("canvas2d rasterizes fractional vehicle centers without snapping", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto("/tests/e2e/vehicleAlignment.html");
+  await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
+
+  // The translucent vehicle's padded device box overlaps the opaque
+  // partner's, forcing the private-layer path — the path whose blit must
+  // preserve fractional centre phase. The partner sits below it (y >= 112
+  // vs the evidence silhouette's y <= 110), so a y <= 110 mask sees only
+  // the evidence vehicle at full width. Centres 0.35 device px apart must
+  // shift the coverage-weighted centroid by ~0.35 px each step; the old
+  // nearest-neighbour fractional blit snapped to whole pixels instead.
+  const captures: Canvas2dRasterResult[] = [];
+  const deltas = [0, 0.35, 0.7, 1.05];
+  for (const delta of deltas) {
+    captures.push(
+      await raster2d(page, {
+        width: 200,
+        height: 200,
+        vehicles: [
+          {
+            cx: 120,
+            cy: 114,
+            ex: 1,
+            ey: 1,
+            angle: 0,
+            hx: 2,
+            hy: 2,
+            rgb: [0.8, 0.2, 0.2],
+            alpha: 1,
+          },
+          {
+            cx: 98 + delta,
+            cy: 100,
+            ex: 2,
+            ey: 2,
+            angle: 0,
+            hx: 9,
+            hy: 5,
+            rgb: [0.1, 0.5, 0.8],
+            alpha: 0.5,
+          },
+        ],
+      }),
+    );
+  }
+  const centroids = captures.map((capture) => {
+    const bg = [
+      capture.pixels[0]!,
+      capture.pixels[1]!,
+      capture.pixels[2]!,
+    ];
+    let weightedX = 0;
+    let weight = 0;
+    for (let y = 0; y <= 110 && y < capture.height; y += 1) {
+      for (let x = 0; x < capture.width; x += 1) {
+        const index = (y * capture.width + x) * 4;
+        const delta =
+          Math.abs(capture.pixels[index]! - bg[0]!) +
+          Math.abs(capture.pixels[index + 1]! - bg[1]!) +
+          Math.abs(capture.pixels[index + 2]! - bg[2]!);
+        weightedX += x * delta;
+        weight += delta;
+      }
+    }
+    expect(weight).toBeGreaterThan(0);
+    return weightedX / weight;
+  });
+  const step = deltas[1]! - deltas[0]!;
+  for (let index = 1; index < deltas.length; index += 1) {
+    const moved = centroids[index]! - centroids[index - 1]!;
+    expect(
+      Math.abs(moved - step),
+      `centroid step ${index}: ${moved.toFixed(3)}px for ${step}px centre shift`,
+    ).toBeLessThanOrEqual(0.28);
+    // Every sub-pixel shift must change the raster — snapped blits repeat.
+    const differing = captures[index]!.pixels.filter(
+      (value, pixel) => value !== captures[index - 1]!.pixels[pixel],
+    ).length;
+    expect(differing, `frame ${index} identical to previous`).toBeGreaterThan(0);
+  }
+  const total = deltas[deltas.length - 1]! - deltas[0]!;
+  expect(
+    Math.abs(centroids[centroids.length - 1]! - centroids[0]! - total),
+    `total centroid displacement for ${total}px centre shift`,
+  ).toBeLessThanOrEqual(0.3);
 });
