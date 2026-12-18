@@ -16,6 +16,7 @@ import { createCanvas2dRenderer } from "../../src/render/canvas2d/renderer";
 import {
   VEHICLE_HALF_WIDTH,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_NOSE_FRACTION,
   VEHICLE_OUTLINE_COLOR,
   VEHICLE_OUTLINE_PX,
   type CapturedFrame,
@@ -71,6 +72,11 @@ export interface OutlineEvidence {
   /** Adjacent white-body and line-color nose samples for distinctness. */
   body: OutlineSample;
   nose: OutlineSample;
+  /** Worst distance (RGB units) any pixel along the body/nose boundary
+   *  sits off the white-to-line-colour segment. Antialiased region fills
+   *  that leak background pull seam pixels off that segment; a single
+   *  alpha-group interior keeps them on it. */
+  seamOffSegment: number;
 }
 
 export interface SizeEvidence {
@@ -659,6 +665,33 @@ function sampleBand(
   };
 }
 
+/** RGB distance from `rgb` to the segment a→b — zero for any colour that
+ *  is a convex blend of the two endpoints (the body/nose seam zone). */
+function offSegmentDistance(
+  rgb: readonly number[],
+  a: readonly number[],
+  b: readonly number[],
+): number {
+  const abx = b[0]! - a[0]!;
+  const aby = b[1]! - a[1]!;
+  const abz = b[2]! - a[2]!;
+  const apx = rgb[0]! - a[0]!;
+  const apy = rgb[1]! - a[1]!;
+  const apz = rgb[2]! - a[2]!;
+  const len2 = abx * abx + aby * aby + abz * abz;
+  const t =
+    len2 === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(1, (apx * abx + apy * aby + apz * abz) / len2),
+        );
+  const dx = apx - abx * t;
+  const dy = apy - aby * t;
+  const dz = apz - abz * t;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 function buildOutlineEvidence(
   shot: CapturedFrame,
   worldOrigin: Point,
@@ -725,7 +758,71 @@ function buildOutlineEvidence(
       band,
       Infinity,
     ),
+    seamOffSegment: measureSeamOffSegment(
+      shot,
+      deviceCenter,
+      angle,
+      halfLength,
+      halfWidth,
+      band,
+      lineColor,
+      devicePerWorld,
+    ),
   };
+}
+
+/** Walks the body/nose boundary (local x = the nose start, inside the inner
+ *  rect's y range) and returns the worst RGB distance any nearby capture
+ *  pixel sits off the white-to-line-colour segment. Background leaking
+ *  through separately antialiased region fills pulls seam pixels off that
+ *  segment; a single alpha-group interior keeps them on it. */
+function measureSeamOffSegment(
+  shot: CapturedFrame,
+  deviceCenter: Point,
+  angle: number,
+  halfLength: number,
+  halfWidth: number,
+  band: number,
+  lineColor: [number, number, number],
+  devicePerWorld: number,
+): number {
+  const noseX0 = halfLength * (1 - 2 * VEHICLE_NOSE_FRACTION);
+  const innerHalfHeight = halfWidth - band;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const white: readonly number[] = [255, 255, 255];
+  let worst = 0;
+  // Nine stations along the seam, kept inside the inner rect away from the
+  // rim corners; each checks a 3x3 device-px neighbourhood so the worst
+  // raster phase is always seen.
+  for (let step = -4; step <= 4; step += 1) {
+    const ly = (step / 4) * innerHalfHeight * 0.6;
+    const expected = {
+      x: deviceCenter.x + (noseX0 * cos - ly * sin) * devicePerWorld,
+      y: deviceCenter.y + (noseX0 * sin + ly * cos) * devicePerWorld,
+    };
+    const baseX = Math.round(expected.x);
+    const baseY = Math.round(expected.y);
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const x = baseX + dx;
+        const y = baseY + dy;
+        if (x < 0 || y < 0 || x >= shot.width || y >= shot.height) continue;
+        const index = (y * shot.width + x) * 4;
+        const distance = offSegmentDistance(
+          [
+            shot.pixels[index]!,
+            shot.pixels[index + 1]!,
+            shot.pixels[index + 2]!,
+          ],
+          white,
+          lineColor,
+        );
+        if (distance > worst) worst = distance;
+      }
+    }
+  }
+  return worst;
 }
 
 async function probe(

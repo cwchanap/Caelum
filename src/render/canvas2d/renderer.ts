@@ -299,9 +299,51 @@ export function createCanvas2dRenderer(
           const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
           const hasBand = hx > band && hy > band;
           ctx.globalAlpha = alpha;
-          // Dark rim as an even-odd outer-minus-inset ring, disjoint from
-          // the white body and line-color nose so dimmed vehicles never
-          // double-blend.
+          if (hasBand) {
+            const innerX = band - hx;
+            const innerY = band - hy;
+            const innerW = (hx - band) * 2;
+            const innerH = (hy - band) * 2;
+            const rightX = hx - band;
+            const noseX0 = hx * (1 - 2 * VEHICLE_NOSE_FRACTION);
+            const lineColor = rgbString(
+              instances[i + 5]!,
+              instances[i + 6]!,
+              instances[i + 7]!,
+            );
+            // Interior first, expanded a fraction of a device pixel under
+            // the rim ring: every shared edge then has full coverage beneath
+            // the rim's antialiased edge, so no background leaks through.
+            // One gradient fill keeps body and nose in a single alpha group
+            // — separately antialiased fills each cover their shared edge
+            // only partially and composite to less than full coverage.
+            const eps = Math.min(
+              1.5 / Math.min(Math.abs(ex), Math.abs(ey)),
+              band / 2,
+            );
+            ctx.beginPath();
+            ctx.rect(
+              innerX - eps,
+              innerY - eps,
+              innerW + eps * 2,
+              innerH + eps * 2,
+            );
+            if (noseX0 < rightX) {
+              const gradient = ctx.createLinearGradient(innerX, 0, rightX, 0);
+              const tNose = (noseX0 - innerX) / innerW;
+              gradient.addColorStop(0, VEHICLE_BODY_COLOR);
+              gradient.addColorStop(tNose, VEHICLE_BODY_COLOR);
+              gradient.addColorStop(tNose, lineColor);
+              gradient.addColorStop(1, lineColor);
+              ctx.fillStyle = gradient;
+            } else {
+              ctx.fillStyle = VEHICLE_BODY_COLOR;
+            }
+            ctx.fill();
+            vehicleDraws += 1;
+          }
+          // Dark rim as an even-odd outer-minus-inset ring over the
+          // interior, so dimmed vehicles never double-blend.
           ctx.beginPath();
           ctx.rect(-hx, -hy, hx * 2, hy * 2);
           if (hasBand) {
@@ -310,35 +352,6 @@ export function createCanvas2dRenderer(
           ctx.fillStyle = VEHICLE_BAND_COLOR;
           ctx.fill("evenodd");
           vehicleDraws += 1;
-          if (hasBand) {
-            const innerX = band - hx;
-            const innerY = band - hy;
-            const innerH = (hy - band) * 2;
-            const noseX0 = hx * (1 - 2 * VEHICLE_NOSE_FRACTION);
-            // White body fills the inner rect behind the nose; the nose
-            // takes the leading +x fraction at the line color.
-            ctx.beginPath();
-            ctx.rect(
-              innerX,
-              innerY,
-              Math.min(noseX0, hx - band) - innerX,
-              innerH,
-            );
-            ctx.fillStyle = VEHICLE_BODY_COLOR;
-            ctx.fill();
-            vehicleDraws += 1;
-            if (noseX0 < hx - band) {
-              ctx.beginPath();
-              ctx.rect(noseX0, innerY, hx - band - noseX0, innerH);
-              ctx.fillStyle = rgbString(
-                instances[i + 5]!,
-                instances[i + 6]!,
-                instances[i + 7]!,
-              );
-              ctx.fill();
-              vehicleDraws += 1;
-            }
-          }
         }
       }
     }
