@@ -73,10 +73,10 @@ test("loads the svelte shell and supports area painting and zoned buildings", as
   await clickMapTile(canvas, { x: 5, y: 1 });
   const inspector = page.getByTestId("panel-inspect");
   await expect(inspector.getByTestId("building-panel")).toBeVisible();
-  await expect(inspector.getByText("Jobs 0 / 4")).toBeVisible();
+  await expect(inspector.getByText("Workplace · 0 of 4 jobs")).toBeVisible();
 
   await clickMapTile(canvas, { x: 1, y: 1 });
-  await expect(inspector.getByText("Residents 0 / 4")).toBeVisible();
+  await expect(inspector.getByText("Home · 0 of 4 residents")).toBeVisible();
 
   await selectBuildLeaf(page, "roads", "road-twoWay");
   await dragMapTiles(page, canvas, { x: 1, y: 0 }, { x: 7, y: 0 });
@@ -111,9 +111,9 @@ test("loads the svelte shell and supports area painting and zoned buildings", as
 
   await selectTool(page, "select");
   await clickMapTile(canvas, { x: 1, y: 1 });
-  await expect(inspector.getByText("Residents 1 / 4")).toBeVisible();
+  await expect(inspector.getByText("Home · 1 of 4 residents")).toBeVisible();
   await clickMapTile(canvas, { x: 5, y: 1 });
-  await expect(inspector.getByText("Jobs 1 / 4")).toBeVisible();
+  await expect(inspector.getByText("Workplace · 1 of 4 jobs")).toBeVisible();
 
   await page.getByRole("button", { name: "Resume" }).click();
   const clockValue = timeReadout.locator(".readout-value");

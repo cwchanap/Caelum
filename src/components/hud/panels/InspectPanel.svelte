@@ -4,7 +4,10 @@
   import type { Camera } from "../../../render/boardTransform";
   import { placeInspectorPopover } from "../../../render/inspectorPlacement";
   import { parseSelectedPoint } from "../../../runtime/runtimeSelectors";
-  import type { ShellInspectorState } from "../../../runtime/types";
+  import type {
+    ShellInspectorState,
+    ShellNearbyNodeKind,
+  } from "../../../runtime/types";
 
   interface Props {
     inspector: ShellInspectorState;
@@ -70,6 +73,14 @@
     };
   });
 
+  // Building occupancy bar reuses the same .inspect-bar track/fill; the
+  // selector only emits buildings with a positive capacity.
+  const buildingBarRatio = $derived(
+    inspector.kind === "building" && inspector.capacity > 0
+      ? Math.min(1, inspector.occupancy / inspector.capacity)
+      : 0,
+  );
+
   const zoneNearbyNodeLabels = {
     busStop: "bus stop",
     busTerminal: "bus terminal",
@@ -94,6 +105,23 @@
   aria-label="Inspector"
 >
   <div class="inspection-scroll">
+    {#snippet uncoveredCoverageHint(nearbyNodeKind: ShellNearbyNodeKind | null)}
+      <p class="inspect-hint inspect-hint--uncovered" data-testid="zone-quiet">
+        Outside running transit coverage.
+      </p>
+      <p
+        class="inspect-hint inspect-hint--guidance"
+        data-testid="zone-guidance"
+      >
+        {#if nearbyNodeKind === null}
+          Place a stop within walking reach of this land, then run a line
+          through it.
+        {:else}
+          A nearby {zoneNearbyNodeLabels[nearbyNodeKind]} has no running line. Start
+          or repair a line through it.
+        {/if}
+      </p>
+    {/snippet}
     <header class="inspect-head">
       <h3 class="inspect-title" data-testid="inspect-title">
         {inspector.kind === "transit"
@@ -117,10 +145,8 @@
 
     {#if inspector.kind === "transit"}
       <p class="inspect-subtitle" data-testid="inspect-subtitle">
-        {inspector.nodeKindLabel} ·
-        {inspector.platforms.length === 1
-          ? `Platform ${inspector.platforms[0].label}`
-          : `${inspector.platforms.length} platforms`}
+        {inspector.nodeKindLabel} · {inspector.platforms.length}
+        {inspector.platforms.length === 1 ? "platform" : "platforms"}
       </p>
     {:else if inspector.kind === "zone"}
       <p class="inspect-subtitle" data-testid="inspect-subtitle">
@@ -131,12 +157,12 @@
     {#if inspector.kind === "transit"}
       <div class="inspect-queue-summary">
         <div
-          class="inspect-queue"
+          class="inspect-bar"
           data-testid="inspect-queue-bar"
           aria-hidden="true"
         >
           <span
-            class="inspect-queue-fill"
+            class="inspect-bar-fill"
             data-testid="inspect-queue-fill"
             style:width={`${(queue?.ratio ?? 0) * 100}%`}
           ></span>
@@ -151,15 +177,17 @@
       >
         {#each inspector.platforms as platform (platform.id)}
           <div class="platform-row">
-            <div class="platform-head">
-              <span class="platform-label">Platform {platform.label}</span>
-              <span
-                class="platform-occupancy"
-                data-testid={`platform-queue-${platform.id}`}
-              >
-                Queue {platform.occupancy}/{platform.capacity}
-              </span>
-            </div>
+            {#if inspector.platforms.length > 1}
+              <div class="platform-head">
+                <span class="platform-label">Platform {platform.label}</span>
+                <span
+                  class="platform-occupancy"
+                  data-testid={`platform-queue-${platform.id}`}
+                >
+                  Queue {platform.occupancy}/{platform.capacity}
+                </span>
+              </div>
+            {/if}
             {#if platform.routes.length === 0}
               <p class="platform-empty">No routes</p>
             {:else}
@@ -247,10 +275,36 @@
         class="panel-section building-panel"
         data-testid="building-panel"
       >
-        <span class="building-occupancy">
-          {inspector.metricLabel}
-          {inspector.occupancy} / {inspector.capacity}
+        <span class="building-occupancy" data-testid="building-occupancy">
+          {inspector.kindLabel} · {inspector.occupancy} of {inspector.capacity}
+          {inspector.unitNoun}
         </span>
+        <div
+          class="inspect-bar building-bar"
+          data-testid="building-occupancy-bar"
+          aria-hidden="true"
+        >
+          <span
+            class="inspect-bar-fill"
+            data-testid="building-occupancy-fill"
+            style:width={`${buildingBarRatio * 100}%`}
+          ></span>
+        </div>
+        {#if inspector.runningHint === null}
+          {@render uncoveredCoverageHint(inspector.nearbyNodeKind)}
+        {:else}
+          <p class="inspect-hint" data-testid="building-served-by">
+            Served by
+            <span
+              class="chip route-chip"
+              style={`--route-color: ${inspector.runningHint.routeColor}`}
+              data-testid="building-served-route"
+            >
+              {inspector.runningHint.routeName}
+            </span>
+            at {inspector.runningHint.nodeLabel}
+          </p>
+        {/if}
         {#if inspector.workPattern !== null && inspector.currentDestinationDemand !== null}
           <p data-testid="workplace-status">
             {#if inspector.occupancy === 0}
@@ -268,18 +322,7 @@
     {:else}
       <section class="panel-section zone-panel" data-testid="zone-panel">
         {#if inspector.runningHint === null}
-          <p class="zone-hint zone-hint--uncovered" data-testid="zone-quiet">
-            Outside running transit coverage.
-          </p>
-          <p class="zone-hint zone-hint--guidance" data-testid="zone-guidance">
-            {#if inspector.nearbyNodeKind === null}
-              Place a stop within walking reach of this land, then run a line
-              through it.
-            {:else}
-              A nearby {zoneNearbyNodeLabels[inspector.nearbyNodeKind]} has no running
-              line. Start or repair a line through it.
-            {/if}
-          </p>
+          {@render uncoveredCoverageHint(inspector.nearbyNodeKind)}
         {:else}
           <span
             class="chip route-chip"
@@ -288,7 +331,10 @@
           >
             {inspector.runningHint.routeName}
           </span>
-          <p class="zone-hint zone-hint--guidance" data-testid="zone-hint">
+          <p
+            class="inspect-hint inspect-hint--guidance"
+            data-testid="zone-hint"
+          >
             Covered by {inspector.runningHint.routeName}. Land near running
             transit can develop over time.
             {inspector.runningHint.nodeKind === "stop"

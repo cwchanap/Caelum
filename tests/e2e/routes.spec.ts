@@ -2463,7 +2463,10 @@ test("navigates from a selected stop to its serving line and back", async ({
     throw new Error("No committed route serves the selected stop");
   }
 
-  await expect(page.getByTestId(`platform-queue-${platformId}`)).toHaveText(
+  // A one-platform stop shows the node queue once in the summary bar; the
+  // per-platform head row (and its duplicate queue) is omitted.
+  await expect(page.getByTestId(`platform-queue-${platformId}`)).toHaveCount(0);
+  await expect(page.getByTestId("inspect-queue-text")).toHaveText(
     /^Queue \d+\/\d+$/,
   );
   // No simulation time has elapsed, so the serving line's wait row reads zero.

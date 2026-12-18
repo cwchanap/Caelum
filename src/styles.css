@@ -2600,7 +2600,9 @@ body {
   z-index: 33;
   display: flex;
   flex-direction: column;
-  width: min(360px, calc(100% - 32px));
+  width: fit-content;
+  min-width: min(240px, calc(100% - 32px));
+  max-width: min(360px, calc(100% - 32px));
   max-height: calc(100% - var(--hud-top) - var(--hud-bottom) - 24px);
 }
 
@@ -2695,7 +2697,9 @@ body {
   margin: 10px 16px 0;
 }
 
-.inspect-queue {
+/* Shared bar track/fill: the transit queue summary and the building
+ * occupancy bar both render through these classes. */
+.inspect-bar {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
@@ -2706,11 +2710,15 @@ body {
   background: var(--surface-sunk);
 }
 
-.inspect-queue-fill {
+.inspect-bar-fill {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 999px;
   background: var(--accent);
+}
+
+.building-panel .inspect-bar {
+  margin-top: 8px;
 }
 
 .inspect-queue-text {
@@ -2720,16 +2728,17 @@ body {
   color: var(--ink-mid);
 }
 
-.zone-panel .zone-hint {
+/* Coverage hint copy shared by the zone and building inspector cards. */
+.inspect-hint {
   margin: 8px 0 0;
   font-size: 11px;
 }
 
-.zone-panel .zone-hint--uncovered {
+.inspect-hint--uncovered {
   color: color-mix(in srgb, var(--warning) 80%, var(--ink));
 }
 
-.zone-panel .zone-hint--guidance {
+.inspect-hint--guidance {
   color: color-mix(in srgb, var(--accent) 80%, var(--ink));
 }
 

@@ -30,9 +30,12 @@ function buildingInspector(
     kind: "building",
     buildingId: "building-01",
     buildingLabel: "Office Tower",
-    metricLabel: "Jobs",
+    kindLabel: "Workplace",
+    unitNoun: "jobs",
     occupancy: 0,
     capacity: 4,
+    runningHint: null,
+    nearbyNodeKind: null,
     workPattern: null,
     currentDestinationDemand: null,
     ...overrides,
@@ -112,6 +115,7 @@ function zoneInspector(
     zoneLabel: "Residential Zone",
     runningHint: {
       nodeKind: "stop",
+      nodeLabel: "Stop A",
       routeName: "Bus 1",
       routeColor: "#2563eb",
     },
@@ -132,7 +136,9 @@ describe("InspectPanel workplace status", () => {
     const status = screen.getByTestId("workplace-status");
     expect(status).toHaveTextContent("Unstaffed");
     expect(status).not.toHaveTextContent(/well-served|no future demand/i);
-    expect(screen.getByText("Jobs 0 / 4")).not.toContainElement(status);
+    expect(screen.getByText("Workplace · 0 of 4 jobs")).not.toContainElement(
+      status,
+    );
     expect(
       screen.getByTestId("building-panel").querySelector(".workplace-pattern"),
     ).toHaveTextContent(OFFICE_PATTERN!);
@@ -148,7 +154,9 @@ describe("InspectPanel workplace status", () => {
     );
     const status = screen.getByTestId("workplace-status");
     expect(status).toHaveTextContent("Staffed · quiet now");
-    expect(screen.getByText("Jobs 3 / 4")).not.toContainElement(status);
+    expect(screen.getByText("Workplace · 3 of 4 jobs")).not.toContainElement(
+      status,
+    );
     expect(
       screen.getByTestId("building-panel").querySelector(".workplace-pattern"),
     ).toHaveTextContent(OFFICE_PATTERN!);
@@ -164,7 +172,9 @@ describe("InspectPanel workplace status", () => {
     );
     const status = screen.getByTestId("workplace-status");
     expect(status).toHaveTextContent("Staffed · current destination demand 3");
-    expect(screen.getByText("Jobs 2 / 4")).not.toContainElement(status);
+    expect(screen.getByText("Workplace · 2 of 4 jobs")).not.toContainElement(
+      status,
+    );
     expect(
       screen.getByTestId("building-panel").querySelector(".workplace-pattern"),
     ).toHaveTextContent(OFFICE_PATTERN!);
@@ -183,7 +193,7 @@ describe("InspectPanel workplace status", () => {
     expect(
       screen.getByTestId("building-panel").querySelector(".workplace-pattern"),
     ).toBeNull();
-    expect(screen.getByText("Jobs 1 / 4")).toBeInTheDocument();
+    expect(screen.getByText("Workplace · 1 of 4 jobs")).toBeInTheDocument();
   });
 });
 
@@ -200,15 +210,52 @@ describe("InspectPanel header, close and queue bar", () => {
     expect(screen.queryByText(/07/)).toBeNull();
   });
 
-  it("uses the actual label for a single platform", () => {
+  it("counts a single platform in the subtitle", () => {
     const inspector = transitInspector();
     renderPanel({
       ...inspector,
+      canReassign: false,
       platforms: [{ ...inspector.platforms[0], label: "C" }],
     });
 
     expect(screen.getByTestId("inspect-subtitle")).toHaveTextContent(
-      "Bus stop · Platform C",
+      "Bus stop · 1 platform",
+    );
+  });
+
+  it("omits the platform head and its duplicate queue for one platform", () => {
+    const inspector = transitInspector();
+    renderPanel({
+      ...inspector,
+      canReassign: false,
+      platforms: [inspector.platforms[0]],
+    });
+
+    expect(screen.queryByText("Platform A")).toBeNull();
+    expect(screen.queryByTestId("platform-queue-stop-001-p0")).toBeNull();
+    // The summary queue bar stays, and the platform's route rows render
+    // directly beneath it.
+    expect(screen.getByTestId("inspect-queue-text")).toHaveTextContent(
+      "Queue 4/30",
+    );
+    expect(screen.getByTestId("route-wait-route-001")).toHaveTextContent(
+      "2 waiting",
+    );
+    expect(
+      screen.getByRole("button", { name: "Open service controls for Bus 1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps per-platform heads and queues on a multi-platform stop", () => {
+    renderPanel(transitInspector());
+
+    expect(screen.getByText("Platform A")).toBeInTheDocument();
+    expect(screen.getByText("Platform B")).toBeInTheDocument();
+    expect(screen.getByTestId("platform-queue-stop-001-p0")).toHaveTextContent(
+      "Queue 4/30",
+    );
+    expect(screen.getByTestId("platform-queue-stop-001-p1")).toHaveTextContent(
+      "Queue 0/30",
     );
   });
 
@@ -259,6 +306,7 @@ describe("InspectPanel vacant zone", () => {
       zoneInspector({
         runningHint: {
           nodeKind: "station",
+          nodeLabel: "Station A",
           routeName: "Metro 1",
           routeColor: "#111827",
         },
@@ -286,10 +334,10 @@ describe("InspectPanel vacant zone", () => {
       "Place a stop within walking reach of this land, then run a line through it.",
     );
     expect(screen.getByTestId("zone-quiet")).toHaveClass(
-      "zone-hint--uncovered",
+      "inspect-hint--uncovered",
     );
     expect(screen.getByTestId("zone-guidance")).toHaveClass(
-      "zone-hint--guidance",
+      "inspect-hint--guidance",
     );
   });
 
@@ -314,6 +362,63 @@ describe("InspectPanel vacant zone", () => {
     expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
       "A nearby bus terminal has no running line. Start or repair a line through it.",
     );
+  });
+});
+
+describe("InspectPanel building coverage", () => {
+  it("shows the home occupancy line, bar and serving stop", () => {
+    renderPanel(
+      buildingInspector({
+        buildingLabel: "Small House",
+        kindLabel: "Home",
+        unitNoun: "residents",
+        occupancy: 4,
+        capacity: 4,
+        runningHint: {
+          nodeKind: "stop",
+          nodeLabel: "Stop A",
+          routeName: "Bus 1",
+          routeColor: "#2563eb",
+        },
+        nearbyNodeKind: "busStop",
+      }),
+    );
+
+    const panel = screen.getByTestId("building-panel");
+    expect(panel).toHaveTextContent("Home · 4 of 4 residents");
+    expect(screen.getByTestId("building-occupancy-fill").style.width).toBe(
+      "100%",
+    );
+    const served = screen.getByTestId("building-served-by");
+    expect(served).toHaveTextContent("Served by Bus 1 at Stop A");
+    expect(screen.getByTestId("building-served-route")).toHaveTextContent(
+      "Bus 1",
+    );
+    expect(screen.queryByTestId("zone-quiet")).toBeNull();
+  });
+
+  it("shows the shared uncovered hint on an unserved building", () => {
+    renderPanel(
+      buildingInspector({
+        buildingLabel: "Small House",
+        kindLabel: "Home",
+        unitNoun: "residents",
+        occupancy: 2,
+        capacity: 4,
+        runningHint: null,
+        nearbyNodeKind: "busStop",
+      }),
+    );
+
+    const panel = screen.getByTestId("building-panel");
+    expect(panel).toHaveTextContent("Home · 2 of 4 residents");
+    expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
+      "Outside running transit coverage.",
+    );
+    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+      "A nearby bus stop has no running line. Start or repair a line through it.",
+    );
+    expect(screen.queryByTestId("building-served-by")).toBeNull();
   });
 });
 
