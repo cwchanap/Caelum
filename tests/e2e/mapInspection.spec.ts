@@ -676,3 +676,140 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   await clickMapTile(canvas, blankTile);
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
 });
+
+test("keeps Inspector placement writes bounded when card content grows at the stage edge", async ({
+  page,
+}) => {
+  // A narrower window plus the Lines dock reserve leaves a ~560px stage:
+  // the band where the card's right edge clamps against safeRight, the
+  // placement boundary the sizing/placement feedback loop needs.
+  await page.setViewportSize({ width: 920, height: 800 });
+  await createDefaultCity(page);
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+
+  // Same running-line fixture as the inspection spec above: one road, three
+  // stops, one saved bus line. A covered house inside the last stop's
+  // radius-2 square and an uncovered house a few tiles south of it, still
+  // left of stage centre so its card clamps on the right.
+  await selectBuildLeaf(page, "roads", "road-twoWay");
+  await dragMapTiles(page, canvas, { x: 3, y: 4 }, { x: 11, y: 4 });
+
+  await selectBuildLeaf(page, "transit", "busStop");
+  for (const stop of ROUTE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await expect
+    .poll(async () => {
+      const { state } = await runtimeSnapshot(page);
+      return ROUTE_STOPS.every((position) =>
+        state.transit.stops.some(
+          (stop) =>
+            stop.status === "present" &&
+            stop.position.x === position.x &&
+            stop.position.y === position.y,
+        ),
+      );
+    })
+    .toBe(true);
+
+  await openCommandDestination(page, "lines");
+  await page.getByRole("button", { name: "New bus line" }).click();
+  for (const stop of ROUTE_STOPS) {
+    await clickMapTile(canvas, stop);
+  }
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-draft")).toBeVisible();
+  await page.getByRole("button", { name: /^Save & run/ }).click();
+  await expect
+    .poll(
+      async () => (await runtimeSnapshot(page)).state.transit.vehicles.length,
+    )
+    .toBeGreaterThan(0);
+
+  // Covered lot inside the last stop's radius-2 square: (12,4) is one tile
+  // off stop (11,3) diagonally, (13,4) sits on the square's edge. The
+  // uncovered lot at y=6 is three tiles off the stop vertically.
+  const coveredOrigin = { x: 12, y: 4 };
+  const coveredTile = { x: coveredOrigin.x + 1, y: coveredOrigin.y };
+  const uncoveredOrigin = { x: 12, y: 6 };
+  const uncoveredTile = { x: uncoveredOrigin.x + 1, y: uncoveredOrigin.y };
+
+  await selectBuildLeaf(page, "zones", "residential");
+  await dragMapTiles(page, canvas, coveredOrigin, uncoveredTile);
+  await selectBuildLeaf(page, "buildings", "smallHouse");
+  await clickMapTile(canvas, coveredOrigin);
+  await clickMapTile(canvas, uncoveredOrigin);
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.buildings.length)
+    .toBe(2);
+
+  const pauseButton = page.getByRole("button", { name: "Pause", exact: true });
+  if ((await pauseButton.count()) > 0) {
+    await pauseButton.click();
+  }
+  await expect(
+    page.getByRole("button", { name: "Resume", exact: true }),
+  ).toBeVisible();
+
+  await selectTool(page, "select");
+  // The dock stays open for both inspections so the stage keeps its narrow
+  // width while the selection swaps.
+  await openCommandDestination(page, "lines");
+  const inspector = page.getByTestId("panel-inspect");
+
+  // Covered card first: compact "Served by" content on a mid-map anchor.
+  await clickMapTile(canvas, coveredTile);
+  await expect(inspector.getByTestId("building-served-by")).toBeVisible();
+
+  // Every placement write lands on the card's style attribute (left, top and
+  // --arrow-offset together). A card whose width depends on its own `left`
+  // re-measures after each placement, so a content swap near the stage edge
+  // feeds placement -> measure -> placement until the values stop moving.
+  await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>(
+      '[data-testid="panel-inspect"]',
+    );
+    if (card === null) {
+      throw new Error("inspector card is not mounted");
+    }
+    const target = window as Window & {
+      __inspectStyleMutations?: number;
+    };
+    target.__inspectStyleMutations = 0;
+    new MutationObserver((records) => {
+      target.__inspectStyleMutations =
+        (target.__inspectStyleMutations ?? 0) + records.length;
+    }).observe(card, { attributes: true, attributeFilter: ["style"] });
+  });
+  const styleMutations = () =>
+    page.evaluate(
+      () =>
+        (window as Window & { __inspectStyleMutations?: number })
+          .__inspectStyleMutations ?? 0,
+    );
+
+  // The uncovered house grows the card (two hint paragraphs) on an anchor
+  // whose placement clamps against the dock-narrowed stage's right edge.
+  await clickMapTile(canvas, uncoveredTile);
+  await expect(inspector.getByTestId("zone-quiet")).toBeVisible();
+
+  // Placement writes arrive over consecutive frames; wait until the counter
+  // holds still across two reads so a still-running feedback loop fails the
+  // poll instead of slipping under a fixed sleep.
+  await expect
+    .poll(
+      async () => {
+        const before = await styleMutations();
+        await page.waitForTimeout(150);
+        const after = await styleMutations();
+        return before === after;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+
+  // One content swap settles in a handful of writes (new size measured, one
+  // placement pass, at most a follow-up correction). A width that tracks
+  // `left` rewrites the style attribute once per oscillation step instead.
+  expect(await styleMutations()).toBeLessThanOrEqual(8);
+});
