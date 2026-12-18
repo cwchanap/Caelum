@@ -2600,7 +2600,14 @@ body {
   z-index: 33;
   display: flex;
   flex-direction: column;
-  width: fit-content;
+
+  /* max-content, not fit-content: the card's `left` is set by
+   * placeInspectorPopover from the measured width, so a width that also
+   * depends on `left` (fit-content resolves against the space left of the
+   * card) feeds placement -> measure -> placement until it settles —
+   * visible as a ResizeObserver write storm near the stage edges.
+   * max-content is intrinsic: min/max-width below still bound it. */
+  width: max-content;
   min-width: min(240px, calc(100% - 32px));
   max-width: min(360px, calc(100% - 32px));
   max-height: calc(100% - var(--hud-top) - var(--hud-bottom) - 24px);
