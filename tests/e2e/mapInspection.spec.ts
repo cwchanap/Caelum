@@ -46,6 +46,9 @@ function pausedVehicleSamples(
     ui: snapshot.ui,
     alpha: 1,
     paused: true,
+    // Only the post-cull centers are read back; at this scale the cull
+    // margin stays the one-tile minimum.
+    cssPxPerWorldPx: 1,
     viewport: {
       minX: -tileSize,
       minY: -tileSize,

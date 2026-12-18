@@ -79,10 +79,10 @@ test("paints vehicle centers on their presented samples and pick targets", async
       ).toBe(vehicle.id);
     }
 
-    // Dark-outline evidence on the turn fixture (rotated heading): the outer
+    // Dark-rim evidence on the turn fixture (rotated heading): the outer
     // band pixels at the expected rotated geometry must be near the shared
-    // outline color and distinct from the adjacent white rim and line-color
-    // body sampled at their own expected coordinates.
+    // outline color and distinct from the adjacent white body and
+    // line-color nose sampled at their own expected coordinates.
     const label = `${result.renderer}/${result.motion}`;
     const evidence = result.outlineEvidence;
     expect(evidence.vehicleId, `${label} dark-outline evidence vehicle`).toBe(
@@ -96,7 +96,7 @@ test("paints vehicle centers on their presented samples and pick targets", async
     ).toBe(4);
     for (const sample of evidence.outline) {
       const toOutline = rgbDistance(sample.rgb, OUTLINE_RGB);
-      // Sampled on the 3x zoomed capture (~2.2 device px wide), so interior
+      // Sampled on the 3x zoomed capture (~3.7 device px wide), so interior
       // band pixels receive full coverage on both WebGPU and MSAA Canvas2D.
       expect(
         toOutline,
@@ -104,21 +104,45 @@ test("paints vehicle centers on their presented samples and pick targets", async
       ).toBeLessThanOrEqual(24);
       expect(
         toOutline,
-        `${label} outline band is distinct from the white rim`,
+        `${label} outline band is distinct from the white body`,
       ).toBeLessThan(rgbDistance(sample.rgb, [255, 255, 255]));
       expect(
         toOutline,
-        `${label} outline band is distinct from the line-color body`,
+        `${label} outline band is distinct from the line-color nose`,
       ).toBeLessThan(rgbDistance(sample.rgb, evidence.lineColor));
     }
     expect(
-      rgbDistance(evidence.rim.rgb, [255, 255, 255]),
-      `${label} adjacent rim sample stays white`,
+      rgbDistance(evidence.body.rgb, [255, 255, 255]),
+      `${label} adjacent body sample stays white`,
     ).toBeLessThanOrEqual(40);
     expect(
-      rgbDistance(evidence.body.rgb, evidence.lineColor),
-      `${label} adjacent body sample stays the line color`,
+      rgbDistance(evidence.nose.rgb, evidence.lineColor),
+      `${label} adjacent nose sample stays the line color`,
     ).toBeLessThanOrEqual(40);
+
+    // Minimum-size evidence on the isolated straight dual-east vehicle at
+    // Fit: the clamped silhouette measures about the 26x12 CSS px minimum —
+    // the uncorrected base size would measure about 18x10.
+    const size = result.sizeEvidence;
+    expect(size.vehicleId, `${label} minimum-size evidence vehicle`).toBe(
+      "vehicle-dual-east",
+    );
+    expect(
+      size.lengthCssPx,
+      `${label} vehicle on-screen length meets the 26 CSS px minimum`,
+    ).toBeGreaterThanOrEqual(22);
+    expect(
+      size.lengthCssPx,
+      `${label} vehicle on-screen length`,
+    ).toBeLessThanOrEqual(30);
+    expect(
+      size.widthCssPx,
+      `${label} vehicle on-screen width meets the 12 CSS px minimum`,
+    ).toBeGreaterThanOrEqual(11);
+    expect(
+      size.widthCssPx,
+      `${label} vehicle on-screen width`,
+    ).toBeLessThanOrEqual(15);
 
     const sharedA = result.vehicles[0]!;
     const sharedB = result.vehicles[1]!;

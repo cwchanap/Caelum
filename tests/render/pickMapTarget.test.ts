@@ -3,11 +3,11 @@ import {
   pickMapTarget,
   type MapPickTargets,
 } from "../../src/render/webgpu/pickMapTarget";
-import { VEHICLE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
 import {
   VEHICLE_HALF_LENGTH,
   VEHICLE_HALF_WIDTH,
-} from "../../src/render/webgpu/vehicleInstances";
+  VEHICLE_INSTANCE_FLOATS,
+} from "../../src/render/gameplayRenderer";
 import type {
   GameState,
   Point,

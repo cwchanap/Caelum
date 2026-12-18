@@ -4,6 +4,8 @@ import { createCanvas2dRenderer } from "../../src/render/canvas2d/renderer";
 import {
   SPRITE_INSTANCE_FLOATS,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_NOSE_FRACTION,
+  VEHICLE_OUTLINE_PX,
   type BatchRole,
   type RenderFrame,
   type SolidBatch,
@@ -804,12 +806,23 @@ describe("createCanvas2dRenderer", () => {
     }
   });
 
-  it("draws vehicles as disjoint dark band, white rim, and same-alpha body and resets before overVehicles", () => {
+  it("draws vehicles as disjoint dark rim, white body, and same-alpha line nose and resets before overVehicles", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 200;
     canvas.height = 100;
     const renderer = createCanvas2dRenderer(makeImages());
     renderer.configure(canvas);
+
+    // Shared local geometry for the 9x5 half-extent rows: the rim band is
+    // VEHICLE_OUTLINE_PX (hy === VEHICLE_HALF_WIDTH), the inner rect insets
+    // by it, and the nose takes the leading VEHICLE_NOSE_FRACTION on +x.
+    const band = VEHICLE_OUTLINE_PX;
+    const innerX = band - 9;
+    const innerY = band - 5;
+    const innerH = (5 - band) * 2;
+    const noseX0 = 9 * (1 - 2 * VEHICLE_NOSE_FRACTION);
+    const bodyRight = innerX + (Math.min(noseX0, 9 - band) - innerX);
+    const noseRight = noseX0 + (9 - band - noseX0);
 
     renderer.render({
       solids: [],
@@ -862,25 +875,24 @@ describe("createCanvas2dRenderer", () => {
 
     const context = contexts[0]!;
     const solidFills = fills([context]);
-    // Dark band + white rim + body for the dimmed bus, dark band + solid
-    // white inset for the tiny bus, the same three fills for the rotated
-    // bus, then the overVehicles run.
-    expect(solidFills).toHaveLength(9);
+    // Dark rim + white body + line nose for the dimmed bus, a single dark
+    // rim fill for the tiny bus whose extents stop inside the band, the
+    // same three fills for the rotated bus, then the overVehicles run.
+    expect(solidFills).toHaveLength(8);
 
     const [
       busBand,
-      busRim,
       busBody,
+      busNose,
       tinyBand,
-      tinyRim,
       rotatedBand,
-      rotatedRim,
       rotatedBody,
+      rotatedNose,
       after,
     ] = solidFills;
 
-    // Dark outer band as an even-odd outer-minus-inset rectangle (0.75px
-    // band), disjoint from the rim and body.
+    // Dark rim as an even-odd outer-minus-inset rectangle (1.25px band),
+    // disjoint from the body and nose.
     expect(busBand!.rule).toBe("evenodd");
     expect(busBand!.state.fillStyle).toBe("rgb(38,55,70)");
     expect(busBand!.state.globalAlpha).toBe(0.5);
@@ -892,49 +904,42 @@ describe("createCanvas2dRenderer", () => {
         { x: -9, y: 5 },
       ],
       [
-        { x: -8.25, y: -4.25 },
-        { x: 8.25, y: -4.25 },
-        { x: 8.25, y: 4.25 },
-        { x: -8.25, y: 4.25 },
+        { x: innerX, y: innerY },
+        { x: innerX + (9 - band) * 2, y: innerY },
+        { x: innerX + (9 - band) * 2, y: innerY + innerH },
+        { x: innerX, y: innerY + innerH },
       ],
     ]);
 
-    // White inner rim as an even-odd band-minus-inset ring (1.5px rim),
-    // disjoint from the outline and body, same per-instance alpha.
-    expect(busRim!.rule).toBe("evenodd");
-    expect(busRim!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(busRim!.state.globalAlpha).toBe(0.5);
-    expect(busRim!.subpaths).toEqual([
-      [
-        { x: -8.25, y: -4.25 },
-        { x: 8.25, y: -4.25 },
-        { x: 8.25, y: 4.25 },
-        { x: -8.25, y: 4.25 },
-      ],
-      [
-        { x: -6.75, y: -2.75 },
-        { x: 6.75, y: -2.75 },
-        { x: 6.75, y: 2.75 },
-        { x: -6.75, y: 2.75 },
-      ],
-    ]);
-
-    // Interior body: disjoint from the band and rim, same per-instance alpha.
+    // White body fills the inner rect behind the nose, same per-instance
+    // alpha, disjoint from the rim and nose.
     expect(busBody!.rule).toBeUndefined();
-    expect(busBody!.state.fillStyle).toBe("rgb(51,102,204)");
+    expect(busBody!.state.fillStyle).toBe("rgb(255,255,255)");
     expect(busBody!.state.globalAlpha).toBe(0.5);
     expect(busBody!.subpaths).toEqual([
       [
-        { x: -6.75, y: -2.75 },
-        { x: 6.75, y: -2.75 },
-        { x: 6.75, y: 2.75 },
-        { x: -6.75, y: 2.75 },
+        { x: innerX, y: innerY },
+        { x: bodyRight, y: innerY },
+        { x: bodyRight, y: innerY + innerH },
+        { x: innerX, y: innerY + innerH },
       ],
     ]);
 
-    // Half-width 1 exceeds the 0.75 outline but stops inside the
-    // outline+rim edge (2.25): dark band plus a solid white inset, with no
-    // body fill.
+    // Line-color nose over the leading fraction on +x, same alpha.
+    expect(busNose!.rule).toBeUndefined();
+    expect(busNose!.state.fillStyle).toBe("rgb(51,102,204)");
+    expect(busNose!.state.globalAlpha).toBe(0.5);
+    expect(busNose!.subpaths).toEqual([
+      [
+        { x: noseX0, y: innerY },
+        { x: noseRight, y: innerY },
+        { x: noseRight, y: innerY + innerH },
+        { x: noseX0, y: innerY + innerH },
+      ],
+    ]);
+
+    // Half-length 1 stops inside the 1.25 rim band: the whole silhouette
+    // paints dark with no body or nose fill.
     expect(tinyBand!.rule).toBe("evenodd");
     expect(tinyBand!.state.fillStyle).toBe("rgb(38,55,70)");
     expect(tinyBand!.state.globalAlpha).toBe(1);
@@ -944,23 +949,6 @@ describe("createCanvas2dRenderer", () => {
         { x: 1, y: -5 },
         { x: 1, y: 5 },
         { x: -1, y: 5 },
-      ],
-      [
-        { x: -0.25, y: -4.25 },
-        { x: 0.25, y: -4.25 },
-        { x: 0.25, y: 4.25 },
-        { x: -0.25, y: 4.25 },
-      ],
-    ]);
-    expect(tinyRim!.rule).toBe("evenodd");
-    expect(tinyRim!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(tinyRim!.state.globalAlpha).toBe(1);
-    expect(tinyRim!.subpaths).toEqual([
-      [
-        { x: -0.25, y: -4.25 },
-        { x: 0.25, y: -4.25 },
-        { x: 0.25, y: 4.25 },
-        { x: -0.25, y: 4.25 },
       ],
     ]);
     expect(tinyBand!.state.ctm).toEqual([50, 0, 0, 25, 50, 50]);
@@ -972,13 +960,16 @@ describe("createCanvas2dRenderer", () => {
     expect(m[4]).toBeCloseTo(150, 4);
     expect(m[5]).toBeCloseTo(25, 4);
 
-    // The rotated bus's rim and interior body keep their own full alpha.
-    expect(rotatedRim!.rule).toBe("evenodd");
-    expect(rotatedRim!.state.fillStyle).toBe("rgb(255,255,255)");
-    expect(rotatedRim!.state.globalAlpha).toBe(1);
+    // The rotated bus's body and nose keep their own full alpha.
+    expect(rotatedBand!.rule).toBe("evenodd");
+    expect(rotatedBand!.state.fillStyle).toBe("rgb(38,55,70)");
+    expect(rotatedBand!.state.globalAlpha).toBe(1);
     expect(rotatedBody!.rule).toBeUndefined();
-    expect(rotatedBody!.state.fillStyle).toBe("rgb(51,102,204)");
+    expect(rotatedBody!.state.fillStyle).toBe("rgb(255,255,255)");
     expect(rotatedBody!.state.globalAlpha).toBe(1);
+    expect(rotatedNose!.rule).toBeUndefined();
+    expect(rotatedNose!.state.fillStyle).toBe("rgb(51,102,204)");
+    expect(rotatedNose!.state.globalAlpha).toBe(1);
 
     // After the vehicle loop the overVehicles fill resets to identity/full
     // alpha — no per-instance alpha or transform leaks between stages.

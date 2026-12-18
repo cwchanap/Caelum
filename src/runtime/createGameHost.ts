@@ -629,6 +629,7 @@ export function createGameHostWithRenderer(
       alpha,
       // Pause or speed 0: every vehicle snaps to its latest cursor.
       paused: latest.paused || latest.speed === 0,
+      cssPxPerWorldPx: tileCssPx / tileSize,
       viewport: visibleWorldRect(
         { width: boardCssWidth, height: boardCssHeight },
         map,

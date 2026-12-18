@@ -3,13 +3,12 @@ import { SOLID_VERTEX_FLOATS } from "../../src/render/webgpu/primitives";
 import { createWebGpuRenderer } from "../../src/render/webgpu/renderer";
 import {
   SPRITE_INSTANCE_FLOATS,
-  VEHICLE_INSTANCE_FLOATS,
-  type RenderFrame,
-} from "../../src/render/gameplayRenderer";
-import {
   VEHICLE_HALF_LENGTH,
   VEHICLE_HALF_WIDTH,
-} from "../../src/render/webgpu/vehicleInstances";
+  VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_NOSE_FRACTION,
+  type RenderFrame,
+} from "../../src/render/gameplayRenderer";
 import { buildMapBatch } from "../../src/render/webgpu/mapBatch";
 import { buildTransitBatch } from "../../src/render/webgpu/transitBatch";
 import { buildOverlayRanges } from "../../src/render/webgpu/overlayBatch";
@@ -325,12 +324,17 @@ describe("createWebGpuRenderer", () => {
     expect(bodyCenterY(corners)).toBe(0);
   });
 
-  it("carries the white body rim inside the one instanced vehicle pass", () => {
+  it("carries the white body, line nose, and scaled dark rim in one instanced vehicle pass", () => {
     const { device, shaders } = createFakeDevice();
     createWebGpuRenderer(device, "bgra8unorm");
     const shader = shaders[1]!;
     expect(shader).toContain("@location(1) quad: vec2f");
     expect(shader).toContain("output.quad = corner * extents * 2.0");
+    // The dark rim scales with extents.y / VEHICLE_HALF_WIDTH so it keeps
+    // its on-screen thickness when the minimum-size clamp grows the body.
+    expect(shader).toContain(`output.extents.y / ${VEHICLE_HALF_WIDTH}.0`);
+    // The line-color nose covers the leading VEHICLE_NOSE_FRACTION on +x.
+    expect(shader).toContain(`1.0 - 2.0 * ${VEHICLE_NOSE_FRACTION}`);
     expect(shader).toContain("vec4f(1.0, 1.0, 1.0");
   });
 

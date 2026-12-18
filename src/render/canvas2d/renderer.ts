@@ -3,10 +3,11 @@ import {
   SPRITE_INSTANCE_FLOATS,
   SPRITE_CLIP_OFFSET,
   SPRITE_TINT_OFFSET,
+  VEHICLE_HALF_WIDTH,
   VEHICLE_INSTANCE_FLOATS,
+  VEHICLE_NOSE_FRACTION,
   VEHICLE_OUTLINE_COLOR,
   VEHICLE_OUTLINE_PX,
-  VEHICLE_RIM_PX,
   type CapturedFrame,
   type GameplayRenderer,
   type RenderFrame,
@@ -28,7 +29,7 @@ function rgbString(r: number, g: number, b: number): string {
 
 const [EMPTY_R, EMPTY_G, EMPTY_B] = parseColor(colors.empty);
 const CLEAR_COLOR = rgbString(EMPTY_R, EMPTY_G, EMPTY_B);
-const VEHICLE_RIM_COLOR = rgbString(1, 1, 1);
+const VEHICLE_BODY_COLOR = rgbString(1, 1, 1);
 const [bandR, bandG, bandB] = parseColor(VEHICLE_OUTLINE_COLOR);
 const VEHICLE_BAND_COLOR = rgbString(bandR, bandG, bandB);
 
@@ -292,55 +293,43 @@ export function createCanvas2dRenderer(
           const alpha = instances[i + 8]!;
           const hx = instances[i + 3]!;
           const hy = instances[i + 4]!;
-          const outline = VEHICLE_OUTLINE_PX;
-          const rim = VEHICLE_RIM_PX;
-          const rimEdge = outline + rim;
-          const hasBand = hx > outline && hy > outline;
-          const hasRim = hx > rimEdge && hy > rimEdge;
+          // Band widths scale with the width clamp so the rim keeps its
+          // on-screen thickness at Fit (equals VEHICLE_OUTLINE_PX at base
+          // extents, matching the WebGPU fragment shader).
+          const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
+          const hasBand = hx > band && hy > band;
           ctx.globalAlpha = alpha;
-          // Dark outer band as an even-odd outer-minus-inset ring, disjoint
-          // from the rim and body so dimmed vehicles never double-blend.
+          // Dark rim as an even-odd outer-minus-inset ring, disjoint from
+          // the white body and line-color nose so dimmed vehicles never
+          // double-blend.
           ctx.beginPath();
           ctx.rect(-hx, -hy, hx * 2, hy * 2);
           if (hasBand) {
-            ctx.rect(
-              outline - hx,
-              outline - hy,
-              (hx - outline) * 2,
-              (hy - outline) * 2,
-            );
+            ctx.rect(band - hx, band - hy, (hx - band) * 2, (hy - band) * 2);
           }
           ctx.fillStyle = VEHICLE_BAND_COLOR;
           ctx.fill("evenodd");
           vehicleDraws += 1;
           if (hasBand) {
-            // White inner rim ring (solid when the extents stop inside it).
+            const innerX = band - hx;
+            const innerY = band - hy;
+            const innerH = (hy - band) * 2;
+            const noseX0 = hx * (1 - 2 * VEHICLE_NOSE_FRACTION);
+            // White body fills the inner rect behind the nose; the nose
+            // takes the leading +x fraction at the line color.
             ctx.beginPath();
             ctx.rect(
-              outline - hx,
-              outline - hy,
-              (hx - outline) * 2,
-              (hy - outline) * 2,
+              innerX,
+              innerY,
+              Math.min(noseX0, hx - band) - innerX,
+              innerH,
             );
-            if (hasRim) {
-              ctx.rect(
-                rimEdge - hx,
-                rimEdge - hy,
-                (hx - rimEdge) * 2,
-                (hy - rimEdge) * 2,
-              );
-            }
-            ctx.fillStyle = VEHICLE_RIM_COLOR;
-            ctx.fill("evenodd");
+            ctx.fillStyle = VEHICLE_BODY_COLOR;
+            ctx.fill();
             vehicleDraws += 1;
-            if (hasRim) {
+            if (noseX0 < hx - band) {
               ctx.beginPath();
-              ctx.rect(
-                rimEdge - hx,
-                rimEdge - hy,
-                (hx - rimEdge) * 2,
-                (hy - rimEdge) * 2,
-              );
+              ctx.rect(noseX0, innerY, hx - band - noseX0, innerH);
               ctx.fillStyle = rgbString(
                 instances[i + 5]!,
                 instances[i + 6]!,
