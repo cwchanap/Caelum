@@ -69,12 +69,113 @@ export function createCanvas2dRenderer(
   const tintCache = new Map<string, HTMLCanvasElement>();
   let canvas: HTMLCanvasElement | null = null;
   let context: CanvasRenderingContext2D | null = null;
-  // Offscreen layer each vehicle is rasterized into before its single
-  // alpha composite; grown on demand, never shrunk.
+  // Offscreen layers translucent vehicles are rasterized into before their
+  // single alpha composite: `vehicleLayer` is a grow-only bbox canvas for
+  // vehicles that overlap another vehicle (blitted in instance order), and
+  // `batchLayer` is a full-canvas layer shared by collision-free vehicles
+  // of one alpha, blitted once per alpha after the loop.
   let vehicleLayer: {
     canvas: HTMLCanvasElement;
     context: CanvasRenderingContext2D;
   } | null = null;
+  let batchLayer: {
+    canvas: HTMLCanvasElement;
+    context: CanvasRenderingContext2D;
+  } | null = null;
+
+  /** One vehicle's parsed instance row plus its device-space bounds. The
+   *  paint transform `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)`
+   *  rotates first, then applies the anisotropic scale, then translates:
+   *  `x' = ex*(cos·lx - sin·ly) + tx`, `y' = ey*(sin·lx + cos·ly) + ty`, so
+   *  each axis bound uses only its own scale factor. */
+  type VehiclePaint = {
+    cx: number;
+    cy: number;
+    ex: number;
+    ey: number;
+    angle: number;
+    alpha: number;
+    hx: number;
+    hy: number;
+    r: number;
+    g: number;
+    b: number;
+    band: number;
+    hasBand: boolean;
+    /** Device-px half extents of the rotated silhouette (no padding). */
+    bx: number;
+    by: number;
+  };
+
+  /** Rasterizes the opaque vehicle — gradient interior under the even-odd
+   *  rim ring — at the given device-space translation. The caller owns
+   *  `globalAlpha`: direct draws pass the instance alpha (always 1 on this
+   *  path), layer draws pass 1 so the blit applies alpha exactly once.
+   *  Returns the number of fill ops issued. */
+  const paintVehicle = (
+    vctx: CanvasRenderingContext2D,
+    v: VehiclePaint,
+    tx: number,
+    ty: number,
+  ): number => {
+    vctx.setTransform(v.ex, 0, 0, v.ey, tx, ty);
+    vctx.rotate(v.angle);
+    let fills = 0;
+    if (v.hasBand) {
+      const innerX = v.band - v.hx;
+      const innerY = v.band - v.hy;
+      const innerW = (v.hx - v.band) * 2;
+      const innerH = (v.hy - v.band) * 2;
+      const rightX = v.hx - v.band;
+      const noseX0 = v.hx * (1 - 2 * VEHICLE_NOSE_FRACTION);
+      const lineColor = rgbString(v.r, v.g, v.b);
+      // Interior first, expanded a fraction of a device pixel under the
+      // rim ring: every shared edge then has full coverage beneath the
+      // rim's antialiased edge, so no background leaks through. One
+      // gradient fill keeps body and nose in a single alpha group —
+      // separately antialiased fills each cover their shared edge only
+      // partially and composite to less than full coverage.
+      const eps = Math.min(
+        1.5 / Math.min(Math.abs(v.ex), Math.abs(v.ey)),
+        v.band / 2,
+      );
+      vctx.beginPath();
+      vctx.rect(
+        innerX - eps,
+        innerY - eps,
+        innerW + eps * 2,
+        innerH + eps * 2,
+      );
+      if (noseX0 < rightX) {
+        const gradient = vctx.createLinearGradient(innerX, 0, rightX, 0);
+        const tNose = (noseX0 - innerX) / innerW;
+        gradient.addColorStop(0, VEHICLE_BODY_COLOR);
+        gradient.addColorStop(tNose, VEHICLE_BODY_COLOR);
+        gradient.addColorStop(tNose, lineColor);
+        gradient.addColorStop(1, lineColor);
+        vctx.fillStyle = gradient;
+      } else {
+        vctx.fillStyle = VEHICLE_BODY_COLOR;
+      }
+      vctx.fill();
+      fills += 1;
+    }
+    // Dark rim as an even-odd outer-minus-inset ring over the interior.
+    vctx.beginPath();
+    vctx.rect(-v.hx, -v.hy, v.hx * 2, v.hy * 2);
+    if (v.hasBand) {
+      vctx.rect(
+        v.band - v.hx,
+        v.band - v.hy,
+        (v.hx - v.band) * 2,
+        (v.hy - v.band) * 2,
+      );
+    }
+    vctx.fillStyle = VEHICLE_BAND_COLOR;
+    vctx.fill("evenodd");
+    fills += 1;
+    return fills;
+  };
 
   /** Fills each stage's solid batches with normalized winding: triangles
    *  within one shape always merge into one path (no internal seams), while
@@ -287,6 +388,7 @@ export function createCanvas2dRenderer(
     );
     if (vehicleFloats > 0) {
       vehicleInstances = vehicleFloats / VEHICLE_INSTANCE_FLOATS;
+      const paints: VehiclePaint[] = [];
       for (const batch of frame.vehicles) {
         const instances = batch.instances;
         for (let i = 0; i < instances.length; i += VEHICLE_INSTANCE_FLOATS) {
@@ -295,35 +397,87 @@ export function createCanvas2dRenderer(
           const ex = instances[i + 9]! * halfWidth;
           const ey = -instances[i + 10]! * halfHeight;
           const angle = instances[i + 2]!;
-          const alpha = instances[i + 8]!;
           const hx = instances[i + 3]!;
           const hy = instances[i + 4]!;
           // Band widths scale with the width clamp so the rim keeps its
           // on-screen thickness at Fit (equals VEHICLE_OUTLINE_PX at base
           // extents, matching the WebGPU fragment shader).
           const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
-          const hasBand = hx > band && hy > band;
-          // Rasterize the whole opaque vehicle — interior plus rim — into a
-          // layer canvas, then composite it once at the instance alpha.
-          // Overlapping region edges are harmless while opaque, and no
-          // region can double-blend or leak background at any alpha.
           const cos = Math.cos(angle);
           const sin = Math.sin(angle);
-          let boundX = 0;
-          let boundY = 0;
-          for (const [lx, ly] of [
-            [-hx, -hy],
-            [hx, -hy],
-            [hx, hy],
-            [-hx, hy],
-          ] as const) {
-            const ox = ex * cos * lx - ey * sin * ly;
-            const oy = ex * sin * lx + ey * cos * ly;
-            boundX = Math.max(boundX, Math.abs(ox));
-            boundY = Math.max(boundY, Math.abs(oy));
+          const ac = Math.abs(cos);
+          const as = Math.abs(sin);
+          paints.push({
+            cx,
+            cy,
+            ex,
+            ey,
+            angle,
+            alpha: instances[i + 8]!,
+            hx,
+            hy,
+            r: instances[i + 5]!,
+            g: instances[i + 6]!,
+            b: instances[i + 7]!,
+            band,
+            hasBand: hx > band && hy > band,
+            bx: Math.abs(ex) * (ac * hx + as * hy),
+            by: Math.abs(ey) * (as * hx + ac * hy),
+          });
+        }
+      }
+      // A translucent vehicle may share the per-alpha batch layer only when
+      // its padded device box intersects no other vehicle's — deferred
+      // compositing would otherwise reorder it against overlapping
+      // neighbours. PAD covers the antialiased fringe and rounding; false
+      // positives only cost an individual layer, never correctness.
+      const count = paints.length;
+      const PAD = 2;
+      const involved = new Uint8Array(count);
+      {
+        const order = paints
+          .map((_, index) => index)
+          .sort((a, b) => paints[a]!.cx - paints[b]!.cx);
+        let maxBX = 0;
+        for (const v of paints) maxBX = Math.max(maxBX, v.bx);
+        for (let oi = 0; oi < count; oi += 1) {
+          const i = order[oi]!;
+          const pi = paints[i]!;
+          const xReach = pi.bx + maxBX + PAD * 2;
+          for (let oj = oi + 1; oj < count; oj += 1) {
+            const j = order[oj]!;
+            const pj = paints[j]!;
+            const dx = pj.cx - pi.cx;
+            if (dx > xReach) break;
+            if (
+              dx <= pi.bx + pj.bx + PAD * 2 &&
+              Math.abs(pj.cy - pi.cy) <= pi.by + pj.by + PAD * 2
+            ) {
+              involved[i] = 1;
+              involved[j] = 1;
+            }
           }
-          const layerW = Math.ceil(2 * (boundX + 1));
-          const layerH = Math.ceil(2 * (boundY + 1));
+        }
+      }
+      const translucentByAlpha = new Map<number, VehiclePaint[]>();
+      for (let i = 0; i < count; i += 1) {
+        const v = paints[i]!;
+        if (!(v.alpha < 1)) {
+          // Opaque fast path: paint directly in instance order — no layer,
+          // no blit, same cost class as before layers existed.
+          ctx.globalAlpha = v.alpha;
+          vehicleDraws += paintVehicle(ctx, v, v.cx, v.cy);
+          continue;
+        }
+        if (involved[i] === 1) {
+          // Overlaps another vehicle: private integer-origin layer blitted
+          // in instance order. The paint transform translates by the
+          // fractional (cx - origin) so sub-pixel centre phase survives;
+          // the 1:1 integer blit never resamples.
+          const x0 = Math.floor(v.cx - v.bx - PAD);
+          const y0 = Math.floor(v.cy - v.by - PAD);
+          const w = Math.ceil(v.cx + v.bx + PAD) - x0;
+          const h = Math.ceil(v.cy + v.by + PAD) - y0;
           if (vehicleLayer === null) {
             const layerCanvas = document.createElement("canvas");
             const layerContext = layerCanvas.getContext("2d");
@@ -333,84 +487,56 @@ export function createCanvas2dRenderer(
             vehicleLayer = { canvas: layerCanvas, context: layerContext };
           }
           const layer = vehicleLayer;
-          if (layer.canvas.width < layerW || layer.canvas.height < layerH) {
-            layer.canvas.width = Math.max(layer.canvas.width, layerW);
-            layer.canvas.height = Math.max(layer.canvas.height, layerH);
-          }
+          if (layer.canvas.width < w) layer.canvas.width = w;
+          if (layer.canvas.height < h) layer.canvas.height = h;
           const lctx = layer.context;
           lctx.setTransform(1, 0, 0, 1, 0, 0);
-          lctx.clearRect(0, 0, layerW, layerH);
+          lctx.clearRect(0, 0, w, h);
           lctx.globalAlpha = 1;
-          // Same linear map as the main canvas, origin at the layer centre.
-          lctx.setTransform(ex, 0, 0, ey, layerW / 2, layerH / 2);
-          lctx.rotate(angle);
-          if (hasBand) {
-            const innerX = band - hx;
-            const innerY = band - hy;
-            const innerW = (hx - band) * 2;
-            const innerH = (hy - band) * 2;
-            const rightX = hx - band;
-            const noseX0 = hx * (1 - 2 * VEHICLE_NOSE_FRACTION);
-            const lineColor = rgbString(
-              instances[i + 5]!,
-              instances[i + 6]!,
-              instances[i + 7]!,
-            );
-            // Interior first, expanded a fraction of a device pixel under
-            // the rim ring: every shared edge then has full coverage beneath
-            // the rim's antialiased edge, so no background leaks through.
-            // One gradient fill keeps body and nose in a single alpha group
-            // — separately antialiased fills each cover their shared edge
-            // only partially and composite to less than full coverage.
-            const eps = Math.min(
-              1.5 / Math.min(Math.abs(ex), Math.abs(ey)),
-              band / 2,
-            );
-            lctx.beginPath();
-            lctx.rect(
-              innerX - eps,
-              innerY - eps,
-              innerW + eps * 2,
-              innerH + eps * 2,
-            );
-            if (noseX0 < rightX) {
-              const gradient = lctx.createLinearGradient(innerX, 0, rightX, 0);
-              const tNose = (noseX0 - innerX) / innerW;
-              gradient.addColorStop(0, VEHICLE_BODY_COLOR);
-              gradient.addColorStop(tNose, VEHICLE_BODY_COLOR);
-              gradient.addColorStop(tNose, lineColor);
-              gradient.addColorStop(1, lineColor);
-              lctx.fillStyle = gradient;
-            } else {
-              lctx.fillStyle = VEHICLE_BODY_COLOR;
-            }
-            lctx.fill();
+          vehicleDraws += paintVehicle(lctx, v, v.cx - x0, v.cy - y0);
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = v.alpha;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(layer.canvas, 0, 0, w, h, x0, y0, w, h);
+          vehicleDraws += 1;
+          continue;
+        }
+        const group = translucentByAlpha.get(v.alpha);
+        if (group === undefined) {
+          translucentByAlpha.set(v.alpha, [v]);
+        } else {
+          group.push(v);
+        }
+      }
+      // Collision-free translucent vehicles composite after the loop, one
+      // alpha application per group; they intersect nothing, so deferral
+      // cannot reorder them against any other vehicle.
+      if (translucentByAlpha.size > 0) {
+        if (batchLayer === null) {
+          const layerCanvas = document.createElement("canvas");
+          const layerContext = layerCanvas.getContext("2d");
+          if (layerContext === null) {
+            throw new Error("vehicle batch layer requires a 2d canvas context");
           }
-          // Dark rim as an even-odd outer-minus-inset ring over the
-          // interior.
-          lctx.beginPath();
-          lctx.rect(-hx, -hy, hx * 2, hy * 2);
-          if (hasBand) {
-            lctx.rect(band - hx, band - hy, (hx - band) * 2, (hy - band) * 2);
+          batchLayer = { canvas: layerCanvas, context: layerContext };
+        }
+        const layer = batchLayer;
+        if (layer.canvas.width !== width || layer.canvas.height !== height) {
+          layer.canvas.width = width;
+          layer.canvas.height = height;
+        }
+        const lctx = layer.context;
+        for (const [alpha, group] of translucentByAlpha) {
+          lctx.setTransform(1, 0, 0, 1, 0, 0);
+          lctx.clearRect(0, 0, width, height);
+          lctx.globalAlpha = 1;
+          for (const v of group) {
+            vehicleDraws += paintVehicle(lctx, v, v.cx, v.cy);
           }
-          lctx.fillStyle = VEHICLE_BAND_COLOR;
-          lctx.fill("evenodd");
-          // One alpha application for the whole vehicle. Nearest-neighbour
-          // keeps the 1:1 blit crisp at fractional positions.
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.globalAlpha = alpha;
           ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(
-            layer.canvas,
-            0,
-            0,
-            layerW,
-            layerH,
-            cx - layerW / 2,
-            cy - layerH / 2,
-            layerW,
-            layerH,
-          );
+          ctx.drawImage(layer.canvas, 0, 0, width, height, 0, 0, width, height);
           vehicleDraws += 1;
         }
       }
@@ -485,6 +611,7 @@ export function createCanvas2dRenderer(
       activeImages = [];
       tintCache.clear();
       vehicleLayer = null;
+      batchLayer = null;
     },
   };
 }
