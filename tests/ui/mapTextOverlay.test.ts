@@ -1,11 +1,7 @@
 import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import MapTextOverlay, {
-  CHAR_PX,
-  EDGE_PX,
-  PAD_PX,
-} from "../../src/components/MapTextOverlay.svelte";
+import MapTextOverlay, * as overlayModule from "../../src/components/MapTextOverlay.svelte";
 import {
   BOARD_FRAME_OUTSET_PX,
   HUD_INSET,
@@ -173,6 +169,14 @@ describe("MapTextOverlay", () => {
     // hovered tile keeps the badge free of a "Needs metro track" reason —
     // untracked, that reason would lengthen the main line past the note and
     // the side flip would pass without exercising the note branch.
+    // tsc resolves "*.svelte" through an ambient shim exposing only the
+    // default export; the module script's constants are real at runtime
+    // (svelte-check sees them), so this test reads just the three it needs.
+    const { CHAR_PX, EDGE_PX, PAD_PX } = overlayModule as unknown as {
+      CHAR_PX: number;
+      EDGE_PX: number;
+      PAD_PX: number;
+    };
     const mainWidth = "⦿ Metro Station · $25,000".length * CHAR_PX + PAD_PX;
     const noteWidth =
       "Trains $50,000 each + $2,500/day".length * CHAR_PX + PAD_PX;
