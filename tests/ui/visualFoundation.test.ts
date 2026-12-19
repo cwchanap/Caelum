@@ -164,6 +164,18 @@ describe("sunny diorama visual foundation", () => {
       expect(wcagContrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
     }
 
+    // The shared shortfall card is a 10% --warning tint over whichever card
+    // surface hosts it (.card's --surface-raised in the route editor,
+    // .route-service's --surface on the line card); --warning-ink must hold
+    // AA on both composited surfaces.
+    expect(blockFor(".shortfall-card")).toContain("color: var(--warning-ink)");
+    const warning = token("--warning");
+    expect(warning).not.toBe("");
+    for (const surface of [token("--surface-raised"), token("--surface")]) {
+      const tint = blendOver(warning, 0.1, surface);
+      expect(wcagContrast(ink, tint)).toBeGreaterThanOrEqual(4.5);
+    }
+
     // Armed delete text shares the AA floor: the armed row stays a
     // translucent 12% --danger tint over the panel surface and the
     // "Delete for good?" warning reads on that tint. The armed Delete

@@ -14,6 +14,7 @@
   } from "../../../ui/serviceHeadway";
   import { ROUTE_COLOR_PALETTE } from "../../../ui/routePalette";
   import InlineNameEditor from "../../city/InlineNameEditor.svelte";
+  import ShortfallCard from "../ShortfallCard.svelte";
   import RouteEditor from "./RouteEditor.svelte";
 
   type RouteTool = Extract<Tool, "busRoute" | "metroLine">;
@@ -158,7 +159,7 @@
   function deployFleet(route: ShellRouteListState[number]): void {
     if (busy) return;
     if (route.service.estimatedDeploymentCost === null) return;
-    if (route.service.deployShortfallReason !== null) return;
+    if (route.service.shortfall !== null) return;
     if (pendingServiceActions[route.id] === true) return;
     onDeployInitialFleet(route.id);
   }
@@ -181,11 +182,10 @@
 
   // The Deploy button's always-rendered description: the visible text must
   // be truthful in every state, because aria-describedby reads this
-  // paragraph (a hover-only title is not an accessible description).
+  // paragraph (a hover-only title is not an accessible description). A
+  // budget shortfall moves the description onto the shared card's body
+  // instead, so this note only covers the remaining states.
   function deployNote(route: ShellRouteListState[number]): string {
-    if (route.service.deployShortfallReason !== null) {
-      return route.service.deployShortfallReason;
-    }
     if (route.service.estimatedDeploymentCost === null) {
       return "No estimate yet. Set a target interval.";
     }
@@ -584,6 +584,21 @@
                       </button>
                     </span>
                   </div>
+                  {#snippet deployFleetAction()}
+                    <button
+                      type="button"
+                      class="route-toggle route-deploy"
+                      data-testid={`route-deploy-${route.id}`}
+                      aria-describedby={`route-deploy-shortfall-${route.id}`}
+                      disabled={busy ||
+                        pendingServiceActions[route.id] === true ||
+                        route.service.estimatedDeploymentCost === null ||
+                        route.service.shortfall !== null}
+                      onclick={() => deployFleet(route)}
+                    >
+                      Deploy fleet
+                    </button>
+                  {/snippet}
                   {#if route.service.assignedFleet === 0}
                     {#if route.service.requiredFleet !== null}
                       <div class="route-service-row">
@@ -596,32 +611,35 @@
                         >
                       </div>
                     {/if}
-                    {#if route.service.estimatedDeploymentCostLabel !== null || route.status.primary === "noFleet"}
-                      <div class="route-service-row">
-                        {#if route.service.estimatedDeploymentCostLabel !== null}
-                          <span class="route-service-label"
-                            >Est. deploy cost</span
-                          >
-                          <span class="route-service-value"
-                            >{route.service.estimatedDeploymentCostLabel}</span
-                          >
-                        {/if}
-                        {#if route.status.primary === "noFleet"}
-                          <button
-                            type="button"
-                            class="route-toggle route-deploy"
-                            data-testid={`route-deploy-${route.id}`}
-                            aria-describedby={`route-deploy-shortfall-${route.id}`}
-                            disabled={busy ||
-                              pendingServiceActions[route.id] === true ||
-                              route.service.estimatedDeploymentCost === null ||
-                              route.service.deployShortfallReason !== null}
-                            onclick={() => deployFleet(route)}
-                          >
-                            Deploy fleet
-                          </button>
-                        {/if}
-                      </div>
+                    {#if route.status.primary === "noFleet" && route.service.shortfall !== null}
+                      {@const shortfall = route.service.shortfall}
+                      <ShortfallCard
+                        title={shortfall.vehicleCount === 1
+                          ? `Not enough money for a ${shortfall.vehicleNoun}`
+                          : `Not enough money for ${shortfall.vehicleCount} ${shortfall.vehicleNoun}`}
+                        body={shortfall.vehicleCount === 1
+                          ? `First ${shortfall.vehicleNoun} ${shortfall.totalLabel} · you have ${shortfall.balanceLabel}`
+                          : `${shortfall.vehicleCount} ${shortfall.vehicleNoun} ${shortfall.totalLabel} · you have ${shortfall.balanceLabel}`}
+                        descriptionId={`route-deploy-shortfall-${route.id}`}
+                        action={deployFleetAction}
+                      />
+                    {:else}
+                      {#if route.service.estimatedDeploymentCostLabel !== null || route.status.primary === "noFleet"}
+                        <div class="route-service-row">
+                          {#if route.service.estimatedDeploymentCostLabel !== null}
+                            <span class="route-service-label"
+                              >Est. deploy cost</span
+                            >
+                            <span class="route-service-value"
+                              >{route.service
+                                .estimatedDeploymentCostLabel}</span
+                            >
+                          {/if}
+                          {#if route.status.primary === "noFleet"}
+                            {@render deployFleetAction()}
+                          {/if}
+                        </div>
+                      {/if}
                     {/if}
                     {#if route.service.estimatedDailyOperatingCostLabel !== null}
                       <div class="route-service-row">
@@ -631,14 +649,13 @@
                         </span>
                       </div>
                     {/if}
-                    {#if route.status.primary === "noFleet"}
+                    {#if route.status.primary === "noFleet" && route.service.shortfall === null}
                       <!-- Always rendered so the Deploy button's
                            aria-describedby target exists in every state. -->
                       <p
                         class="route-deploy-shortfall"
                         class:route-deploy-shortfall--warning={route.service
-                          .deployShortfallReason !== null ||
-                          route.service.estimatedDeploymentCost === null}
+                          .estimatedDeploymentCost === null}
                         id={`route-deploy-shortfall-${route.id}`}
                         data-testid={`route-deploy-shortfall-${route.id}`}
                       >

@@ -1178,8 +1178,12 @@ describe("route selectors", () => {
       targetHeadwaySeconds: 600,
       cost: 16_000,
       estimatedDailyOperatingCost: 800,
-      shortfall: true,
-      shortfallReason: "Needs $16,000; only $12,000 is available.",
+      shortfall: {
+        vehicleCount: 2,
+        vehicleNoun: "buses",
+        totalLabel: "$16,000",
+        balanceLabel: "$12,000",
+      },
       costLabel: "$16,000",
       runningCostLabel: "$0/day",
       qualifierLabel:
@@ -1211,8 +1215,7 @@ describe("route selectors", () => {
       targetHeadwaySeconds: 600,
       cost: 16_000,
       estimatedDailyOperatingCost: 800,
-      shortfall: false,
-      shortfallReason: null,
+      shortfall: null,
       costLabel: "$16,000",
       runningCostLabel: "$800/day",
       qualifierLabel:
@@ -1525,7 +1528,7 @@ describe("route selectors", () => {
           targetHeadwaySeconds: null,
           ...createTestServiceMetrics(),
           roundTripSeconds: null,
-          deployShortfallReason: null,
+          shortfall: null,
           nextVehicleCostLabel: null,
           dailyOperatingCostLabel: "$0/day",
           estimatedDeploymentCostLabel: "—",
@@ -1549,7 +1552,7 @@ describe("route selectors", () => {
           targetHeadwaySeconds: null,
           ...createTestServiceMetrics(),
           roundTripSeconds: null,
-          deployShortfallReason: null,
+          shortfall: null,
           nextVehicleCostLabel: null,
           dailyOperatingCostLabel: "$0/day",
           estimatedDeploymentCostLabel: "—",
@@ -1661,7 +1664,7 @@ describe("route selectors", () => {
     });
   });
 
-  it("states the static deploy shortfall on a noFleet card the Standard budget cannot cover", () => {
+  it("states the structured deploy shortfall on a noFleet card the Standard budget cannot cover", () => {
     const state = {
       ...busRouteWithMetrics(
         createTestServiceMetrics({
@@ -1674,8 +1677,12 @@ describe("route selectors", () => {
     expect(
       selectShellState(state, createUiState()).routes[0]?.service,
     ).toMatchObject({
-      deployShortfallReason:
-        "Needs $16,000; only $15,999 is available. Replenish your budget, then deploy.",
+      shortfall: {
+        vehicleCount: 1,
+        vehicleNoun: "bus",
+        totalLabel: "$16,000",
+        balanceLabel: "$15,999",
+      },
     });
   });
 
@@ -1690,8 +1697,7 @@ describe("route selectors", () => {
       budget: 16_000,
     };
     expect(
-      selectShellState(state, createUiState()).routes[0]?.service
-        .deployShortfallReason,
+      selectShellState(state, createUiState()).routes[0]?.service.shortfall,
     ).toBeNull();
   });
 
@@ -1708,8 +1714,7 @@ describe("route selectors", () => {
       rules: { ...base.rules, economyPreset: "creative" as const },
     };
     expect(
-      selectShellState(creative, createUiState()).routes[0]?.service
-        .deployShortfallReason,
+      selectShellState(creative, createUiState()).routes[0]?.service.shortfall,
     ).toBeNull();
   });
 
@@ -1733,8 +1738,7 @@ describe("route selectors", () => {
       },
     };
     expect(
-      selectShellState(paused, createUiState()).routes[0]?.service
-        .deployShortfallReason,
+      selectShellState(paused, createUiState()).routes[0]?.service.shortfall,
     ).toBeNull();
   });
 
@@ -2512,8 +2516,7 @@ describe("route selectors", () => {
       targetHeadwaySeconds: 600,
       cost: 16_000,
       estimatedDailyOperatingCost: 800,
-      shortfall: false,
-      shortfallReason: null,
+      shortfall: null,
       costLabel: null,
       runningCostLabel: null,
       qualifierLabel:
@@ -2534,7 +2537,7 @@ describe("route selectors", () => {
       waitingAtRiskCount: 0,
       longestWaitSeconds: null,
       canRetireVehicle: false,
-      deployShortfallReason: null,
+      shortfall: null,
       nextVehicleCostLabel: null,
       dailyOperatingCostLabel: null,
       estimatedDeploymentCostLabel: null,

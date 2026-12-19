@@ -25,7 +25,8 @@
     type="button"
     class="route-save"
     class:route-save--deferred={editor.source === "create" &&
-      editor.initialFleet?.shortfall}
+      editor.initialFleet !== null &&
+      editor.initialFleet.shortfall !== null}
     disabled={editor.previewPending || !editor.canSave}
     aria-describedby={checking || editor.canSave
       ? undefined
@@ -35,7 +36,7 @@
       ? "Checking route…"
       : editor.source === "edit"
         ? "Save route"
-        : editor.initialFleet !== null && editor.initialFleet.shortfall
+        : editor.initialFleet !== null && editor.initialFleet.shortfall !== null
           ? "Save without fleet"
           : editor.initialFleet !== null
             ? editor.initialFleet.costLabel === null

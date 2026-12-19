@@ -1150,8 +1150,11 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByTestId("route-after-save-running")).toHaveText(
     "$0/day",
   );
-  await expect(page.getByTestId("route-shortfall-reason")).toContainText(
+  await expect(page.getByTestId("shortfall-card")).toContainText(
     `Needs ${formatBudget(quote)}`,
+  );
+  await expect(page.getByTestId("shortfall-card")).toContainText(
+    "Saves without",
   );
   await expect(
     page.getByRole("button", { name: "Save without fleet" }),
@@ -1178,16 +1181,18 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByTestId("action-feedback")).toHaveCount(0);
   await expect(page.getByText("Saved without fleet")).toHaveCount(0);
 
-  // The selected no-fleet card states the shortfall as the visible
-  // actionable sentence — needs and available amounts together, which is
-  // exactly what the disabled Deploy's aria-describedby reads out. The dock
-  // is back on the plain list, so the outer command panel is the only title
-  // owner: the inner Lines heading was removed with the draft-aware dock
-  // header.
-  const shortfallLine = page.getByTestId("route-deploy-shortfall-route-001");
-  await expect(shortfallLine).toBeVisible();
-  await expect(shortfallLine).toContainText(`Needs ${formatBudget(quote)}`);
-  await expect(shortfallLine).toContainText(/only .+ is available/);
+  // The selected no-fleet card raises the shared shortfall card: the
+  // whole-fleet price and live balance as the visible body — exactly what
+  // the disabled Deploy's aria-describedby reads out. The dock is back on
+  // the plain list, so the outer command panel is the only title owner:
+  // the inner Lines heading was removed with the draft-aware dock header.
+  const shortfallCard = page
+    .getByTestId("route-item-route-001")
+    .getByTestId("shortfall-card");
+  await expect(shortfallCard).toBeVisible();
+  await expect(shortfallCard).toContainText(formatBudget(quote));
+  await expect(shortfallCard).toContainText(formatBudget(quote - 1));
+  await expect(shortfallCard).toContainText("you have");
   const linesHeading = page
     .getByTestId("command-panel")
     .getByRole("heading", { name: "Lines" });
@@ -1205,14 +1210,14 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   ).toEqual([]);
 
   // A balance that cannot cover the Rust quote gates the manual Deploy on
-  // the card itself: the button disables with the shortfall reason, and a
+  // the card itself: the button disables inside the shortfall card, and a
   // click must not dispatch. Rust stays the race authority behind the gate.
   await debugSetBudget(page, 0);
   const gatedDeploy = page.getByTestId("route-deploy-route-001");
   await expect(gatedDeploy).toBeDisabled();
-  const gatedShortfall = page.getByTestId("route-deploy-shortfall-route-001");
-  await expect(gatedShortfall).toContainText(`Needs ${formatBudget(quote)}`);
-  await expect(gatedShortfall).toContainText("only $0 is available");
+  const gatedShortfall = page.locator("#route-deploy-shortfall-route-001");
+  await expect(gatedShortfall).toContainText(formatBudget(quote));
+  await expect(gatedShortfall).toContainText("you have $0");
   await gatedDeploy.click({ force: true });
   await expect(
     (await readRuntimeTransit(page)).routes.find(
@@ -1377,7 +1382,7 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
   await expect(
     page.getByTestId("route-after-save-qualifier"),
   ).not.toContainText("$");
-  await expect(page.getByTestId("route-shortfall-reason")).toHaveCount(0);
+  await expect(page.getByTestId("shortfall-card")).toHaveCount(0);
   const save = page.getByRole("button", { name: "Save & run", exact: true });
   await expect(save).toBeVisible();
   await save.click();
@@ -3067,9 +3072,11 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
     "No fleet",
   );
   await expect(page.getByTestId("route-deploy-route-003")).toBeDisabled();
-  await expect(
-    page.getByTestId("route-deploy-shortfall-route-003"),
-  ).toContainText(/only .+ is available/);
+  // The no-fleet card raises the shared shortfall card; its body is the
+  // Deploy button's described-by target and quotes the live balance.
+  await expect(page.locator("#route-deploy-shortfall-route-003")).toContainText(
+    /you have \$[\d,]+/,
+  );
   // The noFleet card never invents an interval.
   await expect(everyValue(page, "route-003")).toHaveText("No service yet");
 
@@ -3091,7 +3098,7 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
     { selector: "[data-testid^='route-service-']", count: 3 },
     { selector: "[data-testid^='route-headway-decrease-']", count: 3 },
     { selector: "[data-testid^='route-headway-increase-']", count: 3 },
-    { selector: "[data-testid^='route-deploy-shortfall-']", count: 1 },
+    { selector: "[id^='route-deploy-shortfall-']", count: 1 },
   ]);
   // Card floors: name chips 13px text, steppers 26×26, cards inside the dock.
   const cardFloors = await page.evaluate(() => {

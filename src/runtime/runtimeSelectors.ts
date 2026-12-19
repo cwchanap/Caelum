@@ -10,6 +10,7 @@ import type {
   Stop,
   Tile,
   Point,
+  TransitMode,
   WaitingLocationView,
 } from "../domain/types";
 import { AREA_LABELS, GROWTH_AREA_KINDS } from "../domain/catalog/areas";
@@ -48,6 +49,7 @@ import type {
   ShellRouteListItem,
   ShellRouteListState,
   ShellRouteWaitLocation,
+  ShellShortfallView,
   ShellState,
   ShellNearbyNodeKind,
   ShellZoneInspectorState,
@@ -119,6 +121,38 @@ export function budgetShortfall(
   return economyPreset === "standard" ? Math.max(0, quotedCost - budget) : 0;
 }
 
+/**
+ * Structured Standard-only shortfall for the shared ShortfallCard: the
+ * Rust-quoted whole-fleet vehicle count behind `quotedCost` (never a
+ * per-vehicle inference), its count-aware noun, and the quoted total and
+ * balance labels. `null` when the budget covers the quote and always in
+ * Creative, where `budgetShortfall` is 0.
+ */
+function selectShortfallView(
+  economyPreset: EconomyPreset,
+  budget: number,
+  quotedCost: number,
+  vehicleCount: number,
+  mode: TransitMode,
+): ShellShortfallView | null {
+  if (budgetShortfall(economyPreset, budget, quotedCost) <= 0) {
+    return null;
+  }
+  return {
+    vehicleCount,
+    vehicleNoun:
+      mode === "metro"
+        ? vehicleCount === 1
+          ? "train"
+          : "trains"
+        : vehicleCount === 1
+          ? "bus"
+          : "buses",
+    totalLabel: formatBudget(quotedCost),
+    balanceLabel: formatBudget(Math.max(0, budget)),
+  };
+}
+
 function selectInitialFleetView(
   state: GameState,
   draft: RouteDraft,
@@ -134,7 +168,13 @@ function selectInitialFleetView(
   const { vehicles, targetHeadwaySeconds, cost, estimatedDailyOperatingCost } =
     draft.preview.initialFleet;
   const preset = state.rules.economyPreset;
-  const shortfall = budgetShortfall(preset, state.budget, cost) > 0;
+  const shortfall = selectShortfallView(
+    preset,
+    state.budget,
+    cost,
+    vehicles,
+    draft.mode,
+  );
   const runningQuote = quoteLabel(preset, estimatedDailyOperatingCost, "/day");
   return {
     vehicles,
@@ -142,14 +182,15 @@ function selectInitialFleetView(
     cost,
     estimatedDailyOperatingCost,
     shortfall,
-    shortfallReason: shortfall
-      ? `Needs ${formatBudget(cost)}; only ${formatBudget(Math.max(0, state.budget))} is available.`
-      : null,
     costLabel: formatQuote(preset, cost),
     // Standard's shortfall keeps its $0/day placeholder; Creative shows no
     // running-cost figure at all.
     runningCostLabel:
-      runningQuote === null ? null : shortfall ? "$0/day" : runningQuote,
+      runningQuote === null
+        ? null
+        : shortfall !== null
+          ? "$0/day"
+          : runningQuote,
     qualifierLabel:
       preset === "creative"
         ? "Estimate from the current quote — the actual fleet is chosen when you save and shows on the line's card."
@@ -890,10 +931,12 @@ function missingNodeKindForLeg(
 function selectServiceState(
   state: GameState,
   route: Route | MetroLine,
+  mode: "bus" | "metro",
   status: RouteServiceStatus,
 ): ShellServiceState {
   const estimatedDeploymentCost =
     route.serviceMetrics?.estimatedDeploymentCost ?? null;
+  const requiredFleet = route.serviceMetrics?.requiredFleet ?? null;
   const preset = state.rules.economyPreset;
   const nextVehicleCost = route.serviceMetrics?.nextVehicleCost ?? null;
   const estimatedDailyOperatingCost =
@@ -902,7 +945,7 @@ function selectServiceState(
     targetHeadwaySeconds: route.targetHeadwaySeconds,
     roundTripSeconds: route.serviceMetrics?.roundTripSeconds ?? null,
     assignedFleet: route.vehicleIds.length,
-    requiredFleet: route.serviceMetrics?.requiredFleet ?? null,
+    requiredFleet,
     estimatedDeploymentCost,
     dailyOperatingCost: route.serviceMetrics?.dailyOperatingCost ?? 0,
     estimatedDailyOperatingCost,
@@ -931,18 +974,22 @@ function selectServiceState(
     waitingAtRiskCount: route.serviceMetrics?.waitingAtRiskCount ?? 0,
     longestWaitSeconds: route.serviceMetrics?.longestWaitSeconds ?? null,
     canRetireVehicle: route.serviceMetrics?.canRetireVehicle ?? false,
-    // Static card copy for the no-fleet Deploy gate: the Rust-quoted
-    // estimate against the live Standard budget. Creative never warns, and
-    // cards without a Deploy affordance (paused/broken/fleeted) stay quiet.
-    deployShortfallReason:
+    // Structured card copy for the no-fleet Deploy gate: the Rust-quoted
+    // whole-fleet estimate (whose count is the quote's own requiredFleet,
+    // never a per-vehicle inference) against the live Standard budget.
+    // Creative never warns, and cards without a Deploy affordance
+    // (paused/broken/fleeted) stay quiet.
+    shortfall:
       status.primary === "noFleet" &&
       estimatedDeploymentCost !== null &&
-      budgetShortfall(
-        state.rules.economyPreset,
-        state.budget,
-        estimatedDeploymentCost,
-      ) > 0
-        ? `Needs ${formatBudget(estimatedDeploymentCost)}; only ${formatBudget(Math.max(0, state.budget))} is available. Replenish your budget, then deploy.`
+      requiredFleet !== null
+        ? selectShortfallView(
+            preset,
+            state.budget,
+            estimatedDeploymentCost,
+            requiredFleet,
+            mode,
+          )
         : null,
   };
 }
@@ -998,7 +1045,7 @@ function selectRouteRow(
     active: route.active,
     selected,
     status,
-    service: selectServiceState(state, route, status),
+    service: selectServiceState(state, route, mode, status),
     failures: selectRouteFailures(
       state,
       route.pattern,
