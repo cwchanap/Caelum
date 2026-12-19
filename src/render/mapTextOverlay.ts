@@ -10,6 +10,10 @@ import {
 import { AREA_LABELS } from "../domain/catalog/areas";
 import { BUILDING_CATALOG } from "../domain/catalog/buildings";
 import {
+  METRO_TRAIN_COST,
+  METRO_TRAIN_DAILY_COST,
+} from "../domain/catalog/transit";
+import {
   buildRoadMutationPreview,
   formatQuote,
   selectRouteEditorView,
@@ -54,6 +58,9 @@ export type MapTextOverlayItem =
       /** Short reason appended after the price on an invalid placement
        *  badge; the spoken form folds it into `a11yText` instead. */
       reason?: string;
+      /** Second badge line (e.g. the metro train quote) rendered under the
+       *  main line and spoken after the price, before any failure reason. */
+      note?: string;
     }
   | { kind: "routeWaypoint"; anchor: TripPosition; text: string }
   | { kind: "routeFailure"; anchor: TripPosition; text: string };
@@ -94,25 +101,31 @@ function insufficientBudgetRejection(): GameplayRejection {
 /** Priced placement badge: `⦿ Label · price` when placeable, `⊘ Label ·
  *  price` plus the danger reason when Rust would reject the click.
  *  `spokenLabel` replaces the decorative `·`-joined visual label for the
- *  screen reader (e.g. a spelled-out rotation). */
+ *  screen reader (e.g. a spelled-out rotation); `note` adds a second line
+ *  whose text is spoken after the price and before any failure reason. */
 function pricedPlacementBadge(
   label: string,
   price: string,
   failure: GameplayRejection | null,
-  spokenLabel: string = label,
+  options: { spokenLabel?: string; note?: string } = {},
 ): CursorBadge {
+  const spokenLabel = options.spokenLabel ?? label;
+  const noteText = options.note === undefined ? "" : `, ${options.note}`;
+  const noteField = options.note === undefined ? {} : { note: options.note };
   if (failure === null) {
     return {
       text: `⦿ ${label} · ${price}`,
-      a11yText: `${spokenLabel}, ${price}`,
+      a11yText: `${spokenLabel}, ${price}${noteText}`,
+      ...noteField,
     };
   }
   const reason = placementFailureReason(failure);
   return {
     text: `⊘ ${label} · ${price}`,
-    a11yText: `${spokenLabel}, ${price}, ${reason}`,
+    a11yText: `${spokenLabel}, ${price}${noteText}, ${reason}`,
     reason,
     tone: "danger",
+    ...noteField,
   };
 }
 
@@ -225,7 +238,7 @@ function cursorBadgeText(
       `${def.label}${rotation}`,
       formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
       failure,
-      `${def.label}${spokenRotation}`,
+      { spokenLabel: `${def.label}${spokenRotation}` },
     );
   }
   switch (ui.activeTool) {
@@ -253,10 +266,25 @@ function cursorBadgeText(
             cursor,
             ui.buildingRotation,
           );
+      // Standard quotes the rolling stock before any metro spending;
+      // Creative's null quotes suppress the note entirely.
+      const vehiclePrice = formatQuote(
+        state.rules.economyPreset,
+        METRO_TRAIN_COST,
+      );
+      const vehicleDaily = formatQuote(
+        state.rules.economyPreset,
+        METRO_TRAIN_DAILY_COST,
+      );
+      const note =
+        vehiclePrice === null || vehicleDaily === null
+          ? undefined
+          : `Trains ${vehiclePrice} each + ${vehicleDaily}/day`;
       return pricedPlacementBadge(
         def.label,
         formatQuote(state.rules.economyPreset, def.cost) ?? "Free",
         failure,
+        { note },
       );
     }
     case "road": {

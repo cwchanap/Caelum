@@ -15,7 +15,7 @@ import {
 } from "../helpers/gameState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createUiState, type UiState } from "../../src/ui/uiState";
-import { withRoads } from "../helpers/mapFixtures";
+import { withRoads, withTracks } from "../helpers/mapFixtures";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -123,6 +123,43 @@ describe("MapTextOverlay", () => {
     expect(badge.classList.contains("map-text-below")).toBe(true);
     expect(badge.classList.contains("map-text-side-left")).toBe(false);
     expect(badge.classList.contains("map-text-side-right")).toBe(false);
+  });
+
+  it("flips a two-line metro badge below where a one-line badge still fits", async () => {
+    // Row 1's tile top sits exactly one label-rise below the safe top: a
+    // one-line badge still fits above it, but the metro train note's extra
+    // line height pushes the flip threshold one line lower.
+    const tracked = withTracks(createTestGameState(), [{ x: 2, y: 1 }]);
+    await renderOverlay(tracked, {
+      activeTool: "metroStation",
+      hoverTile: { x: 2, y: 1 },
+    });
+
+    const metro = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(metro.querySelector(".map-text-note")?.textContent).toBe(
+      "Trains $50,000 each + $2,500/day",
+    );
+    expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
+      "Metro Station, $25,000, Trains $50,000 each + $2,500/day",
+    );
+    expect(metro.classList.contains("map-text-below")).toBe(true);
+    // Below-placement anchors at the tile bottom (row 1).
+    expect(metro.style.top).toBe(
+      `${BOARD_FRAME_OUTSET_PX + 2 * tileSize + HUD_INSET.top}px`,
+    );
+
+    document.body.innerHTML = "";
+    await renderOverlay(createTestGameState(), {
+      activeTool: "road",
+      hoverTile: { x: 3, y: 1 },
+    });
+    const road = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(road.querySelector(".map-text-note")).toBeNull();
+    expect(road.classList.contains("map-text-below")).toBe(false);
   });
 
   it("flips a second-row badge whose tile is shorter than the badge", async () => {

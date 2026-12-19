@@ -784,7 +784,7 @@ describe("selectMapTextOverlayItems", () => {
       });
       expect(itemsOfKind(state, stationUi, "cursorBadge")[0]).toMatchObject({
         text: "⦿ Metro Station · $25,000",
-        a11yText: "Metro Station, $25,000",
+        a11yText: "Metro Station, $25,000, Trains $50,000 each + $2,500/day",
       });
       // Off track the station chip leads with ⊘ and says why.
       const offTrack = itemsOfKind(
@@ -794,7 +794,8 @@ describe("selectMapTextOverlayItems", () => {
       );
       expect(offTrack[0]).toMatchObject({
         text: "⊘ Metro Station · $25,000",
-        a11yText: "Metro Station, $25,000, Needs metro track",
+        a11yText:
+          "Metro Station, $25,000, Trains $50,000 each + $2,500/day, Needs metro track",
         reason: "Needs metro track",
         tone: "danger",
       });
@@ -810,7 +811,8 @@ describe("selectMapTextOverlayItems", () => {
       });
       expect(itemsOfKind(broke, stationUi, "cursorBadge")[0]).toMatchObject({
         text: "⊘ Metro Station · $25,000",
-        a11yText: "Metro Station, $25,000, Not enough money",
+        a11yText:
+          "Metro Station, $25,000, Trains $50,000 each + $2,500/day, Not enough money",
         reason: "Not enough money",
         tone: "danger",
       });
@@ -855,7 +857,8 @@ describe("selectMapTextOverlayItems", () => {
         )[0],
       ).toMatchObject({
         text: "⊘ Metro Station · $25,000",
-        a11yText: "Metro Station, $25,000, Station already here",
+        a11yText:
+          "Metro Station, $25,000, Trains $50,000 each + $2,500/day, Station already here",
         reason: "Station already here",
         tone: "danger",
       });
@@ -876,6 +879,67 @@ describe("selectMapTextOverlayItems", () => {
         reason: "Tile is blocked",
         tone: "danger",
       });
+    });
+
+    it("folds the metro train quote into the station badge in Standard only", () => {
+      let state = withRoads(createTestGameState(), [
+        { x: 2, y: 3 },
+        { x: 2, y: 4 },
+      ]);
+      state = withTracks(state, [{ x: 4, y: 4 }]);
+      const stationUi: UiState = {
+        ...createUiState(),
+        activeTool: "metroStation",
+        hoverTile: { x: 4, y: 4 },
+      };
+
+      // Placeable: the train quote rides the badge as a second line and is
+      // spoken after the station price.
+      const badge = itemsOfKind(state, stationUi, "cursorBadge")[0];
+      expect(badge).toMatchObject({
+        text: "⦿ Metro Station · $25,000",
+        a11yText: "Metro Station, $25,000, Trains $50,000 each + $2,500/day",
+        note: "Trains $50,000 each + $2,500/day",
+      });
+      expect(badge?.tone).toBeUndefined();
+
+      // Unplaceable: the note survives the danger variant and is spoken
+      // before the failure reason, which keeps its truthful tail position.
+      const offTrack = itemsOfKind(
+        state,
+        { ...stationUi, hoverTile: { x: 5, y: 5 } },
+        "cursorBadge",
+      )[0];
+      expect(offTrack).toMatchObject({
+        text: "⊘ Metro Station · $25,000",
+        a11yText:
+          "Metro Station, $25,000, Trains $50,000 each + $2,500/day, Needs metro track",
+        reason: "Needs metro track",
+        note: "Trains $50,000 each + $2,500/day",
+        tone: "danger",
+      });
+
+      // Other priced badges carry no vehicle note.
+      const stopUi: UiState = {
+        ...createUiState(),
+        activeTool: "busStop",
+        hoverTile: { x: 2, y: 2 },
+      };
+      expect(itemsOfKind(state, stopUi, "cursorBadge")[0]).not.toHaveProperty(
+        "note",
+      );
+
+      // Creative quotes nothing, so no note survives anywhere.
+      const creative: GameState = {
+        ...state,
+        rules: { ...state.rules, economyPreset: "creative" },
+      };
+      const creativeBadge = itemsOfKind(creative, stationUi, "cursorBadge")[0];
+      expect(creativeBadge).toMatchObject({
+        text: "⦿ Metro Station · Free",
+        a11yText: "Metro Station, Free",
+      });
+      expect(creativeBadge).not.toHaveProperty("note");
     });
 
     it("shows Free for stop, station, and building placements in Creative economy", () => {

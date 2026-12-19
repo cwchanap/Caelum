@@ -176,6 +176,14 @@ describe("sunny diorama visual foundation", () => {
       expect(wcagContrast(ink, tint)).toBeGreaterThanOrEqual(4.5);
     }
 
+    // The metro badge's second line and the build tile's train-price meta
+    // line are the same small amber text; both must take the AA-safe ink,
+    // never the shared --warning token that fails at 13px.
+    expect(blockFor(".map-text-note")).toContain("color: var(--warning-ink)");
+    expect(buildSource).toMatch(
+      /\.build-item__vehicles\s*{[^}]*color:\s*var\(--warning-ink\)/,
+    );
+
     // Armed delete text shares the AA floor: the armed row stays a
     // translucent 12% --danger tint over the panel surface and the
     // "Delete for good?" warning reads on that tint. The armed Delete

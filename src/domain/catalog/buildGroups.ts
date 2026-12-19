@@ -7,6 +7,7 @@ import type {
 } from "../types";
 import { AREA_KINDS, AREA_LABELS } from "./areas";
 import { BUILDING_CATALOG } from "./buildings";
+import { METRO_TRAIN_COST, METRO_TRAIN_DAILY_COST } from "./transit";
 
 export type BuildGroup = "roads" | "transit" | "zones" | "buildings";
 
@@ -27,6 +28,10 @@ export interface BuildMenuItem {
   creativeDescription?: string;
   /** Display-only nominal hint; Rust and the cursor preview stay authoritative. */
   cost: BuildItemCost;
+  /** Display-only vehicle quote (purchase price plus daily running cost)
+   *  for items whose rolling stock costs money; the caller formats it with
+   *  `formatQuote` and Rust stays authoritative on every charge. */
+  vehicleCost?: { purchase: number; daily: number };
   action: BuildItemAction;
 }
 
@@ -82,7 +87,22 @@ const transitBuildingItem = (
 ): BuildMenuItem => ({
   id: tool,
   label: BUILDING_CATALOG[tool].label,
-  description: buildingDescriptions[tool],
+  description:
+    tool === "metroStation"
+      ? `${buildingDescriptions.metroStation} Trains {vehiclePrice} each, plus {vehicleDailyCost} a day. Deploy the full fleet to start service.`
+      : buildingDescriptions[tool],
+  // Creative keeps the price-free station wording; the Standard text above
+  // carries the vehicle placeholders itemDescription fills from caller
+  // quotes, the same way {price} works.
+  ...(tool === "metroStation"
+    ? {
+        creativeDescription: buildingDescriptions.metroStation,
+        vehicleCost: {
+          purchase: METRO_TRAIN_COST,
+          daily: METRO_TRAIN_DAILY_COST,
+        },
+      }
+    : {}),
   cost: buildingCost(tool),
   action: { kind: "tool", tool },
 });
@@ -224,13 +244,22 @@ export function buildGroupItems(group: BuildMenuGroup): BuildMenuItem[] {
  *  and the two surfaces never diverge. `price` is the item's own
  *  `formatQuote` text passed by the caller (`null` in Creative); Standard
  *  descriptions embed it as `{price}` so the wording can never drift from the
- *  catalog cost or the central formatting policy. */
+ *  catalog cost or the central formatting policy. `vehicle` carries the
+ *  item's `vehicleCost` quotes the same way for the `{vehiclePrice}` and
+ *  `{vehicleDailyCost}` slots. */
 export function itemDescription(
   item: BuildMenuItem,
   price: string | null,
+  vehicle: { price: string; dailyCost: string } | null = null,
 ): string {
   if (price === null) {
     return item.creativeDescription ?? item.description;
   }
-  return item.description.replace("{price}", price);
+  const text = item.description.replace("{price}", price);
+  if (vehicle === null) {
+    return text;
+  }
+  return text
+    .replace("{vehiclePrice}", vehicle.price)
+    .replace("{vehicleDailyCost}", vehicle.dailyCost);
 }

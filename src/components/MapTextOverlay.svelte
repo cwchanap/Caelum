@@ -53,6 +53,10 @@
   // top/bottom padding of .map-text-item in styles.css.
   const LABEL_RISE_PX = 28;
 
+  // A cursor-badge note renders as a second block line, so the rise gains
+  // exactly one .map-text-item line height (16px in styles.css).
+  const NOTE_LINE_PX = 16;
+
   // Estimated label width: 12px Inter advances ~7.5px/char at this weight;
   // padding is 6px each side plus slack for the inset border. Overestimating
   // is safe — it only flips the label to a roomier side sooner.
@@ -64,6 +68,11 @@
   // bare {" · "} mustache) because the linter rejects literal mustaches and
   // Svelte trims literal text whitespace at block edges.
   const REASON_SEPARATOR = " · ";
+
+  // Leading space keeps the note's text separate from the main line's in
+  // textContent; the block layout already breaks the visual line and a
+  // line-initial space collapses.
+  const NOTE_SEPARATOR = " ";
 
   // U+29BF (⦿) has no coverage in the fonts installed on the Linux test and
   // browser image, so it painted as a missing-glyph box. The badge keeps the
@@ -117,22 +126,29 @@
         viewportAnchor === undefined
           ? transform.offsetY + item.anchor.y * tileSize * transform.scale
           : HUD_INSET.top + viewportAnchor.y * safeHeight;
+      const note = item.kind === "cursorBadge" ? item.note : undefined;
       const below =
         viewportAnchor !== undefined
           ? true
           : tileTop <
             Math.max(transform.offsetY, HUD_INSET.top) +
-              Math.max(tileSize * transform.scale, LABEL_RISE_PX);
+              Math.max(
+                tileSize * transform.scale,
+                LABEL_RISE_PX + (note === undefined ? 0 : NOTE_LINE_PX),
+              );
       // The nowrap label cannot wrap and the overlay clips overflow, so the
       // flip is by *estimated fit*, not board thirds: center when the whole
       // label fits around the anchor, otherwise the side with the most room.
       // maxWidth caps the box inside the board with an ellipsis as backstop.
-      // A danger badge appends " · <reason>", so count it in the estimate.
+      // A danger badge appends " · <reason>", so count it in the estimate;
+      // a note is its own line, so the longer of the two lines wins.
       const reasonChars =
         item.kind === "cursorBadge" && item.reason !== undefined
           ? item.reason.length + 3
           : 0;
-      const width = (item.text.length + reasonChars) * CHAR_PX + PAD_PX;
+      const width =
+        Math.max(item.text.length + reasonChars, note?.length ?? 0) * CHAR_PX +
+        PAD_PX;
       const spaceLeft = Math.max(0, left - EDGE_PX);
       const spaceRight = Math.max(0, boardWidth - left - EDGE_PX);
       const spaceCenter = Math.max(0, Math.min(2 * spaceLeft, 2 * spaceRight));
@@ -197,6 +213,8 @@
           BULLET_GLYPH.length,
         )}{:else}{item.text}{/if}{#if item.kind === "cursorBadge" && item.reason !== undefined}{REASON_SEPARATOR}<span
           class="map-text-reason">{item.reason}</span
+        >{/if}{#if item.kind === "cursorBadge" && item.note !== undefined}{NOTE_SEPARATOR}<span
+          class="map-text-note">{item.note}</span
         >{/if}</span
     >
   {/each}

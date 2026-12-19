@@ -7,6 +7,10 @@ import {
   type BuildMenuGroup,
   itemDescription,
 } from "../../src/domain/catalog/buildGroups";
+import {
+  METRO_TRAIN_COST,
+  METRO_TRAIN_DAILY_COST,
+} from "../../src/domain/catalog/transit";
 import { buildGroupShortcuts } from "../../src/ui/shortcuts";
 
 const items = () =>
@@ -179,6 +183,18 @@ describe("BUILD_GROUPS", () => {
     }
   });
 
+  it("wires the metro station vehicle quote from the transit catalog only", () => {
+    expect(item("metroStation").vehicleCost).toEqual({
+      purchase: METRO_TRAIN_COST,
+      daily: METRO_TRAIN_DAILY_COST,
+    });
+    for (const entry of items()) {
+      if (entry.id !== "metroStation") {
+        expect(entry.vehicleCost).toBeUndefined();
+      }
+    }
+  });
+
   it("describes only the growth the core actually performs", () => {
     const growth = coreGrowth();
     expect(Object.fromEntries(growth)).toEqual({
@@ -241,11 +257,41 @@ describe("itemDescription", () => {
     );
   });
 
+  it("fills the metro station vehicle placeholders in Standard", () => {
+    // The caller passes the item's own formatQuote texts; these mirror
+    // that wiring so this pin stays about the catalog contract.
+    expect(
+      itemDescription(item("metroStation"), "$25,000", {
+        price: "$50,000",
+        dailyCost: "$2,500",
+      }),
+    ).toBe(
+      "Metro platform served by running track lines. Trains $50,000 each, plus $2,500 a day. Deploy the full fleet to start service.",
+    );
+  });
+
+  it("keeps the metro station wording price-free without a price quote", () => {
+    expect(itemDescription(item("metroStation"), null)).toBe(
+      "Metro platform served by running track lines.",
+    );
+    // Vehicle quotes alone never leak the placeholders into Creative.
+    expect(
+      itemDescription(item("metroStation"), null, {
+        price: "$50,000",
+        dailyCost: "$2,500",
+      }),
+    ).toBe("Metro platform served by running track lines.");
+  });
+
   it("gives every priced description slot a Creative wording", () => {
-    // A {price} slot without a Creative fallback would leak the placeholder
+    // A price slot without a Creative fallback would leak the placeholder
     // into Creative whenever the caller passes a null quote.
     for (const entry of items()) {
-      if (entry.description.includes("{price}")) {
+      if (
+        entry.description.includes("{price}") ||
+        entry.description.includes("{vehiclePrice}") ||
+        entry.description.includes("{vehicleDailyCost}")
+      ) {
         expect(entry.creativeDescription).toBeDefined();
         expect(entry.cost).not.toBe("free");
       }

@@ -34,6 +34,11 @@
     strong?: boolean;
   }
 
+  // Leading space keeps the vehicle line's text separate from the meta
+  // line's inside the shared describedby content; the flex row break
+  // already separates it visually, and a line-initial space collapses.
+  const VEHICLE_LINE_PREFIX = " ";
+
   // Placement hints shown in the footer when the Rotate control is absent.
   const GROUP_TIPS: Partial<Record<BuildGroup, GroupTipPart[]>> = {
     roads: [
@@ -231,6 +236,17 @@
       : formatQuote(economyPreset, item.cost.amount);
   }
 
+  // The item's vehicleCost amounts formatted like the item price; Creative's
+  // null quotes suppress both the description slots and the meta line.
+  function itemVehicleQuotes(
+    item: BuildMenuItem,
+  ): { price: string; dailyCost: string } | null {
+    if (item.vehicleCost === undefined) return null;
+    const price = formatQuote(economyPreset, item.vehicleCost.purchase);
+    const dailyCost = formatQuote(economyPreset, item.vehicleCost.daily);
+    return price === null || dailyCost === null ? null : { price, dailyCost };
+  }
+
   function costLabel(cost: BuildItemCost): string {
     if (cost === "free") return "Free";
     // Creative hides quotes; a paid tile reads as free to place.
@@ -330,6 +346,7 @@
                 shortfall,
               )}
               {@const itemActive = isItemActive(item.action)}
+              {@const vehicleQuotes = itemVehicleQuotes(item)}
               <button
                 type="button"
                 class="build-item"
@@ -393,6 +410,11 @@
                     <span class="build-item__price">{costLabel(item.cost)}</span
                     ></span
                   >
+                  {#if vehicleQuotes !== null}
+                    <span class="build-item__vehicles"
+                      >{VEHICLE_LINE_PREFIX}Trains {vehicleQuotes.price}</span
+                    >
+                  {/if}
                   {#if shortfall > 0}
                     <!-- Visual only: the affordability description below
                          already states the shortfall for AT users. -->
@@ -410,7 +432,7 @@
                 <span
                   id={`build-item-description-${item.id}`}
                   class="build-item__description sr-only"
-                  >{itemDescription(item, itemQuote(item))}</span
+                  >{itemDescription(item, itemQuote(item), vehicleQuotes)}</span
                 >
               </button>
             {/each}
@@ -421,7 +443,11 @@
       <footer class="build-footer" data-testid="build-footer">
         {#if activeItem !== null}
           <p class="footer-description" data-testid="active-item-description">
-            {itemDescription(activeItem, itemQuote(activeItem))}
+            {itemDescription(
+              activeItem,
+              itemQuote(activeItem),
+              itemVehicleQuotes(activeItem),
+            )}
           </p>
         {/if}
 
@@ -631,6 +657,14 @@
   .build-item__footprint,
   .build-item__price {
     white-space: nowrap;
+  }
+
+  /* Vehicle purchase quote on its own row under footprint · price, in the
+     AA-safe amber ink; own row like the shortfall pill so it never splits. */
+  .build-item__vehicles {
+    flex: 0 0 100%;
+    white-space: nowrap;
+    color: var(--warning-ink);
   }
 
   /* Own row below the price (flex-basis 100%), compact pill capped at its
