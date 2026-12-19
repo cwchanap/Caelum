@@ -861,8 +861,8 @@ test("keeps Inspector placement writes bounded when card content grows at the st
     .toBe(true);
 
   // The observer kept watching the pre-swap node: prove the card is that
-  // same still-connected element (a remount would leave the count at 0 and
-  // pass the bound below falsely), that placement reacted on it, that the
+  // same still-connected element (the observer alone cannot prove which node
+  // its counted writes belong to), that placement reacted on it, that the
   // uncovered content made it taller, and that its right edge sits on the
   // clamp this test claims to exercise — stage right minus the popover
   // edge margin.
