@@ -315,6 +315,38 @@ async function raster2d(
   }, request);
 }
 
+test("canvas2d raster harness registers without WebGPU", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "gpu", {
+      configurable: true,
+      get: () => undefined,
+    });
+  });
+  await page.goto("/tests/e2e/vehicleAlignment.html");
+  await page.waitForFunction(() => "__caelumVehicleAlignment" in window);
+
+  const result = await raster2d(page, {
+    width: 64,
+    height: 64,
+    vehicles: [
+      {
+        cx: 32,
+        cy: 32,
+        ex: 2,
+        ey: 2,
+        angle: 0,
+        hx: 9,
+        hy: 5,
+        rgb: [0.1, 0.5, 0.8],
+        alpha: 0.5,
+      },
+    ],
+  });
+  expect(result.width).toBe(64);
+  expect(vehiclePixelPositions(result, 63).length).toBeGreaterThan(0);
+});
+
 test("canvas2d rasterizes anisotropic rotated translucent vehicles unclipped", async ({
   page,
 }) => {

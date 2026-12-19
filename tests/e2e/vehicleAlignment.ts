@@ -397,17 +397,38 @@ interface Rig {
   inputFrame: RenderFrame | null;
 }
 
-if (navigator.gpu === undefined) {
-  throw new Error("WebGPU is unavailable in this browser");
+let spriteImagesPromise: Promise<readonly HTMLImageElement[]> | null = null;
+function ensureSpriteImages(): Promise<readonly HTMLImageElement[]> {
+  spriteImagesPromise ??= loadSpriteImages();
+  return spriteImagesPromise;
 }
-const adapter = await navigator.gpu.requestAdapter();
-if (adapter === null) {
-  throw new Error("WebGPU adapter unavailable");
+
+interface WebGpuResources {
+  device: GPUDevice;
+  format: GPUTextureFormat;
+  spriteTexture: GPUTexture;
 }
-const device = await adapter.requestDevice();
-const format = navigator.gpu.getPreferredCanvasFormat();
-const spriteImages = await loadSpriteImages();
-const spriteTexture = createSpriteAtlasTexture(device, spriteImages);
+
+let webGpuPromise: Promise<WebGpuResources> | null = null;
+function ensureWebGpu(): Promise<WebGpuResources> {
+  webGpuPromise ??= (async () => {
+    if (navigator.gpu === undefined) {
+      throw new Error("WebGPU is unavailable in this browser");
+    }
+    const adapter = await navigator.gpu.requestAdapter();
+    if (adapter === null) {
+      throw new Error("WebGPU adapter unavailable");
+    }
+    const device = await adapter.requestDevice();
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const spriteTexture = createSpriteAtlasTexture(
+      device,
+      await ensureSpriteImages(),
+    );
+    return { device, format, spriteTexture };
+  })();
+  return webGpuPromise;
+}
 
 let state = alignmentState(true, 0);
 let sceneRevision = 0;
@@ -456,19 +477,20 @@ function recordingRenderer(renderer: GameplayRenderer): {
 }
 
 const rigs = new Map<AlignmentRenderer, Rig>();
-function rigFor(kind: AlignmentRenderer): Rig {
+async function rigFor(kind: AlignmentRenderer): Promise<Rig> {
   const existing = rigs.get(kind);
   if (existing !== undefined) return existing;
+  const gpu = kind === "webgpu" ? await ensureWebGpu() : null;
   const backing =
-    kind === "webgpu"
-      ? createWebGpuRenderer(device, format, spriteTexture)
-      : createCanvas2dRenderer(spriteImages);
+    gpu !== null
+      ? createWebGpuRenderer(gpu.device, gpu.format, gpu.spriteTexture)
+      : createCanvas2dRenderer(await ensureSpriteImages());
   const recording = recordingRenderer(backing);
   const rig: Rig = {
     gameHost: createGameHostWithRenderer(
       hostContext,
       recording.renderer,
-      kind === "webgpu" ? device : undefined,
+      gpu?.device,
     ),
     renderer: recording.renderer,
     unmount: null,
@@ -486,8 +508,8 @@ function rigFor(kind: AlignmentRenderer): Rig {
 
 let activeKind: AlignmentRenderer | null = null;
 let activeRig: Rig | null = null;
-function activate(kind: AlignmentRenderer): Rig {
-  const rig = rigFor(kind);
+async function activate(kind: AlignmentRenderer): Promise<Rig> {
+  const rig = await rigFor(kind);
   if (activeKind !== kind) {
     activeRig?.unmount?.();
     rig.unmount = rig.gameHost.mount(hostElement);
@@ -1088,7 +1110,7 @@ function buildDimEvidence(
 async function probe(
   request: AlignmentProbeRequest,
 ): Promise<AlignmentProbeResult> {
-  const rig = activate(request.renderer);
+  const rig = await activate(request.renderer);
   // Let the mount-time real rAF settle before replacing the page clock.
   await nextFrame();
   const clock = installControlledClock();
@@ -1180,7 +1202,8 @@ async function probe(
     throw new Error(`${request.renderer} capture produced no frame`);
   }
   if (request.renderer === "webgpu") {
-    await device.queue.onSubmittedWorkDone();
+    const gpu = await ensureWebGpu();
+    await gpu.device.queue.onSubmittedWorkDone();
   }
 
   const board = getBoardTransform(
