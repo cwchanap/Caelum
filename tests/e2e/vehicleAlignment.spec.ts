@@ -132,14 +132,16 @@ test("paints vehicle centers on their presented samples and pick targets", async
 
     // Minimum-size evidence on the isolated straight dual-east vehicle at
     // Fit: the clamped silhouette measures about the 26x12 CSS px minimum —
-    // the uncorrected base size would measure about 18x10.
+    // the uncorrected base size would measure about 18x10, so the >=22/>=11
+    // floors discriminate clamped from unclamped raster output with encoder
+    // tolerance (the exact minimum is covered by the encoder unit tests).
     const size = result.sizeEvidence;
     expect(size.vehicleId, `${label} minimum-size evidence vehicle`).toBe(
       "vehicle-dual-east",
     );
     expect(
       size.lengthCssPx,
-      `${label} vehicle on-screen length meets the 26 CSS px minimum`,
+      `${label} vehicle on-screen length reads clamped, not the ~18px unclamped raster`,
     ).toBeGreaterThanOrEqual(22);
     expect(
       size.lengthCssPx,
@@ -147,7 +149,7 @@ test("paints vehicle centers on their presented samples and pick targets", async
     ).toBeLessThanOrEqual(30);
     expect(
       size.widthCssPx,
-      `${label} vehicle on-screen width meets the 12 CSS px minimum`,
+      `${label} vehicle on-screen width reads clamped, not the ~10px unclamped raster`,
     ).toBeGreaterThanOrEqual(11);
     expect(
       size.widthCssPx,

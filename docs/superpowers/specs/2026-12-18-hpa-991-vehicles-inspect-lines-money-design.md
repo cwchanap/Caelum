@@ -81,6 +81,8 @@ The red `.route-shortfall` style is removed with its markup. `.route-deploy-shor
 
 CSS only: a gap of about 10 px between `.lines-create` and `.lines-count`, and Every/Target values held on one line (`white-space: nowrap` on the split row's values, with the flex spacer and gaps absorbing the squeeze at the 1024 dock width).
 
+> **Implementation amendment (2026-12-19):** the squeeze arithmetic above proved infeasible — the longest combination ("1 h 29 min" Every beside a "1 h 30 min" Target) measures ~273px of labels, values, steppers and gaps, ~253px even at zero gaps, against the 242px row at the 1024 dock. As shipped, the Target label and its −/value/+ stepper moved into a `.route-service-target` inline-flex wrapper inside a `flex-wrap: wrap` split row, so the whole group drops to a second line (right-aligned via `margin-left: auto`) only when both values cannot fit; neither value is ever truncated.
+
 ## Testing
 
 Following the repo's testing rule (player operations plus one representative failure, no mirror matrices):
