@@ -249,11 +249,12 @@ test("composites dimmed vehicles as a single alpha group", async ({ page }) => {
     expect(dim!.vehicleId, `${label} evidence vehicle`).toBe("vehicle-turn");
     expect(dim!.alpha, `${label} instance alpha`).toBeCloseTo(DIM_ALPHA, 2);
     for (const sample of dim!.samples) {
-      // The probe searched a small neighbourhood for the pixel best
-      // matching alpha*vehicle + (1-alpha)*background; worstChannelDelta
-      // is the residual of that best match. A correctly grouped vehicle
-      // composites every covered pixel within a few 8-bit levels; the
-      // old separately-blended rim/interior overlap deviated ~15-47.
+      // The probe selected this pixel geometrically (region depth, then
+      // distance to the target), independently of the expected color;
+      // worstChannelDelta is the residual at that selected pixel. A
+      // correctly grouped vehicle composites every covered pixel within a
+      // few 8-bit levels; the old separately-blended rim/interior overlap
+      // deviated ~15-47.
       expect(
         sample.worstChannelDelta,
         `${label} ${sample.region} @${sample.pixel.x},${sample.pixel.y} ` +
