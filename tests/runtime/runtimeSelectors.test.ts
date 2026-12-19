@@ -1742,6 +1742,44 @@ describe("route selectors", () => {
     ).toBeNull();
   });
 
+  it("quotes the whole metro fleet and the real balance when Standard budget is negative", () => {
+    // Whole-fleet wiring end to end: Rust's requiredFleet (3) pairs with the
+    // whole-fleet estimatedDeploymentCost ($150,000) — never a per-vehicle
+    // price — and a debt balance renders verbatim like the topbar's
+    // formatBudget output instead of clamping to $0.
+    let state = twoStations();
+    state = addTestMetroLine(state, ["station-001", "station-002"]);
+    state = {
+      ...state,
+      budget: -2_500,
+      transit: {
+        ...state.transit,
+        metroLines: state.transit.metroLines.map((line) => ({
+          ...line,
+          targetHeadwaySeconds: 300,
+          serviceMetrics: createTestServiceMetrics({
+            roundTripSeconds: 900,
+            requiredFleet: 3,
+            estimatedDeploymentCost: 150_000,
+          }),
+        })),
+      },
+    };
+
+    expect(selectShellState(state, createUiState()).routes[0]).toMatchObject({
+      mode: "metro",
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: {
+        shortfall: {
+          vehicleCount: 3,
+          vehicleNoun: "trains",
+          totalLabel: "$150,000",
+          balanceLabel: "$-2,500",
+        },
+      },
+    });
+  });
+
   it("uses route vehicle IDs for fleet lifecycle when service metrics are unavailable", () => {
     let state = busRouteWithMetrics(null);
     state = assignTestVehicle(state, "bus", "route-001");

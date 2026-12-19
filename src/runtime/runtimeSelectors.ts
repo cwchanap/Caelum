@@ -149,7 +149,9 @@ function selectShortfallView(
           ? "bus"
           : "buses",
     totalLabel: formatBudget(quotedCost),
-    balanceLabel: formatBudget(Math.max(0, budget)),
+    // The live balance verbatim: Standard operating costs can leave the
+    // city in debt, and "you have" must not claim $0 the topbar doesn't.
+    balanceLabel: formatBudget(budget),
   };
 }
 
