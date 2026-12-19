@@ -434,17 +434,25 @@ describe("RouteEditor", () => {
   });
 
   it("renders the shared shortfall card with whole-fleet wording", async () => {
-    const shortfallView = {
-      vehicleCount: 3,
-      vehicleNoun: "trains" as const,
-      totalLabel: "$150,000",
-      balanceLabel: "$60,000",
-    };
     const { rerender } = render(RouteEditor, {
       props: editorProps(
         createDraftView({
           mode: "metro",
-          initialFleet: { ...FLEET_QUOTE, shortfall: shortfallView },
+          initialFleet: {
+            vehicles: 3,
+            targetHeadwaySeconds: 600,
+            cost: 150_000,
+            estimatedDailyOperatingCost: 1_200,
+            shortfall: {
+              vehicleCount: 3,
+              vehicleNoun: "trains",
+              totalLabel: "$150,000",
+              balanceLabel: "$60,000",
+            },
+            costLabel: "$150,000",
+            runningCostLabel: "$1,200/day",
+            qualifierLabel: FLEET_QUOTE.qualifierLabel,
+          },
         }),
       ),
     });
@@ -463,13 +471,19 @@ describe("RouteEditor", () => {
         createDraftView({
           mode: "metro",
           initialFleet: {
-            ...FLEET_QUOTE,
+            vehicles: 1,
+            targetHeadwaySeconds: 600,
+            cost: 50_000,
+            estimatedDailyOperatingCost: 400,
             shortfall: {
               vehicleCount: 1,
               vehicleNoun: "train",
               totalLabel: "$50,000",
               balanceLabel: "$45,300",
             },
+            costLabel: "$50,000",
+            runningCostLabel: "$400/day",
+            qualifierLabel: FLEET_QUOTE.qualifierLabel,
           },
         }),
       ),

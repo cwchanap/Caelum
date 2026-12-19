@@ -223,7 +223,8 @@ export interface ShellShortfallView {
   vehicleNoun: "train" | "trains" | "bus" | "buses";
   /** Whole-fleet quoted price text (e.g. "$150,000"). */
   totalLabel: string;
-  /** Current budget text (e.g. "$60,000"). */
+  /** Live budget text via {@link formatBudget} — negatives render like the
+   *  topbar balance (e.g. "$-2,500"), never clamped to $0. */
   balanceLabel: string;
 }
 
