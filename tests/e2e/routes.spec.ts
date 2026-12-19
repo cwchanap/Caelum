@@ -34,7 +34,11 @@ import {
   settleLayout,
 } from "./helpers";
 import { expectRoadsideStopAnchors } from "./stopAnchors";
-import { measureTextLine } from "./textRanges";
+import {
+  measureTextLine,
+  measureTextLineGroup,
+  type TextLineGroupResult,
+} from "./textRanges";
 
 const TURN_ROUTE_STOPS = [
   { x: 7, y: 3 },
@@ -209,6 +213,43 @@ async function readRuntimeTransit(
       metroLines: transit.metroLines,
     };
   });
+}
+
+/** Assert a measured −/value/+ stepper group: every control's text stays
+ *  on one line inside the split row's content box with no clipping
+ *  ancestor, and all three share one line box. Element client rects are
+ *  not enough — a wrapped control can remain inside an expanded row — so
+ *  this consumes measureTextLineGroup's text ranges (plan-mandated). */
+function expectStepperTextLinesInsideRow(
+  group: TextLineGroupResult,
+  labels: readonly string[],
+): void {
+  expect(group.sharedLine, "stepper controls share one line box").toBe(true);
+  expect(group.results).toHaveLength(labels.length);
+  for (const [index, measured] of group.results.entries()) {
+    const label = labels[index] ?? `control ${index}`;
+    expect(measured.singleLine, `${label} stays on one line`).toBe(true);
+    expect(
+      measured.textBox.left,
+      `${label} glyphs stay inside the row's left edge`,
+    ).toBeGreaterThanOrEqual(measured.contentBox.left - 1);
+    expect(
+      measured.textBox.right,
+      `${label} glyphs stay inside the row's right edge`,
+    ).toBeLessThanOrEqual(measured.contentBox.right + 1);
+    expect(
+      measured.textBox.top,
+      `${label} glyphs stay inside the row's top edge`,
+    ).toBeGreaterThanOrEqual(measured.contentBox.top - 1);
+    expect(
+      measured.textBox.bottom,
+      `${label} glyphs stay inside the row's bottom edge`,
+    ).toBeLessThanOrEqual(measured.contentBox.bottom + 1);
+    expect(
+      measured.clippedBy,
+      `${label} glyphs are not clipped by an ancestor`,
+    ).toBeNull();
+  }
 }
 
 /** The shared shortfall card must paint the amber warning surface, not the
@@ -3590,46 +3631,73 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     "line count sits under the create buttons",
   ).toBeGreaterThanOrEqual(8);
 
-  // The target stepper (− value +) never leaves its row.
-  const stepperFit = await page.evaluate((serviceSelector) => {
-    const row = document.querySelector(
-      `${serviceSelector} .route-service-row--split`,
-    );
-    if (row === null) throw new Error("split row missing");
-    const rowRect = row.getBoundingClientRect();
-    return [
-      "route-headway-decrease-route-001",
-      "route-headway-route-001",
-      "route-headway-increase-route-001",
-    ].map((id) => {
-      const element = document.querySelector(`[data-testid='${id}']`);
-      if (element === null) throw new Error(`${id} missing`);
-      const rect = element.getBoundingClientRect();
-      return {
-        id,
-        left: rect.left - rowRect.left,
-        right: rowRect.right - rect.right,
-        top: rect.top - rowRect.top,
-        bottom: rowRect.bottom - rect.bottom,
-      };
-    });
-  }, serviceRow);
-  for (const side of stepperFit) {
-    expect(
-      side.left,
-      `${side.id} inside the row's left edge`,
-    ).toBeGreaterThanOrEqual(-1);
-    expect(
-      side.right,
-      `${side.id} inside the row's right edge`,
-    ).toBeGreaterThanOrEqual(-1);
-    expect(
-      side.top,
-      `${side.id} inside the row's top edge`,
-    ).toBeGreaterThanOrEqual(-1);
-    expect(
-      side.bottom,
-      `${side.id} inside the row's bottom edge`,
-    ).toBeGreaterThanOrEqual(-1);
-  }
+  // The target stepper (− value +) shares one line box and its text stays
+  // inside the split row — text ranges, not element boxes (a wrapped
+  // control can remain inside an expanded row).
+  const stepperRow = page.locator(`${serviceRow} .route-service-row--split`);
+  const stepperGroup = await stepperRow.evaluate(measureTextLineGroup, [
+    "[data-testid='route-headway-decrease-route-001']",
+    "[data-testid='route-headway-route-001']",
+    "[data-testid='route-headway-increase-route-001']",
+  ]);
+  expectStepperTextLinesInsideRow(stepperGroup, [
+    "headway decrease",
+    "headway value",
+    "headway increase",
+  ]);
+
+  // The no-fleet card's "No service yet" is not an interval: at this dock
+  // width it ellipsizes on one line so the same stepper controls stay
+  // inside the row — the nowrap-only version pushed "+" ~19px out (L8).
+  await saveNoFleetLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[0].x, ARM_FIXTURE_STOPS[0].y],
+      [ARM_FIXTURE_STOPS[9].x, ARM_FIXTURE_STOPS[9].y],
+    ],
+    2,
+  );
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-status-route-002")).toHaveText(
+    "No fleet",
+    { timeout: 15_000 },
+  );
+
+  // The Every readout itself: single-line, and its ELEMENT box stays
+  // inside the row. textBox/clippedBy are not asserted here — the value
+  // ellipsizes its own text by design, which the range reports as the
+  // element's own overflow clip; ancestor clipping is covered by the
+  // stepper controls' clippedBy-null checks in the same row.
+  const noFleetEvery = everyValue(page, "route-002");
+  await expect(noFleetEvery).toHaveText("No service yet");
+  const noFleetEveryMeasure = await noFleetEvery.evaluate(
+    measureTextLine,
+    ".route-service-row--split",
+  );
+  expect(
+    noFleetEveryMeasure.singleLine,
+    "no-fleet Every value stays on one line",
+  ).toBe(true);
+  expect(
+    noFleetEveryMeasure.elementBox.left,
+    "no-fleet Every element stays inside the row's left edge",
+  ).toBeGreaterThanOrEqual(noFleetEveryMeasure.contentBox.left - 1);
+  expect(
+    noFleetEveryMeasure.elementBox.right,
+    "no-fleet Every element stays inside the row's right edge",
+  ).toBeLessThanOrEqual(noFleetEveryMeasure.contentBox.right + 1);
+
+  const noFleetRow = page.locator(
+    "[data-testid='route-service-route-002'] .route-service-row--split",
+  );
+  const noFleetGroup = await noFleetRow.evaluate(measureTextLineGroup, [
+    "[data-testid='route-headway-decrease-route-002']",
+    "[data-testid='route-headway-route-002']",
+    "[data-testid='route-headway-increase-route-002']",
+  ]);
+  expectStepperTextLinesInsideRow(noFleetGroup, [
+    "no-fleet headway decrease",
+    "no-fleet headway value",
+    "no-fleet headway increase",
+  ]);
 });
