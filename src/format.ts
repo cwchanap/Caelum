@@ -1,5 +1,7 @@
 /** Shared formatting helpers used by runtime selectors and HUD panels. */
 
+import type { TransitMode } from "./domain/types";
+
 /** Clock constants mirroring `crates/caelum-core/src/clock.rs`: a game day
  *  lasts 1,200 simulation seconds and reads as 1,440 clock minutes. Rust is
  *  authoritative — a clock-rate change there must fail the real-WASM drift
@@ -31,4 +33,16 @@ export function formatClockDuration(seconds: number | null): string {
 /** Pad an integer to a fixed-width 2-digit string (e.g. 1 -> "01"). */
 export function pad2(value: number): string {
   return value.toString().padStart(2, "0");
+}
+
+/** Mode- and count-aware fleet noun — "train"/"trains" for metro,
+ *  "bus"/"buses" for every other mode. Shared by the Lines fleet stepper,
+ *  the route editor's after-save fleet, and the selectors' shortfall view
+ *  so the wording cannot drift between panels. */
+export function fleetNoun(
+  mode: TransitMode,
+  count: number,
+): "train" | "trains" | "bus" | "buses" {
+  if (mode === "metro") return count === 1 ? "train" : "trains";
+  return count === 1 ? "bus" : "buses";
 }

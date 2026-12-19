@@ -25,7 +25,7 @@ import { activeBuildItem } from "../ui/activeBuildItem";
 import { resolveNodeAtTile } from "../ui/actions";
 import { isPresentTransitNode } from "./presentationView";
 import { canSaveRouteDraft } from "../ui/routeDraft";
-import { formatClockDuration, pad2 } from "../format";
+import { fleetNoun, formatClockDuration, pad2 } from "../format";
 import {
   rejectionMessage,
   routeFailureGuidance,
@@ -140,14 +140,7 @@ function selectShortfallView(
   }
   return {
     vehicleCount,
-    vehicleNoun:
-      mode === "metro"
-        ? vehicleCount === 1
-          ? "train"
-          : "trains"
-        : vehicleCount === 1
-          ? "bus"
-          : "buses",
+    vehicleNoun: fleetNoun(mode, vehicleCount),
     totalLabel: formatBudget(quotedCost),
     // The live balance verbatim: Standard operating costs can leave the
     // city in debt, and "you have" must not claim $0 the topbar doesn't.
