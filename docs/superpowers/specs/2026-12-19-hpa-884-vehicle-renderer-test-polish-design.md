@@ -9,6 +9,10 @@
   - D7 checks once, at a single exit, against a general placeholder pattern.
   - D8 also fixes the footer fixture.
   - D9 is pinned in `visualFoundation.test.ts`.
+- Revised after [design review round 2](https://github.com/cwchanap/Caelum/pull/100#pullrequestreview-6424089492):
+  - The plan's raster fixture F is complete and hashable.
+  - D8 fixtures use Rust's real train quotes and default target.
+  - D9 pins contrast on the pill's actual background.
 - One PR for design and implementation. No Rust, wire, snapshot schema, art or dependency changes. The only change a player can see is the no-fleet pill ink moving from `#8a5e0a` to the `--warning-ink` token (`#855b09`).
 
 ## Goal and scope
@@ -48,7 +52,7 @@ Close the ten review items. Item 2 is already on `main`. The other nine are clea
 | 6 | `MapTextOverlay.svelte:149–151` estimates width as `max(main + reason, note)`. `CHAR_PX`, `PAD_PX` and `EDGE_PX` (lines 63–65) are unexported instance-script constants. No test makes the note the longer line. | Open |
 | 7 | `InspectPanel.svelte:108–122`: the `uncoveredCoverageHint` snippet (used by both building and zone cards) emits `zone-quiet` / `zone-guidance`. Consumers are `tests/ui/inspectPanel.test.ts` and `tests/e2e/mapInspection.spec.ts`. | Open |
 | 8 | `buildGroups.ts:250–264` has three return paths. With `price` set and `vehicle === null`, `{vehiclePrice}` / `{vehicleDailyCost}` render literally. Both current callers (`BuildPanel.svelte:435,446`) pass vehicle quotes. | Open |
-| 9 | `selectInitialFleetView` (`runtimeSelectors.ts:190–194`) yields `"$0/day"` whenever `shortfall !== null`. Yet `tests/ui/routeEditor.test.ts:453,485` use `$1,200/day` / `$400/day`, and the footer override at 648–657 spreads `FLEET_QUOTE` (`$800/day`) together with a shortfall. | Open |
+| 9 | `selectInitialFleetView` (`runtimeSelectors.ts:181–195`) keeps the Rust estimate but yields the label `"$0/day"` whenever `shortfall !== null`. Yet `tests/ui/routeEditor.test.ts:440–485` quote 3 trains and 1 train at bus prices (1,200 and 400 per day, labelled `$1,200/day` / `$400/day`) with a 600 s target. Rust quotes 2,500 per train per day (`operating_cost.rs::METRO_DAILY_OPERATING_COST`) and a 100 s default target (`service_control.rs::DEFAULT_TARGET_HEADWAY_SECONDS`). The footer override at 648–657 spreads `FLEET_QUOTE` (`$800/day`, 600 s) together with a shortfall. | Open |
 | 10 | `styles.css:2185–2188` hardcodes `#8a5e0a`, while `--warning-ink` is `#855b09` (`styles.css:41`). `tests/ui/visualFoundation.test.ts:151–190` pins every other `--warning-ink` use, but not this pill. | Open |
 
 ## Design
@@ -126,13 +130,21 @@ Restructure `itemDescription` to resolve `const text` across the Creative, price
 
 ### D8. Shortfall fixtures (item 9)
 
-In `tests/ui/routeEditor.test.ts`, set `runningCostLabel: "$0/day"` at lines 453 and 485 and in the `RouteEditorFooter` shortfall override at 648–657, which today inherits `FLEET_QUOTE`'s `$800/day`. Every shortfall fixture then reflects a reachable selector output. No assertion changes are expected. If one depended on the old labels, it was asserting an impossible state; fix it to match the selector.
+Make every shortfall fixture in `tests/ui/routeEditor.test.ts` a reachable selector output. Separate the Rust estimate from the label the selector shows:
+
+- **Three-train case (440–455):** `estimatedDailyOperatingCost: 7_500`, `runningCostLabel: "$0/day"`, `targetHeadwaySeconds: 100`.
+- **One-train case (472–487):** `estimatedDailyOperatingCost: 2_500`, `runningCostLabel: "$0/day"`, `targetHeadwaySeconds: 100`.
+- **`RouteEditorFooter` override (648–657):** add `runningCostLabel: "$0/day"` and `targetHeadwaySeconds: 100` over the spread `FLEET_QUOTE`. Its two-bus 800/day estimate is already Rust's bus price.
+
+No new fixture builder, and `FLEET_QUOTE` itself is untouched. These tests assert none of the target or estimate values (the target shows only as the editor's "Every …" line), so no assertion changes are expected. If one depended on the old values, it was asserting an impossible state; fix it to match the selector.
 
 ### D9. No-fleet pill token (item 10)
 
 `.route-status--pill.route-status--noFleet` uses `color: var(--warning-ink)` and `background: color-mix(in srgb, var(--warning-ink) 14%, transparent)`.
 
-Pin both in `tests/ui/visualFoundation.test.ts`, next to the other `--warning-ink` assertions. For each of `--surface-raised` and `--surface`, assert that `wcagContrast(ink, blendOver(ink, 0.14, surface)) >= 4.5`. The measured values are 4.84 and 4.58. The old `#8a5e0a` reached only 4.38 on `--surface`, so this change also fixes an AA failure that the missing pin let through.
+Pin both in `tests/ui/visualFoundation.test.ts`, next to the other `--warning-ink` assertions, and assert that `wcagContrast(ink, blendOver(ink, 0.14, token("--surface-raised"))) >= 4.5`. The pill sits in `.route-item-head` on the card's `--surface-raised` (`LinesPanel.svelte:336–392`, `styles.css:1698–1711`; the selected and inactive states do not change that background). Only the separate `.route-service` box uses `--surface`, so that surface is not pinned.
+
+The change removes token drift and improves contrast from 4.63 to 4.84. The current pill already passes AA.
 
 ## Testing
 
