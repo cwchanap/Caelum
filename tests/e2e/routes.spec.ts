@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import type { MovementKind, RouteLegPath } from "../../src/domain/types";
 import {
   DATABASE_VERSION,
@@ -10,6 +10,7 @@ import {
   tileSize,
 } from "../../src/render/boardTransform";
 import { colors } from "../../src/render/colors";
+import type { InitialFleetPreview } from "../../src/runtime/backend/types";
 import { formatBudget } from "../../src/runtime/runtimeSelectors";
 import {
   assertCompositionFits,
@@ -33,6 +34,7 @@ import {
   settleLayout,
 } from "./helpers";
 import { expectRoadsideStopAnchors } from "./stopAnchors";
+import { measureTextLine } from "./textRanges";
 
 const TURN_ROUTE_STOPS = [
   { x: 7, y: 3 },
@@ -207,6 +209,44 @@ async function readRuntimeTransit(
       metroLines: transit.metroLines,
     };
   });
+}
+
+/** The shared shortfall card must paint the amber warning surface, not the
+ *  removed red `.route-shortfall` text (L5). Chromium serializes
+ *  color-mix() as color(srgb …), so resolve the exact mixes in-page and
+ *  compare computed values — the cityLibrary armed-row pattern. */
+async function expectAmberShortfallSurface(card: Locator): Promise<void> {
+  const surface = await card.evaluate((element) => {
+    const probe = document.createElement("span");
+    document.body.appendChild(probe);
+    const mix = (percent: number) => {
+      probe.style.backgroundColor = `color-mix(in srgb, var(--warning) ${percent}%, transparent)`;
+      return getComputedStyle(probe).backgroundColor;
+    };
+    const expectedBackground = mix(10);
+    const expectedBorder = mix(45);
+    probe.style.color = "var(--warning-ink)";
+    const expectedInk = getComputedStyle(probe).color;
+    probe.remove();
+    const style = getComputedStyle(element);
+    return {
+      background: style.backgroundColor,
+      border: style.borderTopColor,
+      color: style.color,
+      expectedBackground,
+      expectedBorder,
+      expectedInk,
+    };
+  });
+  expect(surface.background, "shortfall card paints the warning mix").toBe(
+    surface.expectedBackground,
+  );
+  expect(surface.border, "shortfall card border paints the warning mix").toBe(
+    surface.expectedBorder,
+  );
+  expect(surface.color, "shortfall card text uses --warning-ink").toBe(
+    surface.expectedInk,
+  );
 }
 
 test("create, manage, and delete a bus route", async ({ page }) => {
@@ -817,13 +857,13 @@ test("undoes and redoes a roadside route draft while preview is pending", async 
   await expect(save).toBeEnabled();
 });
 
-test("create a metro line on laid track", async ({ page }) => {
-  await createDefaultCity(page);
-  await expect(page.getByTestId("game-shell")).toBeVisible();
+/** Lay the 5-tile track run with a station on each end and draft a metro
+ *  line through them, returning the settled Rust whole-fleet quote. Shared
+ *  by the affordable metro save and the low-budget shortfall save. */
+async function draftMetroLineOnTrack(
+  page: import("@playwright/test").Page,
+): Promise<InitialFleetPreview> {
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
-  await expect(canvas).toBeVisible();
-
-  // Lay a 5-tile track run on empty ground.
   await selectBuildLeaf(page, "transit", "track");
   await dragMapTiles(page, canvas, { x: 8, y: 2 }, { x: 12, y: 2 });
 
@@ -844,15 +884,25 @@ test("create a metro line on laid track", async ({ page }) => {
 
   // Metro gets the same Rust-quote affordability gate as the first bus; the
   // quote must come from the settled preview of the current draft.
-  const preSaveBudget = (await runtimeSnapshot(page)).state.budget;
   await waitForRoutePreview(page, 2);
   const quote = (await runtimeSnapshot(page)).ui.routeDraft?.preview
     ?.initialFleet;
-  expect(quote).not.toBeNull();
-  expect(quote!.cost).toBeLessThanOrEqual(preSaveBudget);
-  expect(quote!.vehicles).toBeGreaterThan(0);
+  if (quote === null || quote === undefined) {
+    throw new Error("Rust did not quote an initial fleet for the metro draft");
+  }
+  return quote;
+}
+
+test("create a metro line on laid track", async ({ page }) => {
+  await createDefaultCity(page);
+  await expect(page.getByTestId("game-shell")).toBeVisible();
+
+  const quote = await draftMetroLineOnTrack(page);
+  const preSaveBudget = (await runtimeSnapshot(page)).state.budget;
+  expect(quote.cost).toBeLessThanOrEqual(preSaveBudget);
+  expect(quote.vehicles).toBeGreaterThan(0);
   await expect(page.getByTestId("route-after-save-target")).toContainText(
-    `Every ${formatClockDuration(quote!.targetHeadwaySeconds)}`,
+    `Every ${formatClockDuration(quote.targetHeadwaySeconds)}`,
   );
   await page.getByRole("button", { name: /^Save & run/ }).click();
 
@@ -866,10 +916,65 @@ test("create a metro line on laid track", async ({ page }) => {
       );
       return line?.vehicleIds.length ?? 0;
     })
-    .toBe(quote!.vehicles);
+    .toBe(quote.vehicles);
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.budget)
-    .toBe(preSaveBudget - quote!.cost);
+    .toBe(preSaveBudget - quote.cost);
+});
+
+test("warns before a metro save the budget cannot cover and recovers on the line card", async ({
+  page,
+}) => {
+  await createDefaultCity(page, "Low Money Metro");
+  await expect(page.getByTestId("game-shell")).toBeVisible();
+
+  const quote = await draftMetroLineOnTrack(page);
+
+  // Undercut the whole-fleet quote after drafting: the editor raises the
+  // shared amber card with the metro wording, the quoted total and the
+  // live balance.
+  const lowBudget = quote.cost - 1;
+  await debugSetBudget(page, lowBudget);
+  const editorCard = page.getByTestId("shortfall-card");
+  await expect(editorCard).toBeVisible();
+  await expect(editorCard).toContainText(
+    quote.vehicles === 1
+      ? "Saves without a train"
+      : `Saves without its ${quote.vehicles} trains`,
+  );
+  await expect(editorCard).toContainText(`Needs ${formatBudget(quote.cost)}`);
+  await expect(editorCard).toContainText(`you have ${formatBudget(lowBudget)}`);
+  await expect(
+    page.getByRole("button", { name: "Save without fleet" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Save without fleet" }).click();
+
+  // The saved metro card raises the same card with the train noun, the
+  // quoted total and balance, and the disabled Deploy inside it.
+  await expect(page.getByTestId("route-name-metro-001")).toBeVisible();
+  const lineCard = page
+    .getByTestId("route-item-metro-001")
+    .getByTestId("shortfall-card");
+  await expect(lineCard).toBeVisible();
+  await expect(lineCard).toContainText(
+    quote.vehicles === 1
+      ? "Not enough money for a train"
+      : `Not enough money for ${quote.vehicles} trains`,
+  );
+  await expect(lineCard).toContainText(formatBudget(quote.cost));
+  await expect(lineCard).toContainText(formatBudget(lowBudget));
+  await expect(lineCard).toContainText("you have");
+  const deploy = lineCard.getByTestId("route-deploy-metro-001");
+  await expect(deploy).toBeVisible();
+  await expect(deploy).toBeDisabled();
+
+  // Saving without fleet really bought nothing.
+  const transit = await readRuntimeTransit(page);
+  expect(
+    transit.metroLines.find((line) => line.id === "metro-001")?.vehicleIds ??
+      [],
+  ).toEqual([]);
 });
 
 test("finishing a bus route starts its initial fleet", async ({ page }) => {
@@ -1156,6 +1261,10 @@ test("warns before save when the fleet is unaffordable and recovers without flee
   await expect(page.getByTestId("shortfall-card")).toContainText(
     "Saves without",
   );
+  // The editor raises the shared amber card — the red .route-shortfall
+  // paragraph is gone from the markup entirely.
+  await expectAmberShortfallSurface(page.getByTestId("shortfall-card"));
+  await expect(page.locator(".route-shortfall")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Save without fleet" }),
   ).toBeVisible();
@@ -1190,9 +1299,19 @@ test("warns before save when the fleet is unaffordable and recovers without flee
     .getByTestId("route-item-route-001")
     .getByTestId("shortfall-card");
   await expect(shortfallCard).toBeVisible();
+  await expect(shortfallCard).toContainText(
+    /Not enough money for (a bus|\d+ buses)/,
+  );
   await expect(shortfallCard).toContainText(formatBudget(quote));
   await expect(shortfallCard).toContainText(formatBudget(quote - 1));
   await expect(shortfallCard).toContainText("you have");
+  // The whole-fleet quote, the live balance and the disabled Deploy all
+  // live inside the one amber card — no red shortfall text anywhere.
+  const cardDeploy = shortfallCard.getByTestId("route-deploy-route-001");
+  await expect(cardDeploy).toBeVisible();
+  await expect(cardDeploy).toBeDisabled();
+  await expectAmberShortfallSurface(shortfallCard);
+  await expect(page.locator(".route-shortfall")).toHaveCount(0);
   const linesHeading = page
     .getByTestId("command-panel")
     .getByRole("heading", { name: "Lines" });
@@ -3396,4 +3515,121 @@ test("keeps overflowing Lines content scrolling internally at 1280×720", async 
         (await runtimeSnapshot(page)).ui.routeDraft?.waypointIds.length ?? -1,
     )
     .toBe(ARM_FIXTURE_STOPS.length - 1);
+});
+
+test("keeps Lines dock spacing and single-line service values at 1024×768", async ({
+  page,
+}) => {
+  // One stop placement pass plus a single save stays inside the default.
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await createDefaultCity(page, "Lines Dock Fit");
+  await placeArmFixtureStops(page);
+  // The longest arm loop: a 74 s round trip over one bus reads "1 h 29 min"
+  // on the game clock — the widest Every value the split row can show.
+  await saveRunningLoop(
+    page,
+    [
+      [ARM_FIXTURE_STOPS[0].x, ARM_FIXTURE_STOPS[0].y],
+      [ARM_FIXTURE_STOPS[15].x, ARM_FIXTURE_STOPS[15].y],
+    ],
+    1,
+  );
+  await openCommandDestination(page, "lines");
+  await expect(page.getByTestId("route-status-route-001")).toHaveText(
+    "Running",
+    { timeout: 15_000 },
+  );
+  // Pin the stress strings so the text-range measurement below is proven
+  // on the values that actually squeeze the row (the commandShelf price-pin
+  // pattern).
+  await expect(everyValue(page, "route-001")).toHaveText("1 h 29 min");
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText("2 h");
+  // Interval text depends on the bundled fonts; wait for the font set so
+  // the measurements are not taken mid-swap.
+  await page.evaluate(() => document.fonts.ready.then(() => null));
+
+  // Every and Target values hold one line inside the split row: element
+  // client rects cannot see flex-item wrapping, so measure the text
+  // ranges and their containment like the Build meta check.
+  const splitRow = ".route-service-row--split";
+  const serviceRow = "[data-testid='route-service-route-001']";
+  for (const [label, locator] of [
+    ["Every", everyValue(page, "route-001")],
+    ["Target", page.getByTestId("route-headway-route-001")],
+  ] as const) {
+    const measured = await locator.evaluate(measureTextLine, splitRow);
+    expect(measured.singleLine, `${label} value stays on one line`).toBe(true);
+    expect(
+      measured.textBox.left,
+      `${label} glyphs stay inside the row's left edge`,
+    ).toBeGreaterThanOrEqual(measured.contentBox.left - 1);
+    expect(
+      measured.textBox.right,
+      `${label} glyphs stay inside the row's right edge`,
+    ).toBeLessThanOrEqual(measured.contentBox.right + 1);
+    expect(
+      measured.clippedBy,
+      `${label} glyphs are not clipped by an ancestor`,
+    ).toBeNull();
+  }
+
+  // The line count keeps its ~10px air under the create buttons (L8).
+  const countGap = await page.evaluate(() => {
+    const create = document.querySelector(".lines-create");
+    const count = document.querySelector(".lines-count");
+    if (create === null || count === null) {
+      throw new Error("lines-create/lines-count missing from the dock");
+    }
+    return (
+      count.getBoundingClientRect().top - create.getBoundingClientRect().bottom
+    );
+  });
+  expect(
+    countGap,
+    "line count sits under the create buttons",
+  ).toBeGreaterThanOrEqual(8);
+
+  // The target stepper (− value +) never leaves its row.
+  const stepperFit = await page.evaluate((serviceSelector) => {
+    const row = document.querySelector(
+      `${serviceSelector} .route-service-row--split`,
+    );
+    if (row === null) throw new Error("split row missing");
+    const rowRect = row.getBoundingClientRect();
+    return [
+      "route-headway-decrease-route-001",
+      "route-headway-route-001",
+      "route-headway-increase-route-001",
+    ].map((id) => {
+      const element = document.querySelector(`[data-testid='${id}']`);
+      if (element === null) throw new Error(`${id} missing`);
+      const rect = element.getBoundingClientRect();
+      return {
+        id,
+        left: rect.left - rowRect.left,
+        right: rowRect.right - rect.right,
+        top: rect.top - rowRect.top,
+        bottom: rowRect.bottom - rect.bottom,
+      };
+    });
+  }, serviceRow);
+  for (const side of stepperFit) {
+    expect(
+      side.left,
+      `${side.id} inside the row's left edge`,
+    ).toBeGreaterThanOrEqual(-1);
+    expect(
+      side.right,
+      `${side.id} inside the row's right edge`,
+    ).toBeGreaterThanOrEqual(-1);
+    expect(
+      side.top,
+      `${side.id} inside the row's top edge`,
+    ).toBeGreaterThanOrEqual(-1);
+    expect(
+      side.bottom,
+      `${side.id} inside the row's bottom edge`,
+    ).toBeGreaterThanOrEqual(-1);
+  }
 });
