@@ -324,19 +324,19 @@ describe("InspectPanel vacant zone", () => {
     renderPanel(zoneInspector({ runningHint: null, nearbyNodeKind: null }));
 
     expect(screen.queryByTestId("zone-hint-route")).toBeNull();
-    expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-quiet")).toHaveTextContent(
       "Outside running transit coverage.",
     );
-    expect(screen.getByTestId("zone-quiet")).not.toHaveTextContent(
+    expect(screen.getByTestId("coverage-quiet")).not.toHaveTextContent(
       "Place a stop within walking reach",
     );
-    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-guidance")).toHaveTextContent(
       "Place a stop within walking reach of this land, then run a line through it.",
     );
-    expect(screen.getByTestId("zone-quiet")).toHaveClass(
+    expect(screen.getByTestId("coverage-quiet")).toHaveClass(
       "inspect-hint--uncovered",
     );
-    expect(screen.getByTestId("zone-guidance")).toHaveClass(
+    expect(screen.getByTestId("coverage-guidance")).toHaveClass(
       "inspect-hint--guidance",
     );
   });
@@ -346,10 +346,10 @@ describe("InspectPanel vacant zone", () => {
       zoneInspector({ runningHint: null, nearbyNodeKind: "busStop" }),
     );
 
-    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-guidance")).toHaveTextContent(
       "A nearby bus stop has no running line. Start or repair a line through it.",
     );
-    expect(screen.getByTestId("zone-guidance")).not.toHaveTextContent(
+    expect(screen.getByTestId("coverage-guidance")).not.toHaveTextContent(
       "Place a stop within walking reach",
     );
   });
@@ -359,7 +359,7 @@ describe("InspectPanel vacant zone", () => {
       zoneInspector({ runningHint: null, nearbyNodeKind: "busTerminal" }),
     );
 
-    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-guidance")).toHaveTextContent(
       "A nearby bus terminal has no running line. Start or repair a line through it.",
     );
   });
@@ -394,7 +394,7 @@ describe("InspectPanel building coverage", () => {
     expect(screen.getByTestId("building-served-route")).toHaveTextContent(
       "Bus 1",
     );
-    expect(screen.queryByTestId("zone-quiet")).toBeNull();
+    expect(screen.queryByTestId("coverage-quiet")).toBeNull();
   });
 
   it("shows the shared uncovered hint on an unserved building", () => {
@@ -412,10 +412,10 @@ describe("InspectPanel building coverage", () => {
 
     const panel = screen.getByTestId("building-panel");
     expect(panel).toHaveTextContent("Home · 2 of 4 residents");
-    expect(screen.getByTestId("zone-quiet")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-quiet")).toHaveTextContent(
       "Outside running transit coverage.",
     );
-    expect(screen.getByTestId("zone-guidance")).toHaveTextContent(
+    expect(screen.getByTestId("coverage-guidance")).toHaveTextContent(
       "A nearby bus stop has no running line. Start or repair a line through it.",
     );
     expect(screen.queryByTestId("building-served-by")).toBeNull();
