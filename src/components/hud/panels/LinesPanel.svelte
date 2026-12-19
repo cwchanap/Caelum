@@ -454,41 +454,45 @@
                       >{intervalLabel(route)}</span
                     >
                     <span class="route-service-flex"></span>
-                    <span class="route-service-label">Target</span>
-                    <button
-                      type="button"
-                      class="route-step-btn"
-                      data-testid={`route-headway-decrease-${route.id}`}
-                      disabled={busy ||
-                        previousHeadwaySeconds(
+                    <span class="route-service-target">
+                      <span class="route-service-label">Target</span>
+                      <button
+                        type="button"
+                        class="route-step-btn"
+                        data-testid={`route-headway-decrease-${route.id}`}
+                        disabled={busy ||
+                          previousHeadwaySeconds(
+                            route.service.targetHeadwaySeconds,
+                          ) === null ||
+                          pendingServiceActions[route.id] === true}
+                        aria-label={`Step target interval down for ${route.name}`}
+                        onclick={() => stepTarget(route.id, -1)}
+                      >
+                        −
+                      </button>
+                      <span
+                        class="route-service-value"
+                        data-testid={`route-headway-${route.id}`}
+                      >
+                        {formatClockDuration(
                           route.service.targetHeadwaySeconds,
-                        ) === null ||
-                        pendingServiceActions[route.id] === true}
-                      aria-label={`Step target interval down for ${route.name}`}
-                      onclick={() => stepTarget(route.id, -1)}
-                    >
-                      −
-                    </button>
-                    <span
-                      class="route-service-value"
-                      data-testid={`route-headway-${route.id}`}
-                    >
-                      {formatClockDuration(route.service.targetHeadwaySeconds)}
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        class="route-step-btn"
+                        data-testid={`route-headway-increase-${route.id}`}
+                        disabled={busy ||
+                          nextHeadwaySeconds(
+                            route.service.targetHeadwaySeconds,
+                          ) === null ||
+                          pendingServiceActions[route.id] === true}
+                        aria-label={`Step target interval up for ${route.name}`}
+                        onclick={() => stepTarget(route.id, 1)}
+                      >
+                        +
+                      </button>
                     </span>
-                    <button
-                      type="button"
-                      class="route-step-btn"
-                      data-testid={`route-headway-increase-${route.id}`}
-                      disabled={busy ||
-                        nextHeadwaySeconds(
-                          route.service.targetHeadwaySeconds,
-                        ) === null ||
-                        pendingServiceActions[route.id] === true}
-                      aria-label={`Step target interval up for ${route.name}`}
-                      onclick={() => stepTarget(route.id, 1)}
-                    >
-                      +
-                    </button>
                   </div>
                   <div class="route-service-row route-service-row--fleet">
                     <span class="route-service-label">Fleet</span>

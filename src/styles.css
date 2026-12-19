@@ -2043,24 +2043,32 @@ body {
 
 /* One Every/Target row: the observed interval on the left, the bounded
  * planning-target stepper on the right (t2-lines-list). The values never
- * wrap — at the 1024 dock width the flex spacer and the tighter gaps
- * absorb the squeeze instead (L8). */
+ * wrap internally — the longest combination ("1 h 29 min" Every beside a
+ * "1 h 30 min" Target) needs ~284px of labels, values, 26px steppers and
+ * gaps in the 242px row at the 1024 dock, and even zero gaps leave ~18px
+ * short, so the whole Target group drops to a second line rather than
+ * truncating either value (L8). */
 .route-service-row--split {
   gap: 4px;
+  flex-wrap: wrap;
 }
 
 .route-service-row--split .route-service-value {
   white-space: nowrap;
 }
 
+/* The Target label plus its −/value/+ stepper moves as one unit so a
+ * wrapped row never splits the controls across lines; margin-left:auto
+ * keeps the group right-aligned when it lands on the second line (on the
+ * first the flex spacer already pushes it). */
+.route-service-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .route-service-row--split .route-every-value {
-  /* The Every readout is the row's only shrinkable item: interval values
-     like "1 h 29 min" fit whole, but the no-fleet "No service yet" is
-     wider than the space left of the Target stepper at the 1024 dock —
-     it ellipsizes on one line instead of pushing the controls out (L8). */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-weight: 600;
 }
 

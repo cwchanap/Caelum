@@ -217,9 +217,12 @@ async function readRuntimeTransit(
 
 /** Assert a measured −/value/+ stepper group: every control's text stays
  *  on one line inside the split row's content box with no clipping
- *  ancestor, and all three share one line box. Element client rects are
- *  not enough — a wrapped control can remain inside an expanded row — so
- *  this consumes measureTextLineGroup's text ranges (plan-mandated). */
+ *  ancestor, all three share one line box, and each control's ELEMENT
+ *  box stays inside too — centered glyphs can measure inside while a
+ *  widened control (the 26px stepper floor) overflows the row. Element
+ *  client rects alone are not enough — a wrapped control can remain
+ *  inside an expanded row — so this consumes measureTextLineGroup's
+ *  text ranges and border boxes (plan-mandated). */
 function expectStepperTextLinesInsideRow(
   group: TextLineGroupResult,
   labels: readonly string[],
@@ -229,22 +232,27 @@ function expectStepperTextLinesInsideRow(
   for (const [index, measured] of group.results.entries()) {
     const label = labels[index] ?? `control ${index}`;
     expect(measured.singleLine, `${label} stays on one line`).toBe(true);
-    expect(
-      measured.textBox.left,
-      `${label} glyphs stay inside the row's left edge`,
-    ).toBeGreaterThanOrEqual(measured.contentBox.left - 1);
-    expect(
-      measured.textBox.right,
-      `${label} glyphs stay inside the row's right edge`,
-    ).toBeLessThanOrEqual(measured.contentBox.right + 1);
-    expect(
-      measured.textBox.top,
-      `${label} glyphs stay inside the row's top edge`,
-    ).toBeGreaterThanOrEqual(measured.contentBox.top - 1);
-    expect(
-      measured.textBox.bottom,
-      `${label} glyphs stay inside the row's bottom edge`,
-    ).toBeLessThanOrEqual(measured.contentBox.bottom + 1);
+    for (const [boxName, box] of [
+      ["text", measured.textBox],
+      ["element", measured.elementBox],
+    ] as const) {
+      expect(
+        box.left,
+        `${label} ${boxName} box stays inside the row's left edge`,
+      ).toBeGreaterThanOrEqual(measured.contentBox.left - 1);
+      expect(
+        box.right,
+        `${label} ${boxName} box stays inside the row's right edge`,
+      ).toBeLessThanOrEqual(measured.contentBox.right + 1);
+      expect(
+        box.top,
+        `${label} ${boxName} box stays inside the row's top edge`,
+      ).toBeGreaterThanOrEqual(measured.contentBox.top - 1);
+      expect(
+        box.bottom,
+        `${label} ${boxName} box stays inside the row's bottom edge`,
+      ).toBeLessThanOrEqual(measured.contentBox.bottom + 1);
+    }
     expect(
       measured.clippedBy,
       `${label} glyphs are not clipped by an ancestor`,
@@ -3646,9 +3654,71 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     "headway increase",
   ]);
 
-  // The no-fleet card's "No service yet" is not an interval: at this dock
-  // width it ellipsizes on one line so the same stepper controls stay
-  // inside the row — the nowrap-only version pushed "+" ~19px out (L8).
+  // The squeeze budget cannot hold the longest combination at this dock:
+  // "1 h 29 min" Every beside a stepped-down "1 h 30 min" Target needs
+  // ~284px of labels, values, 26px steppers and gaps in the 242px row —
+  // and ~260px even with zero gaps — so the whole Target group wraps to
+  // a second line: both values stay whole and every control stays inside
+  // the row (L8, D5).
+  await page.getByTestId("route-headway-decrease-route-001").click();
+  await expect(page.getByTestId("route-headway-route-001")).toHaveText(
+    "1 h 30 min",
+    { timeout: 15_000 },
+  );
+  await expect(everyValue(page, "route-001")).toHaveText("1 h 29 min");
+  for (const [label, locator] of [
+    ["Every", everyValue(page, "route-001")],
+    ["Target", page.getByTestId("route-headway-route-001")],
+  ] as const) {
+    const measured = await locator.evaluate(measureTextLine, splitRow);
+    expect(measured.singleLine, `${label} value stays on one line`).toBe(true);
+    expect(
+      measured.textBox.left,
+      `${label} glyphs stay inside the row's left edge`,
+    ).toBeGreaterThanOrEqual(measured.contentBox.left - 1);
+    expect(
+      measured.textBox.right,
+      `${label} glyphs stay inside the row's right edge`,
+    ).toBeLessThanOrEqual(measured.contentBox.right + 1);
+    expect(
+      measured.clippedBy,
+      `${label} glyphs are not clipped by an ancestor`,
+    ).toBeNull();
+  }
+  const longTargetGroup = await stepperRow.evaluate(measureTextLineGroup, [
+    "[data-testid='route-headway-decrease-route-001']",
+    "[data-testid='route-headway-route-001']",
+    "[data-testid='route-headway-increase-route-001']",
+  ]);
+  expectStepperTextLinesInsideRow(longTargetGroup, [
+    "long-target headway decrease",
+    "long-target headway value",
+    "long-target headway increase",
+  ]);
+  // Prove the adaptation engaged: the Target group sits on the row's
+  // second line, below the Every value — not squeezed onto one.
+  const targetDrop = await page.evaluate(() => {
+    const row = document.querySelector(
+      "[data-testid='route-service-route-001'] .route-service-row--split",
+    );
+    const every = row?.querySelector(".route-every-value") ?? null;
+    const target = row?.querySelector(".route-service-target") ?? null;
+    if (row === null || every === null || target === null) {
+      throw new Error("split row pieces missing for wrap check");
+    }
+    return (
+      target.getBoundingClientRect().top - every.getBoundingClientRect().top
+    );
+  });
+  expect(
+    targetDrop,
+    "Target group wraps below the Every value at the long interval",
+  ).toBeGreaterThan(10);
+
+  // The no-fleet card's "No service yet" is not an interval: it is wider
+  // than the space left of the Target stepper at this dock, so the same
+  // whole-group wrap drops the stepper to a second line — the nowrap-only
+  // version pushed "+" ~19px out (L8).
   await saveNoFleetLoop(
     page,
     [
@@ -3663,11 +3733,9 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     { timeout: 15_000 },
   );
 
-  // The Every readout itself: single-line, and its ELEMENT box stays
-  // inside the row. textBox/clippedBy are not asserted here — the value
-  // ellipsizes its own text by design, which the range reports as the
-  // element's own overflow clip; ancestor clipping is covered by the
-  // stepper controls' clippedBy-null checks in the same row.
+  // The Every readout itself stays whole on the wrapped row's first
+  // line: single-line text inside the row with no clipping ancestor —
+  // no ellipsis, running and status values are never truncated (L8).
   const noFleetEvery = everyValue(page, "route-002");
   await expect(noFleetEvery).toHaveText("No service yet");
   const noFleetEveryMeasure = await noFleetEvery.evaluate(
@@ -3679,6 +3747,14 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     "no-fleet Every value stays on one line",
   ).toBe(true);
   expect(
+    noFleetEveryMeasure.textBox.left,
+    "no-fleet Every glyphs stay inside the row's left edge",
+  ).toBeGreaterThanOrEqual(noFleetEveryMeasure.contentBox.left - 1);
+  expect(
+    noFleetEveryMeasure.textBox.right,
+    "no-fleet Every glyphs stay inside the row's right edge",
+  ).toBeLessThanOrEqual(noFleetEveryMeasure.contentBox.right + 1);
+  expect(
     noFleetEveryMeasure.elementBox.left,
     "no-fleet Every element stays inside the row's left edge",
   ).toBeGreaterThanOrEqual(noFleetEveryMeasure.contentBox.left - 1);
@@ -3686,6 +3762,10 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     noFleetEveryMeasure.elementBox.right,
     "no-fleet Every element stays inside the row's right edge",
   ).toBeLessThanOrEqual(noFleetEveryMeasure.contentBox.right + 1);
+  expect(
+    noFleetEveryMeasure.clippedBy,
+    "no-fleet Every glyphs are not clipped by an ancestor",
+  ).toBeNull();
 
   const noFleetRow = page.locator(
     "[data-testid='route-service-route-002'] .route-service-row--split",
@@ -3700,4 +3780,23 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     "no-fleet headway value",
     "no-fleet headway increase",
   ]);
+  // "No service yet" cannot share the row with the stepper at this dock,
+  // so the Target group must have wrapped below the Every value.
+  const noFleetDrop = await page.evaluate(() => {
+    const row = document.querySelector(
+      "[data-testid='route-service-route-002'] .route-service-row--split",
+    );
+    const every = row?.querySelector(".route-every-value") ?? null;
+    const target = row?.querySelector(".route-service-target") ?? null;
+    if (row === null || every === null || target === null) {
+      throw new Error("no-fleet split row pieces missing for wrap check");
+    }
+    return (
+      target.getBoundingClientRect().top - every.getBoundingClientRect().top
+    );
+  });
+  expect(
+    noFleetDrop,
+    "no-fleet Target group wraps below the Every value",
+  ).toBeGreaterThan(10);
 });
