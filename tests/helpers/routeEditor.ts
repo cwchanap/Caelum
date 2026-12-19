@@ -6,8 +6,7 @@ export const FLEET_QUOTE: NonNullable<RouteEditorView["initialFleet"]> = {
   targetHeadwaySeconds: 600,
   cost: 16_000,
   estimatedDailyOperatingCost: 800,
-  shortfall: false,
-  shortfallReason: null,
+  shortfall: null,
   costLabel: "$16,000",
   runningCostLabel: "$800/day",
   qualifierLabel:

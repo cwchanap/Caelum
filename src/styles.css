@@ -1578,13 +1578,6 @@ body {
   font-weight: 600;
 }
 
-.route-shortfall {
-  margin: 6px 0 0;
-  color: var(--danger);
-  font-family: var(--font-body);
-  font-size: 13px;
-}
-
 .route-after-save-qualifier {
   margin: 4px 0 0;
   color: var(--ink-mid);
@@ -2063,6 +2056,40 @@ body {
 .route-service-value {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+
+/* Shared money-shortfall card (route editor + line card): an amber surface
+   derived from --warning with AA-safe --warning-ink text on both card
+   surfaces it can sit on (.card's --surface-raised, .route-service's
+   --surface). */
+.shortfall-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning-ink);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.shortfall-card-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.shortfall-card-body {
+  margin: 0;
+}
+
+.shortfall-card-action {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
 }
 
 .route-deploy-shortfall {

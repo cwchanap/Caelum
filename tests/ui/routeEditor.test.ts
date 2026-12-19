@@ -432,6 +432,57 @@ describe("RouteEditor", () => {
       "--route-color",
     );
   });
+
+  it("renders the shared shortfall card with whole-fleet wording", async () => {
+    const shortfallView = {
+      vehicleCount: 3,
+      vehicleNoun: "trains" as const,
+      totalLabel: "$150,000",
+      balanceLabel: "$60,000",
+    };
+    const { rerender } = render(RouteEditor, {
+      props: editorProps(
+        createDraftView({
+          mode: "metro",
+          initialFleet: { ...FLEET_QUOTE, shortfall: shortfallView },
+        }),
+      ),
+    });
+
+    expect(screen.getByTestId("route-after-save-fleet")).toHaveTextContent(
+      "None yet",
+    );
+    const card = screen.getByTestId("shortfall-card");
+    expect(within(card).getByText("Saves without its 3 trains")).toBeVisible();
+    expect(card).toHaveTextContent(
+      "Needs $150,000; you have $60,000. Deploy from the line card later.",
+    );
+
+    await rerender(
+      editorProps(
+        createDraftView({
+          mode: "metro",
+          initialFleet: {
+            ...FLEET_QUOTE,
+            shortfall: {
+              vehicleCount: 1,
+              vehicleNoun: "train",
+              totalLabel: "$50,000",
+              balanceLabel: "$45,300",
+            },
+          },
+        }),
+      ),
+    );
+    expect(
+      within(screen.getByTestId("shortfall-card")).getByText(
+        "Saves without a train",
+      ),
+    ).toBeVisible();
+    expect(screen.getByTestId("shortfall-card")).toHaveTextContent(
+      "Needs $50,000; you have $45,300. Deploy from the line card later.",
+    );
+  });
 });
 
 describe("RouteEditorFooter", () => {
@@ -583,8 +634,12 @@ describe("RouteEditorFooter", () => {
         createDraftView({
           initialFleet: {
             ...FLEET_QUOTE,
-            shortfall: true,
-            shortfallReason: "Needs $16,000; only $12,000 is available.",
+            shortfall: {
+              vehicleCount: 2,
+              vehicleNoun: "buses",
+              totalLabel: "$16,000",
+              balanceLabel: "$12,000",
+            },
           },
         }),
       ),

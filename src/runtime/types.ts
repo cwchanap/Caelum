@@ -210,16 +210,31 @@ export interface RouteEditorWaypointView {
   selected: boolean;
 }
 
+/** Structured money shortfall shared by the route editor's initial-fleet
+ *  quote and a line card's deploy quote. Standard-only — `null` when the
+ *  budget covers the quote and always `null` in Creative. Carries the
+ *  Rust-quoted whole-fleet vehicle count, its count-aware noun, and the
+ *  quoted total and balance labels; never a per-vehicle price or a
+ *  net-income note. */
+export interface ShellShortfallView {
+  /** Rust-quoted vehicle count for the whole-fleet deploy price. */
+  vehicleCount: number;
+  /** Count-aware vehicle noun for that fleet ("train"/"trains"/"bus"/"buses"). */
+  vehicleNoun: "train" | "trains" | "bus" | "buses";
+  /** Whole-fleet quoted price text (e.g. "$150,000"). */
+  totalLabel: string;
+  /** Current budget text (e.g. "$60,000"). */
+  balanceLabel: string;
+}
+
 /** "After saving" summary for new drafts, quoted by Rust before committing. */
 export interface RouteEditorInitialFleetView {
   vehicles: number;
   targetHeadwaySeconds: number;
   cost: number;
   estimatedDailyOperatingCost: number;
-  /** Standard-only: the current budget is below the quoted fleet price. */
-  shortfall: boolean;
-  /** Inline reason when `shortfall`: needs/available phrasing. */
-  shortfallReason: string | null;
+  /** Standard-only structured shortfall; `null` when affordable or Creative. */
+  shortfall: ShellShortfallView | null;
   /** Quoted price text; `null` in Creative, where no price may render. */
   costLabel: string | null;
   /** Daily running-cost text including the `/day` suffix; `null` in
@@ -286,10 +301,11 @@ export interface ShellServiceState {
   waitingAtRiskCount: number;
   longestWaitSeconds: number | null;
   canRetireVehicle: boolean;
-  /** Static needs/available line for the no-fleet Deploy gate when the
-   *  Standard budget is below the Rust-quoted estimate; null otherwise
-   *  (affordable, Creative, or a card without a Deploy affordance). */
-  deployShortfallReason: string | null;
+  /** Standard-only structured shortfall for the no-fleet Deploy gate:
+   *  the Rust-quoted whole-fleet estimate against the live budget.
+   *  `null` when affordable, Creative, or a card without a Deploy
+   *  affordance (paused/broken/fleeted). */
+  shortfall: ShellShortfallView | null;
 }
 
 export interface RouteFailureRow {

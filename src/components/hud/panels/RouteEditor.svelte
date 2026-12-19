@@ -6,6 +6,7 @@
     ServicePattern,
     TransitMode,
   } from "../../../runtime/types";
+  import ShortfallCard from "../ShortfallCard.svelte";
 
   let {
     editor,
@@ -259,7 +260,7 @@
       <div class="route-after-save-row">
         <dt>Fleet</dt>
         <dd data-testid="route-after-save-fleet">
-          {editor.initialFleet.shortfall
+          {editor.initialFleet.shortfall !== null
             ? "None yet"
             : `${editor.initialFleet.vehicles} ${fleetNoun(
                 editor.mode,
@@ -288,12 +289,14 @@
     >
       {editor.initialFleet.qualifierLabel}
     </p>
-    {#if editor.initialFleet.shortfall}
-      <p class="route-shortfall" data-testid="route-shortfall-reason">
-        {editor.initialFleet.shortfallReason}
-        Save the line now, replenish your budget, then deploy its fleet from the Lines
-        panel.
-      </p>
+    {#if editor.initialFleet.shortfall !== null}
+      {@const shortfall = editor.initialFleet.shortfall}
+      <ShortfallCard
+        title={shortfall.vehicleCount === 1
+          ? `Saves without a ${shortfall.vehicleNoun}`
+          : `Saves without its ${shortfall.vehicleCount} ${shortfall.vehicleNoun}`}
+        body={`Needs ${shortfall.totalLabel}; you have ${shortfall.balanceLabel}. Deploy from the line card later.`}
+      />
     {/if}
   {/if}
 </div>

@@ -57,7 +57,7 @@ function routeFixtures(): ShellRouteListState {
       selected: false,
       status: { primary: "running", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: null,
         ...createTestServiceMetrics(),
         roundTripSeconds: null,
@@ -76,7 +76,7 @@ function routeFixtures(): ShellRouteListState {
       selected: false,
       status: { primary: "broken", pausedAfterRepair: true },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: null,
         ...createTestServiceMetrics(),
         roundTripSeconds: null,
@@ -355,7 +355,7 @@ describe("LinesPanel line workspace", () => {
       ...routes[0],
       selected: true,
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
@@ -504,7 +504,7 @@ describe("LinesPanel line workspace", () => {
       selected: true,
       status: { primary: "noFleet", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
@@ -546,7 +546,7 @@ describe("LinesPanel line workspace", () => {
       selected: true,
       status: { primary: "noFleet", pausedAfterRepair: false },
       service: {
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
@@ -585,6 +585,8 @@ describe("LinesPanel line workspace", () => {
     expect(
       within(card).getByTestId("route-deploy-shortfall-route-bus-001"),
     ).toHaveTextContent("Ready to deploy.");
+    // Creative never raises the money-shortfall card.
+    expect(within(card).queryByTestId("shortfall-card")).toBeNull();
     // Fleet controls carry no currency in their accessible text, and the
     // numeric quote — not a label — keeps the add control enabled.
     const add = within(service).getByTestId("route-add-vehicle-route-bus-001");
@@ -598,7 +600,7 @@ describe("LinesPanel line workspace", () => {
     expect(retire.getAttribute("aria-label")).toBe("Retire bus on Harbour Bus");
   });
 
-  it("disables an unaffordable Deploy with the shortfall reason and quote", async () => {
+  it("disables an unaffordable Deploy inside the shared shortfall card", async () => {
     const routes = routeFixtures();
     routes[0] = {
       ...routes[0],
@@ -611,30 +613,44 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 1,
           estimatedDeploymentCost: 150_000,
         }),
-        deployShortfallReason:
-          "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
+        shortfall: {
+          vehicleCount: 1,
+          vehicleNoun: "bus",
+          totalLabel: "$150,000",
+          balanceLabel: "$7,999",
+        },
       }),
     };
     const props = panelProps({ routes });
     render(LinesPanel, { props });
 
     const card = screen.getByTestId("route-item-route-bus-001");
-    const reason = within(card).getByTestId(
+    const service = within(card).getByTestId("route-service-route-bus-001");
+    const shortfallCard = within(card).getByTestId("shortfall-card");
+    expect(
+      within(shortfallCard).getByText("Not enough money for a bus"),
+    ).toBeVisible();
+    expect(shortfallCard).toHaveTextContent(
+      "First bus $150,000 · you have $7,999",
+    );
+    // The card replaces the estimate row and the note paragraph; the card
+    // body carries the Deploy button's described-by id instead.
+    expect(serviceValue(service, "Est. deploy cost")).toBeNull();
+    expect(
+      within(card).queryByTestId("route-deploy-shortfall-route-bus-001"),
+    ).toBeNull();
+    const description = document.getElementById(
       "route-deploy-shortfall-route-bus-001",
     );
-    expect(reason).toBeVisible();
-    // The visible note IS the accessible description: the full actionable
-    // sentence with both amounts (needs and available) is rendered text, not
-    // a hover-only title.
-    expect(reason).toHaveTextContent(
-      "Needs $150,000; only $7,999 is available. Replenish your budget, then deploy.",
+    expect(description).toHaveClass("shortfall-card-body");
+    expect(description).toHaveTextContent(
+      "First bus $150,000 · you have $7,999",
     );
-    expect(reason).toHaveClass("route-deploy-shortfall--warning");
-    expect(reason).not.toHaveAttribute("title");
-    // The gated Deploy cannot dispatch while the Standard budget cannot
-    // cover the Rust quote; the visible sentence is its accessible
-    // description target.
-    const deploy = within(card).getByRole("button", { name: "Deploy fleet" });
+    // The gated Deploy sits inside the card and cannot dispatch while the
+    // Standard budget cannot cover the Rust quote.
+    const deploy = within(shortfallCard).getByRole("button", {
+      name: "Deploy fleet",
+    });
     expect(deploy).toHaveAttribute(
       "aria-describedby",
       "route-deploy-shortfall-route-bus-001",
@@ -659,6 +675,86 @@ describe("LinesPanel line workspace", () => {
     );
   });
 
+  it("quotes a one-train shortfall card with the whole-fleet price and balance", () => {
+    const routes = routeFixtures();
+    routes[1] = {
+      ...routes[1],
+      active: true,
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: withLabels({
+        targetHeadwaySeconds: 600,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 1_200,
+          requiredFleet: 1,
+          estimatedDeploymentCost: 50_000,
+        }),
+        shortfall: {
+          vehicleCount: 1,
+          vehicleNoun: "train",
+          totalLabel: "$50,000",
+          balanceLabel: "$45,300",
+        },
+      }),
+    };
+    render(LinesPanel, { props: panelProps({ routes }) });
+
+    const card = screen.getByTestId("route-item-line-metro-001");
+    const shortfallCard = within(card).getByTestId("shortfall-card");
+    expect(
+      within(shortfallCard).getByText("Not enough money for a train"),
+    ).toBeVisible();
+    expect(shortfallCard).toHaveTextContent(
+      "First train $50,000 · you have $45,300",
+    );
+    const deploy = within(shortfallCard).getByRole("button", {
+      name: "Deploy fleet",
+    });
+    expect(deploy).toBeDisabled();
+    expect(deploy).toHaveAttribute(
+      "aria-describedby",
+      "route-deploy-shortfall-line-metro-001",
+    );
+    expect(
+      document.getElementById("route-deploy-shortfall-line-metro-001"),
+    ).toHaveTextContent("First train $50,000 · you have $45,300");
+  });
+
+  it("quotes a three-train shortfall card with the whole-fleet total", () => {
+    const routes = routeFixtures();
+    routes[1] = {
+      ...routes[1],
+      active: true,
+      status: { primary: "noFleet", pausedAfterRepair: false },
+      service: withLabels({
+        targetHeadwaySeconds: 600,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 3_600,
+          requiredFleet: 3,
+          estimatedDeploymentCost: 150_000,
+        }),
+        shortfall: {
+          vehicleCount: 3,
+          vehicleNoun: "trains",
+          totalLabel: "$150,000",
+          balanceLabel: "$60,000",
+        },
+      }),
+    };
+    render(LinesPanel, { props: panelProps({ routes }) });
+
+    const card = screen.getByTestId("route-item-line-metro-001");
+    const shortfallCard = within(card).getByTestId("shortfall-card");
+    expect(
+      within(shortfallCard).getByText("Not enough money for 3 trains"),
+    ).toBeVisible();
+    expect(shortfallCard).toHaveTextContent(
+      "3 trains $150,000 · you have $60,000",
+    );
+    expect(
+      within(shortfallCard).getByRole("button", { name: "Deploy fleet" }),
+    ).toBeDisabled();
+  });
+
   it("keeps Deploy dispatchable in Creative when only the budget gate would block it", async () => {
     const routes = routeFixtures();
     routes[0] = {
@@ -672,7 +768,7 @@ describe("LinesPanel line workspace", () => {
           estimatedDeploymentCost: 150_000,
         }),
         // Creative never receives a shortfall line from the selector.
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     const props = panelProps({ routes });
@@ -700,7 +796,7 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 3,
           estimatedDeploymentCost: null,
         }),
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     render(LinesPanel, { props: panelProps({ routes }) });
@@ -728,7 +824,7 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 1,
           estimatedDeploymentCost: 150_000,
         }),
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     render(LinesPanel, { props: panelProps({ routes, busy: true }) });
@@ -755,7 +851,7 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 1,
           estimatedDeploymentCost: 150_000,
         }),
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     const props = panelProps({
@@ -785,7 +881,7 @@ describe("LinesPanel line workspace", () => {
       ...routes[0],
       status: { primary: "noFleet", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
@@ -802,7 +898,7 @@ describe("LinesPanel line workspace", () => {
       active: true,
       status: { primary: "running", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
@@ -937,7 +1033,7 @@ describe("LinesPanel line workspace", () => {
       ...routes[0],
       status: { primary: "noFleet", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: null,
         ...createTestServiceMetrics(),
         roundTripSeconds: null,
@@ -969,7 +1065,7 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 1,
           estimatedDeploymentCost: 150_000,
         }),
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     render(LinesPanel, { props: panelProps({ routes }) });
@@ -1090,7 +1186,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "noFleet", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1162,7 +1258,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "noFleet", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 300,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1212,7 +1308,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "paused", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1235,7 +1331,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "broken", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1276,7 +1372,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "paused", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1299,7 +1395,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "broken", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1343,7 +1439,7 @@ describe("LinesPanel line workspace", () => {
           // Rust withholds service metrics while no cycle is derivable; the
           // card mirrors that projection. The target stays in its editor.
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             roundTripSeconds: null,
             assignedFleet: 1,
@@ -1382,7 +1478,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1406,7 +1502,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "broken", pausedAfterRepair: true },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1477,7 +1573,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "paused", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1515,7 +1611,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "paused", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1537,7 +1633,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "broken", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1580,7 +1676,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1616,7 +1712,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1656,7 +1752,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1707,7 +1803,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 300,
             ...createTestServiceMetrics({
               roundTripSeconds: 720,
@@ -1750,7 +1846,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1811,7 +1907,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1848,7 +1944,7 @@ describe("LinesPanel line workspace", () => {
         selected: false,
         status: { primary: "running" as const, pausedAfterRepair: false },
         service: withLabels({
-          deployShortfallReason: null,
+          shortfall: null,
           targetHeadwaySeconds: 360,
           ...createTestServiceMetrics({
             roundTripSeconds: 900,
@@ -1873,7 +1969,7 @@ describe("LinesPanel line workspace", () => {
         selected: false,
         status: { primary: "running" as const, pausedAfterRepair: false },
         service: withLabels({
-          deployShortfallReason: null,
+          shortfall: null,
           targetHeadwaySeconds: 360,
           ...createTestServiceMetrics({
             roundTripSeconds: 900,
@@ -1916,7 +2012,7 @@ describe("LinesPanel line workspace", () => {
           requiredFleet: 3,
           estimatedDeploymentCost: 150_000,
         }),
-        deployShortfallReason: null,
+        shortfall: null,
       }),
     };
     const props = panelProps({ routes });
@@ -1950,7 +2046,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -1994,7 +2090,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 300,
             ...createTestServiceMetrics({
               roundTripSeconds: 720,
@@ -2032,7 +2128,7 @@ describe("LinesPanel line workspace", () => {
           selected: false,
           status: { primary: "running", pausedAfterRepair: false },
           service: withLabels({
-            deployShortfallReason: null,
+            shortfall: null,
             targetHeadwaySeconds: 360,
             ...createTestServiceMetrics({
               roundTripSeconds: 900,
@@ -2099,7 +2195,7 @@ describe("LinesPanel wait locations", () => {
       selected: false,
       status: { primary: "running", pausedAfterRepair: false },
       service: withLabels({
-        deployShortfallReason: null,
+        shortfall: null,
         targetHeadwaySeconds: 360,
         ...createTestServiceMetrics({
           roundTripSeconds: 900,
