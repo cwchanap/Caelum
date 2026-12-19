@@ -220,7 +220,7 @@ export interface EncodeVehicleInstancesInput {
 
 /** Interpolates the latest presented vehicles in path space against the
  *  previous accepted state, culls to the viewport plus a margin covering
- *  the clamped half length, and encodes visible instances in the presented
+ *  the clamped half-diagonal, and encodes visible instances in the presented
  *  (stable vehicle) order. */
 export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
   instances: Float32Array<ArrayBuffer>;
@@ -253,9 +253,10 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
   const halfWidth = usableScale
     ? Math.max(VEHICLE_HALF_WIDTH, VEHICLE_MIN_SCREEN_WIDTH_PX / 2 / scale)
     : VEHICLE_HALF_WIDTH;
-  // Culling keeps the one-tile margin and grows to cover a clamped half
-  // length so minimum-size vehicles at the viewport edge are not dropped.
-  const margin = Math.max(tileSize, halfLength);
+  // Culling keeps the one-tile margin and grows to cover the clamped
+  // half-diagonal so a rotated minimum-size vehicle at the viewport edge is
+  // not dropped.
+  const margin = Math.max(tileSize, Math.hypot(halfLength, halfWidth));
   let offset = 0;
   for (const vehicle of latest.transit.vehicles) {
     const previousVehicle = previousById.get(vehicle.id);
