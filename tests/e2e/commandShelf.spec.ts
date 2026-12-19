@@ -21,6 +21,7 @@ import {
   selectBuildLeaf,
   settleLayout,
 } from "./helpers";
+import { measureTextLine } from "./textRanges";
 
 const desktopViewports = [
   { name: "compact", width: 1024, height: 768 },
@@ -2043,6 +2044,36 @@ for (const viewport of buildGridViewports) {
           prices.get("metroStation"),
           "metro station keeps the longest transit price",
         ).toBe("$25,000");
+
+        // The Metro Station train quote rides its own meta row (L11),
+        // outside .build-item__meta-line: it must hold one line inside the
+        // tile at both dock widths, measured with the same text-range +
+        // containment check as the meta line.
+        const vehicleLine = panel
+          .getByTestId("build-item-metroStation")
+          .locator(".build-item__vehicles");
+        await expect(vehicleLine).toHaveCount(1);
+        await expect(vehicleLine).toContainText("Trains $50,000");
+        const vehicleMeasurement = await vehicleLine.evaluate(
+          measureTextLine,
+          ".build-item",
+        );
+        expect(
+          vehicleMeasurement.singleLine,
+          "metro train line stays on one line",
+        ).toBe(true);
+        expect(
+          vehicleMeasurement.textBox.left,
+          "metro train glyphs stay inside the tile's left edge",
+        ).toBeGreaterThanOrEqual(vehicleMeasurement.contentBox.left - 1);
+        expect(
+          vehicleMeasurement.textBox.right,
+          "metro train glyphs stay inside the tile's right edge",
+        ).toBeLessThanOrEqual(vehicleMeasurement.contentBox.right + 1);
+        expect(
+          vehicleMeasurement.clippedBy,
+          "metro train glyphs are not clipped by an ancestor",
+        ).toBeNull();
       }
       if (group === "buildings") {
         expect(prices.get("officeTower"), "office tower keeps $18,000").toBe(

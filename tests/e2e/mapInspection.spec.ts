@@ -498,20 +498,27 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   // stage, its anchored Inspector has to stay clear of the dock.
   const houseOrigin = { x: 26, y: 6 };
   const houseEdgeTile = { x: houseOrigin.x + 1, y: houseOrigin.y };
+  // A second two-tile lot inside the first stop's radius-2 coverage square
+  // for the served-by card; zonedTile itself stays vacant land for the
+  // zone inspection below.
+  const coveredOrigin = { x: 4, y: 5 };
+  const coveredHouseTile = { x: coveredOrigin.x + 1, y: coveredOrigin.y };
 
-  // Residential land near the stop, and the two-tile dock-edge lot for a
-  // hand-placed house off the covered land.
+  // Residential land near the stop, and the two-tile lots for a covered
+  // house and a hand-placed house off the covered land.
   await selectBuildLeaf(page, "zones", "residential");
   await clickMapTile(canvas, zonedTile);
+  await dragMapTiles(page, canvas, coveredOrigin, coveredHouseTile);
   await dragMapTiles(page, canvas, houseOrigin, {
     x: houseOrigin.x + 1,
     y: houseOrigin.y,
   });
   await selectBuildLeaf(page, "buildings", "smallHouse");
+  await clickMapTile(canvas, coveredOrigin);
   await clickMapTile(canvas, houseOrigin);
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.buildings.length)
-    .toBeGreaterThan(0);
+    .toBe(2);
 
   const pauseButton = page.getByRole("button", { name: "Pause", exact: true });
   if ((await pauseButton.count()) > 0) {
@@ -565,6 +572,11 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   await expect(inspector.getByTestId("inspect-queue-text")).toHaveText(
     /Queue \d+\/\d+/,
   );
+  // One platform means exactly one queue row: the per-platform head rows
+  // (with their second Queue readout) only render for multi-platform nodes.
+  await expect(
+    inspector.locator("[data-testid^='platform-queue-']"),
+  ).toHaveCount(0);
   // The arrow must actually render past the card edge, not merely exist in
   // CSS: probe the painted triangle with elementFromPoint. Overflow would
   // clip it, so the hit lands on the canvas underneath instead of the card.
@@ -618,6 +630,11 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   await expect(inspector.getByTestId("inspect-title")).toHaveText(
     BUILDING_CATALOG.smallHouse.label,
   );
+  // The edge lot sits outside every stop's coverage square: the compact
+  // card shows the shared uncovered hint instead of a served-by line.
+  await expect(inspector.getByTestId("zone-quiet")).toHaveText(
+    "Outside running transit coverage.",
+  );
   const cardBox = await inspector.boundingBox();
   const stageBox = await page.getByTestId("game-stage").boundingBox();
   expect(cardBox, "docked Inspector has a bounding box").not.toBeNull();
@@ -644,6 +661,36 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
     cardBox!.y + cardBox!.height,
     "Inspector bottom edge stays inside the HUD-safe stage",
   ).toBeLessThanOrEqual(safe.bottom + 1);
+  await inspector.getByTestId("inspect-close").click();
+  await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
+  await expect(page.getByTestId("command-panel")).toHaveAttribute(
+    "data-command-panel",
+    "lines",
+  );
+
+  // The covered house reads compact: kind and occupancy, the serving line
+  // and a card sized to its content — well under the old 360px floor.
+  await clickMapTile(canvas, coveredHouseTile);
+  await expect(inspector).toBeVisible();
+  await expect(inspector.getByTestId("inspect-title")).toHaveText(
+    BUILDING_CATALOG.smallHouse.label,
+  );
+  // The compact card wraps "residents" onto a second line — match the copy,
+  // not the line break.
+  await expect(inspector.getByTestId("building-occupancy")).toHaveText(
+    /Home · \d+ of 4\s+residents/,
+  );
+  await expect(inspector.getByTestId("building-served-by")).toContainText(
+    "Served by",
+  );
+  await expect(inspector.getByTestId("building-served-by")).toContainText(
+    route.name,
+  );
+  const coveredCardBox = await inspector.boundingBox();
+  expect(
+    coveredCardBox?.width ?? 360,
+    "covered building card stays content-sized",
+  ).toBeLessThan(360);
   await inspector.getByTestId("inspect-close").click();
   await expect(page.getByTestId("panel-inspect")).toHaveCount(0);
   await expect(page.getByTestId("command-panel")).toHaveAttribute(
