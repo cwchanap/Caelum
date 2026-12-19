@@ -7,6 +7,7 @@ import {
 } from "../../src/render/boardTransform";
 import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
 import { VEHICLE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
+import { INSPECTOR_POPOVER_EDGE } from "../../src/render/inspectorPlacement";
 import { encodeVehicleInstances } from "../../src/render/webgpu/vehicleInstances";
 import type { Point } from "../../src/domain/types";
 import type { RuntimeSnapshot } from "../../src/runtime/types";
@@ -632,7 +633,7 @@ test("inspects a stop, building and vacant zoned land, then dismisses", async ({
   );
   // The edge lot sits outside every stop's coverage square: the compact
   // card shows the shared uncovered hint instead of a served-by line.
-  await expect(inspector.getByTestId("zone-quiet")).toHaveText(
+  await expect(inspector.getByTestId("coverage-quiet")).toHaveText(
     "Outside running transit coverage.",
   );
   const cardBox = await inspector.boundingBox();
@@ -821,8 +822,12 @@ test("keeps Inspector placement writes bounded when card content grows at the st
     }
     const target = window as Window & {
       __inspectStyleMutations?: number;
+      __inspectCard?: HTMLElement;
+      __inspectCardHeight?: number;
     };
     target.__inspectStyleMutations = 0;
+    target.__inspectCard = card;
+    target.__inspectCardHeight = card.offsetHeight;
     new MutationObserver((records) => {
       target.__inspectStyleMutations =
         (target.__inspectStyleMutations ?? 0) + records.length;
@@ -838,7 +843,7 @@ test("keeps Inspector placement writes bounded when card content grows at the st
   // The uncovered house grows the card (two hint paragraphs) on an anchor
   // whose placement clamps against the dock-narrowed stage's right edge.
   await clickMapTile(canvas, uncoveredTile);
-  await expect(inspector.getByTestId("zone-quiet")).toBeVisible();
+  await expect(inspector.getByTestId("coverage-quiet")).toBeVisible();
 
   // Placement writes arrive over consecutive frames; wait until the counter
   // holds still across two reads so a still-running feedback loop fails the
@@ -855,8 +860,50 @@ test("keeps Inspector placement writes bounded when card content grows at the st
     )
     .toBe(true);
 
+  // The observer kept watching the pre-swap node: prove the card is that
+  // same still-connected element (a remount would leave the count at 0 and
+  // pass the bound below falsely), that placement reacted on it, that the
+  // uncovered content made it taller, and that its right edge sits on the
+  // clamp this test claims to exercise — stage right minus the popover
+  // edge margin.
+  const oracle = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>(
+      '[data-testid="panel-inspect"]',
+    );
+    const stage = document.querySelector<HTMLElement>(
+      '[data-testid="game-stage"]',
+    );
+    const target = window as Window & {
+      __inspectCard?: HTMLElement;
+      __inspectCardHeight?: number;
+    };
+    return {
+      sameNode: card !== null && card === target.__inspectCard,
+      isConnected: card?.isConnected === true,
+      heightBefore: target.__inspectCardHeight ?? 0,
+      heightAfter: card?.offsetHeight ?? -1,
+      rightEdge: card?.getBoundingClientRect().right ?? Number.NaN,
+      stageRight: stage?.getBoundingClientRect().right ?? Number.NaN,
+    };
+  });
+  expect(oracle.sameNode, "inspector card remounted during the swap").toBe(
+    true,
+  );
+  expect(oracle.isConnected, "inspector card is connected").toBe(true);
+
   // One content swap settles in a handful of writes (new size measured, one
   // placement pass, at most a follow-up correction). A width that tracks
   // `left` rewrites the style attribute once per oscillation step instead.
-  expect(await styleMutations()).toBeLessThanOrEqual(8);
+  const mutations = await styleMutations();
+  expect(mutations).toBeGreaterThan(0);
+  expect(mutations).toBeLessThanOrEqual(8);
+
+  expect(
+    oracle.heightAfter,
+    "uncovered card is taller than the covered card",
+  ).toBeGreaterThan(oracle.heightBefore);
+  expect(
+    Math.abs(oracle.rightEdge - (oracle.stageRight - INSPECTOR_POPOVER_EDGE)),
+    "inspector card right edge sits on the stage-edge clamp",
+  ).toBeLessThanOrEqual(1);
 });
