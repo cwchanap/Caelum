@@ -440,9 +440,9 @@ describe("RouteEditor", () => {
           mode: "metro",
           initialFleet: {
             vehicles: 3,
-            targetHeadwaySeconds: 600,
+            targetHeadwaySeconds: 100,
             cost: 150_000,
-            estimatedDailyOperatingCost: 1_200,
+            estimatedDailyOperatingCost: 7_500,
             shortfall: {
               vehicleCount: 3,
               vehicleNoun: "trains",
@@ -450,7 +450,7 @@ describe("RouteEditor", () => {
               balanceLabel: "$60,000",
             },
             costLabel: "$150,000",
-            runningCostLabel: "$1,200/day",
+            runningCostLabel: "$0/day",
             qualifierLabel: FLEET_QUOTE.qualifierLabel,
           },
         }),
@@ -472,9 +472,9 @@ describe("RouteEditor", () => {
           mode: "metro",
           initialFleet: {
             vehicles: 1,
-            targetHeadwaySeconds: 600,
+            targetHeadwaySeconds: 100,
             cost: 50_000,
-            estimatedDailyOperatingCost: 400,
+            estimatedDailyOperatingCost: 2_500,
             shortfall: {
               vehicleCount: 1,
               vehicleNoun: "train",
@@ -482,7 +482,7 @@ describe("RouteEditor", () => {
               balanceLabel: "$45,300",
             },
             costLabel: "$50,000",
-            runningCostLabel: "$400/day",
+            runningCostLabel: "$0/day",
             qualifierLabel: FLEET_QUOTE.qualifierLabel,
           },
         }),
@@ -648,6 +648,8 @@ describe("RouteEditorFooter", () => {
         createDraftView({
           initialFleet: {
             ...FLEET_QUOTE,
+            targetHeadwaySeconds: 100,
+            runningCostLabel: "$0/day",
             shortfall: {
               vehicleCount: 2,
               vehicleNoun: "buses",
