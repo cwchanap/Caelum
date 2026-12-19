@@ -3692,8 +3692,8 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
 
   // The squeeze budget cannot hold the longest combination at this dock:
   // "1 h 29 min" Every beside a stepped-down "1 h 30 min" Target needs
-  // ~284px of labels, values, 26px steppers and gaps in the 242px row —
-  // and ~260px even with zero gaps — so the whole Target group wraps to
+  // ~273px of labels, values, 26px steppers and gaps in the 242px row —
+  // ~253px even with zero gaps — so the whole Target group wraps to
   // a second line: both values stay whole and every control stays inside
   // the row (L8, D5).
   await page.getByTestId("route-headway-decrease-route-001").click();

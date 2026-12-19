@@ -151,15 +151,20 @@ describe("sunny diorama visual foundation", () => {
       "color: var(--warning-ink)",
     );
     // Warning notes render inside .route-service (--surface) on the route
-    // card (--surface-raised); the shared --warning token fails AA at 13px
-    // there. The save-status dirty text is small type on the raised card
-    // and shares the same AA-safe ink.
+    // card (--surface-raised), the build tile's train-price line sits on
+    // the sunk tile (--surface-sunk), and the save-status dirty text is
+    // small type on the raised card; the shared --warning token fails AA
+    // at these sizes on all of them.
     const ink = token("--warning-ink");
     expect(ink).not.toBe("");
     expect(blockFor('.city-save-status[data-state="dirty"]')).toContain(
       "color: var(--warning-ink)",
     );
-    for (const surface of [token("--surface-raised"), token("--surface")]) {
+    for (const surface of [
+      token("--surface-raised"),
+      token("--surface"),
+      token("--surface-sunk"),
+    ]) {
       expect(surface).not.toBe("");
       expect(wcagContrast(ink, surface)).toBeGreaterThanOrEqual(4.5);
     }

@@ -36,8 +36,9 @@
   --warning: #a86f0e;
 
   /* Ink-safe amber for small warning text: holds 4.5:1+ on the card
-     surfaces; --warning manages only 4.17:1 there. */
-  --warning-ink: #8a5e0a;
+     surfaces and the sunk build tile; --warning manages only 4.17:1
+     there. */
+  --warning-ink: #855b09;
   --danger: #bd4a3f;
 
   /* Ink-safe red for small armed-row text: holds 4.5:1+ on the tinted
@@ -2054,12 +2055,12 @@ body {
 /* One Every/Target row: the observed interval on the left, the bounded
  * planning-target stepper on the right (t2-lines-list). The values never
  * wrap internally — the longest running combination ("1 h 29 min" Every
- * beside a "1 h 30 min" Target) needs ~278px of labels, values, 26px
- * steppers and gaps in the 242px row at the 1024 dock, so the whole
- * Target group drops to a second line rather than truncating either
- * value (L8). The wrapped row costs ~21px of height; the card's vertical
- * rhythm below is tightened to keep three mixed cards inside the
- * 1440×900 dock even in that state. */
+ * beside a "1 h 30 min" Target) needs ~273px of labels, values, 26px
+ * steppers and gaps in the 242px row at the 1024 dock, ~253px even at
+ * zero gaps, so the whole Target group drops to a second line rather
+ * than truncating either value (L8). The wrapped row costs ~21px of
+ * height; the card's vertical rhythm below is tightened to keep three
+ * mixed cards inside the 1440×900 dock even in that state. */
 .route-service-row--split {
   gap: 4px;
   row-gap: 2px;
