@@ -7,7 +7,7 @@
   } from "../../../domain/types";
   import type { RouteDraft, RouteEditorView } from "../../../runtime/types";
   import type { ShellRouteListState } from "../../../runtime/types";
-  import { formatClockDuration } from "../../../format";
+  import { fleetNoun, formatClockDuration } from "../../../format";
   import {
     nextHeadwaySeconds,
     previousHeadwaySeconds,
@@ -133,10 +133,6 @@
     return mode === "metro" ? "stations" : "stops";
   }
 
-  function vehicleNoun(mode: "bus" | "metro"): string {
-    return mode === "metro" ? "train" : "bus";
-  }
-
   // jsdom/fireEvent can dispatch clicks at disabled buttons, so the Rust
   // authorization gates are enforced here as well as in the runtime latch.
   function addVehicle(route: ShellRouteListState[number]): void {
@@ -198,11 +194,6 @@
     if (busy) return;
     recolorOpenId = null;
     onRecolorRoute(routeId, color);
-  }
-
-  function fleetNoun(mode: "bus" | "metro", count: number): string {
-    if (mode === "metro") return count === 1 ? "train" : "trains";
-    return count === 1 ? "bus" : "buses";
   }
 
   // The interval presentation follows the card's primary status: a running
@@ -503,8 +494,8 @@
                         disabled={busy ||
                           !route.service.canRetireVehicle ||
                           pendingServiceActions[route.id] === true}
-                        aria-label={`Retire ${vehicleNoun(route.mode)} on ${route.name}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
-                        title={`Retire ${vehicleNoun(route.mode)}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
+                        aria-label={`Retire ${fleetNoun(route.mode, 1)} on ${route.name}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
+                        title={`Retire ${fleetNoun(route.mode, 1)}${route.service.retireRefundLabel === null ? "" : ` · ${route.service.retireRefundLabel}`}`}
                         onclick={() => retireVehicle(route)}
                       >
                         −
@@ -519,10 +510,10 @@
                         disabled={busy ||
                           route.service.nextVehicleCost === null ||
                           pendingServiceActions[route.id] === true}
-                        aria-label={`Add ${vehicleNoun(route.mode)} on ${route.name}${route.service.nextVehicleCostLabel === null ? "" : ` · ${route.service.nextVehicleCostLabel}`}`}
+                        aria-label={`Add ${fleetNoun(route.mode, 1)} on ${route.name}${route.service.nextVehicleCostLabel === null ? "" : ` · ${route.service.nextVehicleCostLabel}`}`}
                         title={route.service.nextVehicleCostLabel === null
-                          ? `Add ${vehicleNoun(route.mode)}`
-                          : `Add ${vehicleNoun(route.mode)} · ${route.service.nextVehicleCostLabel}`}
+                          ? `Add ${fleetNoun(route.mode, 1)}`
+                          : `Add ${fleetNoun(route.mode, 1)} · ${route.service.nextVehicleCostLabel}`}
                         onclick={() => addVehicle(route)}
                       >
                         +

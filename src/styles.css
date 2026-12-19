@@ -2183,8 +2183,8 @@ body {
 }
 
 .route-status--pill.route-status--noFleet {
-  color: #8a5e0a;
-  background: color-mix(in srgb, #8a5e0a 14%, transparent);
+  color: var(--warning-ink);
+  background: color-mix(in srgb, var(--warning-ink) 14%, transparent);
 }
 
 /* Pattern and stop/station count as one quiet meta line under the card

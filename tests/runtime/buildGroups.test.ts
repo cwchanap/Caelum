@@ -270,6 +270,15 @@ describe("itemDescription", () => {
     );
   });
 
+  it("throws in dev when a priced description keeps an unfilled placeholder", () => {
+    // Standard quote without the vehicle quotes leaves {vehiclePrice} and
+    // {vehicleDailyCost} literal; the dev guard names the item so the
+    // missing caller wiring is obvious.
+    expect(() => itemDescription(item("metroStation"), "$25,000")).toThrow(
+      "itemDescription: unfilled placeholder in metroStation",
+    );
+  });
+
   it("keeps the metro station wording price-free without a price quote", () => {
     expect(itemDescription(item("metroStation"), null)).toBe(
       "Metro platform served by running track lines.",

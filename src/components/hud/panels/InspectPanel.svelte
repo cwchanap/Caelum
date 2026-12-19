@@ -106,12 +106,15 @@
 >
   <div class="inspection-scroll">
     {#snippet uncoveredCoverageHint(nearbyNodeKind: ShellNearbyNodeKind | null)}
-      <p class="inspect-hint inspect-hint--uncovered" data-testid="zone-quiet">
+      <p
+        class="inspect-hint inspect-hint--uncovered"
+        data-testid="coverage-quiet"
+      >
         Outside running transit coverage.
       </p>
       <p
         class="inspect-hint inspect-hint--guidance"
-        data-testid="zone-guidance"
+        data-testid="coverage-guidance"
       >
         {#if nearbyNodeKind === null}
           Place a stop within walking reach of this land, then run a line
