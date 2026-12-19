@@ -83,18 +83,12 @@ export function createCanvas2dRenderer(
   // across vehicles.
   const vehicleSpriteCache = new Map<string, HTMLCanvasElement>();
 
-  /** One vehicle's parsed instance row. The direct paint transform
-   *  `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)` rotates first,
-   *  then applies the anisotropic scale, then translates:
-   *  `x' = ex*(cos·lx - sin·ly) + tx`, `y' = ey*(sin·lx + cos·ly) + ty`;
-   *  `cos`/`sin` build the sprite composite's conjugated matrix. */
+  /** The fields `paintVehicle` reads, kept as one renderer-scope
+   *  scratch the vehicle loop rewrites per instance — position, alpha,
+   *  angle and the sprite composite's trig stay loop locals instead. */
   type VehiclePaint = {
-    cx: number;
-    cy: number;
     ex: number;
     ey: number;
-    angle: number;
-    alpha: number;
     hx: number;
     hy: number;
     r: number;
@@ -102,23 +96,38 @@ export function createCanvas2dRenderer(
     b: number;
     band: number;
     hasBand: boolean;
-    cos: number;
-    sin: number;
+  };
+
+  const vehiclePaint: VehiclePaint = {
+    ex: 0,
+    ey: 0,
+    hx: 0,
+    hy: 0,
+    r: 0,
+    g: 0,
+    b: 0,
+    band: 0,
+    hasBand: false,
   };
 
   /** Rasterizes the opaque vehicle — gradient interior under the even-odd
-   *  rim ring — at the given device-space translation. The caller owns
-   *  `globalAlpha`: direct draws pass the instance alpha (always 1 on this
-   *  path), sprite rasterization passes 1 so the blit applies alpha
-   *  exactly once. Returns the number of fill ops issued. */
+   *  rim ring — under `setTransform(ex,0,0,ey,tx,ty)` + `rotate(angle)`:
+   *  rotate first, then the anisotropic scale, then translate, so
+   *  `x' = ex*(cos·lx - sin·ly) + tx`, `y' = ey*(sin·lx + cos·ly) + ty`;
+   *  the sprite composite's conjugated matrix is built from the same
+   *  `cos`/`sin`. The caller owns `globalAlpha`: direct draws pass the
+   *  instance alpha (always 1 on this path), sprite rasterization passes
+   *  1 so the blit applies alpha exactly once. Returns the number of
+   *  fill ops issued. */
   const paintVehicle = (
     vctx: CanvasRenderingContext2D,
     v: VehiclePaint,
     tx: number,
     ty: number,
+    angle: number,
   ): number => {
     vctx.setTransform(v.ex, 0, 0, v.ey, tx, ty);
-    vctx.rotate(v.angle);
+    vctx.rotate(angle);
     let fills = 0;
     if (v.hasBand) {
       const innerX = v.band - v.hx;
@@ -169,6 +178,32 @@ export function createCanvas2dRenderer(
     vctx.fill("evenodd");
     fills += 1;
     return fills;
+  };
+
+  /** Miss-path rasterization for the translucent vehicle sprite cache:
+   *  the canonical unrotated silhouette (angle 0 on the scaled local
+   *  axes, so its pixels are u = S·q) centred on a canvas padded by
+   *  VEHICLE_SPRITE_PAD device px. Returns the canvas and the fill-op
+   *  count the caller adds to the frame's vehicleDraws. */
+  const rasterizeVehicleSprite = (
+    v: VehiclePaint,
+  ): { canvas: HTMLCanvasElement; draws: number } => {
+    const w = Math.ceil(2 * (Math.abs(v.ex) * v.hx + VEHICLE_SPRITE_PAD));
+    const h = Math.ceil(2 * (Math.abs(v.ey) * v.hy + VEHICLE_SPRITE_PAD));
+    const spriteCanvas = document.createElement("canvas");
+    spriteCanvas.width = w;
+    spriteCanvas.height = h;
+    const spriteContext = spriteCanvas.getContext("2d");
+    if (spriteContext === null) {
+      throw new Error("vehicle sprite requires a 2d canvas context");
+    }
+    spriteContext.setTransform(1, 0, 0, 1, 0, 0);
+    spriteContext.globalAlpha = 1;
+    // The canonical silhouette centres on the sprite; heading and
+    // sub-pixel centre phase are carried by the composite transform
+    // and its fractional translation instead of the raster.
+    const draws = paintVehicle(spriteContext, v, w / 2, h / 2, 0);
+    return { canvas: spriteCanvas, draws };
   };
 
   /** Fills each stage's solid batches with normalized winding: triangles
@@ -382,42 +417,6 @@ export function createCanvas2dRenderer(
     );
     if (vehicleFloats > 0) {
       vehicleInstances = vehicleFloats / VEHICLE_INSTANCE_FLOATS;
-      const paints: VehiclePaint[] = [];
-      for (const batch of frame.vehicles) {
-        const instances = batch.instances;
-        for (let i = 0; i < instances.length; i += VEHICLE_INSTANCE_FLOATS) {
-          const cx = (instances[i]! + 1) * halfWidth;
-          const cy = (1 - instances[i + 1]!) * halfHeight;
-          const ex = instances[i + 9]! * halfWidth;
-          const ey = -instances[i + 10]! * halfHeight;
-          const angle = instances[i + 2]!;
-          const hx = instances[i + 3]!;
-          const hy = instances[i + 4]!;
-          // Band widths scale with the width clamp so the rim keeps its
-          // on-screen thickness at Fit (equals VEHICLE_OUTLINE_PX at base
-          // extents, matching the WebGPU fragment shader).
-          const band = VEHICLE_OUTLINE_PX * (hy / VEHICLE_HALF_WIDTH);
-          const cos = Math.cos(angle);
-          const sin = Math.sin(angle);
-          paints.push({
-            cx,
-            cy,
-            ex,
-            ey,
-            angle,
-            alpha: instances[i + 8]!,
-            hx,
-            hy,
-            r: instances[i + 5]!,
-            g: instances[i + 6]!,
-            b: instances[i + 7]!,
-            band,
-            hasBand: hx > band && hy > band,
-            cos,
-            sin,
-          });
-        }
-      }
       // The opaque raster of a translucent vehicle depends only on its
       // local extents, per-axis device scale and line colour — never on
       // position, instance alpha or heading. Rasterize the canonical
@@ -428,98 +427,105 @@ export function createCanvas2dRenderer(
       // the cache key carries no angle, instance order stays the loop
       // order, and overlapping vehicles need no classification, sweep,
       // or viewport-sized layer.
-      const spriteFor = (v: VehiclePaint): HTMLCanvasElement => {
-        const key = `${v.hx},${v.hy},${v.ex},${v.ey},${v.r},${v.g},${v.b}`;
-        const cached = vehicleSpriteCache.get(key);
-        if (cached !== undefined) {
-          // LRU refresh: reinsert so the oldest entry stays first.
-          vehicleSpriteCache.delete(key);
-          vehicleSpriteCache.set(key, cached);
-          return cached;
+      for (const batch of frame.vehicles) {
+        const instances = batch.instances;
+        for (let i = 0; i < instances.length; i += VEHICLE_INSTANCE_FLOATS) {
+          const alpha = instances[i + 8]!;
+          if (alpha <= 0) continue;
+          const v = vehiclePaint;
+          v.ex = instances[i + 9]! * halfWidth;
+          v.ey = -instances[i + 10]! * halfHeight;
+          v.hx = instances[i + 3]!;
+          v.hy = instances[i + 4]!;
+          v.r = instances[i + 5]!;
+          v.g = instances[i + 6]!;
+          v.b = instances[i + 7]!;
+          // Band widths scale with the width clamp so the rim keeps its
+          // on-screen thickness at Fit (equals VEHICLE_OUTLINE_PX at base
+          // extents, matching the WebGPU fragment shader).
+          v.band = VEHICLE_OUTLINE_PX * (v.hy / VEHICLE_HALF_WIDTH);
+          v.hasBand = v.hx > v.band && v.hy > v.band;
+          if (!(alpha < 1)) {
+            // Opaque fast path: paint directly in instance order — no
+            // sprite, no blit, same cost class as before layers existed.
+            ctx.globalAlpha = alpha;
+            vehicleDraws += paintVehicle(
+              ctx,
+              v,
+              (instances[i]! + 1) * halfWidth,
+              (1 - instances[i + 1]!) * halfHeight,
+              instances[i + 2]!,
+            );
+            continue;
+          }
+          // A zero or non-finite per-axis scale collapses the silhouette to
+          // zero area — and S⁻¹ in the composite would divide by it — so
+          // there is nothing visible to blit. Degenerate local extents also
+          // make the cached sprite dimensions meaningless.
+          if (
+            !Number.isFinite(v.ex) ||
+            !Number.isFinite(v.ey) ||
+            !Number.isFinite(v.hx) ||
+            !Number.isFinite(v.hy) ||
+            v.ex === 0 ||
+            v.ey === 0 ||
+            v.hx <= 0 ||
+            v.hy <= 0
+          ) {
+            continue;
+          }
+          const cx = (instances[i]! + 1) * halfWidth;
+          const cy = (1 - instances[i + 1]!) * halfHeight;
+          const angle = instances[i + 2]!;
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          const key = `${v.hx},${v.hy},${v.ex},${v.ey},${v.r},${v.g},${v.b}`;
+          let sprite = vehicleSpriteCache.get(key);
+          if (sprite !== undefined) {
+            // LRU refresh: reinsert so the oldest entry stays first.
+            vehicleSpriteCache.delete(key);
+            vehicleSpriteCache.set(key, sprite);
+          } else {
+            const raster = rasterizeVehicleSprite(v);
+            sprite = raster.canvas;
+            vehicleDraws += raster.draws;
+            vehicleSpriteCache.set(key, sprite);
+            if (vehicleSpriteCache.size > VEHICLE_SPRITE_CACHE_MAX) {
+              const oldest = vehicleSpriteCache.keys().next().value;
+              if (oldest !== undefined) vehicleSpriteCache.delete(oldest);
+            }
+          }
+          // Composite under M = S·R·S⁻¹ around the fractional centre:
+          // setTransform(a,b,c,d,e,f) with a = d = cos, b = (ey/ex)·sin,
+          // c = −(ex/ey)·sin maps each sprite offset u = S·q to
+          // S·R·q + (cx,cy) — the same device geometry the direct paint
+          // transform produces. det(M) = 1, so the blit rotates and shears
+          // without rescaling; smoothing plus the fractional e/f keeps
+          // sub-pixel centre phase (an integer 1:1 blit would snap).
+          ctx.setTransform(
+            cos,
+            (v.ey / v.ex) * sin,
+            -(v.ex / v.ey) * sin,
+            cos,
+            cx,
+            cy,
+          );
+          ctx.globalAlpha = alpha;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(
+            sprite,
+            0,
+            0,
+            sprite.width,
+            sprite.height,
+            -sprite.width / 2,
+            -sprite.height / 2,
+            sprite.width,
+            sprite.height,
+          );
+          vehicleDraws += 1;
         }
-        const w = Math.ceil(2 * (Math.abs(v.ex) * v.hx + VEHICLE_SPRITE_PAD));
-        const h = Math.ceil(2 * (Math.abs(v.ey) * v.hy + VEHICLE_SPRITE_PAD));
-        const spriteCanvas = document.createElement("canvas");
-        spriteCanvas.width = w;
-        spriteCanvas.height = h;
-        const spriteContext = spriteCanvas.getContext("2d");
-        if (spriteContext === null) {
-          throw new Error("vehicle sprite requires a 2d canvas context");
-        }
-        spriteContext.setTransform(1, 0, 0, 1, 0, 0);
-        spriteContext.globalAlpha = 1;
-        // The canonical silhouette centres on the sprite; heading and
-        // sub-pixel centre phase are carried by the composite transform
-        // and its fractional translation instead of the raster.
-        vehicleDraws += paintVehicle(
-          spriteContext,
-          { ...v, angle: 0 },
-          w / 2,
-          h / 2,
-        );
-        vehicleSpriteCache.set(key, spriteCanvas);
-        if (vehicleSpriteCache.size > VEHICLE_SPRITE_CACHE_MAX) {
-          const oldest = vehicleSpriteCache.keys().next().value;
-          if (oldest !== undefined) vehicleSpriteCache.delete(oldest);
-        }
-        return spriteCanvas;
-      };
-      for (const v of paints) {
-        if (v.alpha <= 0) continue;
-        if (!(v.alpha < 1)) {
-          // Opaque fast path: paint directly in instance order — no
-          // sprite, no blit, same cost class as before layers existed.
-          ctx.globalAlpha = v.alpha;
-          vehicleDraws += paintVehicle(ctx, v, v.cx, v.cy);
-          continue;
-        }
-        // A zero or non-finite per-axis scale collapses the silhouette to
-        // zero area — and S⁻¹ in the composite would divide by it — so
-        // there is nothing visible to blit. Degenerate local extents also
-        // make the cached sprite dimensions meaningless.
-        if (
-          !Number.isFinite(v.ex) ||
-          !Number.isFinite(v.ey) ||
-          !Number.isFinite(v.hx) ||
-          !Number.isFinite(v.hy) ||
-          v.ex === 0 ||
-          v.ey === 0 ||
-          v.hx <= 0 ||
-          v.hy <= 0
-        ) {
-          continue;
-        }
-        const sprite = spriteFor(v);
-        // Composite under M = S·R·S⁻¹ around the fractional centre:
-        // setTransform(a,b,c,d,e,f) with a = d = cos, b = (ey/ex)·sin,
-        // c = −(ex/ey)·sin maps each sprite offset u = S·q to
-        // S·R·q + (cx,cy) — the same device geometry the direct paint
-        // transform produces. det(M) = 1, so the blit rotates and shears
-        // without rescaling; smoothing plus the fractional e/f keeps
-        // sub-pixel centre phase (an integer 1:1 blit would snap).
-        ctx.setTransform(
-          v.cos,
-          (v.ey / v.ex) * v.sin,
-          -(v.ex / v.ey) * v.sin,
-          v.cos,
-          v.cx,
-          v.cy,
-        );
-        ctx.globalAlpha = v.alpha;
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(
-          sprite,
-          0,
-          0,
-          sprite.width,
-          sprite.height,
-          -sprite.width / 2,
-          -sprite.height / 2,
-          sprite.width,
-          sprite.height,
-        );
-        vehicleDraws += 1;
       }
     }
 
