@@ -170,14 +170,22 @@ describe("MapTextOverlay", () => {
     // untracked, that reason would lengthen the main line past the note and
     // the side flip would pass without exercising the note branch.
     // tsc resolves "*.svelte" through an ambient shim exposing only the
-    // default export; the module script's constants are real at runtime
-    // (svelte-check sees them), so this test reads just the three it needs.
-    const { CHAR_PX, EDGE_PX, PAD_PX } = overlayModule as unknown as {
-      CHAR_PX: number;
-      EDGE_PX: number;
-      PAD_PX: number;
+    // default export, so read the module script's real runtime constants
+    // through a numeric guard instead of a type assertion.
+    const numericOverlayExport = (
+      name: "CHAR_PX" | "EDGE_PX" | "PAD_PX",
+    ): number => {
+      const value: unknown = Reflect.get(overlayModule, name);
+      if (typeof value !== "number") {
+        throw new TypeError(`MapTextOverlay export ${name} is not a number`);
+      }
+      return value;
     };
-    const mainWidth = "⦿ Metro Station · $25,000".length * CHAR_PX + PAD_PX;
+    const CHAR_PX = numericOverlayExport("CHAR_PX");
+    const EDGE_PX = numericOverlayExport("EDGE_PX");
+    const PAD_PX = numericOverlayExport("PAD_PX");
+    const mainLine = "⦿ Metro Station · $25,000";
+    const mainWidth = mainLine.length * CHAR_PX + PAD_PX;
     const noteWidth =
       "Trains $50,000 each + $2,500/day".length * CHAR_PX + PAD_PX;
     const anchorLeft = BOARD_FRAME_OUTSET_PX + 3 * tileSize + tileSize / 2;
@@ -197,6 +205,7 @@ describe("MapTextOverlay", () => {
     const badge = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
+    expect(badge.textContent).toContain(mainLine);
     expect(badge.querySelector(".map-text-reason")).toBeNull();
     expect(badge.classList.contains("map-text-danger")).toBe(false);
     expect(badge.querySelector(".map-text-note")?.textContent).toBe(
