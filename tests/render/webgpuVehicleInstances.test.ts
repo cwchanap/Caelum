@@ -930,6 +930,35 @@ describe("emphasis, culling, and instance encoding", () => {
     );
   });
 
+  it("covers the rotated half-diagonal in the cull margin", () => {
+    const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 40, y: 1 })]);
+    // Same centers as above. At 0.3 CSS px per world px the clamped half
+    // extents are 43.3 x 20 world px, so a rotated vehicle reaches
+    // hypot(43.3, 20) ≈ 47.7 world px. The 400 center is 45 px left of the
+    // viewport: a half-length-only margin culled it, the half-diagonal keeps
+    // it.
+    const vehicles = [11, 12, 13, 14, 15].map((tileX, index) =>
+      busVehicle({
+        id: `vehicle-${String(index).padStart(3, "0")}`,
+        stepProgress: (tileX - 1) / 39,
+      }),
+    );
+    const latest = stateWithVehicles(legs, vehicles);
+    const instances = instancesOf(
+      encodeVehicleInstances({
+        previous: null,
+        latest,
+        ui: createUiState(),
+        alpha: 1,
+        paused: false,
+        viewport: { minX: 445, minY: 0, maxX: 477, maxY: 64 },
+        cssPxPerWorldPx: 0.3,
+      }).instances,
+    );
+    expect(instances).toHaveLength(4);
+    expectNear(instances[0][0], 400);
+  });
+
   it("drops every instance when the viewport misses the fleet", () => {
     const legs = legWithSteps([lineStep({ x: 1, y: 1 }, { x: 5, y: 1 })]);
     const latest = stateWithVehicles(legs, [busVehicle({ stepProgress: 0.5 })]);
