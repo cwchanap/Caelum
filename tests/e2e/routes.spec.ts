@@ -3298,6 +3298,42 @@ test("keeps three mixed cards and the pinned draft footer inside the dock at 144
     expect(box.bottom).toBeLessThanOrEqual(dockBox.y + dockBox.height);
   }
 
+  // Worst case: stepping the no-fleet card's Target to a long interval
+  // wraps its split row (~21px taller). The three mixed cards must still
+  // fit the dock body without list scrolling — the card's tightened
+  // vertical rhythm absorbs the wrap, and this state cannot regress
+  // silently (L8).
+  await page.getByTestId("route-headway-decrease-route-003").click();
+  await expect(page.getByTestId("route-headway-route-003")).toHaveText(
+    "1 h 30 min",
+    { timeout: 15_000 },
+  );
+  const noFleetDrop = await page.evaluate(() => {
+    const row = document.querySelector(
+      "[data-testid='route-service-route-003'] .route-service-row--split",
+    );
+    const every = row?.querySelector(".route-every-value") ?? null;
+    const target = row?.querySelector(".route-service-target") ?? null;
+    if (row === null || every === null || target === null) {
+      throw new Error("no-fleet split row pieces missing for wrap check");
+    }
+    return (
+      target.getBoundingClientRect().top - every.getBoundingClientRect().top
+    );
+  });
+  expect(
+    noFleetDrop,
+    "no-fleet Target group wraps below the Every value",
+  ).toBeGreaterThan(10);
+  const wrappedFit = await listBody.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+  }));
+  expect(
+    wrappedFit.scrollHeight,
+    "three mixed cards still fit the dock with a wrapped split row",
+  ).toBeLessThanOrEqual(wrappedFit.clientHeight + 1);
+
   // Draft composition at the same size: a connected two-stop draft keeps
   // every required control visible, unclipped and on the size floors.
   await page.getByRole("button", { name: "New bus line" }).click();
