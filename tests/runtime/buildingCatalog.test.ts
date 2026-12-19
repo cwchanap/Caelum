@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
+import {
+  METRO_TRAIN_COST,
+  METRO_TRAIN_DAILY_COST,
+} from "../../src/domain/catalog/transit";
 
 describe("building capacity catalog", () => {
   it("pins resident and job capacities for every catalog entry", () => {
@@ -38,6 +42,11 @@ describe("building capacity catalog", () => {
   it("pins the stop and station prices displayed beside the cursor", () => {
     expect(BUILDING_CATALOG.busStop.cost).toBe(2_000);
     expect(BUILDING_CATALOG.metroStation.cost).toBe(25_000);
+    // Display-only mirrors of Rust transit.rs::METRO_COST and
+    // operating_cost.rs::METRO_DAILY_OPERATING_COST; Rust stays
+    // authoritative on every charge.
+    expect(METRO_TRAIN_COST).toBe(50_000);
+    expect(METRO_TRAIN_DAILY_COST).toBe(2_500);
   });
 
   it("pins exact player-facing pattern copy for featured workplaces", () => {

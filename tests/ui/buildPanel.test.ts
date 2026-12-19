@@ -250,6 +250,52 @@ describe("BuildPanel item cards", () => {
       card.querySelector(".build-item__meta > .build-item__shortfall"),
     ).toHaveTextContent("$1,000 short");
   });
+
+  it("quotes the metro train purchase price on the tile and in Standard copy", () => {
+    renderPanel({
+      activeBuildGroup: "transit",
+      activeTool: "metroStation",
+    });
+    const card = screen.getByTestId("build-item-metroStation");
+    const vehicles = card.querySelector(".build-item__vehicles");
+    expect(vehicles).toHaveTextContent("Trains $50,000");
+    // Its own row inside the described meta content — never inside the
+    // footprint · price line the single-line e2e check measures.
+    expect(
+      card.querySelector(".build-item__meta-line .build-item__vehicles"),
+    ).toBeNull();
+    expect(card.querySelector(".build-item__description")?.textContent).toBe(
+      "Metro platform served by running track lines. Trains $50,000 each, plus $2,500 a day. Deploy the full fleet to start service.",
+    );
+    expect(card).toHaveAccessibleDescription(
+      /1×1 · \$25,000\s+Trains \$50,000\s+Metro platform served by running track lines\. Trains \$50,000 each, plus \$2,500 a day\. Deploy the full fleet to start service\./,
+    );
+    expect(
+      screen.getByTestId("active-item-description").textContent?.trim(),
+    ).toBe(
+      "Metro platform served by running track lines. Trains $50,000 each, plus $2,500 a day. Deploy the full fleet to start service.",
+    );
+  });
+
+  it("shows no metro train price or daily cost anywhere in Creative", () => {
+    renderPanel({
+      activeBuildGroup: "transit",
+      activeTool: "metroStation",
+      economyPreset: "creative",
+    });
+    const card = screen.getByTestId("build-item-metroStation");
+    expect(card.querySelector(".build-item__vehicles")).toBeNull();
+    expect(card.querySelector(".build-item__description")?.textContent).toBe(
+      "Metro platform served by running track lines.",
+    );
+    expect(
+      screen.getByTestId("active-item-description").textContent?.trim(),
+    ).toBe("Metro platform served by running track lines.");
+    expect(screen.getByTestId("panel-build").textContent).not.toContain(
+      "Trains",
+    );
+    expect(screen.getByTestId("panel-build").textContent).not.toContain("$");
+  });
 });
 
 describe("BuildPanel active item badge", () => {

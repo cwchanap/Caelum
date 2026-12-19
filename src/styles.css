@@ -575,6 +575,17 @@ body {
   font-weight: 600;
 }
 
+/* Cursor-badge second line (e.g. the metro train quote): its own block
+   line under the main text, and --warning-ink holds AA on the badge's
+   translucent cream even inside a danger-toned badge where --warning
+   would fail. */
+.map-text-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--warning-ink);
+}
+
 /* Font-independent stand-in for the ⦿ badge prefix (U+29BF has no coverage
  * in the Linux fonts this app ships/tests against). The real glyph stays in
  * an sr-only span for textContent parity; this ring + center dot inherits
