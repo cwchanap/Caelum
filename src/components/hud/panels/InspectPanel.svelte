@@ -280,7 +280,7 @@
           {inspector.unitNoun}
         </span>
         <div
-          class="inspect-bar building-bar"
+          class="inspect-bar"
           data-testid="building-occupancy-bar"
           aria-hidden="true"
         >

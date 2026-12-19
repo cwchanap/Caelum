@@ -465,6 +465,7 @@ export function createCanvas2dRenderer(
         return spriteCanvas;
       };
       for (const v of paints) {
+        if (v.alpha <= 0) continue;
         if (!(v.alpha < 1)) {
           // Opaque fast path: paint directly in instance order — no
           // sprite, no blit, same cost class as before layers existed.
@@ -474,12 +475,17 @@ export function createCanvas2dRenderer(
         }
         // A zero or non-finite per-axis scale collapses the silhouette to
         // zero area — and S⁻¹ in the composite would divide by it — so
-        // there is nothing visible to blit.
+        // there is nothing visible to blit. Degenerate local extents also
+        // make the cached sprite dimensions meaningless.
         if (
           !Number.isFinite(v.ex) ||
           !Number.isFinite(v.ey) ||
+          !Number.isFinite(v.hx) ||
+          !Number.isFinite(v.hy) ||
           v.ex === 0 ||
-          v.ey === 0
+          v.ey === 0 ||
+          v.hx <= 0 ||
+          v.hy <= 0
         ) {
           continue;
         }
