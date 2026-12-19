@@ -453,7 +453,6 @@
                     <span class="route-service-value route-every-value"
                       >{intervalLabel(route)}</span
                     >
-                    <span class="route-service-flex"></span>
                     <span class="route-service-target">
                       <span class="route-service-label">Target</span>
                       <button

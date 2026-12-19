@@ -1688,16 +1688,23 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+
+  /* 2px card gaps: with the split row's wrap fallback the list needs the
+     headroom for three mixed cards inside the 1440×900 dock. */
+  gap: 2px;
 }
 
 .route-item {
   --route-color: var(--accent);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  padding: 4px 8px;
+
+  /* Block padding stays at 2px: the split row can wrap to two lines at
+     narrow docks, and three mixed cards must still fit the 1440×900
+     dock without list scrolling (the ~21px wrap cost is absorbed here). */
+  padding: 2px 8px;
   border: 1px solid var(--line);
   background: var(--surface-raised);
 }
@@ -1990,9 +1997,12 @@ body {
 .route-service {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 2px;
-  padding: 2px 8px;
+
+  /* Tight vertical rhythm: with the split row's wrap fallback the card
+     needs the headroom for three mixed cards inside the 1440 dock. */
+  gap: 1px;
+  margin-top: 0;
+  padding: 1px 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-body);
@@ -2043,13 +2053,16 @@ body {
 
 /* One Every/Target row: the observed interval on the left, the bounded
  * planning-target stepper on the right (t2-lines-list). The values never
- * wrap internally — the longest combination ("1 h 29 min" Every beside a
- * "1 h 30 min" Target) needs ~284px of labels, values, 26px steppers and
- * gaps in the 242px row at the 1024 dock, and even zero gaps leave ~18px
- * short, so the whole Target group drops to a second line rather than
- * truncating either value (L8). */
+ * wrap internally — the longest running combination ("1 h 29 min" Every
+ * beside a "1 h 30 min" Target) needs ~278px of labels, values, 26px
+ * steppers and gaps in the 242px row at the 1024 dock, so the whole
+ * Target group drops to a second line rather than truncating either
+ * value (L8). The wrapped row costs ~21px of height; the card's vertical
+ * rhythm below is tightened to keep three mixed cards inside the
+ * 1440×900 dock even in that state. */
 .route-service-row--split {
   gap: 4px;
+  row-gap: 2px;
   flex-wrap: wrap;
 }
 
@@ -2059,8 +2072,9 @@ body {
 
 /* The Target label plus its −/value/+ stepper moves as one unit so a
  * wrapped row never splits the controls across lines; margin-left:auto
- * keeps the group right-aligned when it lands on the second line (on the
- * first the flex spacer already pushes it). */
+ * keeps the group right-aligned on whichever line it lands (it absorbs
+ * the row's free space whether the group shares the Every line or wraps
+ * below it). */
 .route-service-target {
   display: inline-flex;
   align-items: center;
@@ -2070,10 +2084,6 @@ body {
 
 .route-service-row--split .route-every-value {
   font-weight: 600;
-}
-
-.route-service-flex {
-  flex: 1;
 }
 
 /* Daily operating cost rides in the fleet row as "$X/day". */
