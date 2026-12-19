@@ -1764,7 +1764,9 @@ body {
 }
 
 .lines-count {
-  margin: 0 0 2px;
+  /* ~10px air under the create buttons (L8): the top margin collapses with
+     .lines-create's 2px bottom margin, so the larger value wins. */
+  margin: 10px 0 2px;
   color: var(--ink-mid);
   font-family: var(--font-body);
   font-size: 13px;
@@ -1970,9 +1972,12 @@ body {
 
 /* The fleet ± buttons never separate from their count (F4): the stepper
  * is one unshrinkable group; on a too-narrow row the daily cost or the
- * action group wraps below it instead. */
-.route-service-row--fleet {
+ * action group wraps below it instead. The wrapped second line keeps a
+ * tighter 2px row-gap so three-card docks still fit the 1440 panel. The
+ * doubled class outranks .route-service-row's later gap shorthand. */
+.route-service-row.route-service-row--fleet {
   flex-wrap: wrap;
+  row-gap: 2px;
 }
 
 .route-fleet-stepper {
@@ -1987,7 +1992,7 @@ body {
   flex-direction: column;
   gap: 2px;
   margin-top: 2px;
-  padding: 3px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--line);
   background: var(--surface);
   font-family: var(--font-body);
@@ -2037,7 +2042,17 @@ body {
 }
 
 /* One Every/Target row: the observed interval on the left, the bounded
- * planning-target stepper on the right (t2-lines-list). */
+ * planning-target stepper on the right (t2-lines-list). The values never
+ * wrap — at the 1024 dock width the flex spacer and the tighter gaps
+ * absorb the squeeze instead (L8). */
+.route-service-row--split {
+  gap: 4px;
+}
+
+.route-service-row--split .route-service-value {
+  white-space: nowrap;
+}
+
 .route-service-row--split .route-every-value {
   font-weight: 600;
 }
