@@ -1045,6 +1045,63 @@ describe("createCanvas2dRenderer", () => {
     });
   });
 
+  it.each([0, -0.5] as const)(
+    "skips a translucent vehicle with non-positive alpha (%s) before rasterizing",
+    (alpha) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 100;
+      const renderer = createCanvas2dRenderer(makeImages());
+      renderer.configure(canvas);
+
+      const stats = renderer.render({
+        solids: [],
+        vehicles: [
+          vehicleRow([0, 0], 0, 9, 5, [0.2, 0.4, 0.8, alpha], [0.05, -0.05]),
+        ],
+      });
+
+      expect(contexts).toHaveLength(1);
+      expect(
+        contexts[0]!.ops.filter((op) => op.op === "drawImage"),
+      ).toHaveLength(0);
+      expect(stats.vehicleInstances).toBe(1);
+      expect(stats.vehicleDraws).toBe(0);
+    },
+  );
+
+  it.each([
+    ["zero hx", 0, 5],
+    ["zero hy", 9, 0],
+    ["negative hx", -1, 5],
+    ["negative hy", 9, -1],
+    ["non-finite hx", Number.NaN, 5],
+    ["non-finite hy", 9, Number.POSITIVE_INFINITY],
+  ] as const)(
+    "skips a translucent vehicle with degenerate extents (%s) before rasterizing",
+    (_label, hx, hy) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 200;
+      canvas.height = 100;
+      const renderer = createCanvas2dRenderer(makeImages());
+      renderer.configure(canvas);
+
+      const stats = renderer.render({
+        solids: [],
+        vehicles: [
+          vehicleRow([0, 0], 0, hx, hy, [0.2, 0.4, 0.8, 0.5], [0.05, -0.05]),
+        ],
+      });
+
+      expect(contexts).toHaveLength(1);
+      expect(
+        contexts[0]!.ops.filter((op) => op.op === "drawImage"),
+      ).toHaveLength(0);
+      expect(stats.vehicleInstances).toBe(1);
+      expect(stats.vehicleDraws).toBe(0);
+    },
+  );
+
   it("blits each translucent vehicle's cached sprite in instance order", () => {
     const canvas = document.createElement("canvas");
     canvas.width = 200;

@@ -297,4 +297,15 @@ describe("itemDescription", () => {
       }
     }
   });
+
+  it("gives every vehicle price slot a vehicle quote source", () => {
+    for (const entry of items()) {
+      if (
+        entry.description.includes("{vehiclePrice}") ||
+        entry.description.includes("{vehicleDailyCost}")
+      ) {
+        expect(entry.vehicleCost).toBeDefined();
+      }
+    }
+  });
 });
