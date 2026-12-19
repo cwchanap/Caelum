@@ -437,12 +437,8 @@ export function createCanvas2dRenderer(
           vehicleSpriteCache.set(key, cached);
           return cached;
         }
-        const w = Math.ceil(
-          2 * (Math.abs(v.ex) * v.hx + VEHICLE_SPRITE_PAD),
-        );
-        const h = Math.ceil(
-          2 * (Math.abs(v.ey) * v.hy + VEHICLE_SPRITE_PAD),
-        );
+        const w = Math.ceil(2 * (Math.abs(v.ex) * v.hx + VEHICLE_SPRITE_PAD));
+        const h = Math.ceil(2 * (Math.abs(v.ey) * v.hy + VEHICLE_SPRITE_PAD));
         const spriteCanvas = document.createElement("canvas");
         spriteCanvas.width = w;
         spriteCanvas.height = h;

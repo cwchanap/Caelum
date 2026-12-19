@@ -1199,15 +1199,16 @@ describe("createCanvas2dRenderer", () => {
       vehicles: [
         {
           instances: (() => {
-            const rows = angles.map((angle, index) =>
-              vehicleRow(
-                origins[index]!,
-                angle,
-                9,
-                5,
-                [0.2, 0.4, 0.8, 0.5],
-                [0.5, -0.25],
-              ).instances,
+            const rows = angles.map(
+              (angle, index) =>
+                vehicleRow(
+                  origins[index]!,
+                  angle,
+                  9,
+                  5,
+                  [0.2, 0.4, 0.8, 0.5],
+                  [0.5, -0.25],
+                ).instances,
             );
             const out = new Float32Array(rows.length * rows[0]!.length);
             rows.forEach((row, index) => out.set(row, index * row.length));
@@ -1308,12 +1309,15 @@ describe("createCanvas2dRenderer", () => {
     renderer.render({
       solids: [],
       vehicles: [
-        vehicleRow([0, 0], angles[0]!, 9, 5, [0.7, 0.2, 0.4, 0.5], [
-          0.5, -1,
-        ]),
-        vehicleRow([0.5, -0.5], angles[1]!, 9, 5, [0.7, 0.2, 0.4, 0.5], [
-          0.5, -1,
-        ]),
+        vehicleRow([0, 0], angles[0]!, 9, 5, [0.7, 0.2, 0.4, 0.5], [0.5, -1]),
+        vehicleRow(
+          [0.5, -0.5],
+          angles[1]!,
+          9,
+          5,
+          [0.7, 0.2, 0.4, 0.5],
+          [0.5, -1],
+        ),
       ],
     });
 
