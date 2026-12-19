@@ -1,3 +1,12 @@
+<script module lang="ts">
+  // Estimated label width: 12px Inter advances ~7.5px/char at this weight;
+  // padding is 6px each side plus slack for the inset border. Overestimating
+  // is safe — it only flips the label to a roomier side sooner.
+  export const CHAR_PX = 7.5;
+  export const PAD_PX = 16;
+  export const EDGE_PX = 8;
+</script>
+
 <script lang="ts">
   import type { GameState } from "../domain/types";
   import type { UiState } from "../ui/uiState";
@@ -56,13 +65,6 @@
   // A cursor-badge note renders as a second block line, so the rise gains
   // exactly one .map-text-item line height (16px in styles.css).
   const NOTE_LINE_PX = 16;
-
-  // Estimated label width: 12px Inter advances ~7.5px/char at this weight;
-  // padding is 6px each side plus slack for the inset border. Overestimating
-  // is safe — it only flips the label to a roomier side sooner.
-  const CHAR_PX = 7.5;
-  const PAD_PX = 16;
-  const EDGE_PX = 8;
 
   // Sits between a badge's price and its failure reason. A constant (not a
   // bare {" · "} mustache) because the linter rejects literal mustaches and

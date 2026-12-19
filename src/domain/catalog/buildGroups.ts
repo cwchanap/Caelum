@@ -252,14 +252,20 @@ export function itemDescription(
   price: string | null,
   vehicle: { price: string; dailyCost: string } | null = null,
 ): string {
-  if (price === null) {
-    return item.creativeDescription ?? item.description;
+  const text =
+    price === null
+      ? (item.creativeDescription ?? item.description)
+      : vehicle === null
+        ? item.description.replace("{price}", price)
+        : item.description
+            .replace("{price}", price)
+            .replace("{vehiclePrice}", vehicle.price)
+            .replace("{vehicleDailyCost}", vehicle.dailyCost);
+  // Dev/test guard: a `{placeholder}` that survives substitution means a
+  // caller skipped a quote the description needs; production keeps the
+  // literal passthrough, matching assertNever's dev-throw precedent.
+  if (import.meta.env.DEV && /\{[a-zA-Z]\w*\}/.test(text)) {
+    throw new Error(`itemDescription: unfilled placeholder in ${item.id}`);
   }
-  const text = item.description.replace("{price}", price);
-  if (vehicle === null) {
-    return text;
-  }
-  return text
-    .replace("{vehiclePrice}", vehicle.price)
-    .replace("{vehicleDailyCost}", vehicle.dailyCost);
+  return text;
 }

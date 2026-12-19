@@ -1,7 +1,11 @@
 import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import MapTextOverlay from "../../src/components/MapTextOverlay.svelte";
+import MapTextOverlay, {
+  CHAR_PX,
+  EDGE_PX,
+  PAD_PX,
+} from "../../src/components/MapTextOverlay.svelte";
 import {
   BOARD_FRAME_OUTSET_PX,
   HUD_INSET,
@@ -160,6 +164,42 @@ describe("MapTextOverlay", () => {
     ) as HTMLElement;
     expect(road.querySelector(".map-text-note")).toBeNull();
     expect(road.classList.contains("map-text-below")).toBe(false);
+  });
+
+  it("hugs the roomier side when the metro note is the longer line", async () => {
+    // Column 3 is where the centred estimate fits the main line but not the
+    // note: derive both widths and the centred space from the component's own
+    // constants so a retune cannot silently void the case. Track on the
+    // hovered tile keeps the badge free of a "Needs metro track" reason —
+    // untracked, that reason would lengthen the main line past the note and
+    // the side flip would pass without exercising the note branch.
+    const mainWidth = "⦿ Metro Station · $25,000".length * CHAR_PX + PAD_PX;
+    const noteWidth =
+      "Trains $50,000 each + $2,500/day".length * CHAR_PX + PAD_PX;
+    const anchorLeft = BOARD_FRAME_OUTSET_PX + 3 * tileSize + tileSize / 2;
+    const boardWidth = 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
+    const spaceLeft = Math.max(0, anchorLeft - EDGE_PX);
+    const spaceRight = Math.max(0, boardWidth - anchorLeft - EDGE_PX);
+    const spaceCenter = Math.max(0, Math.min(2 * spaceLeft, 2 * spaceRight));
+    expect(mainWidth).toBeLessThanOrEqual(spaceCenter);
+    expect(noteWidth).toBeGreaterThan(spaceCenter);
+
+    const tracked = withTracks(createTestGameState(), [{ x: 3, y: 8 }]);
+    await renderOverlay(tracked, {
+      activeTool: "metroStation",
+      hoverTile: { x: 3, y: 8 },
+    });
+
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(badge.querySelector(".map-text-reason")).toBeNull();
+    expect(badge.classList.contains("map-text-danger")).toBe(false);
+    expect(badge.querySelector(".map-text-note")?.textContent).toBe(
+      "Trains $50,000 each + $2,500/day",
+    );
+    expect(badge.classList.contains("map-text-side-left")).toBe(true);
+    expect(badge.classList.contains("map-text-side-right")).toBe(false);
   });
 
   it("flips a second-row badge whose tile is shorter than the badge", async () => {
