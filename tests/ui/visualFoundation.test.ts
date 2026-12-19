@@ -189,6 +189,18 @@ describe("sunny diorama visual foundation", () => {
       /\.build-item__vehicles\s*{[^}]*color:\s*var\(--warning-ink\)/,
     );
 
+    // The no-fleet status pill is the same small amber text on the line
+    // card's --surface-raised: ink and 14% tint both take --warning-ink,
+    // never a hardcoded literal.
+    const noFleetPill = blockFor(".route-status--pill.route-status--noFleet");
+    expect(noFleetPill).toContain("color: var(--warning-ink)");
+    expect(noFleetPill).toContain(
+      "background: color-mix(in srgb, var(--warning-ink) 14%, transparent)",
+    );
+    expect(
+      wcagContrast(ink, blendOver(ink, 0.14, token("--surface-raised"))),
+    ).toBeGreaterThanOrEqual(4.5);
+
     // Armed delete text shares the AA floor: the armed row stays a
     // translucent 12% --danger tint over the panel surface and the
     // "Delete for good?" warning reads on that tint. The armed Delete
