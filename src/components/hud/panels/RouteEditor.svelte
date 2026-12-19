@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { formatClockDuration } from "../../../format";
+  import { fleetNoun, formatClockDuration } from "../../../format";
   import type {
     RouteDraft,
     RouteEditorView,
     ServicePattern,
-    TransitMode,
   } from "../../../runtime/types";
   import ShortfallCard from "../ShortfallCard.svelte";
 
@@ -44,12 +43,6 @@
       ? `Click a ${noun} to draw the line`
       : `Click a second ${noun} to draw the line`;
   });
-
-  // Matches the Lines card's fleet wording: mode-aware singular/plural.
-  const fleetNoun = (mode: TransitMode, count: number): string => {
-    if (mode === "metro") return count === 1 ? "train" : "trains";
-    return count === 1 ? "bus" : "buses";
-  };
 
   // Row actions select their row first, then reuse the runtime's synchronous
   // selected-waypoint move/remove; selection-only changes do not restart the
