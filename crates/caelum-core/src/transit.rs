@@ -212,9 +212,6 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
         crate::turnarounds::take_turnarounds_off(&mut next.map);
     }
     let removed_roundabouts = crate::roundabouts::remove_owned_roundabouts(&mut next, points);
-    if !removed_roundabouts.ids.is_empty() {
-        crate::turnarounds::finish_road_change(&mut next.map, &[])?;
-    }
     let mut changed = !removed_roundabouts.ids.is_empty();
     for point in points {
         if removed_roundabouts.member_points.contains(point) {
@@ -226,6 +223,14 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
                 changed = true;
             }
         }
+    }
+    // The drag finishes once, after all its removals (D1: ports are recorded
+    // from the finished map): finishing right after the roundabout removal
+    // would restore turnarounds and record ports from a map the drag is
+    // still about to change. A junction conflict rejects the whole drag
+    // atomically.
+    if !removed_roundabouts.ids.is_empty() {
+        crate::turnarounds::finish_road_change(&mut next.map, &[])?;
     }
 
     if !changed {
