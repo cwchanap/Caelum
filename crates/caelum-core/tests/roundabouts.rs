@@ -431,6 +431,12 @@ fn assert_connected_loop(engine: &GameEngine, first: &str, second: &str, generat
         "the loop route must be accepted: {:?}",
         response.rejection
     );
+    assert_eq!(
+        response.legs.len(),
+        2,
+        "a loop between two stops has exactly two legs: {:?}",
+        response.legs
+    );
     assert!(
         response
             .legs
@@ -1394,8 +1400,48 @@ fn an_aligned_dual_end_connects_with_both_lanes_and_loops_through_the_roundabout
         let stop_a = add_stop(&mut engine, point(6, 10));
         let stop_b = add_stop(&mut engine, stop_b);
         assert_connected_loop(&engine, &stop_a, &stop_b, 1);
-        GameEngine::from_snapshot(engine.snapshot_for_save())
-            .expect("the city must load from its own snapshot");
+        // Commit the loop for real: a saved route carries the continuous
+        // roundabout geometry (entry, circulation and exit meet at half-tile
+        // midpoints), so only a committed route exercises the loader's
+        // route-path validation.
+        dispatch(
+            &mut engine,
+            GameIntent::CreateRoute {
+                mode: TransitMode::Bus,
+                pattern: ServicePattern::Loop,
+                waypoint_ids: vec![stop_a, stop_b],
+            },
+        );
+        let committed = engine.snapshot();
+        let route = committed
+            .transit
+            .routes
+            .last()
+            .expect("committed loop route");
+        assert!(
+            route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+            "every committed loop leg must be connected: {:?}",
+            route.legs
+        );
+        let restored = GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city with the committed loop must load from its own snapshot");
+        let restored_snapshot = restored.snapshot();
+        let restored_route = restored_snapshot
+            .transit
+            .routes
+            .last()
+            .expect("restored loop route");
+        assert!(
+            restored_route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+            "the restored loop must stay connected: {:?}",
+            restored_route.legs
+        );
     }
 }
 

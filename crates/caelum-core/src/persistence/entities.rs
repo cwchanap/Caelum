@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::building_catalog::{building_definition, BuildingDefinition};
 use crate::engine::RoutingContext;
 use crate::model::{
-    ActiveTrip, GameSnapshot, MetroLine, PathGeometry, PlacedBuilding, Platform, Point, Route,
-    RouteLegPath, Sim, Station, Stop, TransitMode, TransitNodeStatus, TransitPath, TripPosition,
-    TripStatus, Vehicle,
+    ActiveTrip, GameSnapshot, MetroLine, MovementKind, PathGeometry, PlacedBuilding, Platform,
+    Point, Route, RouteLegPath, Sim, Station, Stop, TransitMode, TransitNodeStatus, TransitPath,
+    TripPosition, TripStatus, Vehicle,
 };
 use crate::platforms;
 use crate::road_topology::RoadTopology;
@@ -932,15 +932,17 @@ fn validate_path_structure(
 ) -> PersistenceResult<()> {
     let width = snapshot.map.width;
     let height = snapshot.map.height;
-    let steps: Vec<(&Point, &PathGeometry)> = match path {
-        TransitPath::Road { steps, .. } => {
-            steps.iter().map(|s| (&s.position, &s.geometry)).collect()
-        }
-        TransitPath::Track { steps, .. } => {
-            steps.iter().map(|s| (&s.position, &s.geometry)).collect()
-        }
+    let steps: Vec<(&Point, &PathGeometry, Option<MovementKind>)> = match path {
+        TransitPath::Road { steps, .. } => steps
+            .iter()
+            .map(|s| (&s.position, &s.geometry, Some(s.movement)))
+            .collect(),
+        TransitPath::Track { steps, .. } => steps
+            .iter()
+            .map(|s| (&s.position, &s.geometry, None))
+            .collect(),
     };
-    for (index, (position, geometry)) in steps.iter().enumerate() {
+    for (index, (position, geometry, movement)) in steps.iter().enumerate() {
         if !tile_point_in_bounds(position, width, height) {
             return Err(PersistenceError::InvalidEntity {
                 entity: route.clone(),
@@ -958,15 +960,35 @@ fn validate_path_structure(
                 reason: EntityError::InvalidStaticShape,
             });
         }
-        if geo_from != TripPosition::from(**position) {
+        // Roundabout entry, circulation and exit are legitimately continuous:
+        // their geometry runs through the half-tile midpoints between the
+        // ring positions instead of centre to centre. For those steps accept
+        // exactly the adjacent positions or the exact midpoint between them;
+        // every other step keeps the strict centre-to-centre shape, so the
+        // chain still cannot teleport.
+        let roundabout_step = matches!(
+            movement,
+            Some(
+                MovementKind::RoundaboutEntry
+                    | MovementKind::RoundaboutCirculation
+                    | MovementKind::RoundaboutExit
+            )
+        );
+        let from_ok = geo_from == TripPosition::from(**position)
+            || (roundabout_step
+                && index > 0
+                && geo_from == midpoint_position(steps[index - 1].0, position));
+        if !from_ok {
             return Err(PersistenceError::InvalidEntity {
                 entity: route.clone(),
                 field: SnapshotField::RouteLegs,
                 reason: EntityError::InvalidStaticShape,
             });
         }
-        if let Some((next_position, _)) = steps.get(index + 1) {
-            if geo_to != TripPosition::from(**next_position) {
+        if let Some((next_position, _, _)) = steps.get(index + 1) {
+            let to_ok = geo_to == TripPosition::from(**next_position)
+                || (roundabout_step && geo_to == midpoint_position(position, next_position));
+            if !to_ok {
                 return Err(PersistenceError::InvalidEntity {
                     entity: route.clone(),
                     field: SnapshotField::RouteLegs,
@@ -976,6 +998,15 @@ fn validate_path_structure(
         }
     }
     Ok(())
+}
+
+/// The exact half-tile midpoint between two adjacent integer tile positions,
+/// the form the roundabout topology builds its continuous geometry from.
+fn midpoint_position(first: &Point, second: &Point) -> TripPosition {
+    TripPosition {
+        x: f64::from(first.x + second.x) / 2.0,
+        y: f64::from(first.y + second.y) / 2.0,
+    }
 }
 
 fn tile_point_in_bounds(point: &Point, width: u8, height: u8) -> bool {
