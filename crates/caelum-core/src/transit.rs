@@ -203,8 +203,10 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
 
     let mut next = state.clone();
     // D1 step 1: a drag that removes a roundabout takes turnarounds off
-    // first, so the removal and the shared road-change sequence below apply
-    // to plain lanes. Drags without a roundabout never run the road steps.
+    // first, so the roundabout removal and the roundabout-level finish below
+    // apply to plain lanes. This pass is roundabout-specific: ordinary road
+    // tiles in the same drag still run the shared sequence per tile through
+    // `remove_infrastructure_at_tile`.
     if points
         .iter()
         .any(|point| crate::roundabouts::is_roundabout_owned(&next.map, *point))
@@ -224,11 +226,12 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
             }
         }
     }
-    // The drag finishes once, after all its removals (D1: ports are recorded
-    // from the finished map): finishing right after the roundabout removal
-    // would restore turnarounds and record ports from a map the drag is
-    // still about to change. A junction conflict rejects the whole drag
-    // atomically.
+    // The roundabout-level finish runs once, after all the drag's removals
+    // (D1: ports are recorded from the finished map): finishing right after
+    // the roundabout removal would restore turnarounds and record ports from
+    // a map the drag is still about to change. A junction conflict rejects
+    // the whole drag atomically. Ordinary road removals in the drag already
+    // finished per tile through `remove_infrastructure_at_tile`.
     if !removed_roundabouts.ids.is_empty() {
         crate::turnarounds::finish_road_change(&mut next.map, &[])?;
     }
@@ -243,7 +246,9 @@ pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<Gam
     let mut roundabout_candidate = state.clone();
     // D1 step 1: removing a roundabout takes turnarounds off before the
     // change so the shared road-change sequence below applies to plain
-    // lanes. Any other demolition never runs the road steps.
+    // lanes. This gate is roundabout-specific: demolition that hits no
+    // roundabout still runs the shared sequence per tile through
+    // `remove_infrastructure_at_tile`.
     if crate::roundabouts::is_roundabout_owned(&state.map, *point) {
         crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
     }

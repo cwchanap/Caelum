@@ -102,7 +102,12 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) {
             continue;
         }
         if let Some(turnaround) = stored_turnaround_from(map, point) {
-            restored.push(turnaround);
+            // Recognition succeeds from either end tile; keep only the
+            // ordered pair anchored at the smaller tile so each turnaround
+            // restores once.
+            if point <= turnaround.b {
+                restored.push(turnaround);
+            }
         }
     }
     for turnaround in restored {
@@ -374,9 +379,9 @@ mod random_cities {
     }
 
     /// Seeded random building (brief Risks table / ruling R3): ten cities,
-    /// four applied strokes or roundabout placements each, the three
-    /// invariants asserted after every applied change. Prints nothing on
-    /// success and stays well inside a few seconds.
+    /// four applied strokes, roundabout placements or demolition drags each,
+    /// the three invariants asserted after every applied change. Prints
+    /// nothing on success and stays well inside a few seconds.
     #[test]
     fn random_strokes_and_roundabouts_stay_loadable_and_self_consistent() {
         let mut rng = Lcg(0x86_62);
@@ -390,7 +395,21 @@ mod random_cities {
                     attempts <= 60,
                     "fixture could not reach four applied changes"
                 );
-                let change = if rng.below(3) == 0 {
+                // Ordinary road tiles are the demolition targets, so a
+                // removal drag always has something to remove once a stroke
+                // has landed.
+                let removable_roads: Vec<Point> = engine
+                    .snapshot()
+                    .map
+                    .tiles
+                    .iter()
+                    .filter(|tile| tile.kind == "road" && tile.road_structure_id.is_none())
+                    .map(|tile| Point {
+                        x: tile.x,
+                        y: tile.y,
+                    })
+                    .collect();
+                let change = if rng.below(5) == 0 {
                     GameIntent::PlaceRoundabout {
                         origin: Point {
                             x: 2 + rng.below(24) as i32,
@@ -402,6 +421,11 @@ mod random_cities {
                             RoundaboutSize::Compact2x2
                         },
                     }
+                } else if rng.below(3) == 0 && !removable_roads.is_empty() {
+                    let points = (0..1 + rng.below(3))
+                        .map(|_| removable_roads[rng.below(removable_roads.len() as u64) as usize])
+                        .collect();
+                    GameIntent::RemoveAtTiles { points }
                 } else if rng.below(2) == 0 {
                     let x0 = 2 + rng.below(19) as i32;
                     let y = 2 + rng.below(14) as i32;
