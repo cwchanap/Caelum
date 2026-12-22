@@ -456,8 +456,9 @@ pub fn is_roundabout_owned(map: &GameMap, point: Point) -> bool {
 /// runs straight at that edge (perpendicular to the boundary); the lane
 /// direction does not matter, and through tiles that only pass alongside are
 /// left alone. A 2-Lane end is attached only when both of its lanes meet a
-/// port position — the pair comes from the turnaround module — otherwise
-/// neither lane attaches and the end keeps its turnaround through put-back.
+/// port position — the lane pair comes from the turnaround module, so a
+/// short road's bare end pairs too — otherwise neither lane attaches and no
+/// single lane ever joins alone.
 fn attach_roads_ending_at_ports(map: &mut GameMap, template: &RoundaboutTemplate) {
     for slot in &template.port_slots {
         let approach = offset(slot.point, slot.edge);
@@ -468,7 +469,7 @@ fn attach_roads_ending_at_ports(map: &mut GameMap, template: &RoundaboutTemplate
         if !is_plain_road {
             continue;
         }
-        if let Some((a, b)) = crate::turnarounds::open_end_pair(map, approach) {
+        if let Some((a, b)) = crate::turnarounds::lane_pair(map, approach) {
             // Decide before touching the map: attaching one lane of the pair
             // removes its open end and breaks the loop on that road.
             if faces_port_slot(template, a, toward) && faces_port_slot(template, b, toward) {

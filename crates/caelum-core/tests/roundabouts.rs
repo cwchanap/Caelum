@@ -1481,6 +1481,97 @@ fn a_dual_end_with_only_one_lane_on_a_port_keeps_its_turnaround() {
     }
 }
 
+/// D4's both-lanes-or-neither also holds for a short road whose bare end has
+/// no turnaround (D1 denies one to a two-tile road): the lane pair still
+/// counts as a pair, so the one lane that faces a port must not attach alone.
+#[test]
+fn a_short_dual_end_with_one_lane_on_a_port_attaches_neither() {
+    for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, vec![point(8, 8), point(9, 8)]);
+        place(&mut engine, point(10, 8), size);
+
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        assert!(
+            !map.tile(point(9, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::East),
+            "the port-facing lane must not attach alone"
+        );
+        assert!(
+            !map.tile(point(10, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::West),
+            "the port tile must not gain a one-sided edge"
+        );
+        assert!(
+            stored_ports(&snapshot).is_empty(),
+            "a port needs a reciprocal edge"
+        );
+        assert_eq!(
+            map.tile(point(9, 8)).unwrap().one_way,
+            Some(Heading::East),
+            "the short road keeps its lane arrows"
+        );
+        assert_eq!(
+            map.tile(point(9, 7)).unwrap().one_way,
+            Some(Heading::West),
+            "the short road keeps its lane arrows"
+        );
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
+}
+
+/// D4: a short two-tile dual road whose two lanes both face port positions
+/// attaches both lanes — the pair recognition does not care that the road is
+/// too short for a turnaround.
+#[test]
+fn a_short_dual_end_with_both_lanes_on_ports_attaches_both() {
+    for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, vec![point(8, 9), point(9, 9)]);
+        place(&mut engine, point(10, 8), size);
+
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        for lane in [point(9, 8), point(9, 9)] {
+            assert!(
+                map.tile(lane)
+                    .unwrap()
+                    .road_connections
+                    .contains(&Heading::East),
+                "both lanes attach: {lane:?} missing East"
+            );
+        }
+        for port in [point(10, 8), point(10, 9)] {
+            assert!(
+                map.tile(port)
+                    .unwrap()
+                    .road_connections
+                    .contains(&Heading::West),
+                "both ports join: {port:?} missing West"
+            );
+        }
+        assert_eq!(
+            stored_ports(&snapshot),
+            vec![
+                (point(10, 8), Heading::West, PortDirection::Outbound),
+                (point(10, 9), Heading::West, PortDirection::Inbound),
+            ]
+        );
+        // Attached ends keep their lane arrows — the port edges join the
+        // lanes to the circulation, so no turnaround is re-derived there.
+        assert_eq!(map.tile(point(9, 8)).unwrap().one_way, Some(Heading::West));
+        assert_eq!(map.tile(point(9, 9)).unwrap().one_way, Some(Heading::East));
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
+}
+
 /// D4: roads that only pass alongside the footprint are through roads —
 /// their tiles beside the ports are not road ends, so nothing attaches and
 /// no port is recorded.
