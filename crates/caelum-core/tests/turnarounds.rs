@@ -651,3 +651,78 @@ fn track_preview_matches_release_and_never_runs_the_road_steps() {
         "release leaves the stale port alone"
     );
 }
+
+/// Review case: two opposing one-way ends whose bodies point away from each
+/// other — an eastbound lane ending at (5,7) with its body to the west and a
+/// westbound lane ending at (5,6) with its body to the east — are two
+/// separate road ends, not the end of one paired road. The engine refuses
+/// the second lane when drawn adjacently (`OneWayParallelTooClose`), so the
+/// arrangement is built by snapshot restoration, the way `strip_turnaround`
+/// hand-builds an old save. No turnaround may appear at that facing end,
+/// and a later road change — which takes turnarounds off and puts them
+/// back — must leave the arrangement exactly as it was.
+#[test]
+fn two_opposing_one_way_ends_are_not_joined_into_a_turnaround() {
+    let mut engine = blank_engine();
+    let eastbound = engine.dispatch(GameIntent::LayRoadLine {
+        points: (1..=5).map(|x| point(x, 7)).collect(),
+        preset: RoadPreset::OneWay,
+    });
+    assert!(
+        eastbound.applied,
+        "fixture eastbound lane should apply: {eastbound:?}"
+    );
+
+    // Hand-add the westbound lane ending at (5,6) with its body to the east,
+    // one lane above the eastbound lane: tiles carry only lane-axis edges,
+    // so the arrangement is a loadable city.
+    let mut saved = engine.snapshot();
+    for (x, connections) in [
+        (5, vec![Heading::East]),
+        (6, vec![Heading::East, Heading::West]),
+        (7, vec![Heading::East, Heading::West]),
+        (8, vec![Heading::West]),
+    ] {
+        let tile = saved
+            .map
+            .tile_mut(point(x, 6))
+            .expect("blank-grid tile exists");
+        tile.kind = "road".to_string();
+        tile.one_way = Some(Heading::West);
+        tile.road_connections = connections;
+    }
+    let mut engine = GameEngine::from_snapshot(saved).expect("the arrangement loads");
+
+    // No turnaround at the facing end: both end tiles keep their one-way
+    // arrows and their single lane edge.
+    let arrangement = engine.snapshot().map.clone();
+    let east_end = arrangement.tile(point(5, 7)).expect("end tile exists");
+    assert_eq!(east_end.one_way, Some(Heading::East));
+    assert_eq!(east_end.road_connections, vec![Heading::West]);
+    let west_end = arrangement.tile(point(5, 6)).expect("end tile exists");
+    assert_eq!(west_end.one_way, Some(Heading::West));
+    assert_eq!(west_end.road_connections, vec![Heading::East]);
+
+    // An unrelated road change runs take-off + put-back; the opposing ends
+    // must come out unchanged.
+    lay_dual(&mut engine, (2..=5).map(|x| point(x, 12)).collect());
+    let after = engine.snapshot().map;
+    for (x, y) in [(5, 6), (5, 7), (6, 6), (8, 6), (1, 7), (4, 7)] {
+        let tile = after.tile(point(x, y)).expect("arrangement tile exists");
+        let before = arrangement
+            .tile(point(x, y))
+            .expect("arrangement tile exists");
+        assert_eq!(
+            (tile.one_way, &tile.road_connections),
+            (before.one_way, &before.road_connections),
+            "opposing end tile {},{} must survive a road change unchanged",
+            x,
+            y
+        );
+    }
+    let east_end = after.tile(point(5, 7)).expect("end tile exists");
+    assert!(
+        !east_end.road_connections.contains(&Heading::North),
+        "no edge joins the opposing ends"
+    );
+}
