@@ -296,3 +296,106 @@ fn bend_tiles_two_way(map: &mut GameMap, a: Point, b: Point, heading: Heading) {
         }
     }
 }
+
+#[cfg(test)]
+mod random_cities {
+    use super::*;
+    use crate::model::RoundaboutSize;
+    use crate::{GameEngine, GameIntent, RoadPreset};
+
+    /// Deterministic LCG so the test needs no `rand` dependency.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            self.0 % bound
+        }
+    }
+
+    fn blank_engine() -> GameEngine {
+        let mut request = crate::canonical_default_request();
+        request.template_id = "blankGrid".to_string();
+        GameEngine::from_sandbox_request(request)
+            .expect("blank grid fixture request should remain valid")
+    }
+
+    fn assert_road_change_invariants(engine: &mut GameEngine) {
+        // (1) The city loads again from its own snapshot.
+        let saved = engine.snapshot_for_save();
+        GameEngine::from_snapshot(saved).expect("the city must load from its own snapshot");
+        let map = engine.snapshot().map.clone();
+        // (2) Taking turnarounds off and putting them back changes nothing.
+        let mut roundtrip = map.clone();
+        take_turnarounds_off(&mut roundtrip);
+        put_turnarounds_back(&mut roundtrip);
+        assert_eq!(
+            roundtrip, map,
+            "take-off + put-back must not change the map"
+        );
+        // (3) Recording the roundabout ports again changes nothing: the ports
+        // were recorded once, from the finished map.
+        let mut ports = map.clone();
+        crate::roundabouts::sync_roundabout_ports(&mut ports);
+        assert_eq!(ports, map, "recording the ports again must change nothing");
+    }
+
+    /// Seeded random building (brief Risks table / ruling R3): ten cities,
+    /// four applied strokes or roundabout placements each, the three
+    /// invariants asserted after every applied change. Prints nothing on
+    /// success and stays well inside a few seconds.
+    #[test]
+    fn random_strokes_and_roundabouts_stay_loadable_and_self_consistent() {
+        let mut rng = Lcg(0x86_62);
+        for _city in 0..10 {
+            let mut engine = blank_engine();
+            let mut applied = 0;
+            let mut attempts = 0;
+            while applied < 4 {
+                attempts += 1;
+                assert!(
+                    attempts <= 60,
+                    "fixture could not reach four applied changes"
+                );
+                let change = if rng.below(3) == 0 {
+                    GameIntent::PlaceRoundabout {
+                        origin: Point {
+                            x: 2 + rng.below(24) as i32,
+                            y: 2 + rng.below(14) as i32,
+                        },
+                        size: if rng.below(4) == 0 {
+                            RoundaboutSize::Standard3x3
+                        } else {
+                            RoundaboutSize::Compact2x2
+                        },
+                    }
+                } else if rng.below(2) == 0 {
+                    let x0 = 2 + rng.below(19) as i32;
+                    let y = 2 + rng.below(14) as i32;
+                    let end = x0 + 3 + rng.below(5) as i32;
+                    GameIntent::LayRoadLine {
+                        points: (x0..end).map(|x| Point { x, y }).collect(),
+                        preset: RoadPreset::DualBidirectional,
+                    }
+                } else {
+                    let x = 2 + rng.below(24) as i32;
+                    let y0 = 2 + rng.below(9) as i32;
+                    let end = y0 + 3 + rng.below(5) as i32;
+                    GameIntent::LayRoadLine {
+                        points: (y0..end).map(|y| Point { x, y }).collect(),
+                        preset: RoadPreset::DualBidirectional,
+                    }
+                };
+                let result = engine.dispatch(change);
+                if !result.applied {
+                    continue;
+                }
+                applied += 1;
+                assert_road_change_invariants(&mut engine);
+            }
+        }
+    }
+}

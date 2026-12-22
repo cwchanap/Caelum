@@ -347,6 +347,253 @@ fn preview_port_directions(structures: &[RoadStructure]) -> Vec<(Point, Heading,
     ports
 }
 
+/// Removing a stop or a building is not a road change: neither demolition
+/// path may run the road steps, so the roads and their turnarounds stay
+/// exactly as they were.
+#[test]
+fn removing_a_stop_or_a_building_leaves_turnarounds_alone() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=9).map(|x| point(x, 7)).collect());
+    assert_turnaround(&engine, point(4, 6), point(4, 7));
+
+    let stop = engine.dispatch(GameIntent::AddBusStop { point: point(5, 8) });
+    assert!(
+        stop.applied,
+        "fixture stop should apply beside the road: {stop:?}"
+    );
+    let before_stop_removal = engine.snapshot().map;
+    let removed_stop = engine.dispatch(GameIntent::RemoveAtTile { point: point(5, 8) });
+    assert!(
+        removed_stop.applied,
+        "fixture stop removal should apply: {removed_stop:?}"
+    );
+    assert_eq!(
+        engine.snapshot().map,
+        before_stop_removal,
+        "removing the stop must leave the roads and turnarounds alone"
+    );
+
+    engine.dispatch(GameIntent::PaintAreaRectangle {
+        area: "residential".to_string(),
+        start: point(2, 2),
+        end: point(4, 4),
+    });
+    let house = engine.dispatch(GameIntent::PlaceBuilding {
+        building_type: "largeHouse".to_string(),
+        origin: point(2, 2),
+        rotation: 0,
+    });
+    assert!(
+        house.applied,
+        "fixture house should apply in the zone: {house:?}"
+    );
+    let before_house_removal = engine.snapshot().map;
+    let removed_house = engine.dispatch(GameIntent::RemoveAtTile { point: point(2, 2) });
+    assert!(
+        removed_house.applied,
+        "fixture house removal should apply: {removed_house:?}"
+    );
+    assert_eq!(
+        engine.snapshot().map,
+        before_house_removal,
+        "removing the building must leave the roads and turnarounds alone"
+    );
+    assert_turnaround(&engine, point(4, 6), point(4, 7));
+}
+
+/// A compact roundabout with a 2-Lane road drawn up to its west port: the
+/// approach lane ends at the port, so it carries the port edge instead of a
+/// turnaround while the roundabout stands.
+fn roundabout_with_attached_dual_road() -> GameEngine {
+    let mut engine = blank_engine();
+    let placed = engine.dispatch(GameIntent::PlaceRoundabout {
+        origin: point(10, 8),
+        size: RoundaboutSize::Compact2x2,
+    });
+    assert!(
+        placed.applied,
+        "fixture roundabout should apply: {placed:?}"
+    );
+    lay_dual(&mut engine, (4..=9).map(|x| point(x, 8)).collect());
+    let snapshot = engine.snapshot();
+    let approach = snapshot
+        .map
+        .tile(point(9, 8))
+        .expect("approach tile exists");
+    assert!(
+        approach.road_connections.contains(&Heading::East),
+        "fixture approach should attach to the roundabout port"
+    );
+    engine
+}
+
+/// Removing a roundabout — by click or by drag — is a road change: the road
+/// that ended at its port loses the port edge and gets its turnaround back
+/// through the shared sequence, while the untouched open end keeps its
+/// turnaround through take-off and put-back.
+#[test]
+fn removing_a_roundabout_by_click_and_by_drag_restores_the_turnarounds_on_the_roads_that_ended_at_it(
+) {
+    for removal in ["click", "drag"] {
+        let mut engine = roundabout_with_attached_dual_road();
+
+        let removed = match removal {
+            "click" => engine.dispatch(GameIntent::RemoveAtTile {
+                point: point(10, 8),
+            }),
+            _ => engine.dispatch(GameIntent::RemoveAtTiles {
+                points: vec![point(10, 8), point(10, 9)],
+            }),
+        };
+        assert!(
+            removed.applied,
+            "roundabout removal by {removal} should apply: {removed:?}"
+        );
+        assert!(
+            !engine
+                .snapshot()
+                .map
+                .road_structures
+                .iter()
+                .any(|structure| matches!(structure, RoadStructure::Roundabout { .. })),
+            "the roundabout is gone"
+        );
+        // The road end that lost the port got its turnaround back.
+        assert_turnaround(&engine, point(9, 7), point(9, 8));
+        // The untouched open end keeps its turnaround.
+        assert_turnaround(&engine, point(4, 7), point(4, 8));
+    }
+}
+
+/// Mirror of the take-off rule, used to hand-edit a snapshot into the form
+/// a city saved before derived turnarounds carries: restore each end tile's
+/// arrow from the through tile behind it and drop the edge between the pair.
+fn strip_turnaround(map: &mut GameMap, a: Point, b: Point) {
+    let across = common::heading_between(a, b);
+    let behind_edge = |map: &GameMap, tile_point: Point, exclude: Heading| {
+        map.tile(tile_point)
+            .expect("turnaround tile exists")
+            .road_connections
+            .iter()
+            .copied()
+            .find(|edge| *edge != exclude)
+            .expect("turnaround tile has a behind edge")
+    };
+    let behind_a = offset_point(a, behind_edge(map, a, across));
+    let behind_b = offset_point(b, behind_edge(map, b, common::opposite(across)));
+    let arrow_a = map
+        .tile(behind_a)
+        .and_then(|tile| tile.one_way)
+        .expect("behind tile carries the lane arrow");
+    let arrow_b = map
+        .tile(behind_b)
+        .and_then(|tile| tile.one_way)
+        .expect("behind tile carries the lane arrow");
+    let tile_a = map.tile_mut(a).expect("turnaround tile exists");
+    tile_a.one_way = Some(arrow_a);
+    tile_a.road_connections.retain(|edge| *edge != across);
+    let tile_b = map.tile_mut(b).expect("turnaround tile exists");
+    tile_b.one_way = Some(arrow_b);
+    tile_b
+        .road_connections
+        .retain(|edge| *edge != common::opposite(across));
+}
+
+fn offset_point(point: Point, heading: Heading) -> Point {
+    match heading {
+        Heading::North => Point {
+            x: point.x,
+            y: point.y - 1,
+        },
+        Heading::East => Point {
+            x: point.x + 1,
+            y: point.y,
+        },
+        Heading::South => Point {
+            x: point.x,
+            y: point.y + 1,
+        },
+        Heading::West => Point {
+            x: point.x - 1,
+            y: point.y,
+        },
+    }
+}
+
+/// Review case: an unrelated track drag in a city saved with plain 2-Lane
+/// ends (the form every pre-turnaround build saved) changes only the track
+/// tiles, and the ends stay plain until the next road change — in the
+/// preview and on release.
+#[test]
+fn a_track_drag_in_a_city_with_plain_dual_ends_changes_only_the_track_tiles() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=9).map(|x| point(x, 8)).collect());
+    assert_turnaround(&engine, point(4, 7), point(4, 8));
+    assert_turnaround(&engine, point(9, 7), point(9, 8));
+    let mut saved = engine.snapshot();
+    strip_turnaround(&mut saved.map, point(4, 7), point(4, 8));
+    strip_turnaround(&mut saved.map, point(9, 7), point(9, 8));
+    let mut engine = GameEngine::from_snapshot(saved.clone()).expect("old-style city loads");
+
+    let track_points = vec![point(2, 2), point(3, 2)];
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayTrackLine {
+            points: track_points.clone(),
+        },
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    assert!(
+        preview.generated_structures.is_empty(),
+        "the track preview must not run the road steps: {:?}",
+        preview.generated_structures
+    );
+    let mut changed = preview.changed_tiles.clone();
+    changed.sort();
+    assert_eq!(changed, track_points, "only the track tiles change");
+
+    let applied = engine.dispatch(GameIntent::LayTrackLine {
+        points: track_points,
+    });
+    assert!(applied.applied, "fixture track should apply: {applied:?}");
+    let after = engine.snapshot();
+    for tile in &after.map.tiles {
+        let expected_track = (tile.x, tile.y) == (2, 2) || (tile.x, tile.y) == (3, 2);
+        assert_eq!(
+            tile.has_track, expected_track,
+            "only the track tiles carry track: {},{}",
+            tile.x, tile.y
+        );
+        if expected_track {
+            continue;
+        }
+        let old = saved.map.tile(point(tile.x, tile.y)).expect("same grid");
+        assert_eq!(
+            tile.road_connections, old.road_connections,
+            "track drag must not touch road edges at {},{}",
+            tile.x, tile.y
+        );
+        assert_eq!(
+            tile.one_way, old.one_way,
+            "track drag must not touch lane arrows at {},{}",
+            tile.x, tile.y
+        );
+    }
+    for end in [point(4, 7), point(4, 8), point(9, 7), point(9, 8)] {
+        let tile = after.map.tile(end).expect("end tile exists");
+        assert!(
+            tile.one_way.is_some(),
+            "dual end {end:?} stays a plain lane until the next road change"
+        );
+        assert_eq!(
+            tile.road_connections.len(),
+            1,
+            "dual end {end:?} stays plain: {:?}",
+            tile.road_connections
+        );
+    }
+}
+
 /// Track is not a road change (D1): neither the track preview nor the track
 /// release may run the road steps. A city saved by the old build (which
 /// recorded roundabout ports before arrows could change) carries a stale
