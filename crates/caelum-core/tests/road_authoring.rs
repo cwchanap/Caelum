@@ -1314,8 +1314,11 @@ fn bent_dual_host_stroke_skips_existing_reverse_lane_tile() {
     assert!(!result.changed_tiles.contains(&target));
 }
 
+/// A stroke that only runs over a junction along an existing arm reuses
+/// every tile (D2 makes junction tiles reusable road), so nothing changes
+/// and the no-op refusal keeps the map exactly as it was.
 #[test]
-fn road_line_contact_with_automatic_junction_is_rejected_atomically() {
+fn stroke_running_over_a_junction_along_existing_road_is_refused_as_a_no_op() {
     let (mut engine, _) = crossing_engine();
     let before = engine.snapshot();
 
@@ -1328,9 +1331,182 @@ fn road_line_contact_with_automatic_junction_is_rejected_atomically() {
     assert_eq!(engine.snapshot(), before);
     assert_eq!(
         result.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::BlockedTile),
+        Some(&RejectionCode::InvalidRoadStroke),
     );
     assert_eq!(engine.snapshot().budget, before.budget);
+}
+
+fn lay_dual_stroke(engine: &mut GameEngine, points: Vec<Point>) {
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(
+        result.applied,
+        "fixture dual stroke should apply: {result:?}"
+    );
+}
+
+/// A T-junction on the blank grid: dual roads crossing at (14..15, 8..9)
+/// with the south arm removed, so the junction keeps north, east and west
+/// arms only.
+fn t_junction_engine() -> GameEngine {
+    let mut engine = blank_engine();
+    lay_dual_stroke(&mut engine, (4..=20).map(|x| point(x, 9)).collect());
+    lay_dual_stroke(&mut engine, (1..=16).map(|y| point(14, y)).collect());
+    let south_arm: Vec<Point> = (10..=16)
+        .flat_map(|y| [point(14, y), point(15, y)])
+        .collect();
+    remove_points(&mut engine, &south_arm);
+    engine
+}
+
+/// D2 trial: a T becomes a cross with 2-Lane, 1-Lane and One-Way strokes in
+/// both drag directions, at the price of the new tiles only. Dragging away
+/// from the junction starts on a junction tile; dragging up to it stops on
+/// the tile beside one. The preview and the release agree, the junction
+/// keeps its footprint and gains the south arm's ports, and the three
+/// routes per case cover straight and both turn movements through the
+/// finished cross.
+#[test]
+fn t_to_cross_strokes_join_the_junction_at_the_price_of_the_new_tiles() {
+    for (preset, starts_inside, new_tiles) in [
+        (RoadPreset::TwoWay, true, 7),
+        (RoadPreset::OneWay, true, 7),
+        (RoadPreset::DualBidirectional, true, 14),
+        (RoadPreset::TwoWay, false, 7),
+        (RoadPreset::OneWay, false, 7),
+        (RoadPreset::DualBidirectional, false, 14),
+    ] {
+        let mut engine = t_junction_engine();
+        let before = engine.snapshot();
+        let points: Vec<Point> = if starts_inside {
+            (9..=16).map(|y| point(14, y)).collect()
+        } else {
+            (10..=16).rev().map(|y| point(14, y)).collect()
+        };
+        let expected_cost = ROAD_COST * new_tiles;
+
+        let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+            mutation: RoadMutation::LayRoadLine {
+                points: points.clone(),
+                preset,
+            },
+            generation: 1,
+        });
+        assert_eq!(preview.rejection, None, "{preset:?} preview should accept");
+        assert_eq!(preview.cost, expected_cost, "{preset:?}");
+
+        let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
+        assert!(result.applied, "{preset:?} stroke should join: {result:?}");
+        assert_eq!(
+            engine.snapshot().budget,
+            before.budget - expected_cost,
+            "{preset:?} charges the new tiles only"
+        );
+
+        let map = &engine.snapshot().map;
+        let junctions: Vec<&RoadStructure> = map
+            .road_structures
+            .iter()
+            .filter(|structure| structure.is_automatic_junction())
+            .collect();
+        assert_eq!(junctions.len(), 1, "{preset:?}");
+        let junction = junctions[0];
+        assert_eq!(
+            junction.footprint(),
+            &[point(14, 8), point(15, 8), point(14, 9), point(15, 9)],
+            "{preset:?}"
+        );
+        let mut expected_ports = vec![
+            (point(14, 9), Heading::South),
+            (point(14, 8), Heading::North),
+            (point(15, 8), Heading::North),
+            (point(14, 8), Heading::West),
+            (point(15, 9), Heading::East),
+        ];
+        // Only a 2-Lane stroke dragged away from the junction reconnects
+        // both lanes of the south arm at the junction itself.
+        if preset == RoadPreset::DualBidirectional && starts_inside {
+            expected_ports.push((point(15, 9), Heading::South));
+        }
+        let ports = junction.port_keys();
+        for port in expected_ports {
+            assert!(ports.contains(&port), "{preset:?} missing port {port:?}");
+        }
+        assert_reciprocal_connections(map);
+
+        // The one-way arms run with the drag direction, so the reachable
+        // routes run into the arm it lays away from the junction and out of
+        // the arm it drags up to it.
+        let routes: &[(Point, Heading, Point, Heading)] = if starts_inside {
+            &[
+                (point(14, 1), Heading::South, point(14, 16), Heading::South),
+                (point(20, 8), Heading::West, point(14, 16), Heading::South),
+                (point(4, 9), Heading::East, point(14, 16), Heading::South),
+            ]
+        } else {
+            &[
+                (point(14, 16), Heading::North, point(15, 1), Heading::North),
+                (point(14, 16), Heading::North, point(20, 9), Heading::East),
+                (point(14, 16), Heading::North, point(4, 8), Heading::West),
+            ]
+        };
+        for (from, from_heading, to, to_heading) in routes {
+            let path = engine
+                .road_topology_for_test()
+                .find_path_between_access_tiles(
+                    map,
+                    *from,
+                    *to,
+                    Some(*from_heading),
+                    Some(*to_heading),
+                );
+            assert!(
+                path.is_ok(),
+                "{preset:?}: expected route {from:?} -> {to:?}, got {:?}",
+                path.err()
+            );
+        }
+    }
+}
+
+/// D2 trial: cutting an arm beside the cross and dragging back up to it
+/// restores the original tiles, in the preview and on release.
+#[test]
+fn cutting_an_arm_beside_the_cross_and_dragging_back_restores_the_tiles() {
+    let (mut engine, _) = crossing_engine();
+    let whole = engine.snapshot().map;
+    remove_points(&mut engine, &[point(14, 10), point(15, 10)]);
+    assert_ne!(engine.snapshot().map, whole, "the cut must sever the arm");
+
+    let repair: Vec<Point> = (10..=16).map(|y| point(14, y)).collect();
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: repair.clone(),
+            preset: RoadPreset::DualBidirectional,
+        },
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    assert_eq!(
+        preview.cost,
+        ROAD_COST * 2,
+        "only the cut tiles are charged"
+    );
+    assert!(preview.changed_tiles.contains(&point(14, 10)));
+    assert!(preview.changed_tiles.contains(&point(15, 10)));
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: repair,
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(result.applied, "the repair should apply: {result:?}");
+    assert_eq!(
+        engine.snapshot().map,
+        whole,
+        "dragging back up to the cross restores the tiles"
+    );
 }
 
 #[test]
