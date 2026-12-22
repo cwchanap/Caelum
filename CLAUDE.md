@@ -170,6 +170,8 @@ The central rule: **Rust owns gameplay state; `createGameRuntime()` (`src/runtim
 
 Road occupancy is not connectivity. Rust serializes reciprocal tile-edge connections plus stable automatic-junction/roundabout structures. `GameEngine` compiles those authored facts into a non-serialized heading-state `RoadTopology` and commits a candidate snapshot/topology together.
 
+Turnarounds at open 2-Lane ends are derived, not authored: after every road change one shared sequence takes them off, applies the change, rebuilds junctions, and puts them back wherever an open end now exists, and the Crossroads template uses the same rule instead of stamping its own bends. Automatic junctions accept road strokes — the junction tiles are existing road, reused uncharged (HPA-982's refusal is reversed on purpose); roundabout tiles still refuse strokes.
+
 Bus routes use deterministic weighted movement steps (straight, right, left, U-turn, roundabout entry/circulation/exit); metro routes continue to use deterministic track paths. The same Rust-provided step durations drive previews, trip estimates, and vehicle movement.
 
 ### Route lifecycle and editing
@@ -178,7 +180,7 @@ Routes store Loop/Shuttle directional service legs with current and last-valid t
 
 ### Road structures
 
-Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure.
+Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to it — a 2-Lane end only when both lanes meet a port position, both lanes or neither.
 
 ### Working-save runtime
 
