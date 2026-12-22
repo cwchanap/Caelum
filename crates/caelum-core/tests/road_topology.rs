@@ -1385,3 +1385,291 @@ fn multi_tile_automatic_junction_geometry_is_continuous() {
         "path should traverse the 2×2 junction eastward, steps={steps:?}"
     );
 }
+
+/// A hand-authored 2-Lane cross: eastbound lane on row 3, westbound lane on
+/// row 2, southbound lane in column 6, northbound lane in column 7, with a
+/// 2×2 automatic junction at (6..7, 2..3). Mirrors the lane layout of the
+/// Crossroads template and of the dual-cross fixtures in
+/// tests/dual_road_routing.rs.
+struct CurveCrossFixture {
+    map: GameMap,
+    topology: RoadTopology,
+}
+
+fn curve_cross_fixture() -> CurveCrossFixture {
+    let mut map = blank_map(11, 7);
+    corridor(
+        &mut map,
+        &(1..=9).map(|x| point(x, 3)).collect::<Vec<_>>(),
+        Some(Heading::East),
+    );
+    corridor(
+        &mut map,
+        &(1..=9).map(|x| point(x, 2)).collect::<Vec<_>>(),
+        Some(Heading::West),
+    );
+    corridor(
+        &mut map,
+        &(1..=4).map(|y| point(6, y)).collect::<Vec<_>>(),
+        Some(Heading::South),
+    );
+    corridor(
+        &mut map,
+        &(1..=4).map(|y| point(7, y)).collect::<Vec<_>>(),
+        Some(Heading::North),
+    );
+    automatic_junction(
+        &mut map,
+        "curve-cross",
+        vec![point(6, 2), point(7, 2), point(6, 3), point(7, 3)],
+        &[
+            (point(6, 2), Heading::North),
+            (point(6, 2), Heading::West),
+            (point(6, 3), Heading::South),
+            (point(6, 3), Heading::West),
+            (point(7, 2), Heading::North),
+            (point(7, 2), Heading::East),
+            (point(7, 3), Heading::East),
+            (point(7, 3), Heading::South),
+        ],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+    CurveCrossFixture { map, topology }
+}
+
+/// D3: each of the four left turns through the 2×2 junction is one
+/// quadratic curve from the entry port tile to the exit lane tile, with the
+/// tile where the entry and exit lanes meet as the control point. The
+/// asserted points cover junction tiles and adjoining lane tiles only. The
+/// per-step duration is pinned: the curve changes the step's shape, never
+/// its travel time (three junction tiles at BUS_TILE_MILLIS plus
+/// LEFT_TURN_MILLIS).
+#[test]
+fn all_four_left_turns_curve_through_the_junction_meeting_tile() {
+    let fixture = curve_cross_fixture();
+    let cases = [
+        (
+            RoadState {
+                position: point(6, 3),
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+            point(6, 3),
+            point(7, 3),
+            point(7, 1),
+        ),
+        (
+            RoadState {
+                position: point(7, 2),
+                incoming_heading: Heading::West,
+            },
+            Heading::South,
+            point(7, 2),
+            point(6, 2),
+            point(6, 4),
+        ),
+        (
+            RoadState {
+                position: point(6, 2),
+                incoming_heading: Heading::South,
+            },
+            Heading::East,
+            point(6, 2),
+            point(6, 3),
+            point(8, 3),
+        ),
+        (
+            RoadState {
+                position: point(7, 3),
+                incoming_heading: Heading::North,
+            },
+            Heading::West,
+            point(7, 3),
+            point(7, 2),
+            point(5, 2),
+        ),
+    ];
+    for (state, outgoing, entry, meeting, exit) in cases {
+        let transition = fixture
+            .topology
+            .transition_for(state, outgoing)
+            .expect("junction left turn must exist");
+        assert_eq!(transition.movement, MovementKind::LeftTurn);
+        assert_eq!(
+            transition.travel_millis, 4_750,
+            "the curve must not change the left turn's travel time"
+        );
+        let PathGeometry::QuadraticBezier { from, control, to } = &transition.geometry else {
+            panic!(
+                "left turn through the junction must curve, got {:?}",
+                transition.geometry
+            );
+        };
+        assert_eq!(*from, TripPosition::from(entry));
+        assert_eq!(*control, TripPosition::from(meeting));
+        assert_eq!(*to, TripPosition::from(exit));
+        for curve_point in [entry, meeting, exit] {
+            let tile = fixture
+                .map
+                .tile(curve_point)
+                .expect("curve point within bounds");
+            assert_eq!(
+                tile.kind, "road",
+                "curve point {curve_point:?} stays on junction or lane asphalt"
+            );
+        }
+    }
+}
+
+/// The route path keeps consecutive geometry joined across the new curve:
+/// the approach line ends where the curve starts, and the curve ends where
+/// the exit line starts.
+#[test]
+fn path_steps_meet_across_the_junction_curve() {
+    let fixture = curve_cross_fixture();
+    let path = fixture
+        .topology
+        .find_path_between_access_tiles(&fixture.map, point(2, 3), point(7, 1), None, None)
+        .expect("eastbound approach must reach the northbound lane");
+    let steps = path.road_steps();
+    let curve = steps
+        .iter()
+        .find(|step| step.movement == MovementKind::LeftTurn)
+        .expect("eastbound to northbound path turns left through the junction");
+    assert_eq!(curve.position, point(6, 3));
+    assert_eq!(curve.entering_heading, Heading::East);
+    assert_eq!(curve.leaving_heading, Heading::North);
+    for pair in steps.windows(2) {
+        let previous_end = match &pair[0].geometry {
+            PathGeometry::Line { to, .. } | PathGeometry::QuadraticBezier { to, .. } => to,
+        };
+        let next_start = match &pair[1].geometry {
+            PathGeometry::Line { from, .. } | PathGeometry::QuadraticBezier { from, .. } => from,
+        };
+        assert!(
+            (previous_end.x - next_start.x).abs() < 1e-9
+                && (previous_end.y - next_start.y).abs() < 1e-9,
+            "geometry discontinuity across the curve: {previous_end:?} -> {next_start:?}"
+        );
+    }
+}
+
+/// Right turns on the 2-Lane cross turn at their own corner port, so the
+/// meeting tile is the entry tile itself and D3's guard keeps today's
+/// straight line.
+#[test]
+fn right_turn_through_the_cross_keeps_a_straight_line() {
+    let fixture = curve_cross_fixture();
+    let transition = fixture
+        .topology
+        .transition_for(
+            RoadState {
+                position: point(6, 3),
+                incoming_heading: Heading::East,
+            },
+            Heading::South,
+        )
+        .expect("junction right turn must exist");
+    assert_eq!(transition.movement, MovementKind::RightTurn);
+    let PathGeometry::Line { from, to } = &transition.geometry else {
+        panic!(
+            "right turn must stay a straight line, got {:?}",
+            transition.geometry
+        );
+    };
+    assert_eq!(*from, TripPosition::from(point(6, 3)));
+    assert_eq!(*to, TripPosition::from(point(6, 4)));
+}
+
+/// D3's guard on an uneven junction: the L-shaped footprint leaves the tile
+/// where the eastbound row and the northbound column would meet off the
+/// junction asphalt, so the left turn keeps today's straight line.
+#[test]
+fn uneven_junction_whose_lanes_meet_off_the_asphalt_keeps_a_straight_line() {
+    let mut map = blank_map(9, 8);
+    corridor(
+        &mut map,
+        &(1..=6).map(|x| point(x, 3)).collect::<Vec<_>>(),
+        Some(Heading::East),
+    );
+    corridor(
+        &mut map,
+        &(1..=6).map(|x| point(x, 2)).collect::<Vec<_>>(),
+        Some(Heading::West),
+    );
+    corridor(
+        &mut map,
+        &(1..=2).map(|y| point(7, y)).collect::<Vec<_>>(),
+        Some(Heading::North),
+    );
+    automatic_junction(
+        &mut map,
+        "uneven-junction",
+        vec![point(6, 2), point(7, 2), point(6, 3)],
+        &[(point(6, 3), Heading::West), (point(7, 2), Heading::North)],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let transition = topology
+        .transition_for(
+            RoadState {
+                position: point(6, 3),
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+        )
+        .expect("uneven junction left turn must exist");
+    assert_eq!(transition.movement, MovementKind::LeftTurn);
+    assert!(
+        matches!(&transition.geometry, PathGeometry::Line { .. }),
+        "off-asphalt meeting tile must keep the straight line, got {:?}",
+        transition.geometry
+    );
+}
+
+/// The D3 curve is for quarter turns only. A U-turn through a multi-tile
+/// junction satisfies the meeting-tile guard, yet swinging across the whole
+/// junction would be wrong: it keeps today's ordinary U-turn bow, whose
+/// control bows to the left of the incoming heading.
+#[test]
+fn junction_uturn_keeps_the_usual_uturn_bow() {
+    let mut map = blank_map(6, 6);
+    corridor(&mut map, &[point(1, 3), point(2, 3), point(3, 3)], None);
+    corridor(
+        &mut map,
+        &[point(2, 1), point(2, 2), point(2, 3), point(2, 4)],
+        None,
+    );
+    automatic_junction(
+        &mut map,
+        "uturn-junction",
+        vec![point(2, 2), point(3, 2), point(2, 3), point(3, 3)],
+        &[
+            (point(2, 2), Heading::North),
+            (point(2, 3), Heading::West),
+            (point(3, 2), Heading::East),
+            (point(3, 3), Heading::South),
+        ],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let transition = topology
+        .transition_for(
+            RoadState {
+                position: point(2, 3),
+                incoming_heading: Heading::East,
+            },
+            Heading::West,
+        )
+        .expect("junction U-turn must exist");
+    assert_eq!(transition.movement, MovementKind::UTurn);
+    let PathGeometry::QuadraticBezier { from, control, to } = &transition.geometry else {
+        panic!(
+            "junction U-turn keeps the usual bow, got {:?}",
+            transition.geometry
+        );
+    };
+    assert_eq!(*from, TripPosition::from(point(2, 3)));
+    assert_eq!(*control, TripPosition { x: 2.5, y: 2.0 });
+    assert_eq!(*to, TripPosition::from(point(1, 3)));
+}
