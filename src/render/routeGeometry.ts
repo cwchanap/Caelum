@@ -77,6 +77,13 @@ function unitNormal(tangent: TripPosition): TripPosition {
   return { x: -tangent.y / len, y: tangent.x / len };
 }
 
+/** Numeric point ordering for the side decisions that string point keys
+ *  once got wrong: "10" sorts before "9" as text, so two shared lines
+ *  swapped sides for one tile between 9 and 10 (and 99 and 100). */
+function pointOrder(left: TripPosition, right: TripPosition): number {
+  return left.x - right.x || left.y - right.y;
+}
+
 function dot(a: TripPosition, b: TripPosition): number {
   return a.x * b.x + a.y * b.y;
 }
@@ -98,7 +105,7 @@ function offsetArc(
 ): PathGeometry {
   const start = pointAndTangentAt(geometry, 0).point;
   const end = pointAndTangentAt(geometry, 1).point;
-  const forward = pointKey(start) <= pointKey(end);
+  const forward = pointOrder(start, end) <= 0;
   const referencePoint = forward ? start : end;
   const radialDir = {
     x: (referencePoint.x - geometry.center.x) / geometry.radius,
@@ -111,11 +118,21 @@ function offsetArc(
   };
 }
 
-/** Offset a quadratic Bézier by moving each endpoint and the control point
- *  along its local normal (perpendicular to the tangent at that point),
- *  rather than translating the whole geometry by one canonical normal. The
- *  sign of each local normal is chosen to match the canonical normal so all
- *  routes in a shared corridor offset to the same side. */
+/** The canonical offset side of the straight road running along `tangent`:
+ *  south on east-west roads, west on north-south roads. */
+function straightSideNormal(
+  tangent: TripPosition,
+  pixels: number,
+): TripPosition {
+  return Math.abs(tangent.x) >= Math.abs(tangent.y)
+    ? { x: 0, y: pixels }
+    : { x: -pixels, y: 0 };
+}
+
+/** Offset a quadratic Bézier. For a 90° curve each end moves to the side
+ *  its straight road uses and the control point moves by both offsets
+ *  together; other curves (U-turns) move each endpoint along its local
+ *  normal with the sign chosen to match the canonical side. */
 function offsetBezier(
   geometry: {
     kind: "quadraticBezier";
@@ -131,6 +148,32 @@ function offsetBezier(
 
   const startNormal = unitNormal(startTangent);
   const endNormal = unitNormal(endTangent);
+
+  // A 90° curve has perpendicular end normals. Each end then offsets to the
+  // side that the straight road at that end uses — south on east-west
+  // roads, west on north-south roads, the canonical sides once endpoints
+  // compare numerically — and the control point moves by both offsets
+  // together, so the gap stays even around the corner. Roundabout
+  // circulation and exit curves are 90° too and get the same fix. U-turn
+  // curves (antiparallel end normals) keep their local-normal offset.
+  const perpendicularEnds =
+    (startNormal.x !== 0 || startNormal.y !== 0) &&
+    (endNormal.x !== 0 || endNormal.y !== 0) &&
+    Math.abs(startNormal.x * endNormal.x + startNormal.y * endNormal.y) < 1e-6;
+  if (perpendicularEnds) {
+    const startSide = straightSideNormal(startTangent, pixels);
+    const endSide = straightSideNormal(endTangent, pixels);
+    return {
+      kind: "quadraticBezier",
+      from: translated(geometry.from, startSide.x, startSide.y),
+      control: translated(
+        geometry.control,
+        startSide.x + endSide.x,
+        startSide.y + endSide.y,
+      ),
+      to: translated(geometry.to, endSide.x, endSide.y),
+    };
+  }
 
   const startSign = dot(startNormal, canonicalNormal) > 0 ? 1 : -1;
   const endSign = dot(endNormal, canonicalNormal) > 0 ? 1 : -1;
@@ -300,7 +343,7 @@ export function canonicalCorridorPrimitive(
 ): CorridorPrimitive {
   const start = pointAndTangentAt(geometry, 0);
   const end = pointAndTangentAt(geometry, 1);
-  const forward = pointKey(start.point) <= pointKey(end.point);
+  const forward = pointOrder(start.point, end.point) <= 0;
   return {
     key: geometryKey(geometry),
     canonicalTangent: withoutNegativeZero(
