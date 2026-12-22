@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { TransitPath } from "../../src/domain/types";
+import type {
+  PathGeometry,
+  RoadPathStep,
+  RouteLegPath,
+  TransitPath,
+  TripPosition,
+} from "../../src/domain/types";
+import { pointAndTangentAt } from "../../src/render/pathGeometry";
 import {
   canonicalCorridorPrimitive,
   corridorOffsets,
@@ -7,6 +14,11 @@ import {
   offsetGeometry,
   routePathPresentation,
 } from "../../src/render/routeGeometry";
+import {
+  buildCorridorGroups,
+  presentationForRoute,
+  type RenderableLine,
+} from "../../src/render/webgpu/transitBatch";
 
 function curvedMovementPath(): TransitPath {
   return {
@@ -191,7 +203,7 @@ describe("routePathPresentation", () => {
 });
 
 describe("offsetGeometry", () => {
-  it("offsets Bézier endpoints along local normals matching the canonical side", () => {
+  it("offsets a 90° Bézier to the straight-road sides, control moved by both offsets", () => {
     const offset = offsetGeometry(
       {
         kind: "quadraticBezier",
@@ -203,16 +215,41 @@ describe("offsetGeometry", () => {
       { x: 1, y: 0 },
     );
 
-    // Canonical normal is (0, 1). Start tangent is (2, 2) → unit normal
-    // (-√2/2, √2/2), sign +1. End tangent is (2, -2) → unit normal
-    // (√2/2, √2/2), sign +1. Control offset is the average.
-    const s = Math.sqrt(2) / 8; // 0.25 * √2/2 / 2
+    // The end tangents (2, 2) and (2, -2) are perpendicular, so this is a
+    // 90° curve: each end offsets to the south side its straight road
+    // uses, and the control point moves by both offsets together.
     expect(offset).toEqual({
       kind: "quadraticBezier",
-      from: { x: 1 - s, y: 2 + s },
-      control: { x: 2, y: 3 + s },
-      to: { x: 3 + s, y: 2 + s },
+      from: { x: 1, y: 2.25 },
+      control: { x: 2, y: 3.5 },
+      to: { x: 3, y: 2.25 },
     });
+  });
+
+  it("keeps the local-normal offset for U-turn Béziers", () => {
+    // Antiparallel end tangents: not a 90° curve, so each endpoint moves
+    // along its local normal toward the canonical side (canonical tangent
+    // (1, 0) gives the canonical normal (0, 1)) and the control keeps the
+    // average offset.
+    const offset = offsetGeometry(
+      {
+        kind: "quadraticBezier",
+        from: { x: 4, y: 6 },
+        control: { x: 3.5, y: 7 },
+        to: { x: 3, y: 6 },
+      },
+      0.25,
+      { x: 1, y: 0 },
+    );
+    const n = 0.25 / Math.sqrt(5);
+    expect(offset.kind).toBe("quadraticBezier");
+    if (offset.kind !== "quadraticBezier") return;
+    expect(offset.from.x).toBeCloseTo(4 + 2 * n, 10);
+    expect(offset.from.y).toBeCloseTo(6 + n, 10);
+    expect(offset.control.x).toBeCloseTo(3.5, 10);
+    expect(offset.control.y).toBeCloseTo(7 + n, 10);
+    expect(offset.to.x).toBeCloseTo(3 - 2 * n, 10);
+    expect(offset.to.y).toBeCloseTo(6 + n, 10);
   });
 
   it("offsets arcs by adjusting the radius", () => {
@@ -317,5 +354,302 @@ describe("directionArrowSamples", () => {
         movement: "roundaboutCirculation",
       },
     ]);
+  });
+});
+
+/** Shared-line helpers: the real corridor groups across approach, curve and
+ *  exit, for two routes that share every step (D3's "lines meet" cases). */
+
+function roadStep(
+  geometry: PathGeometry,
+  movement: RoadPathStep["movement"],
+): RoadPathStep {
+  return {
+    position: { x: 0, y: 0 },
+    enteringHeading: "east",
+    leavingHeading: "east",
+    movement,
+    geometry,
+    travelSeconds: 1,
+  };
+}
+
+function sharedLines(
+  steps: PathGeometry[],
+  movements: RoadPathStep["movement"][],
+): RenderableLine[] {
+  const leg = (): RouteLegPath => ({
+    fromWaypointId: "stop-001",
+    toWaypointId: "stop-002",
+    direction: "loop",
+    kind: "service",
+    status: "connected",
+    currentPath: {
+      kind: "road",
+      steps: steps.map((geometry, index) =>
+        roadStep(geometry, movements[index] ?? "straight"),
+      ),
+      totalTravelSeconds: steps.length,
+    },
+    lastValidPath: null,
+    estimatedSeconds: null,
+    failureReason: null,
+  });
+  return ["route-0001", "route-0002"].map((id) => ({
+    id,
+    mode: "bus" as const,
+    color: "#111111",
+    lineWidth: 5,
+    waypointIds: ["stop-001", "stop-002"],
+    legs: [leg()],
+  }));
+}
+
+function endpointAt(geometry: PathGeometry, progress: number): TripPosition {
+  return pointAndTangentAt(geometry, progress).point;
+}
+
+function expectSamePoint(first: TripPosition, second: TripPosition): void {
+  expect(Math.hypot(first.x - second.x, first.y - second.y)).toBeLessThan(1e-9);
+}
+
+function samplePolyline(
+  geometry: PathGeometry,
+  segments: number,
+): TripPosition[] {
+  return Array.from({ length: segments + 1 }, (_, index) =>
+    endpointAt(geometry, index / segments),
+  );
+}
+
+function segmentsIntersect(
+  firstFrom: TripPosition,
+  firstTo: TripPosition,
+  secondFrom: TripPosition,
+  secondTo: TripPosition,
+): boolean {
+  const cross = (
+    origin: TripPosition,
+    a: TripPosition,
+    b: TripPosition,
+  ): number =>
+    (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
+  const firstNormal = cross(secondFrom, secondTo, firstFrom);
+  const firstOther = cross(secondFrom, secondTo, firstTo);
+  const secondNormal = cross(firstFrom, firstTo, secondFrom);
+  const secondOther = cross(firstFrom, firstTo, secondTo);
+  const straddles = (one: number, other: number): boolean =>
+    (one > 0 && other < 0) || (one < 0 && other > 0);
+  return (
+    straddles(firstNormal, firstOther) && straddles(secondNormal, secondOther)
+  );
+}
+
+function countCrossings(first: TripPosition[], second: TripPosition[]): number {
+  let crossings = 0;
+  for (let i = 0; i < first.length - 1; i += 1) {
+    for (let j = 0; j < second.length - 1; j += 1) {
+      if (segmentsIntersect(first[i], first[i + 1], second[j], second[j + 1])) {
+        crossings += 1;
+      }
+    }
+  }
+  return crossings;
+}
+
+/** One gap in tile units: SHARED_CORRIDOR_GAP_PX (4 px) over tileSize. */
+const SHARED_GAP_TILES = 4 / 32;
+
+/** The four left turns through the 2×2 junction of a 2-Lane cross, with the
+ *  curve geometry the core reports (entry port tile, meeting tile, exit
+ *  lane tile) plus one straight approach and exit step. `crossings` is D3's
+ *  table for two lines that share the whole turn. */
+const LEFT_TURNS: Array<{
+  name: string;
+  crossings: number;
+  steps: PathGeometry[];
+}> = [
+  {
+    name: "east to north",
+    crossings: 1,
+    steps: [
+      { kind: "line", from: { x: 5, y: 3 }, to: { x: 6, y: 3 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 6, y: 3 },
+        control: { x: 7, y: 3 },
+        to: { x: 7, y: 1 },
+      },
+      { kind: "line", from: { x: 7, y: 1 }, to: { x: 7, y: 0 } },
+    ],
+  },
+  {
+    name: "south to east",
+    crossings: 0,
+    steps: [
+      { kind: "line", from: { x: 6, y: 1 }, to: { x: 6, y: 2 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 6, y: 2 },
+        control: { x: 6, y: 3 },
+        to: { x: 8, y: 3 },
+      },
+      { kind: "line", from: { x: 8, y: 3 }, to: { x: 9, y: 3 } },
+    ],
+  },
+  {
+    name: "west to south",
+    crossings: 1,
+    steps: [
+      { kind: "line", from: { x: 8, y: 2 }, to: { x: 7, y: 2 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 7, y: 2 },
+        control: { x: 6, y: 2 },
+        to: { x: 6, y: 4 },
+      },
+      { kind: "line", from: { x: 6, y: 4 }, to: { x: 6, y: 5 } },
+    ],
+  },
+  {
+    name: "north to west",
+    crossings: 0,
+    steps: [
+      { kind: "line", from: { x: 7, y: 4 }, to: { x: 7, y: 3 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 7, y: 3 },
+        control: { x: 7, y: 2 },
+        to: { x: 5, y: 2 },
+      },
+      { kind: "line", from: { x: 5, y: 2 }, to: { x: 4, y: 2 } },
+    ],
+  },
+];
+
+describe("shared lines through 90° curves", () => {
+  it("meets both ends of all four left turns, crossing only where D3 lists it", () => {
+    for (const turn of LEFT_TURNS) {
+      const movements: RoadPathStep["movement"][] = [
+        "straight",
+        "leftTurn",
+        "straight",
+      ];
+      const corridors = buildCorridorGroups(sharedLines(turn.steps, movements));
+      const first = turn.steps.map(
+        (geometry) =>
+          presentationForRoute(geometry, "route-0001", corridors).geometry,
+      );
+      const second = turn.steps.map(
+        (geometry) =>
+          presentationForRoute(geometry, "route-0002", corridors).geometry,
+      );
+      for (const presented of [first, second]) {
+        expectSamePoint(
+          endpointAt(presented[0], 1),
+          endpointAt(presented[1], 0),
+        );
+        expectSamePoint(
+          endpointAt(presented[1], 1),
+          endpointAt(presented[2], 0),
+        );
+      }
+      expect(
+        countCrossings(
+          samplePolyline(first[1], 64),
+          samplePolyline(second[1], 64),
+        ),
+      ).toBe(turn.crossings);
+      // The gap never pinches: same-parameter distance stays at the shared
+      // gap all the way around the corner.
+      for (let index = 0; index <= 32; index += 1) {
+        const progress = index / 32;
+        const a = endpointAt(first[1], progress);
+        const b = endpointAt(second[1], progress);
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(
+          SHARED_GAP_TILES - 1e-9,
+        );
+      }
+    }
+  });
+
+  it("meets both ends of the roundabout circulation and exit curves", () => {
+    // Entering a 2×2 roundabout from the east, circulating counterclockwise
+    // to the south port: the same curve shapes the core reports.
+    const steps: PathGeometry[] = [
+      { kind: "line", from: { x: 13, y: 4 }, to: { x: 12, y: 4 } },
+      { kind: "line", from: { x: 12, y: 4 }, to: { x: 11, y: 4 } },
+      { kind: "line", from: { x: 11, y: 4 }, to: { x: 10.5, y: 4 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 10.5, y: 4 },
+        control: { x: 10, y: 4 },
+        to: { x: 10, y: 4.5 },
+      },
+      {
+        kind: "quadraticBezier",
+        from: { x: 10, y: 4.5 },
+        control: { x: 10, y: 5 },
+        to: { x: 10, y: 6 },
+      },
+      { kind: "line", from: { x: 10, y: 6 }, to: { x: 10, y: 7 } },
+    ];
+    const movements: RoadPathStep["movement"][] = [
+      "straight",
+      "straight",
+      "roundaboutEntry",
+      "roundaboutCirculation",
+      "roundaboutExit",
+      "straight",
+    ];
+    const corridors = buildCorridorGroups(sharedLines(steps, movements));
+    const perRoute = ["route-0001", "route-0002"].map((routeId) =>
+      steps.map(
+        (geometry) =>
+          presentationForRoute(geometry, routeId, corridors).geometry,
+      ),
+    );
+    for (const presented of perRoute) {
+      for (let index = 0; index < presented.length - 1; index += 1) {
+        expectSamePoint(
+          endpointAt(presented[index], 1),
+          endpointAt(presented[index + 1], 0),
+        );
+      }
+    }
+    // The circulation curves of the two routes keep the shared gap.
+    for (let index = 0; index <= 16; index += 1) {
+      const progress = index / 16;
+      const a = endpointAt(perRoute[0][3], progress);
+      const b = endpointAt(perRoute[1][3], progress);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(
+        SHARED_GAP_TILES - 1e-9,
+      );
+    }
+  });
+
+  it("keeps two shared lines on their sides between tiles 9 and 10, and 99 and 100", () => {
+    for (const [from, to] of [
+      [8, 10],
+      [98, 100],
+    ] as const) {
+      const steps: PathGeometry[] = [
+        { kind: "line", from: { x: from, y: 6 }, to: { x: from + 1, y: 6 } },
+        { kind: "line", from: { x: from + 1, y: 6 }, to: { x: to, y: 6 } },
+      ];
+      const corridors = buildCorridorGroups(
+        sharedLines(steps, ["straight", "straight"]),
+      );
+      for (const routeId of ["route-0001", "route-0002"]) {
+        const presented = steps.map(
+          (geometry) =>
+            presentationForRoute(geometry, routeId, corridors).geometry,
+        );
+        expectSamePoint(
+          endpointAt(presented[0], 1),
+          endpointAt(presented[1], 0),
+        );
+      }
+    }
   });
 });
