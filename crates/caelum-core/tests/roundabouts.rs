@@ -1,10 +1,10 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use caelum_core::model::{
-    EconomyPreset, GameSnapshot, Heading, MovementKind, Point, RoadPort, RoadStructure,
-    RoundaboutSize,
+    EconomyPreset, GameSnapshot, Heading, MovementKind, Point, PortDirection, RoadPort,
+    RoadStructure, RoundaboutSize, RouteLegStatus, ServicePattern, TransitMode,
 };
-use caelum_core::preview::RoadMutationPreviewRequest;
+use caelum_core::preview::{RoadMutationPreviewRequest, RoutePreviewRequest};
 use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::{RoadState, RoadTransition};
 use caelum_core::roundabouts::{
@@ -344,6 +344,101 @@ fn ids_ports_and_prices_are_canonical() {
 fn dispatch(engine: &mut GameEngine, intent: GameIntent) {
     let result = engine.dispatch(intent);
     assert!(result.applied, "fixture dispatch should apply: {result:?}");
+}
+
+fn blank_grid() -> GameEngine {
+    let mut request = caelum_core::canonical_default_request();
+    request.template_id = "blankGrid".to_string();
+    let mut engine = GameEngine::from_sandbox_request(request)
+        .expect("blank grid fixture request should remain valid");
+    engine.set_budget_for_test(500_000);
+    engine
+}
+
+fn dual_line(engine: &mut GameEngine, points: Vec<Point>) {
+    dispatch(
+        engine,
+        GameIntent::LayRoadLine {
+            points,
+            preset: RoadPreset::DualBidirectional,
+        },
+    );
+}
+
+fn place(engine: &mut GameEngine, origin: Point, size: RoundaboutSize) {
+    dispatch(engine, GameIntent::PlaceRoundabout { origin, size });
+}
+
+fn add_stop(engine: &mut GameEngine, at: Point) -> String {
+    dispatch(engine, GameIntent::AddBusStop { point: at });
+    engine
+        .snapshot()
+        .transit
+        .stops
+        .iter()
+        .find(|stop| stop.position == at)
+        .map(|stop| stop.id.clone())
+        .expect("stop must exist after placement")
+}
+
+fn stored_ports(snapshot: &GameSnapshot) -> Vec<(Point, Heading, PortDirection)> {
+    let mut ports = Vec::new();
+    for structure in &snapshot.map.road_structures {
+        if let RoadStructure::Roundabout {
+            ports: recorded, ..
+        } = structure
+        {
+            ports.extend(recorded.iter().map(|port| {
+                (
+                    port.point,
+                    port.edge,
+                    port.direction.expect("stored port carries a direction"),
+                )
+            }));
+        }
+    }
+    ports.sort_by_key(|(point, edge, _)| (*point, *edge));
+    ports
+}
+
+fn assert_turnaround(snapshot: &GameSnapshot, a: Point, b: Point) {
+    let across = heading_between(a, b);
+    let a_tile = snapshot.map.tile(a).expect("turnaround tile exists");
+    let b_tile = snapshot.map.tile(b).expect("turnaround tile exists");
+    assert_eq!(a_tile.one_way, None, "turnaround tile {a:?} is two-way");
+    assert_eq!(b_tile.one_way, None, "turnaround tile {b:?} is two-way");
+    assert!(
+        a_tile.road_connections.contains(&across),
+        "turnaround tile {a:?} must gain the edge across to {b:?}"
+    );
+    assert!(
+        b_tile.road_connections.contains(&opposite(across)),
+        "turnaround tile {b:?} must gain the edge across to {a:?}"
+    );
+}
+
+fn assert_connected_loop(engine: &GameEngine, first: &str, second: &str, generation: u64) {
+    let response = engine.preview_route(RoutePreviewRequest {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec![first.to_string(), second.to_string()],
+        route_id: None,
+        expected_revision: None,
+        generation,
+    });
+    assert!(
+        response.rejection.is_none(),
+        "the loop route must be accepted: {:?}",
+        response.rejection
+    );
+    assert!(
+        response
+            .legs
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::Connected),
+        "every loop leg must be connected: {:?}",
+        response.legs
+    );
 }
 
 fn road_line(engine: &mut GameEngine, points: Vec<Point>) {
@@ -1209,4 +1304,212 @@ fn perpendicular_one_way_boundary_lane_rejects_with_the_complete_footprint() {
     assert_eq!(rejection.code, RejectionCode::UnsafeRoundaboutPortMapping);
     assert_eq!(rejection.context.footprint, template.footprint);
     assert_eq!(snapshot, before);
+}
+
+/// D4: a 2-Lane road end aligned with the roundabout's port positions
+/// connects with both lanes, so the port edges exist in both directions and
+/// a loop route across the two dead-end roads runs through the roundabout.
+#[test]
+fn an_aligned_dual_end_connects_with_both_lanes_and_loops_through_the_roundabout() {
+    for (size, vertical_line, attached_end_tiles, joined_edges, expected_ports, stop_b) in [
+        (
+            RoundaboutSize::Compact2x2,
+            (10..=12).map(|y| point(10, y)).collect::<Vec<_>>(),
+            vec![
+                (point(9, 8), Heading::West),
+                (point(9, 9), Heading::East),
+                (point(10, 10), Heading::South),
+                (point(11, 10), Heading::North),
+            ],
+            vec![
+                (point(9, 8), Heading::East),
+                (point(9, 9), Heading::East),
+                (point(10, 8), Heading::West),
+                (point(10, 9), Heading::West),
+                (point(10, 9), Heading::South),
+                (point(11, 9), Heading::South),
+            ],
+            vec![
+                (point(10, 8), Heading::West, PortDirection::Outbound),
+                (point(10, 9), Heading::South, PortDirection::Outbound),
+                (point(10, 9), Heading::West, PortDirection::Inbound),
+                (point(11, 9), Heading::South, PortDirection::Inbound),
+            ],
+            point(9, 11),
+        ),
+        (
+            RoundaboutSize::Standard3x3,
+            (11..=13).map(|y| point(11, y)).collect::<Vec<_>>(),
+            vec![
+                (point(9, 8), Heading::West),
+                (point(9, 9), Heading::East),
+                (point(11, 11), Heading::South),
+                (point(12, 11), Heading::North),
+            ],
+            vec![
+                (point(9, 8), Heading::East),
+                (point(9, 9), Heading::East),
+                (point(10, 8), Heading::West),
+                (point(10, 9), Heading::West),
+                (point(11, 10), Heading::South),
+                (point(12, 10), Heading::South),
+            ],
+            vec![
+                (point(10, 8), Heading::West, PortDirection::Outbound),
+                (point(10, 9), Heading::West, PortDirection::Inbound),
+                (point(11, 10), Heading::South, PortDirection::Outbound),
+                (point(12, 10), Heading::South, PortDirection::Inbound),
+            ],
+            point(10, 12),
+        ),
+    ] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, (4..=9).map(|x| point(x, 9)).collect());
+        dual_line(&mut engine, vertical_line);
+        place(&mut engine, point(10, 8), size);
+
+        let snapshot = engine.snapshot();
+        for (tile_point, heading) in &joined_edges {
+            assert!(
+                snapshot
+                    .map
+                    .tile(*tile_point)
+                    .unwrap()
+                    .road_connections
+                    .contains(heading),
+                "the aligned end must join the port: {tile_point:?} missing {heading:?}"
+            );
+        }
+        for (end_tile, lane_arrow) in &attached_end_tiles {
+            // An attached end keeps its lane arrow — the port edges join the
+            // lanes to the circulation, so no turnaround is re-derived there.
+            assert_eq!(
+                snapshot.map.tile(*end_tile).unwrap().one_way,
+                Some(*lane_arrow),
+                "the attached end tile {end_tile:?} keeps its lane arrow"
+            );
+        }
+        assert_eq!(stored_ports(&snapshot), expected_ports);
+
+        let stop_a = add_stop(&mut engine, point(6, 10));
+        let stop_b = add_stop(&mut engine, stop_b);
+        assert_connected_loop(&engine, &stop_a, &stop_b, 1);
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
+}
+
+/// D4: a 2-Lane end with only one lane beside a port position is attached
+/// neither way — attaching one lane broke the loop on that road — so the end
+/// keeps its derived turnaround and no port is recorded.
+#[test]
+fn a_dual_end_with_only_one_lane_on_a_port_keeps_its_turnaround() {
+    for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, (4..=9).map(|x| point(x, 8)).collect());
+        place(&mut engine, point(10, 8), size);
+
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        assert!(
+            !map.tile(point(9, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::East),
+            "the one aligned lane must not attach alone"
+        );
+        assert!(
+            !map.tile(point(10, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::West),
+            "the port tile must not gain a one-sided edge"
+        );
+        assert!(
+            stored_ports(&snapshot).is_empty(),
+            "a port needs a reciprocal edge"
+        );
+        assert_turnaround(&snapshot, point(9, 7), point(9, 8));
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
+}
+
+/// D4: roads that only pass alongside the footprint are through roads —
+/// their tiles beside the ports are not road ends, so nothing attaches and
+/// no port is recorded.
+#[test]
+fn a_road_passing_alongside_the_ports_is_not_attached() {
+    for (size, stroke_y, beside_tiles) in [
+        (
+            RoundaboutSize::Compact2x2,
+            11,
+            vec![point(10, 10), point(11, 10)],
+        ),
+        (
+            RoundaboutSize::Standard3x3,
+            12,
+            vec![point(10, 11), point(11, 11), point(12, 11)],
+        ),
+    ] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, (2..=18).map(|x| point(x, stroke_y)).collect());
+        place(&mut engine, point(10, 8), size);
+
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        assert!(
+            stored_ports(&snapshot).is_empty(),
+            "a through road records no ports"
+        );
+        for tile_point in beside_tiles {
+            let tile = map.tile(tile_point).unwrap();
+            assert!(
+                tile.road_connections.contains(&Heading::East)
+                    && tile.road_connections.contains(&Heading::West)
+                    && tile.road_connections.len() == 2,
+                "the alongside tile {tile_point:?} stays a through tile: {tile:?}"
+            );
+        }
+    }
+}
+
+/// D4: removing a roundabout that was placed against an aligned road end is
+/// a road change — the end loses its port edges and gets its turnaround back.
+#[test]
+fn removing_the_roundabout_restores_the_turnaround_on_the_aligned_end() {
+    for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, (4..=9).map(|x| point(x, 9)).collect());
+        place(&mut engine, point(10, 8), size);
+        dispatch(
+            &mut engine,
+            GameIntent::RemoveAtTile {
+                point: point(10, 8),
+            },
+        );
+
+        let snapshot = engine.snapshot();
+        assert!(
+            !snapshot
+                .map
+                .road_structures
+                .iter()
+                .any(|structure| matches!(structure, RoadStructure::Roundabout { .. })),
+            "the roundabout is gone"
+        );
+        assert!(
+            !snapshot
+                .map
+                .tile(point(9, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::East),
+            "the port edge is gone with the roundabout"
+        );
+        assert_turnaround(&snapshot, point(9, 8), point(9, 9));
+        assert_turnaround(&snapshot, point(4, 8), point(4, 9));
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
 }
