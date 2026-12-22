@@ -64,13 +64,13 @@ const CUT_GUIDANCE =
   "The road is cut. A road tile is missing on this leg. Drag a road across the gap to reconnect it.";
 const CITY_NAME = "Hand Drawn Cross";
 
-// The held fourth-arm preview greens the new lane tiles it lays; the junction
-// tile keeps its neutral reuse outline (D2). Probes sit mid-tile, away from
-// the silhouette edge bands.
-const FOURTH_ARM_PROBES: PixelProbe[] = [
+// The held fourth-arm preview greens the new lane tiles it lays (D2). Probes
+// sit mid-tile, away from the silhouette edge bands. The neutral reuse outline
+// is asserted on an existing T-junction tile, appended in-test from the
+// junction's snapshot footprint so the probe cannot drift off the junction.
+const FOURTH_ARM_NEW_TILE_PROBES: PixelProbe[] = [
   { tile: { x: 8, y: 5 }, dx: 0, dy: 8 },
   { tile: { x: 9, y: 6 }, dx: 0, dy: 8 },
-  { tile: { x: 8, y: 7 }, dx: 0, dy: 8 },
 ];
 
 function maxChannelDelta(
@@ -172,7 +172,19 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   // ── Drag the fourth arm onto it, badge held mid-drag ───────────────────
   await page.mouse.move(1, 1);
   await settleLayout(page);
-  const baseline = await sampleTilePixels(page, FOURTH_ARM_PROBES);
+  // D2's neutral outline must hold on a real junction tile, so take the probe
+  // tile from the T junction's footprint (away from the drag end).
+  const tJunction = await junctionAt(page, { x: 8, y: 8 });
+  expect(tJunction, "the T junction to probe exists").not.toBeNull();
+  const [junctionX, junctionY] = tJunction!.footprint
+    .at(-1)!
+    .split(",")
+    .map(Number);
+  const heldProbes: PixelProbe[] = [
+    ...FOURTH_ARM_NEW_TILE_PROBES,
+    { tile: { x: junctionX, y: junctionY }, dx: 0, dy: 8 },
+  ];
+  const baseline = await sampleTilePixels(page, heldProbes);
   const start = await mapTileViewportPoint(canvas, NORTH_ARM_FROM);
   const end = await mapTileViewportPoint(canvas, { x: 8, y: 8 });
   await page.mouse.move(start.x, start.y);
@@ -227,14 +239,15 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   await expect(badge).toHaveText(
     new RegExp(`\\$${FOURTH_ARM_COST}(?:\\s*·|$)`),
   );
-  await expect(badge).toContainText("Joins junction");
+  // Anchor the segment like the price above, so "Joins junctions" fails.
+  await expect(badge).toHaveText(/Joins junction(?:\s*·|$)/);
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
     `Road ⇄, $${FOURTH_ARM_COST}, Joins junction`,
   );
 
   // The new tiles read as the green candidate fill against their grass
   // baseline; the junction tile keeps its neutral reused asphalt (D2).
-  const held = await sampleTilePixels(page, FOURTH_ARM_PROBES);
+  const held = await sampleTilePixels(page, heldProbes);
   for (const index of [0, 1]) {
     const before = baseline[index] ?? null;
     const during = held[index] ?? null;
@@ -248,9 +261,15 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
       before[2] - 12,
     );
   }
+  const junctionBefore = baseline[2] ?? null;
+  const junctionHeld = held[2] ?? null;
+  expect(junctionBefore, "junction tile baseline sample").not.toBeNull();
+  expect(junctionHeld, "junction tile held sample").not.toBeNull();
+  if (junctionBefore === null || junctionHeld === null)
+    throw new Error("junction tile probes");
   expect(
-    maxChannelDelta(baseline[2] ?? [0, 0, 0], held[2] ?? [1, 1, 1]),
-    "junction tile stays neutral",
+    maxChannelDelta(junctionBefore, junctionHeld),
+    "existing junction tile stays neutral",
   ).toBeLessThanOrEqual(8);
   await attachScreenshot(page, testInfo, "cross-fourth-arm-held");
 
@@ -480,7 +499,7 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
       impacts: ["rerouted"],
     });
   await expect(badge).toHaveText(new RegExp(`\\$${REPAIR_COST}(?:\\s*·|$)`));
-  await expect(badge).toContainText("Joins junction");
+  await expect(badge).toHaveText(/Joins junction(?:\s*·|$)/);
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
     `Road ⇄, $${REPAIR_COST}, Bus 1 will reroute, Joins junction`,
   );
