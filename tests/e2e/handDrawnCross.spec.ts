@@ -64,6 +64,12 @@ const CUT_GUIDANCE =
   "The road is cut. A road tile is missing on this leg. Drag a road across the gap to reconnect it.";
 const CITY_NAME = "Hand Drawn Cross";
 
+// A whole badge segment, bracketed by start/end or the separator, so neither
+// "Joins junctions" nor "Not Joins junction" passes. (" · " and ", " hold no
+// regex metacharacters.)
+const joinsJunctionSegment = (separator: string) =>
+  new RegExp(`(?:^|${separator})Joins junction(?=$|${separator})`);
+
 // The held fourth-arm preview greens the new lane tiles it lays (D2). Probes
 // sit mid-tile, away from the silhouette edge bands. The neutral reuse outline
 // is asserted on an existing T-junction tile, appended in-test from the
@@ -239,8 +245,9 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   await expect(badge).toHaveText(
     new RegExp(`\\$${FOURTH_ARM_COST}(?:\\s*·|$)`),
   );
-  // Anchor the segment like the price above, so "Joins junctions" fails.
-  await expect(badge).toHaveText(/Joins junction(?:\s*·|$)/);
+  // Anchor the segment like the price above, on both boundaries, so
+  // "Joins junctions" and "Not Joins junction" fail.
+  await expect(badge).toHaveText(joinsJunctionSegment(" · "));
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
     `Road ⇄, $${FOURTH_ARM_COST}, Joins junction`,
   );
@@ -499,7 +506,7 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
       impacts: ["rerouted"],
     });
   await expect(badge).toHaveText(new RegExp(`\\$${REPAIR_COST}(?:\\s*·|$)`));
-  await expect(badge).toHaveText(/Joins junction(?:\s*·|$)/);
+  await expect(badge).toHaveText(joinsJunctionSegment(" · "));
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
     `Road ⇄, $${REPAIR_COST}, Bus 1 will reroute, Joins junction`,
   );
