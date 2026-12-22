@@ -1705,16 +1705,30 @@ describe("selectMapTextOverlayItems", () => {
       });
 
       it("does not announce Joins junction when the stroke only runs over the junction", () => {
-        // A run-over arm changes nothing: the junction's tiles are skipped,
-        // so no changed tile belongs to the junction.
+        // An accepted stroke that skips the junction's tiles (an existing
+        // arm runs over them) and changes only plain tiles elsewhere: the
+        // badge keeps its price but omits the joining segment.
         const items = itemsOfKind(
           stateWithJunction(),
-          strokeUi(previewResponse({ skippedTiles: junctionFootprint })),
+          strokeUi(
+            previewResponse({
+              changedTiles: [
+                { x: 7, y: 12 },
+                { x: 7, y: 13 },
+              ],
+              skippedTiles: [
+                ...junctionFootprint,
+                { x: 7, y: 10 },
+                { x: 7, y: 11 },
+              ],
+              cost: 1000,
+            }),
+          ),
           "cursorBadge",
         );
 
-        expect(items[0]?.text).toBe("⦿ Road");
-        expect(items[0]?.a11yText).toBe("Road");
+        expect(items[0]?.text).toBe("⦿ Road · $1,000");
+        expect(items[0]?.a11yText).toBe("Road, $1,000");
       });
     });
   });
