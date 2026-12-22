@@ -1,5 +1,6 @@
 use caelum_core::model::{
     EconomyPreset, GameMap, GameSnapshot, Heading, Point, RoadStructure, RoundaboutSize,
+    RouteLegStatus, ServicePattern, TransitMode,
 };
 use caelum_core::road::{apply_road_mutation, RoadMutation};
 use caelum_core::state::create_initial_snapshot;
@@ -1405,6 +1406,31 @@ fn t_to_cross_strokes_join_the_junction_at_the_price_of_the_new_tiles() {
             "{preset:?} charges the new tiles only"
         );
 
+        // Changed tiles are the badge's signal (D2): a joining stroke must
+        // list the pre-stroke junction's footprint as changed and none of it
+        // as skipped, and the committed map must agree tile for tile.
+        let before_junction = before
+            .map
+            .road_structures
+            .iter()
+            .find(|structure| structure.is_automatic_junction())
+            .expect("the T fixture starts with exactly one junction");
+        for tile in before_junction.footprint() {
+            assert!(
+                preview.changed_tiles.contains(tile),
+                "{preset:?} preview lists junction tile {tile:?} as changed"
+            );
+            assert!(
+                !preview.skipped_tiles.contains(tile),
+                "{preset:?} preview skips no junction tile"
+            );
+            assert_ne!(
+                before.map.tile(*tile),
+                engine.snapshot().map.tile(*tile),
+                "{preset:?} commits a changed junction tile {tile:?}"
+            );
+        }
+
         let map = &engine.snapshot().map;
         let junctions: Vec<&RoadStructure> = map
             .road_structures
@@ -1425,9 +1451,11 @@ fn t_to_cross_strokes_join_the_junction_at_the_price_of_the_new_tiles() {
             (point(14, 8), Heading::West),
             (point(15, 9), Heading::East),
         ];
-        // Only a 2-Lane stroke dragged away from the junction reconnects
-        // both lanes of the south arm at the junction itself.
-        if preset == RoadPreset::DualBidirectional && starts_inside {
+        // A 2-Lane stroke reconnects both lanes of the south arm at the
+        // junction itself, whichever way it is dragged; the single-lane
+        // presets lay only the x=14 lane, so their second south port stays
+        // absent.
+        if preset == RoadPreset::DualBidirectional {
             expected_ports.push((point(15, 9), Heading::South));
         }
         let ports = junction.port_keys();
@@ -1438,21 +1466,29 @@ fn t_to_cross_strokes_join_the_junction_at_the_price_of_the_new_tiles() {
 
         // The one-way arms run with the drag direction, so the reachable
         // routes run into the arm it lays away from the junction and out of
-        // the arm it drags up to it.
-        let routes: &[(Point, Heading, Point, Heading)] = if starts_inside {
-            &[
-                (point(14, 1), Heading::South, point(14, 16), Heading::South),
-                (point(20, 8), Heading::West, point(14, 16), Heading::South),
-                (point(4, 9), Heading::East, point(14, 16), Heading::South),
-            ]
-        } else {
-            &[
-                (point(14, 16), Heading::North, point(15, 1), Heading::North),
-                (point(14, 16), Heading::North, point(20, 9), Heading::East),
-                (point(14, 16), Heading::North, point(4, 8), Heading::West),
-            ]
-        };
-        for (from, from_heading, to, to_heading) in routes {
+        // the arm it drags up to it. A 2-Lane cross must carry traffic both
+        // ways through the new arm, so its case asserts straight and both
+        // turning routes in both directions: from the south arm into the
+        // cross, and from the cross back into the south arm.
+        let into_arm = [
+            (point(14, 1), Heading::South, point(14, 16), Heading::South),
+            (point(20, 8), Heading::West, point(14, 16), Heading::South),
+            (point(4, 9), Heading::East, point(14, 16), Heading::South),
+        ];
+        let out_of_arm = [
+            (point(14, 16), Heading::North, point(15, 1), Heading::North),
+            (point(14, 16), Heading::North, point(20, 9), Heading::East),
+            (point(14, 16), Heading::North, point(4, 8), Heading::West),
+        ];
+        let routes: Vec<(Point, Heading, Point, Heading)> =
+            if preset == RoadPreset::DualBidirectional {
+                into_arm.into_iter().chain(out_of_arm).collect()
+            } else if starts_inside {
+                into_arm.into_iter().collect()
+            } else {
+                out_of_arm.into_iter().collect()
+            };
+        for (from, from_heading, to, to_heading) in &routes {
             let path = engine
                 .road_topology_for_test()
                 .find_path_between_access_tiles(
@@ -1472,13 +1508,40 @@ fn t_to_cross_strokes_join_the_junction_at_the_price_of_the_new_tiles() {
 }
 
 /// D2 trial: cutting an arm beside the cross and dragging back up to it
-/// restores the original tiles, in the preview and on release.
+/// restores the original tiles and the line, in the preview and on release.
 #[test]
 fn cutting_an_arm_beside_the_cross_and_dragging_back_restores_the_tiles() {
     let (mut engine, _) = crossing_engine();
+    // A bus line crosses the arm about to be cut, so the demolition must
+    // sever it and the repair drag must restore it unchanged.
+    for stop in [point(16, 12), point(16, 5)] {
+        let result = engine.dispatch(GameIntent::AddBusStop { point: stop });
+        assert!(result.applied, "fixture stop should apply: {result:?}");
+    }
+    let result = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(result.applied, "fixture line should apply: {result:?}");
+    let line_before = engine.snapshot().transit.routes[0].legs.clone();
+    assert!(
+        line_before
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::Connected),
+        "fixture line starts connected: {line_before:?}"
+    );
+
     let whole = engine.snapshot().map;
     remove_points(&mut engine, &[point(14, 10), point(15, 10)]);
     assert_ne!(engine.snapshot().map, whole, "the cut must sever the arm");
+    let severed = &engine.snapshot().transit.routes[0].legs;
+    assert!(
+        severed
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::NetworkDisconnected),
+        "cutting the arm must sever the line: {severed:?}"
+    );
 
     let repair: Vec<Point> = (10..=16).map(|y| point(14, y)).collect();
     let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
@@ -1496,6 +1559,20 @@ fn cutting_an_arm_beside_the_cross_and_dragging_back_restores_the_tiles() {
     );
     assert!(preview.changed_tiles.contains(&point(14, 10)));
     assert!(preview.changed_tiles.contains(&point(15, 10)));
+    // The repair also rebuilds the junction — it regains the south arm's
+    // ports — so the preview lists the junction's tiles as changed too: the
+    // joining signal, seen from the repair direction.
+    let cut_state = engine.snapshot();
+    let before_junction = cut_state
+        .map
+        .road_structures
+        .iter()
+        .find(|structure| structure.is_automatic_junction())
+        .expect("the cross keeps its junction through the cut");
+    for tile in before_junction.footprint() {
+        assert!(preview.changed_tiles.contains(tile));
+        assert!(!preview.skipped_tiles.contains(tile));
+    }
 
     let result = engine.dispatch(GameIntent::LayRoadLine {
         points: repair,
@@ -1506,6 +1583,11 @@ fn cutting_an_arm_beside_the_cross_and_dragging_back_restores_the_tiles() {
         engine.snapshot().map,
         whole,
         "dragging back up to the cross restores the tiles"
+    );
+    assert_eq!(
+        engine.snapshot().transit.routes[0].legs,
+        line_before,
+        "the repair restores the line's original legs"
     );
 }
 
