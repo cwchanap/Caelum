@@ -50,6 +50,8 @@ fn transient_off_axis_arrows_on_loop_cells_preserve_ring_edge() {
     );
 
     // Continue None -> North -> East; the removed ring edge would never return.
+    // With the D5 rule, an East arrow across the ring's South edge is a bend:
+    // the cell becomes two-way and keeps its edges.
     let mut state = result.snapshot;
     for point in [point(5, 5), point(6, 5)] {
         state.map.tile_mut(point).unwrap().one_way = Some(Heading::East);
@@ -58,8 +60,8 @@ fn transient_off_axis_arrows_on_loop_cells_preserve_ring_edge() {
         .expect("canonicalizing mutation applies");
 
     let map = &result.snapshot.map;
-    assert_eq!(map.tile(point(5, 5)).unwrap().one_way, Some(Heading::East));
-    assert_eq!(map.tile(point(6, 5)).unwrap().one_way, Some(Heading::East));
+    assert_eq!(map.tile(point(5, 5)).unwrap().one_way, None);
+    assert_eq!(map.tile(point(6, 5)).unwrap().one_way, None);
     assert!(
         map.tile(point(5, 5))
             .expect("tile (5,5)")
@@ -92,21 +94,17 @@ fn opposite_transient_arrows_on_loop_cells_preserve_ring_edge() {
     );
 
     // Opposite transient arrows on the top cells: only one side carries an
-    // arrow-aligned edge, which is still not proof of parallel lanes.
+    // arrow-aligned edge, which is still not proof of parallel lanes. With
+    // the D5 rule each arrow sits across a ring edge, so both cells become
+    // two-way bends and keep their edges.
     let mut state = engine.snapshot();
     state.map.tile_mut(point(5, 5)).unwrap().one_way = Some(Heading::North);
     state.map.tile_mut(point(6, 5)).unwrap().one_way = Some(Heading::South);
     let result = apply_road_mutation(&state, &RoadMutation::LayRoad { point: point(1, 1) })
         .expect("canonicalizing mutation applies");
 
-    assert_eq!(
-        result.snapshot.map.tile(point(5, 5)).unwrap().one_way,
-        Some(Heading::North)
-    );
-    assert_eq!(
-        result.snapshot.map.tile(point(6, 5)).unwrap().one_way,
-        Some(Heading::South)
-    );
+    assert_eq!(result.snapshot.map.tile(point(5, 5)).unwrap().one_way, None);
+    assert_eq!(result.snapshot.map.tile(point(6, 5)).unwrap().one_way, None);
     let map = &result.snapshot.map;
     assert!(
         map.tile(point(5, 5))

@@ -405,49 +405,6 @@ fn entirely_built_compatible_stroke_is_a_no_op() {
 }
 
 #[test]
-fn unowned_l_corner_is_reused_without_rewriting_its_arrow_or_edges() {
-    let mut engine = blank_engine();
-    for (points, preset) in [
-        (
-            (5..=7).map(|x| point(x, 5)).collect::<Vec<_>>(),
-            RoadPreset::TwoWay,
-        ),
-        (
-            (3..=5).map(|y| point(7, y)).collect::<Vec<_>>(),
-            RoadPreset::TwoWay,
-        ),
-    ] {
-        let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
-        assert!(result.applied, "L fixture should apply: {result:?}");
-    }
-    let corner = point(7, 5);
-    let mut state = engine.snapshot();
-    let corner_tile = state.map.tile(corner).expect("corner tile exists");
-    assert!(corner_tile.road_structure_id.is_none(), "corner is unowned");
-    let original_connections = corner_tile.road_connections.clone();
-    assert!(original_connections.contains(&Heading::North));
-    assert!(original_connections.contains(&Heading::West));
-    state.map.tile_mut(corner).unwrap().one_way = Some(Heading::East);
-    let budget = state.budget;
-
-    let result = apply_road_mutation(
-        &state,
-        &RoadMutation::LayRoadLine {
-            points: (3..=7).map(|x| point(x, 5)).collect(),
-            preset: RoadPreset::TwoWay,
-        },
-    )
-    .expect("L-corner reuse stroke should apply");
-
-    let reused = tile(&result.snapshot, corner);
-    assert_eq!(reused.one_way, Some(Heading::East));
-    assert_eq!(reused.road_connections, original_connections);
-    assert_eq!(result.changed_tiles, vec![point(3, 5), point(4, 5)]);
-    assert_eq!(result.cost, ROAD_COST * 2);
-    assert_eq!(result.snapshot.budget, budget - ROAD_COST * 2);
-}
-
-#[test]
 fn two_way_extension_rejects_reusing_a_one_way_corner_that_would_join() {
     let mut engine = blank_engine();
     for (points, preset) in [
@@ -864,9 +821,11 @@ fn adjacent_same_direction_one_way_lanes_do_not_connect_laterally() {
     assert!(dual.applied, "fixture Dual should apply: {dual:?}");
 
     let map = &engine.snapshot().map;
-    for x in [3, 10] {
-        let outer = map.tile(point(x, 5)).expect("standalone endpoint");
-        let inner = map.tile(point(x, 6)).expect("dual reverse endpoint");
+    // The lane ends of the dual road carry turnarounds (two-way bends); the
+    // tiles between the ends stay plain one-way lanes with no lateral links.
+    for x in [4, 9] {
+        let outer = map.tile(point(x, 5)).expect("standalone lane tile");
+        let inner = map.tile(point(x, 6)).expect("dual reverse lane tile");
         assert_eq!(outer.one_way, Some(Heading::West));
         assert_eq!(inner.one_way, Some(Heading::West));
         assert!(!outer.road_connections.contains(&Heading::South));
@@ -1104,7 +1063,8 @@ fn direction_edit_endpoints_strip_upstream_and_keep_downstream_lateral_links() {
     }
 
     // Left (upstream) ends: arrows point into the lanes, so the arrow-aligned
-    // continuation evidence holds and the inherited bridge is stripped.
+    // continuation evidence holds and the inherited bridge is stripped before
+    // the D5 rule sees it. The tiles stay plain arrowed lane ends.
     let mut state = engine.snapshot();
     for point in [point(3, 5), point(3, 6)] {
         state.map.tile_mut(point).unwrap().one_way = Some(Heading::East);
@@ -1117,6 +1077,18 @@ fn direction_edit_endpoints_strip_upstream_and_keep_downstream_lateral_links() {
     )
     .expect("canonicalizing mutation applies");
     let map = &result.snapshot.map;
+    assert_eq!(
+        map.tile(point(3, 5))
+            .expect("upstream upper endpoint")
+            .one_way,
+        Some(Heading::East)
+    );
+    assert_eq!(
+        map.tile(point(3, 6))
+            .expect("upstream lower endpoint")
+            .one_way,
+        Some(Heading::East)
+    );
     assert!(!map
         .tile(point(3, 5))
         .expect("upstream upper endpoint")
@@ -1129,10 +1101,11 @@ fn direction_edit_endpoints_strip_upstream_and_keep_downstream_lateral_links() {
         .contains(&Heading::North));
 
     // Right (downstream) ends: arrows point off the lane ends, so no
-    // arrow-aligned continuation exists. This state is a rotation of the
-    // protected 2x2-loop transient (loop_with_spur_repro), and keeping the
-    // dead-end bridge is the accepted cost of preserving ring edges.
-    let mut state = result.snapshot;
+    // arrow-aligned continuation exists and the bridge survives into the
+    // D5 rule: an edge across the arrow makes the tile a bend (two-way).
+    // This state is a rotation of the protected 2x2-loop transient
+    // (loop_with_spur_repro), and keeping the dead-end bridge is the
+    // accepted cost of preserving ring edges.
     for point in [point(10, 5), point(10, 6)] {
         state.map.tile_mut(point).unwrap().one_way = Some(Heading::East);
     }
@@ -1146,8 +1119,8 @@ fn direction_edit_endpoints_strip_upstream_and_keep_downstream_lateral_links() {
     let map = &result.snapshot.map;
     let upper = map.tile(point(10, 5)).expect("downstream upper endpoint");
     let lower = map.tile(point(10, 6)).expect("downstream lower endpoint");
-    assert_eq!(upper.one_way, Some(Heading::East));
-    assert_eq!(lower.one_way, Some(Heading::East));
+    assert_eq!(upper.one_way, None, "downstream bend is two-way");
+    assert_eq!(lower.one_way, None, "downstream bend is two-way");
     assert!(upper.road_connections.contains(&Heading::South));
     assert!(lower.road_connections.contains(&Heading::North));
     assert!(upper.road_connections.contains(&Heading::West));
