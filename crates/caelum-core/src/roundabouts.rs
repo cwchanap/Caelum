@@ -6,7 +6,7 @@ use crate::heading::{
 };
 use crate::model::{
     GameMap, GameSnapshot, Heading, MovementKind, PathGeometry, Point, PortDirection, RoadPort,
-    RoadStructure, RoundaboutSize, TripPosition,
+    RoadStructure, RoundaboutSize, Tile, TripPosition,
 };
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode, RejectionContext};
 use crate::road::RoadMutationResult;
@@ -116,6 +116,10 @@ pub fn place_roundabout(
 
     remove_contained_automatic_junctions(&mut candidate.map, &template);
     install_roundabout(&mut candidate.map, &template, captured_ports);
+    // D4: attach roads that end at one of the new port positions — still
+    // plain lanes here, and strictly before step 7 records the ports from
+    // the finished map.
+    attach_roads_ending_at_ports(&mut candidate.map, &template);
     // Steps 3–7 of the shared road-change sequence: placement rewrites
     // boundary connectivity outside its footprint too, so the same topology
     // rebuild, D5 arrow rule, turnaround put-back, and port recording from
@@ -444,6 +448,61 @@ fn roundabout_id_at(map: &GameMap, point: Point) -> Option<String> {
 
 pub fn is_roundabout_owned(map: &GameMap, point: Point) -> bool {
     roundabout_id_at(map, point).is_some()
+}
+
+/// D4: after the stamp is placed, attach a road that ends at one of its port
+/// positions — the same attach step as drawing a road up to a roundabout. A
+/// plain road tile beside a port attaches when it is the end of its road and
+/// runs straight at that edge (perpendicular to the boundary); the lane
+/// direction does not matter, and through tiles that only pass alongside are
+/// left alone. A 2-Lane end is attached only when both of its lanes meet a
+/// port position — the pair comes from the turnaround module — otherwise
+/// neither lane attaches and the end keeps its turnaround through put-back.
+fn attach_roads_ending_at_ports(map: &mut GameMap, template: &RoundaboutTemplate) {
+    for slot in &template.port_slots {
+        let approach = offset(slot.point, slot.edge);
+        let toward = opposite(slot.edge);
+        let is_plain_road = map
+            .tile(approach)
+            .is_some_and(|tile| tile.kind == "road" && tile.road_structure_id.is_none());
+        if !is_plain_road {
+            continue;
+        }
+        if let Some((a, b)) = crate::turnarounds::open_end_pair(map, approach) {
+            // Decide before touching the map: attaching one lane of the pair
+            // removes its open end and breaks the loop on that road.
+            if faces_port_slot(template, a, toward) && faces_port_slot(template, b, toward) {
+                attach_approach_to_roundabout(map, a, toward);
+                attach_approach_to_roundabout(map, b, toward);
+            }
+        } else if map
+            .tile(approach)
+            .is_some_and(|tile| is_road_end_running_at(tile, slot.edge))
+        {
+            attach_approach_to_roundabout(map, approach, toward);
+        }
+    }
+}
+
+/// A lane tile of an open 2-Lane end meets a port position when the tile
+/// beside it, toward the roundabout, is one of this template's port slots
+/// facing back.
+fn faces_port_slot(template: &RoundaboutTemplate, lane: Point, toward: Heading) -> bool {
+    let port_point = offset(lane, toward);
+    template
+        .port_slots
+        .iter()
+        .any(|slot| slot.point == port_point && slot.edge == opposite(toward))
+}
+
+/// A plain road tile is the end of its road running straight at the boundary
+/// edge when its only connection lies along that edge's axis; a through tile
+/// has two or more connections and passes alongside.
+fn is_road_end_running_at(tile: &Tile, edge: Heading) -> bool {
+    let [connection] = tile.road_connections.as_slice() else {
+        return false;
+    };
+    crate::road::same_axis(*connection, edge)
 }
 
 /// Attach a newly laid approach road tile to a neighboring roundabout port.
