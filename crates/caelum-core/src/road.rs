@@ -1233,6 +1233,23 @@ enum RoadContact {
     Blocked,
 }
 
+/// D2: an automatic junction tile counts as existing road the stroke may
+/// reuse. It is not charged and never re-arrowed (junctions carry no
+/// arrow); only the edges along the stroke are added, and the shared
+/// sequence's step 3 rebuilds the junction from its edges. This reverses
+/// HPA-982's "strokes onto automatic junctions fail" on purpose.
+fn is_automatic_junction_tile(map: &GameMap, point: Point) -> bool {
+    let Some(id) = map
+        .tile(point)
+        .and_then(|tile| tile.road_structure_id.as_deref())
+    else {
+        return false;
+    };
+    map.road_structures
+        .iter()
+        .any(|structure| structure.is_automatic_junction() && structure.id() == id)
+}
+
 /// Classify an existing tile as seen by one axis-locked road lane.
 ///
 /// `stroke_axis` is the requested stroke direction. `lane_direction` is the
@@ -1240,8 +1257,9 @@ enum RoadContact {
 /// unarrowed or same-axis-arrowed road without rewriting its arrow). An
 /// ordinary road touching the requested axis, or an isolated one, is reusable
 /// only when its arrow agrees.
-/// A structure-owned road is always blocked; a purely perpendicular ordinary
-/// road keeps the explicit junction-authoring path.
+/// Roundabout tiles always block the whole stroke; automatic-junction tiles
+/// are reusable road (D2); a purely perpendicular ordinary road keeps the
+/// explicit junction-authoring path.
 fn classify_road_contact(
     map: &GameMap,
     point: Point,
@@ -1254,8 +1272,11 @@ fn classify_road_contact(
     if tile.kind != "road" {
         return RoadContact::NonRoad;
     }
-    if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
+    if crate::roundabouts::is_roundabout_owned(map, point) {
         return RoadContact::Blocked;
+    }
+    if is_automatic_junction_tile(map, point) {
+        return RoadContact::CompatibleReuse;
     }
     let on_stroke_axis = has_axis(
         &tile.road_connections,
