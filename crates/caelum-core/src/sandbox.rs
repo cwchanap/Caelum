@@ -221,49 +221,13 @@ pub(crate) fn create_sandbox_candidate(
                     .collect::<Vec<_>>(),
                 RoadPreset::OneWay,
             );
-            // Two-way caps join each paired one-way lane at the four map ends,
-            // so a returning Loop needs no separately built ring road.
-            let (east, south) = (i32::from(width) - 1, i32::from(height) - 1);
-            for points in [
-                vec![
-                    Point { x: 0, y: center.y },
-                    Point {
-                        x: 0,
-                        y: center.y + 1,
-                    },
-                ],
-                vec![
-                    Point {
-                        x: east,
-                        y: center.y,
-                    },
-                    Point {
-                        x: east,
-                        y: center.y + 1,
-                    },
-                ],
-                vec![
-                    Point { x: center.x, y: 0 },
-                    Point {
-                        x: center.x + 1,
-                        y: 0,
-                    },
-                ],
-                vec![
-                    Point {
-                        x: center.x,
-                        y: south,
-                    },
-                    Point {
-                        x: center.x + 1,
-                        y: south,
-                    },
-                ],
-            ] {
-                author_scenario_road_line(&mut map, &points, RoadPreset::TwoWay);
-            }
             refresh_all_automatic_junctions(&mut map)
                 .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
+            // The paired one-way lanes form open 2-Lane ends at the four map
+            // edges; the shared rule bends them, so a returning Loop needs no
+            // separately built ring road. The caps are no longer authored by
+            // hand, and the resulting map is unchanged.
+            crate::turnarounds::put_turnarounds_back(&mut map);
             let topology = RoadTopology::compile(&map)
                 .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             validate_crossroads_candidate(&map, &topology)?;
