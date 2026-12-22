@@ -1,8 +1,10 @@
 use caelum_core::heading::{offset, opposite};
 use caelum_core::model::{
-    GameSnapshot, Heading, MovementKind, Point, Route, RouteLegStatus, ServicePattern, TransitMode,
+    GameSnapshot, Heading, MovementKind, PathGeometry, Point, Route, RouteLegStatus,
+    ServicePattern, TransitMode, TripPosition,
 };
 use caelum_core::preview::RoutePreviewRequest;
+use caelum_core::road_topology::RoadState;
 use caelum_core::{GameEngine, GameIntent, RoadPreset};
 
 fn point(x: i32, y: i32) -> Point {
@@ -653,5 +655,84 @@ fn loop_closing_leg_reports_one_way_no_return() {
             RouteLegStatus::Connected,
             "non-closing legs should be connected on the one-way east road: {leg:?}",
         );
+    }
+}
+
+/// D3: the Crossroads template's own 2×2 center junction curves all four
+/// left turns. The template is a 2-Lane cross whose lanes match the
+/// hand-authored dual-cross fixtures: eastbound on the junction's south
+/// row, westbound on its north row, southbound in its west column and
+/// northbound in its east column, so the meeting tile is the corner
+/// between the entry and exit ports.
+#[test]
+fn crossroads_template_left_turns_curve_through_the_center_junction() {
+    let engine = GameEngine::new();
+    let snapshot = engine.snapshot();
+    let topology = engine.road_topology_for_test();
+    let structure = snapshot
+        .map
+        .road_structures
+        .iter()
+        .find(|structure| structure.is_automatic_junction())
+        .expect("crossroads template has a center junction");
+    let footprint = structure.footprint();
+    let west = footprint.iter().map(|point| point.x).min().unwrap();
+    let north = footprint.iter().map(|point| point.y).min().unwrap();
+    let southwest = point(west, north + 1);
+    let northwest = point(west, north);
+    let northeast = point(west + 1, north);
+    let southeast = point(west + 1, north + 1);
+    let cases = [
+        (
+            RoadState {
+                position: southwest,
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+            southeast,
+            point(west + 1, north - 1),
+        ),
+        (
+            RoadState {
+                position: northeast,
+                incoming_heading: Heading::West,
+            },
+            Heading::South,
+            northwest,
+            point(west, north + 2),
+        ),
+        (
+            RoadState {
+                position: northwest,
+                incoming_heading: Heading::South,
+            },
+            Heading::East,
+            southwest,
+            point(west + 2, north + 1),
+        ),
+        (
+            RoadState {
+                position: southeast,
+                incoming_heading: Heading::North,
+            },
+            Heading::West,
+            northeast,
+            point(west - 1, north),
+        ),
+    ];
+    for (state, outgoing, meeting, exit) in cases {
+        let transition = topology
+            .transition_for(state, outgoing)
+            .expect("template junction left turn must exist");
+        assert_eq!(transition.movement, MovementKind::LeftTurn);
+        let PathGeometry::QuadraticBezier { from, control, to } = &transition.geometry else {
+            panic!(
+                "template left turn must curve, got {:?}",
+                transition.geometry
+            );
+        };
+        assert_eq!(*from, TripPosition::from(state.position));
+        assert_eq!(*control, TripPosition::from(meeting));
+        assert_eq!(*to, TripPosition::from(exit));
     }
 }

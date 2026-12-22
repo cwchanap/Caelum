@@ -441,7 +441,14 @@ fn compile_automatic_junction_transitions(
                         incoming_heading: outgoing,
                     },
                     movement,
-                    geometry: transition_geometry(entry.point, incoming, exit_outside, outgoing),
+                    geometry: junction_transition_geometry(
+                        structure,
+                        entry.point,
+                        incoming,
+                        exit.point,
+                        outgoing,
+                        exit_outside,
+                    ),
                     travel_millis: base_millis + movement_extra_millis(movement),
                     stable_key: format!(
                         "structure:{}:{}>{}:{}:{}",
@@ -746,6 +753,42 @@ fn build_road_path(
     TransitPath::Road {
         steps,
         total_travel_seconds: total_millis as f64 / 1_000.0,
+    }
+}
+
+/// D3: a quarter turn through a multi-tile junction is one quadratic curve
+/// from the entry port tile to the exit lane tile, with the tile where the
+/// entry and exit lanes meet as the control point. The guard keeps every
+/// other turn as it is today: the meeting tile must lie directly ahead of
+/// the entry, directly before the exit, and on the junction footprint. On
+/// uneven junctions the lanes meet off the asphalt and the turn keeps its
+/// straight line; right turns on a 2-Lane cross turn at their own corner
+/// port; one-tile junctions hold the meeting tile under the ports; and a
+/// junction U-turn is not a quarter turn, so it keeps its usual bow.
+fn junction_transition_geometry(
+    structure: &RoadStructure,
+    entry_point: Point,
+    incoming: Heading,
+    exit_point: Point,
+    outgoing: Heading,
+    exit_outside: Point,
+) -> PathGeometry {
+    let movement = classify_movement(incoming, outgoing);
+    let RoadStructure::AutomaticJunction { footprint, .. } = structure else {
+        return transition_geometry(entry_point, incoming, exit_outside, outgoing);
+    };
+    let meeting = offset(entry_point, incoming);
+    let curves = matches!(movement, MovementKind::LeftTurn | MovementKind::RightTurn)
+        && offset(exit_point, opposite(outgoing)) == meeting
+        && footprint.contains(&meeting);
+    if curves {
+        PathGeometry::QuadraticBezier {
+            from: TripPosition::from(entry_point),
+            control: TripPosition::from(meeting),
+            to: TripPosition::from(exit_outside),
+        }
+    } else {
+        transition_geometry(entry_point, incoming, exit_outside, outgoing)
     }
 }
 
