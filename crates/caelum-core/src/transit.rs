@@ -202,10 +202,18 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
     }
 
     let mut next = state.clone();
+    // D1 step 1: a drag that removes a roundabout takes turnarounds off
+    // first, so the removal and the shared road-change sequence below apply
+    // to plain lanes. Drags without a roundabout never run the road steps.
+    if points
+        .iter()
+        .any(|point| crate::roundabouts::is_roundabout_owned(&next.map, *point))
+    {
+        crate::turnarounds::take_turnarounds_off(&mut next.map);
+    }
     let removed_roundabouts = crate::roundabouts::remove_owned_roundabouts(&mut next, points);
     if !removed_roundabouts.ids.is_empty() {
-        crate::roundabouts::sync_roundabout_ports(&mut next.map);
-        crate::road::refresh_all_automatic_junctions(&mut next.map)?;
+        crate::turnarounds::finish_road_change(&mut next.map, &[])?;
     }
     let mut changed = !removed_roundabouts.ids.is_empty();
     for point in points {
@@ -228,13 +236,18 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
 
 pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<GameSnapshot> {
     let mut roundabout_candidate = state.clone();
+    // D1 step 1: removing a roundabout takes turnarounds off before the
+    // change so the shared road-change sequence below applies to plain
+    // lanes. Any other demolition never runs the road steps.
+    if crate::roundabouts::is_roundabout_owned(&state.map, *point) {
+        crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
+    }
     let removed = crate::roundabouts::remove_owned_roundabouts(
         &mut roundabout_candidate,
         std::slice::from_ref(point),
     );
     if !removed.ids.is_empty() {
-        crate::roundabouts::sync_roundabout_ports(&mut roundabout_candidate.map);
-        crate::road::refresh_all_automatic_junctions(&mut roundabout_candidate.map)?;
+        crate::turnarounds::finish_road_change(&mut roundabout_candidate.map, &[])?;
         return Ok(roundabout_candidate);
     }
     let anchor = canonical_node_anchor(state, *point);
