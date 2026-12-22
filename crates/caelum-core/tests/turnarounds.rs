@@ -726,3 +726,65 @@ fn two_opposing_one_way_ends_are_not_joined_into_a_turnaround() {
         "no edge joins the opposing ends"
     );
 }
+
+/// Review case: a mixed demolition drag removes a compact roundabout AND
+/// road tiles of the dual road leading to it. The drag must finish the road
+/// change once, after all its removals: the shortened road ends with a
+/// turnaround at its new open end, and nothing stale is left behind. The
+/// preview and the commit share `remove_at_tiles`, so both must agree.
+#[test]
+fn a_mixed_drag_removing_a_roundabout_and_road_tiles_finishes_the_road_change_once() {
+    let mut engine = roundabout_with_attached_dual_road();
+    let drag = vec![point(10, 8), point(9, 8), point(9, 7)];
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::RemoveAtTiles {
+            points: drag.clone(),
+        },
+        generation: 1,
+    });
+    assert_eq!(preview.rejection, None);
+    for point in &drag {
+        assert!(
+            preview.changed_tiles.contains(point),
+            "the preview reports the dragged tile {point:?}"
+        );
+    }
+
+    let removed = engine.dispatch(GameIntent::RemoveAtTiles {
+        points: drag.clone(),
+    });
+    assert!(removed.applied, "the mixed drag should apply: {removed:?}");
+
+    // The roundabout and the dragged road tiles are gone.
+    let map = &engine.snapshot().map;
+    assert!(
+        !map.road_structures
+            .iter()
+            .any(|structure| matches!(structure, RoadStructure::Roundabout { .. })),
+        "no roundabout (and so no stale ports) remains"
+    );
+    for gone in [
+        point(10, 8),
+        point(10, 9),
+        point(11, 8),
+        point(11, 9),
+        point(9, 8),
+        point(9, 7),
+    ] {
+        let tile = map.tile(gone).expect("tile exists");
+        assert_eq!(tile.kind, "empty", "dragged tile {gone:?} is cleared");
+        assert!(
+            tile.road_connections.is_empty(),
+            "dragged tile {gone:?} keeps no edges"
+        );
+    }
+    // The shortened road ends with a turnaround at its new open end, and the
+    // untouched open end keeps its own.
+    assert_turnaround(&engine, point(8, 7), point(8, 8));
+    assert_turnaround(&engine, point(4, 7), point(4, 8));
+
+    // The city loads again from its own snapshot.
+    let saved = engine.snapshot_for_save();
+    GameEngine::from_snapshot(saved).expect("the city must load from its own snapshot");
+}
