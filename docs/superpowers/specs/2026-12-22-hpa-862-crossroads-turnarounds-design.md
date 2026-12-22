@@ -16,7 +16,7 @@ In scope:
 
 1. A turnaround at every open 2-Lane end, kept up to date after each road change.
 2. Road strokes onto, through and out of automatic junctions.
-3. One curved left-turn path, shared by vehicles, travel times and the drawn line.
+3. One curved left-turn path, shared by vehicles, travel times and the drawn line, including two or more lines that share the turn.
 4. Roundabout placement that connects to roads ending at its edge.
 5. **Added while planning:** a save bug on main in the same road-end code (D5).
 
@@ -39,13 +39,18 @@ The last rule covers "an arm only one tile long gets no turnaround". It also mea
 1. take every turnaround off, which gives the end tiles their arrows back from the tile behind them;
 2. apply the player's change to plain lanes, with today's rules;
 3. rebuild roundabout ports and automatic junctions as today;
-4. put turnarounds back wherever an open end now exists.
+4. clear arrows that no longer fit their tile (D5);
+5. run the existing check that a stroke did not rewrite the arrows of tiles it reused;
+6. put turnarounds back wherever an open end now exists;
+7. for a stroke, compare the final map with the player's map and refuse it if nothing changed.
 
-Preview and commit run the same function, so they cannot disagree. The existing check that a stroke did not rewrite reused arrows runs between steps 3 and 4.
+Preview and commit run the same function, so they cannot disagree. Step 4 before step 5 means a stroke can never quietly remove the arrow of a road it only passes over. Trial: over 10,000 random strokes, the two possible orders of steps 4 and 5 accepted the same strokes and gave the same maps, so this order costs the player nothing.
 
-This lives in one small new module, `turnarounds.rs`, with two operations (take off, put back). `road.rs` is already about 1,450 lines and has a different job. The "which side is the oncoming lane" rule sits in one function there, which is what HPA-890 (driving on the left) will need.
+Steps 3, 4 and 6 are repeated today, or would be, in four places: road strokes, placing a roundabout, and the two ways of removing one. They become one shared sequence that all four call, and the Crossroads template uses its last step.
 
-The Crossroads template stops authoring its own bends and uses step 4. Its map stays the same.
+This lives in one small new module, `turnarounds.rs`, with two operations (take off, put back). `road.rs` is already about 1,450 lines and has a different job. The "which side is the oncoming lane" rule sits in one function there, which is what HPA-890 (driving on the left) will need. The module also answers "which two tiles form an open 2-Lane end", and D4 uses that answer instead of working it out again.
+
+The Crossroads template stops authoring its own bends and uses step 6. Its map stays the same.
 
 Trial: extending a 2-Lane road from its end tile gives exactly the same map as drawing it in one stroke. On a hand-drawn cross all 56 stop-to-stop trips connect (40 fail today), a loop and a shuttle both connect, and a bus ran the loop for a full game day without stopping. The template's own tests pass unchanged.
 
@@ -55,27 +60,57 @@ Rejected: keeping turnarounds only in the compiled road topology. The map would 
 
 An automatic junction tile counts as existing road that the stroke may reuse. It is not charged, and only the edges along the stroke are added. The junction is then rebuilt from its edges, as after any road change. Roundabout tiles still refuse the whole stroke, and track strokes keep their current rules.
 
-This reverses HPA-982's "strokes onto automatic junctions fail" on purpose. Its test changes to expect success.
+This reverses HPA-982's "strokes onto automatic junctions fail" on purpose.
 
-The preview keeps HPA-982's styling: new tiles are green, existing asphalt keeps its neutral outline. The mockup tints the junction tiles green too; the neutral outline is a deliberate difference, so that green always means "you pay for this". The cursor badge gains "Joins junction", worked out from preview data that the UI already receives.
+The preview keeps HPA-982's styling: new tiles are green, existing asphalt keeps its neutral outline. The mockup tints the junction tiles green too; the neutral outline is a deliberate difference, so that green always means "you pay for this". 
+The cursor badge gains "Joins junction". It shows when all of these hold:
+
+- the preview is an accepted road-laying stroke (not demolishing, a roundabout, track or a direction click);
+- at least one of the preview's **changed** tiles belongs to an automatic junction that is on the map now.
+
+Changed tiles are the right signal, in both directions. A stroke that starts inside a junction, ends on one, or stops on the tile beside one lists the junction's tiles as changed, because the junction gains an arm. A stroke that only runs over a junction along an existing arm lists them as skipped, and joins nothing. A brand-new crossing on plain road gets no label.
 
 Trial: a T becomes a cross with 2-Lane, 1-Lane and One-Way strokes in both drag directions, at the price of the new tiles only. Cutting an arm beside the cross and dragging back up to it restores the original tiles and the line.
 
 ## D3 — One path for the left turn
 
-When a turn through a junction has its entry lane and exit lane meeting at a tile other than the entry, the path is one quadratic curve from entry to exit with that meeting tile as control point. Other turns stay as they are. Travel time does not change, and no new geometry type or renderer correction is added. Vehicles, line drawing and stored route paths all read the same path from the core today.
+When a 90° turn runs through a junction, the path is one quadratic curve from entry to exit, with the tile where the entry lane and exit lane meet as control point. This applies only when that tile is ahead of the entry, before the exit, and part of the junction. In every other case the turn stays the straight line it is today, which covers right turns on a 2-Lane cross and one-tile junctions.
+
+The guard matters on uneven junctions, which D2 makes easier to draw. Trial: in 400 cities of random strokes, about 5% of the 90° turns had a meeting tile behind the entry, past the exit or off the junction.
+
+Travel time does not change and no new geometry type is added. Vehicles, line drawing and stored route paths all read the same path from the core today.
+
+### Lines that share a turn
+
+The renderer draws lines that share a road side by side, 4 px apart. On straight roads each line keeps one fixed side of the map: the first line is always south on east-west roads and always west on north-south roads. The offset for curves (`offsetBezier`) gets this wrong for 90° curves. Measured with today's code on the new left turns:
+
+| Turn | Today | Rule below |
+| --- | --- | --- |
+| East to north | one crossing, lines squeezed | one crossing, lines meet |
+| South to east | one crossing **and** a 4 px break at the exit | no crossing, lines meet |
+| West to south | a 4 px break at the exit | one crossing, lines meet |
+| North to west | lines squeezed | no crossing, lines meet |
+
+Rule: each end of a 90° curve is offset to the side that the straight road at that end uses, and the control point is moved by both offsets together, so the gap stays even around the corner.
+
+East to north and west to south keep one crossing. It follows from the fixed sides on straight roads: the southern line has to become the western one. Keeping one side through the whole curve removes the crossing, but then the lines miss the next straight by 4 px on exactly these two turns, and nothing covers that break. Avoiding both would mean changing how lines are ordered on every road, which is not part of this ticket.
+
+Two effects outside the junction:
+
+- Roundabout curves use the same function and have the same 4 px breaks today. The rule closes them too. U-turn curves keep their current offset.
+- The side of a straight road is decided by comparing coordinates as text, so "10" sorts before "9" and two shared lines swap sides for one tile between 9 and 10 (and 99 and 100). The Crossroads arms pass there. Comparing numbers fixes it.
 
 ## D4 — A roundabout connects to roads that end at its edge
 
-After the stamp is placed, a road tile beside one of its port positions is attached if that road ends there, pointing at the roundabout. Roads that only pass alongside are left alone. This uses the same attach step as drawing a road up to a roundabout.
+After the stamp is placed, a road tile beside one of its port positions is attached if that road ends there and runs straight at that edge of the roundabout. The lane direction does not matter: two-way, towards and away all count. Roads that only pass alongside are left alone. This uses the same attach step as drawing a road up to a roundabout.
 
-A 2-Lane end is attached only when **both** lanes meet a port position. Otherwise it keeps its turnaround. Trial: attaching just one lane broke the loop on that road.
+A 2-Lane end is attached only when **both** lanes meet a port position. Otherwise it keeps its turnaround. The pair comes from the turnaround module (D1). Trial: attaching just one lane broke the loop on that road.
 
 ## D5 — A lane arrow needs a straight tile (save bug on main)
 
 Found while testing D1. On main, some ordinary drawings leave a one-way tile with an edge across its own direction. The game keeps running, but loading rejects that tile (`invalidOneWayAxis`), so **the saved city can no longer be opened**. Shortest case on Small Blank Grid: a 2-Lane road from (10,12) to (10,4), then a 2-Lane road from (2,13) to (9,13), so that the two ends touch at a corner.
 
-Rule: after every road change, a tile with an edge across its arrow is a bend and becomes two-way. This is the same form a turnaround has, and it runs just before step 4 of D1. It is in this ticket because it is the same code, and because crossing and joining 2-Lane roads is what the ticket invites players to do.
+Rule: after every road change, a tile with an edge across its arrow is a bend and becomes two-way. This is the same form a turnaround has, and it is step 4 of D1. It is in this ticket because it is the same code, and because crossing and joining 2-Lane roads is what the ticket invites players to do.
 
 Trial: with 400 cities of random building, 252 could not be loaded on main and 0 with the rule. Random strokes hit this far more often than a person would, so read it as "easy to reach", not as a rate.
 
