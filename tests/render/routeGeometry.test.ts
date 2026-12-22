@@ -652,4 +652,55 @@ describe("shared lines through 90° curves", () => {
       }
     }
   });
+
+  it("keeps the pre-branch offset side for a junction U-turn Bézier", () => {
+    // The review's multi-tile junction U-turn: eastbound entry at (10,6),
+    // control half a tile ahead and one row north, westbound exit at (9,4).
+    // Numeric ordering stays a straight-road-side fix; the U-turn's canonical
+    // tangent decision must remain the pre-branch one — the start tangent
+    // (1,-2), because "10,6" sorts before "9,4" — so both shared lines keep
+    // the offset side they had before the 90° rule landed.
+    const steps: PathGeometry[] = [
+      { kind: "line", from: { x: 8, y: 6 }, to: { x: 10, y: 6 } },
+      {
+        kind: "quadraticBezier",
+        from: { x: 10, y: 6 },
+        control: { x: 10.5, y: 5 },
+        to: { x: 9, y: 4 },
+      },
+      { kind: "line", from: { x: 9, y: 4 }, to: { x: 7, y: 4 } },
+    ];
+    const movements: RoadPathStep["movement"][] = [
+      "straight",
+      "uTurn",
+      "straight",
+    ];
+    const corridors = buildCorridorGroups(sharedLines(steps, movements));
+    const n5 = 1 / Math.sqrt(5);
+    const n13 = 1 / Math.sqrt(13);
+    ["route-0001", "route-0002"].forEach((routeId, index) => {
+      const pixels = ((index - 0.5) * 4) / 32;
+      const presented = presentationForRoute(
+        steps[1],
+        routeId,
+        corridors,
+      ).geometry;
+      expect(presented.kind).toBe("quadraticBezier");
+      if (presented.kind !== "quadraticBezier") return;
+      // Canonical tangent (1,-2): each endpoint moves along its local
+      // normal on the + side, the control keeps the average offset.
+      expect(presented.from.x).toBeCloseTo(10 + pixels * 2 * n5, 10);
+      expect(presented.from.y).toBeCloseTo(6 + pixels * 1 * n5, 10);
+      expect(presented.to.x).toBeCloseTo(9 + pixels * 2 * n13, 10);
+      expect(presented.to.y).toBeCloseTo(4 - pixels * 3 * n13, 10);
+      expect(presented.control.x).toBeCloseTo(
+        10.5 + (pixels * (2 * n5 + 2 * n13)) / 2,
+        10,
+      );
+      expect(presented.control.y).toBeCloseTo(
+        5 + (pixels * (1 * n5 - 3 * n13)) / 2,
+        10,
+      );
+    });
+  });
 });
