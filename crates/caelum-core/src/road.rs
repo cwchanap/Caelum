@@ -64,13 +64,28 @@ pub fn apply_road_mutation(
     if let RoadMutation::PlaceRoundabout { origin, size } = mutation {
         return crate::roundabouts::place_roundabout(state, *origin, *size);
     }
-    let mut candidate = state.clone();
+    // Track is not a road change (D1): it never runs the sequence below, in
+    // the preview or on release. The engine commits track through `transit::`
+    // directly, so the preview returns before the road steps too.
+    let track = matches!(
+        mutation,
+        RoadMutation::LayTrack { .. } | RoadMutation::LayTrackLine { .. }
+    );
+    // Step 1: take every turnaround off so the change and its validations
+    // apply to plain lanes. `baseline` is the plain-lane view the stroke
+    // reads; the player's `state` keeps the turnarounds and stays the step-8
+    // no-op baseline.
+    let mut baseline = state.clone();
+    if !track {
+        crate::turnarounds::take_turnarounds_off(&mut baseline.map);
+    }
+    let mut candidate = baseline.clone();
     let mut changed_tiles = Vec::new();
     let mut skipped_tiles = Vec::new();
     let mut blocked_tiles = Vec::new();
     let mut unaffordable_tiles = Vec::new();
     let (cost, reused_one_way_tiles) = apply_linear_tiles_in_order(
-        state,
+        &baseline,
         &mut candidate,
         mutation,
         &mut changed_tiles,
@@ -78,18 +93,31 @@ pub fn apply_road_mutation(
         &mut blocked_tiles,
         &mut unaffordable_tiles,
     )?;
-    crate::roundabouts::sync_roundabout_ports(&mut candidate.map);
-    refresh_automatic_junctions(&mut candidate.map)?;
-    for (point, direction) in reused_one_way_tiles {
-        if candidate
-            .map
-            .tile(point)
-            .is_none_or(|tile| tile.one_way != Some(direction))
-        {
-            return Err(GameplayRejection::at(RejectionCode::BlockedTile, point));
+    if track {
+        return Ok(RoadMutationResult {
+            snapshot: candidate,
+            changed_tiles,
+            skipped_tiles,
+            blocked_tiles,
+            unaffordable_tiles,
+            cost,
+        });
+    }
+    // Steps 3–7: junctions, D5 arrow rule, reused-lane check, turnarounds,
+    // roundabout ports recorded last from the finished map.
+    crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles)?;
+    // Step 8: for a stroke, compare the final map with the map as it was
+    // before the stroke — the player's map, turnarounds included — so
+    // redrawing over an existing turnaround is still refused as a no-op. The
+    // plain baseline catches a stroke that authored nothing at all.
+    if let RoadMutation::LayRoadLine { points, .. } = mutation {
+        if candidate.map == state.map || candidate.map == baseline.map {
+            return Err(GameplayRejection::at(
+                RejectionCode::InvalidRoadStroke,
+                points[0],
+            ));
         }
     }
-    canonicalize_authored_roads(&mut candidate.map);
     Ok(RoadMutationResult {
         snapshot: candidate,
         changed_tiles,
@@ -399,15 +427,6 @@ fn lay_road_line(
     deduplicate_points(&mut blocked);
     deduplicate_points(&mut unaffordable);
     skipped_tiles.retain(|point| !changed_tiles.contains(point));
-    // Reused tiles can still change when the stroke authors their missing
-    // shared edges. Only a byte-for-byte unchanged map is the no-op the
-    // rejection exists for.
-    if candidate.map == original.map {
-        return Err(GameplayRejection::at(
-            RejectionCode::InvalidRoadStroke,
-            points[0],
-        ));
-    }
     Ok(LayRoadLineOutcome {
         cost,
         blocked,
@@ -1336,7 +1355,7 @@ fn canonical_line_direction(points: &[Point]) -> Option<Heading> {
     }
 }
 
-fn same_axis(left: Heading, right: Heading) -> bool {
+pub(crate) fn same_axis(left: Heading, right: Heading) -> bool {
     matches!(left, Heading::North | Heading::South)
         == matches!(right, Heading::North | Heading::South)
 }
@@ -1402,7 +1421,7 @@ pub(crate) fn road_line_footprint(points: &[Point], preset: RoadPreset) -> Vec<P
     footprint
 }
 
-fn reverse_lane_points(points: &[Point], direction: Heading) -> Vec<Point> {
+pub(crate) fn reverse_lane_points(points: &[Point], direction: Heading) -> Vec<Point> {
     let (offset_x, offset_y) = match direction {
         Heading::North => (-1, 0),
         Heading::East => (0, -1),

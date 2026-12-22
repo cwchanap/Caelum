@@ -60,6 +60,7 @@ pub mod transit;
 pub(crate) mod transit_income;
 pub mod transit_nodes;
 pub mod trips;
+pub(crate) mod turnarounds;
 
 pub use engine::{GameEngine, RoutingContext};
 pub use intent::{GameIntent, GameplayUpdateResult, RoadPreset};
