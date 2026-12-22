@@ -1673,3 +1673,128 @@ fn junction_uturn_keeps_the_usual_uturn_bow() {
     assert_eq!(*control, TripPosition { x: 2.5, y: 2.0 });
     assert_eq!(*to, TripPosition::from(point(1, 3)));
 }
+
+/// A hand-authored 3-wide × 2-tall automatic junction (the reviewer's wider
+/// example shifted to stay in bounds): eastbound lane on row 2, northbound
+/// lane in column 4. The eastbound entry port and the northbound exit port
+/// are two tiles apart, so the tile where the entry and exit lanes meet —
+/// the junction's bottom-right corner (4,2) — is neither the tile directly
+/// ahead of the entry nor the tile directly before the exit.
+struct WideJunctionFixture {
+    map: GameMap,
+    topology: RoadTopology,
+}
+
+fn wide_junction_fixture() -> WideJunctionFixture {
+    let mut map = blank_map(7, 5);
+    corridor(
+        &mut map,
+        &(0..=5).map(|x| point(x, 2)).collect::<Vec<_>>(),
+        Some(Heading::East),
+    );
+    corridor(
+        &mut map,
+        &(0..=3).map(|y| point(4, y)).collect::<Vec<_>>(),
+        Some(Heading::North),
+    );
+    automatic_junction(
+        &mut map,
+        "wide-junction",
+        vec![
+            point(2, 1),
+            point(3, 1),
+            point(4, 1),
+            point(2, 2),
+            point(3, 2),
+            point(4, 2),
+        ],
+        &[(point(2, 2), Heading::West), (point(4, 1), Heading::North)],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+    WideJunctionFixture { map, topology }
+}
+
+/// D3's guard is positional, not adjacency-based: on a junction wider than
+/// the corner between its ports, the left turn still curves through the
+/// tile where the entry lane (row 2) and the exit lane (column 4) meet —
+/// junction tile (4,2) — as one quadratic curve. Travel time is pinned:
+/// four junction tiles at BUS_TILE_MILLIS plus LEFT_TURN_MILLIS.
+#[test]
+fn wider_junction_left_turn_curves_through_the_lane_intersection() {
+    let fixture = wide_junction_fixture();
+    let transition = fixture
+        .topology
+        .transition_for(
+            RoadState {
+                position: point(2, 2),
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+        )
+        .expect("wide junction left turn must exist");
+    assert_eq!(transition.movement, MovementKind::LeftTurn);
+    assert_eq!(
+        transition.travel_millis, 6_000,
+        "the curve must not change the left turn's travel time"
+    );
+    let PathGeometry::QuadraticBezier { from, control, to } = &transition.geometry else {
+        panic!(
+            "left turn through the wide junction must curve, got {:?}",
+            transition.geometry
+        );
+    };
+    assert_eq!(*from, TripPosition::from(point(2, 2)));
+    assert_eq!(*control, TripPosition::from(point(4, 2)));
+    assert_eq!(*to, TripPosition::from(point(4, 0)));
+    for t in [0.25f64, 0.5, 0.75] {
+        let x = (1.0 - t) * (1.0 - t) * 2.0 + 2.0 * t * (1.0 - t) * 4.0 + t * t * 4.0;
+        let y = (1.0 - t) * (1.0 - t) * 2.0 + 2.0 * t * (1.0 - t) * 2.0 + t * t * 0.0;
+        let nearest = point(x.round() as i32, y.round() as i32);
+        let tile = fixture
+            .map
+            .tile(nearest)
+            .expect("sampled curve point within bounds");
+        assert_eq!(
+            tile.kind, "road",
+            "sample at t={t} ({x}, {y}) stays on junction or lane asphalt"
+        );
+    }
+}
+
+/// D3's "before the exit" clause: on this L-shaped junction the entry row
+/// sits above the northbound exit port, so the lanes' intersection (2,1) is
+/// junction asphalt yet lies past the exit — the left turn keeps the
+/// straight line.
+#[test]
+fn left_turn_whose_lanes_meet_past_the_exit_keeps_a_straight_line() {
+    let mut map = blank_map(5, 5);
+    corridor(
+        &mut map,
+        &(0..=2).map(|x| point(x, 1)).collect::<Vec<_>>(),
+        Some(Heading::East),
+    );
+    connect(&mut map, point(2, 1), point(2, 2));
+    automatic_junction(
+        &mut map,
+        "past-exit-junction",
+        vec![point(1, 1), point(2, 1), point(2, 2)],
+        &[(point(1, 1), Heading::West), (point(2, 2), Heading::North)],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let transition = topology
+        .transition_for(
+            RoadState {
+                position: point(1, 1),
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+        )
+        .expect("junction left turn must exist");
+    assert_eq!(transition.movement, MovementKind::LeftTurn);
+    assert!(
+        matches!(&transition.geometry, PathGeometry::Line { .. }),
+        "meeting tile past the exit must keep the straight line, got {:?}",
+        transition.geometry
+    );
+}
