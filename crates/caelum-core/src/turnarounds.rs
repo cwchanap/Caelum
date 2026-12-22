@@ -121,14 +121,15 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) {
     }
 }
 
-/// The two tiles forming an open 2-Lane end through `end_tile`, or `None`
-/// when `end_tile` is not one lane's end tile of such a pair. All D1
-/// conditions must hold: the lane tiles sit side by side pointing in opposite
-/// directions with the oncoming lane on the driver's left, neither tile has
-/// any other connection or belongs to a structure, and the tile behind each
-/// one is an ordinary through tile of the same lane. The pair is sorted for
-/// determinism; later checkpoints reuse this lookup.
-pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
+/// The two lane tiles of the 2-Lane road ending side by side at `end_tile`:
+/// D1's recognition conditions only — the tiles sit side by side pointing in
+/// opposite directions with the oncoming lane on the driver's left, and
+/// neither tile has any other connection or belongs to a structure. Unlike
+/// [`open_end_pair`] this does not require the tile behind each end to be an
+/// ordinary through tile, so a short road's bare end still counts as a pair
+/// for D4's both-lanes-or-neither attach — it is just not
+/// turnaround-eligible. The pair is sorted for determinism.
+pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
     let tile = map.tile(end_tile)?;
     if tile.kind != "road" || tile.road_structure_id.is_some() {
         return None;
@@ -137,11 +138,10 @@ pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Po
         return None;
     }
     let direction = tile.one_way?;
-    // The end tile's only connection points at the through tile behind it.
-    let [behind_heading] = tile.road_connections.as_slice() else {
+    // The end tile's only connection points at the tile behind it.
+    let [_behind_heading] = tile.road_connections.as_slice() else {
         return None;
     };
-    through_lane_tile(map, end_tile, *behind_heading, direction)?;
     // Side by side, opposite directions, oncoming lane on the driver's left.
     let partner = reverse_lane_points(&[end_tile], direction)[0];
     let partner_tile = map.tile(partner)?;
@@ -154,7 +154,31 @@ pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Po
     if partner_tile.one_way != Some(opposite(direction)) {
         return None;
     }
-    let [partner_behind_heading] = partner_tile.road_connections.as_slice() else {
+    let [_partner_behind_heading] = partner_tile.road_connections.as_slice() else {
+        return None;
+    };
+    Some(if end_tile <= partner {
+        (end_tile, partner)
+    } else {
+        (partner, end_tile)
+    })
+}
+
+/// The two tiles forming an open, turnaround-eligible 2-Lane end through
+/// `end_tile`, or `None` when `end_tile` is not one lane's end tile of such
+/// a pair. [`lane_pair`]'s recognition plus D1's eligibility rule: the tile
+/// behind each end must be an ordinary through tile of the same lane, which
+/// gives 1-tile arms no turnaround and a stand-alone road no turnaround
+/// under 3 tiles. The pair is sorted for determinism; later checkpoints
+/// reuse this lookup.
+pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
+    let (end_tile, partner) = lane_pair(map, end_tile)?;
+    let direction = map.tile(end_tile)?.one_way?;
+    let [behind_heading] = map.tile(end_tile)?.road_connections.as_slice() else {
+        return None;
+    };
+    through_lane_tile(map, end_tile, *behind_heading, direction)?;
+    let [partner_behind_heading] = map.tile(partner)?.road_connections.as_slice() else {
         return None;
     };
     through_lane_tile(map, partner, *partner_behind_heading, opposite(direction))?;
@@ -164,11 +188,7 @@ pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Po
     if *partner_behind_heading != *behind_heading {
         return None;
     }
-    Some(if end_tile <= partner {
-        (end_tile, partner)
-    } else {
-        (partner, end_tile)
-    })
+    Some((end_tile, partner))
 }
 
 /// The ordinary through tile of the same lane behind an open end: `heading`
