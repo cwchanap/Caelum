@@ -412,6 +412,40 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   await expect
     .poll(vehicleProgress, { timeout: 15_000 })
     .not.toEqual(initialProgress);
+  // The bus must traverse a curved left turn, not only straight steps: poll
+  // the same itinerary/step/progress seam until a vehicle sits on a step
+  // with movement "leftTurn" and its progress within that step advances.
+  let turnCursor: { key: string; progress: number } | null = null;
+  await expect
+    .poll(
+      async () => {
+        const snapshot = await runtimeSnapshot(page);
+        for (const vehicle of snapshot.state.transit.vehicles) {
+          const route = snapshot.state.transit.routes.find(
+            (candidate) => candidate.id === vehicle.lineId,
+          );
+          const leg = route?.legs.length
+            ? route.legs[vehicle.itineraryIndex % route.legs.length]
+            : undefined;
+          const step =
+            leg?.currentPath?.kind === "road"
+              ? leg.currentPath.steps[vehicle.pathStepIndex]
+              : undefined;
+          if (step?.movement !== "leftTurn") continue;
+          const key = `${vehicle.id}:${vehicle.itineraryIndex}:${vehicle.pathStepIndex}`;
+          if (
+            turnCursor?.key === key &&
+            vehicle.stepProgress > turnCursor.progress
+          ) {
+            return true;
+          }
+          turnCursor = { key, progress: vehicle.stepProgress };
+        }
+        return false;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
 
   // ── Demolish the arm next to the cross: the line reports the cut ───────
