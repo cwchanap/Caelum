@@ -1603,6 +1603,120 @@ describe("selectMapTextOverlayItems", () => {
       expect(blocked[0]?.a11yText).toBe("Road, Free, 1 tile blocked");
       expect(blocked[0]?.tone).toBe("warning");
     });
+
+    describe("joins junction badge", () => {
+      const junctionFootprint = [
+        { x: 7, y: 8 },
+        { x: 8, y: 8 },
+        { x: 7, y: 9 },
+        { x: 8, y: 9 },
+      ];
+
+      /** A T-junction west of a south arm: the junction sits on the map now,
+       *  and the drag runs down x=7 toward its northern tile. */
+      function stateWithJunction(): GameState {
+        const state = withRoads(createTestGameState(), [
+          ...junctionFootprint,
+          { x: 6, y: 8 },
+          { x: 6, y: 9 },
+          { x: 7, y: 10 },
+          { x: 7, y: 11 },
+        ]);
+        return {
+          ...state,
+          map: {
+            ...state.map,
+            roadStructures: [
+              {
+                kind: "automaticJunction",
+                id: "junction-1",
+                footprint: junctionFootprint,
+                ports: [],
+              },
+            ],
+          },
+        };
+      }
+
+      function strokeUi(preview: RoadMutationPreviewResponse): UiState {
+        return {
+          ...previewUi(preview),
+          roadPreset: "twoWay",
+          drag: {
+            tool: "road",
+            start: { x: 7, y: 14 },
+            current: { x: 7, y: 10 },
+          },
+        };
+      }
+
+      it("announces Joins junction when an accepted stroke changes a junction tile", () => {
+        const items = itemsOfKind(
+          stateWithJunction(),
+          strokeUi(
+            previewResponse({
+              changedTiles: [
+                { x: 7, y: 10 },
+                { x: 7, y: 9 },
+              ],
+              cost: 500,
+            }),
+          ),
+          "cursorBadge",
+        );
+
+        expect(items[0]?.text).toBe("⦿ Road · $500 · Joins junction");
+        expect(items[0]?.a11yText).toBe("Road, $500, Joins junction");
+      });
+
+      it("does not announce Joins junction while demolishing an arm", () => {
+        const ui: UiState = {
+          ...previewUi(previewResponse({ changedTiles: [{ x: 7, y: 9 }] })),
+          activeTool: "remove",
+          drag: {
+            tool: "remove",
+            start: { x: 7, y: 9 },
+            current: { x: 7, y: 9 },
+          },
+        };
+
+        const items = itemsOfKind(stateWithJunction(), ui, "cursorBadge");
+
+        expect(items[0]?.text).not.toContain("Joins junction");
+      });
+
+      it("does not announce Joins junction for a new crossing on plain road", () => {
+        const items = itemsOfKind(
+          stateWithJunction(),
+          strokeUi(
+            previewResponse({
+              changedTiles: [
+                { x: 12, y: 4 },
+                { x: 12, y: 5 },
+              ],
+              cost: 500,
+            }),
+          ),
+          "cursorBadge",
+        );
+
+        expect(items[0]?.text).toBe("⦿ Road · $500");
+        expect(items[0]?.a11yText).toBe("Road, $500");
+      });
+
+      it("does not announce Joins junction when the stroke only runs over the junction", () => {
+        // A run-over arm changes nothing: the junction's tiles are skipped,
+        // so no changed tile belongs to the junction.
+        const items = itemsOfKind(
+          stateWithJunction(),
+          strokeUi(previewResponse({ skippedTiles: junctionFootprint })),
+          "cursorBadge",
+        );
+
+        expect(items[0]?.text).toBe("⦿ Road");
+        expect(items[0]?.a11yText).toBe("Road");
+      });
+    });
   });
 
   describe("route failure items", () => {

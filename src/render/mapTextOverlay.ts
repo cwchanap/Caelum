@@ -4,6 +4,7 @@ import {
   type GameplayRejection,
   type Point,
   type RouteLegPath,
+  samePoint,
   type TransitPath,
   type TripPosition,
 } from "../domain/types";
@@ -152,10 +153,38 @@ function trackDragCue(): CursorBadge {
   };
 }
 
+/** D2: "Joins junction" belongs on an accepted road-laying stroke when at
+ *  least one of the preview's changed tiles belongs to an automatic
+ *  junction that is on the map now (the pre-stroke map the player sees —
+ *  the preview's result map may already have rebuilt or removed it). A
+ *  stroke that only runs over a junction along an existing arm lists those
+ *  tiles as skipped and joins nothing. */
+function strokeJoinsJunction(
+  state: GameState,
+  ui: UiState,
+  preview: RoadMutationPreviewView,
+): boolean {
+  if (preview.rejection !== null) {
+    return false;
+  }
+  const mutation = roadMutationForUi(state, ui);
+  if (mutation?.type !== "layRoadLine" && mutation?.type !== "layRoad") {
+    return false;
+  }
+  return state.map.roadStructures.some(
+    (structure) =>
+      structure.kind === "automaticJunction" &&
+      structure.footprint.some((tile) =>
+        preview.changedTiles.some((changed) => samePoint(changed, tile)),
+      ),
+  );
+}
+
 function previewBadge(
   label: string,
   state: GameState,
   preview: RoadMutationPreviewView,
+  joinsJunction = false,
 ): CursorBadge {
   const name = a11yLabel(label);
   if (preview.rejection !== null) {
@@ -185,8 +214,8 @@ function previewBadge(
       ? "Free"
       : preview.costLabel;
   return {
-    text: `${label} · ${cost}${warningText.length === 0 ? "" : ` · ${warningText}`}${impacts.length === 0 ? "" : ` · ${impacts}`}`,
-    a11yText: `${name}, ${cost}${warningText.length === 0 ? "" : `, ${warningText}`}${spokenImpacts.length === 0 ? "" : `, ${spokenImpacts}`}`,
+    text: `${label} · ${cost}${warningText.length === 0 ? "" : ` · ${warningText}`}${impacts.length === 0 ? "" : ` · ${impacts}`}${joinsJunction ? " · Joins junction" : ""}`,
+    a11yText: `${name}, ${cost}${warningText.length === 0 ? "" : `, ${warningText}`}${spokenImpacts.length === 0 ? "" : `, ${spokenImpacts}`}${joinsJunction ? ", Joins junction" : ""}`,
     tone: warnings.length > 0 ? "warning" : undefined,
   };
 }
@@ -299,7 +328,12 @@ function cursorBadgeText(
         return pendingOrNeutralBadge(label, ui.roadMutationPreviewPending);
       }
       if (preview !== null) {
-        return previewBadge(label, state, preview);
+        return previewBadge(
+          label,
+          state,
+          preview,
+          strokeJoinsJunction(state, ui, preview),
+        );
       }
       const tile = getTile(state.map, cursor);
       const mutation = roadMutationForUi(state, ui);
