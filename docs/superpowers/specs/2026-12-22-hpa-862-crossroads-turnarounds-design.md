@@ -38,15 +38,20 @@ The last rule covers "an arm only one tile long gets no turnaround". It also mea
 
 1. take every turnaround off, which gives the end tiles their arrows back from the tile behind them;
 2. apply the player's change to plain lanes, with today's rules;
-3. rebuild roundabout ports and automatic junctions as today;
+3. rebuild automatic junctions as today;
 4. clear arrows that no longer fit their tile (D5);
 5. run the existing check that a stroke did not rewrite the arrows of tiles it reused;
 6. put turnarounds back wherever an open end now exists;
-7. for a stroke, compare the final map with the player's map and refuse it if nothing changed.
+7. record each roundabout's ports from the finished map, once;
+8. for a stroke, compare the final map with the player's map and refuse it if nothing changed.
 
-Preview and commit run the same function, so they cannot disagree. Step 4 before step 5 means a stroke can never quietly remove the arrow of a road it only passes over. Trial: over 10,000 random strokes, the two possible orders of steps 4 and 5 accepted the same strokes and gave the same maps, so this order costs the player nothing.
+Step 4 before step 5 means a stroke can never quietly remove the arrow of a road it only passes over. Trial: over 10,000 random strokes, the two possible orders of steps 4 and 5 accepted the same strokes and gave the same maps, so this order costs the player nothing.
 
-Steps 3, 4 and 6 are repeated today, or would be, in four places: road strokes, placing a roundabout, and the two ways of removing one. They become one shared sequence that all four call, and the Crossroads template uses its last step.
+The ports come last because they depend on the arrows. Today they are recorded before arrows can change. A One-Way stroke that ends sideways at a roundabout would then connect to it on the map, but vehicles could not use the connection until some later road change. Trial: 154 of 5,596 random changes left such a stale port with the ports recorded first, and none with them recorded last.
+
+**Track is not a road change.** Laying track never runs this sequence, in the preview or on release. Today the track preview goes through the road rebuild and the commit does not. In a city saved before this change, a track preview would then show turnarounds and rerouted lines that releasing does not produce (reproduced in the trial). The track preview returns its result before the road steps.
+
+Steps 3, 4, 6 and 7 are needed in four places: road strokes, placing a roundabout, and the two ways of removing one. They become one shared sequence that all four call, so preview and release always agree. The Crossroads template uses step 6.
 
 This lives in one small new module, `turnarounds.rs`, with two operations (take off, put back). `road.rs` is already about 1,450 lines and has a different job. The "which side is the oncoming lane" rule sits in one function there, which is what HPA-890 (driving on the left) will need. The module also answers "which two tiles form an open 2-Lane end", and D4 uses that answer instead of working it out again.
 
@@ -95,6 +100,8 @@ Rule: each end of a 90° curve is offset to the side that the straight road at t
 
 East to north and west to south keep one crossing. It follows from the fixed sides on straight roads: the southern line has to become the western one. Keeping one side through the whole curve removes the crossing, but then the lines miss the next straight by 4 px on exactly these two turns, and nothing covers that break. Avoiding both would mean changing how lines are ordered on every road, which is not part of this ticket.
 
+**What this covers.** Lines meet exactly as long as the same lines share the road before, through and after the turn. Where another line joins or branches off at the junction, the group gets larger or smaller and every line in it moves by 2 px at that point. For example, two lines that turn left while a third goes straight step 2 px sideways where the curve starts. Lines do the same today wherever a line joins or leaves, and it stays that way: lining up splits and merges is not part of this ticket.
+
 Two effects outside the junction:
 
 - Roundabout curves use the same function and have the same 4 px breaks today. The rule closes them too. U-turn curves keep their current offset.
@@ -122,6 +129,7 @@ The save format does not change, so the schema stays at 15. A city saved before 
 
 ## Known limits
 
-- A 2-Lane road continued with a 1-Lane or One-Way road from its end loses the turnaround, as the ticket asks, and still has no way back for the second lane. That is today's behaviour. The preview already lists the lines it would break.
+- A 2-Lane road continued with a 1-Lane or One-Way road loses the turnaround, as the ticket asks, and still has no way back for the second lane. That is today's behaviour. The preview already lists the lines it would break.
+- A One-Way road that continues a 2-Lane road must start on the tile **after** the end. Starting on the end tile itself is refused as too close to the other lane, and the turnaround stays. The game already refuses this stroke today, because One-Way roads must keep their distance from parallel lanes, and that rule does not change. A 1-Lane road can start on either tile.
 - Clicking an end tile with the One-Way tool turns its arrow, as on a plain end, and the turnaround goes away with it.
 - Demolishing only one lane's end tile leaves uneven ends and no turnaround until the other lane is cut too.

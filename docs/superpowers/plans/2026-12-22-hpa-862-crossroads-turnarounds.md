@@ -13,10 +13,15 @@ Each checkpoint updates the tests it changes and ends with the core tests passin
 
 - [ ] Start with a failing test for the save bug: the two-stroke case from D5 must load again from its own snapshot.
 - [ ] New `turnarounds.rs` module: take turnarounds off, put them back, and the arrow-needs-a-straight-tile rule.
-- [ ] One shared sequence with the exact order from D1, used by all four places that rebuild roads today: `road.rs`, `roundabouts.rs`, and both roundabout removals in `transit.rs`.
+- [ ] One shared sequence with the exact order from D1, used by all four places that rebuild roads today: `road.rs`, `roundabouts.rs`, and both roundabout removals in `transit.rs`. Roundabout ports are recorded once, from the finished map.
+- [ ] Track previews return before the road steps, so they match what releasing does.
 - [ ] Decide "nothing changed" for a stroke by comparing the final map with the player's map, so that redrawing an existing turnaround is still refused as a no-op.
 - [ ] Crossroads template: delete the authored bends and use the shared rule. The template's map must not change.
 - [ ] Tests: turnaround on each of the four sides; extending in two strokes equals one stroke; cutting mid-road gives both halves a turnaround and repairing restores the map; arms of one and two tiles; removing a stop or building leaves turnarounds alone; removing a roundabout by click and by drag brings them back.
+- [ ] Tests for the review cases, each in preview and commit:
+  - a One-Way stroke from (9,4) to (9,8) beside a compact roundabout at (10,8) gives a two-way port at once, and an unrelated edit does not change it;
+  - an unrelated track drag in a city with plain 2-Lane ends changes only the track tiles, and the ends stay plain until the next road change;
+  - from a 2-Lane road ending at (10,7), a One-Way stroke starting at (10,7) is refused with the turnaround intact, and one starting at (11,7) works.
 - [ ] Update the seven existing tests this changes:
   - three expect arrows on the outermost tiles of a 2-Lane road and should check the tiles between the ends: `adjacent_same_direction_one_way_lanes_do_not_connect_laterally`, `lay_road_line_dual_bidirectional_reverse_lane_is_drag_order_invariant`, `lay_road_line_dual_bidirectional_vertical_uses_canonical_south`;
   - delete `unowned_l_corner_is_reused_without_rewriting_its_arrow_or_edges`, which tests a state that loading refuses;
@@ -34,7 +39,7 @@ Each checkpoint updates the tests it changes and ends with the core tests passin
 - [ ] `road_topology.rs`: the curve through a multi-tile junction, with the guard from D3. Travel times stay the same.
 - [ ] `src/render/routeGeometry.ts`: the offset rule for 90° curves and the number comparison from D3.
 - [ ] Tests: all four left turns on a 2-Lane cross stay on junction and lane tiles, consecutive path steps still meet, and right turns and one-tile junctions are unchanged. One uneven junction whose lanes meet off the asphalt keeps the straight line.
-- [ ] Render tests: two shared lines through all four left turns and around a roundabout meet the straight road at both ends, with crossings only where D3 lists them; two shared lines keep their sides from tile 9 to 10. The existing Bézier offset test changes its control point, because its curve is also a 90° one.
+- [ ] Render tests, using the real line groups (`buildCorridorGroups` and `presentationForRoute`) across approach, curve and exit: when the same two lines share all of it, they meet at both ends of all four left turns and around a roundabout, with crossings only where D3 lists them; they keep their sides from tile 9 to 10. Lines that split or merge at the junction are out of scope (D3). The existing Bézier offset test changes its control point, because its curve is also a 90° one.
 
 ### CP4 — Roundabouts at road ends (D4)
 
@@ -52,7 +57,7 @@ Each checkpoint updates the tests it changes and ends with the core tests passin
 | Risk | Mitigation |
 | --- | --- |
 | A turnaround gets in the way of a later stroke. | Strokes never see one (D1). The two-strokes-equal-one test pins it. |
-| A road-change path skips a step and loses or keeps a stale turnaround. | One shared sequence for all paths, plus a seeded random-building test: after each change the city loads, and taking turnarounds off and putting them back changes nothing. Keep it to a few seconds. |
+| A road-change path skips a step and loses or keeps a stale turnaround. | One shared sequence for all paths, plus a seeded random-building test: after each change the city loads, taking turnarounds off and putting them back changes nothing, and recording the ports again changes nothing. Keep it to a few seconds. |
 | Making bends two-way opens a turn the player did not draw. | Only where the two roads were already joined on the map. The routing tests for dual crosses and T-junctions passed in the trial. |
 | The new line offset changes how shared lines look at roundabouts. | The render tests check that lines meet there, and the visual check includes one. |
 
@@ -66,10 +71,16 @@ All checks are run by an agent through automated suites and browser MCP tools, o
    - Add a stop per arm and run a loop. The bus moves through a left turn.
    - Demolish the arm next to the cross. The line reports the cut, and dragging back up to the cross repairs the same line.
    - Save and load the city. The line is still connected.
-3. **Visual parity (browser MCP):** at 1440 × 900, capture these with `debugCaptureFrame` and compare them with `r5-cross.png`:
+3. **Visual checks (browser MCP):** at 1440 × 900, capture the map with `debugCaptureFrame`.
+
+   Compare with the three panels of `r5-cross.png`:
    - the loop with four left turns, showing curves that stay on the asphalt and a turnaround on every arm;
    - the stroke onto the T before release;
-   - the cross after release, with a turnaround on the new arm;
+   - the cross after release, with a turnaround on the new arm.
+
+   `debugCaptureFrame` leaves out the cursor badge, which is ordinary page content above the map. So while the mouse button is still down, also check the badge's exact price and "Joins junction" text, sample the road pixels, and attach a page screenshot. `roadRepair.spec.ts` already does this for a repair stroke, so reuse its approach in the Playwright flow above.
+
+   Check against the rules in the spec, since the mockup does not show these:
    - an extended road, with nothing left behind at the old end;
    - two lines sharing all four left turns, and two lines through a roundabout, with no breaks.
 
