@@ -1,3 +1,4 @@
+use caelum_core::clock::GAME_DAY_SECONDS;
 use caelum_core::heading::{offset, opposite};
 use caelum_core::model::{
     GameSnapshot, Heading, MovementKind, PathGeometry, Point, Route, RouteLegStatus,
@@ -734,5 +735,155 @@ fn crossroads_template_left_turns_curve_through_the_center_junction() {
         assert_eq!(*from, TripPosition::from(state.position));
         assert_eq!(*control, TripPosition::from(meeting));
         assert_eq!(*to, TripPosition::from(exit));
+    }
+}
+
+/// The current vehicle progress triple at one checkpoint.
+fn progress_samples(engine: &GameEngine) -> Vec<(usize, usize, f64)> {
+    engine
+        .snapshot()
+        .transit
+        .vehicles
+        .iter()
+        .map(|vehicle| {
+            (
+                vehicle.itinerary_index,
+                vehicle.path_step_index,
+                vehicle.step_progress,
+            )
+        })
+        .collect()
+}
+
+/// Acceptance 1: on Blank Grid, two 2-Lane roads dragged across each other
+/// with `LayRoadLine`, with one stop per arm, host a committed Loop and a
+/// committed Shuttle whose buses keep moving for a full game day and whose
+/// routes stay connected throughout.
+#[test]
+fn a_hand_drawn_cross_runs_a_loop_and_a_shuttle_for_a_full_game_day() {
+    let mut engine = blank_grid_engine();
+    engine.set_budget_for_test(500_000);
+    // The hand-drawn cross: one horizontal and one vertical 2-Lane stroke,
+    // dragged across each other like a player's two drags.
+    lay(
+        &mut engine,
+        (2..=14).map(|x| point(x, 8)).collect(),
+        RoadPreset::DualBidirectional,
+    );
+    lay(
+        &mut engine,
+        (2..=14).map(|y| point(8, y)).collect(),
+        RoadPreset::DualBidirectional,
+    );
+    assert_two_by_two_footprint(&engine.snapshot(), point(8, 7));
+
+    // One stop per arm, beside the road.
+    let stop_id = |engine: &mut GameEngine, at: Point| -> String {
+        dispatch(engine, GameIntent::AddBusStop { point: at });
+        engine
+            .snapshot()
+            .transit
+            .stops
+            .iter()
+            .find(|stop| stop.position == at)
+            .map(|stop| stop.id.clone())
+            .expect("stop must exist after placement")
+    };
+    let west = stop_id(&mut engine, point(4, 6));
+    let north = stop_id(&mut engine, point(7, 4));
+    let east = stop_id(&mut engine, point(12, 9));
+    let south = stop_id(&mut engine, point(7, 12));
+
+    // A committed Loop over all four arms and a committed Shuttle across the
+    // east-west arms.
+    for (pattern, waypoint_ids) in [
+        (
+            ServicePattern::Loop,
+            vec![west.clone(), north.clone(), east.clone(), south.clone()],
+        ),
+        (ServicePattern::Shuttle, vec![west.clone(), east.clone()]),
+    ] {
+        dispatch(
+            &mut engine,
+            GameIntent::CreateRoute {
+                mode: TransitMode::Bus,
+                pattern,
+                waypoint_ids,
+            },
+        );
+    }
+    for line_id in ["route-001", "route-002"] {
+        for _ in 0..2 {
+            dispatch(
+                &mut engine,
+                GameIntent::AssignVehicle {
+                    mode: "bus".to_string(),
+                    line_id: line_id.to_string(),
+                },
+            );
+        }
+    }
+    let committed = engine.snapshot();
+    assert_eq!(committed.transit.routes.len(), 2);
+    assert_eq!(committed.transit.vehicles.len(), 4);
+    for route in &committed.transit.routes {
+        assert!(
+            route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+            "route {} must commit connected: {:?}",
+            route.id,
+            route.legs
+        );
+    }
+
+    assert!(
+        engine
+            .dispatch(GameIntent::SetPaused { paused: false })
+            .applied
+    );
+
+    // A full game day in checkpointed chunks: every bus advances (none is
+    // stuck for two consecutive checkpoints) and both routes stay connected.
+    let checkpoints = 10;
+    let chunk = GAME_DAY_SECONDS / f64::from(checkpoints);
+    let mut samples = vec![progress_samples(&engine)];
+    for _ in 0..checkpoints {
+        engine.tick(chunk);
+        samples.push(progress_samples(&engine));
+    }
+
+    let final_state = engine.snapshot();
+    for route in &final_state.transit.routes {
+        assert!(
+            !route.path_broken
+                && route
+                    .legs
+                    .iter()
+                    .all(|leg| leg.status == RouteLegStatus::Connected),
+            "route {} must stay connected after a game day: {:?}",
+            route.id,
+            route.legs
+        );
+    }
+    assert_eq!(final_state.transit.vehicles.len(), 4);
+    for (index, vehicle) in final_state.transit.vehicles.iter().enumerate() {
+        let history: Vec<(usize, usize, f64)> =
+            samples.iter().map(|sample| sample[index]).collect();
+        assert_ne!(
+            history[0],
+            history[history.len() - 1],
+            "vehicle {} must move during the game day: {:?}",
+            vehicle.id,
+            history
+        );
+        for window in history.windows(3) {
+            assert_ne!(
+                window[0], window[2],
+                "vehicle {} must not freeze across two checkpoints: {:?}",
+                vehicle.id, history
+            );
+        }
     }
 }
