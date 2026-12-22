@@ -158,6 +158,12 @@ pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Po
         return None;
     };
     through_lane_tile(map, partner, *partner_behind_heading, opposite(direction))?;
+    // Both bodies must extend the same way: two opposing road ends whose
+    // bodies point away from each other are two separate ends, not the end
+    // of one paired road.
+    if *partner_behind_heading != *behind_heading {
+        return None;
+    }
     Some(if end_tile <= partner {
         (end_tile, partner)
     } else {
@@ -258,7 +264,11 @@ fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredTurnaround> {
         if !same_axis(arrow_at_b, partner_behind_heading) {
             continue;
         }
+        // The same-side rule as `open_end_pair`: both through tiles sit on
+        // the same side, so a pair of opposing road ends is never taken off
+        // or re-bent.
         if arrow_at_a != opposite(arrow_at_b)
+            || partner_behind_heading != behind_heading
             || through_lane_tile(map, a, behind_heading, arrow_at_a).is_none()
             || through_lane_tile(map, b, partner_behind_heading, arrow_at_b).is_none()
             || reverse_lane_points(&[a], arrow_at_a)[0] != b
