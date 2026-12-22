@@ -1222,8 +1222,10 @@ fn lay_road_line_dual_bidirectional_reverse_lane_is_drag_order_invariant() {
     };
 
     // Forward carriageway (y=5) and reverse carriageway (y=4, north/left of
-    // east) carry the same directions in both drag orders.
-    for x in 1..=3 {
+    // east) carry the same directions in both drag orders. The lane ends
+    // carry turnarounds (two-way bends), so check the tile between the ends.
+    {
+        let x = 2;
         assert_eq!(
             one_way_at(&east.snapshot(), x, 5).map(|h| h.as_str()),
             Some("east"),
@@ -1878,7 +1880,8 @@ fn lay_road_line_dual_bidirectional_vertical_uses_canonical_south() {
             .and_then(|tile| tile.one_way)
     };
 
-    for y in 1..=3 {
+    {
+        let y = 2;
         // Forward lane (x=5) is south in both drag orders.
         assert_eq!(
             one_way_at(&south.snapshot(), 5, y).map(|h| h.as_str()),
