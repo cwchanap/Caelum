@@ -758,13 +758,15 @@ fn build_road_path(
 
 /// D3: a quarter turn through a multi-tile junction is one quadratic curve
 /// from the entry port tile to the exit lane tile, with the tile where the
-/// entry and exit lanes meet as the control point. The guard keeps every
-/// other turn as it is today: the meeting tile must lie directly ahead of
-/// the entry, directly before the exit, and on the junction footprint. On
-/// uneven junctions the lanes meet off the asphalt and the turn keeps its
-/// straight line; right turns on a 2-Lane cross turn at their own corner
-/// port; one-tile junctions hold the meeting tile under the ports; and a
-/// junction U-turn is not a quarter turn, so it keeps its usual bow.
+/// entry lane and exit lane meet as the control point — their lines'
+/// intersection. The guard is positional: the meeting tile must lie
+/// strictly ahead of the entry along `incoming`, strictly before the exit
+/// along `outgoing`, and on the junction footprint. On uneven junctions
+/// the lanes meet off the asphalt and the turn keeps its straight line;
+/// right turns on a 2-Lane cross meet at their own entry port tile, so
+/// they stay straight; one-tile junctions hold the meeting tile under the
+/// ports; and a junction U-turn is not a quarter turn, so it keeps its
+/// usual bow.
 fn junction_transition_geometry(
     structure: &RoadStructure,
     entry_point: Point,
@@ -777,9 +779,26 @@ fn junction_transition_geometry(
     let RoadStructure::AutomaticJunction { footprint, .. } = structure else {
         return transition_geometry(entry_point, incoming, exit_outside, outgoing);
     };
-    let meeting = offset(entry_point, incoming);
+    let horizontal_incoming = matches!(incoming, Heading::East | Heading::West);
+    let meeting = if horizontal_incoming {
+        Point {
+            x: exit_point.x,
+            y: entry_point.y,
+        }
+    } else {
+        Point {
+            x: entry_point.x,
+            y: exit_point.y,
+        }
+    };
+    let (in_dx, in_dy) = offset_components(incoming);
+    let (out_dx, out_dy) = offset_components(outgoing);
+    let ahead_of_entry =
+        (meeting.x - entry_point.x) * in_dx + (meeting.y - entry_point.y) * in_dy > 0;
+    let before_exit = (meeting.x - exit_point.x) * out_dx + (meeting.y - exit_point.y) * out_dy < 0;
     let curves = matches!(movement, MovementKind::LeftTurn | MovementKind::RightTurn)
-        && offset(exit_point, opposite(outgoing)) == meeting
+        && ahead_of_entry
+        && before_exit
         && footprint.contains(&meeting);
     if curves {
         PathGeometry::QuadraticBezier {
