@@ -100,23 +100,27 @@ pub fn place_roundabout(
     validate_roundabout_origin(origin, size)?;
     let template = roundabout_template(size, origin);
     validate_bounds(&state.map, &template.footprint)?;
-    validate_replaceable_occupancy(state, &template)?;
-    validate_complete_structure_overlap(&state.map, &template)?;
-    let captured_ports = capture_boundary_connections(&state.map, &template)?;
-    validate_port_mapping(&state.map, &template, &captured_ports)?;
+    // D1 step 1: occupancy, overlap, and port capture read the plain-lane
+    // view, never the stored turnaround form — the same split the stroke
+    // path draws between its baseline and the player's state.
+    let mut candidate = state.clone();
+    crate::turnarounds::take_turnarounds_off(&mut candidate.map);
+    validate_replaceable_occupancy(&candidate, &template)?;
+    validate_complete_structure_overlap(&candidate.map, &template)?;
+    let captured_ports = capture_boundary_connections(&candidate.map, &template)?;
+    validate_port_mapping(&candidate.map, &template, &captured_ports)?;
     let cost = roundabout_cost(size);
     let authorized = CostPolicy::from_snapshot(state)
         .quote(cost, state.budget)
         .authorize()?;
 
-    let mut candidate = state.clone();
     remove_contained_automatic_junctions(&mut candidate.map, &template);
     install_roundabout(&mut candidate.map, &template, captured_ports);
-    // Placement rewrites boundary connectivity outside its footprint too; run
-    // the same topology rebuild as every other road mutation so a junction
-    // conflict rejects this candidate instead of surfacing on the next edit.
-    sync_roundabout_ports(&mut candidate.map);
-    crate::road::refresh_all_automatic_junctions(&mut candidate.map)?;
+    // Steps 3–7 of the shared road-change sequence: placement rewrites
+    // boundary connectivity outside its footprint too, so the same topology
+    // rebuild, D5 arrow rule, turnaround put-back, and port recording from
+    // the finished map run here as on every other road mutation.
+    crate::turnarounds::finish_road_change(&mut candidate.map, &[])?;
     let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
     Ok(RoadMutationResult {
         snapshot: candidate,
