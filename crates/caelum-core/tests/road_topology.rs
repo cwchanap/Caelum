@@ -1761,24 +1761,26 @@ fn wider_junction_left_turn_curves_through_the_lane_intersection() {
     }
 }
 
-/// D3's "before the exit" clause: on this L-shaped junction the entry row
-/// sits above the northbound exit port, so the lanes' intersection (2,1) is
-/// junction asphalt yet lies past the exit — the left turn keeps the
-/// straight line.
+/// On a 2-wide × 1-tall junction the tile where the entry lane and exit
+/// lane meet is the exit port tile itself. D3's "before the exit" clause is
+/// measured against the exit lane tile the curve ends at — not the exit
+/// port — so the quarter turn still curves: one quadratic from the entry
+/// port around the meeting tile to the exit lane tile. Travel time is
+/// pinned: two junction tiles at BUS_TILE_MILLIS plus LEFT_TURN_MILLIS.
 #[test]
-fn left_turn_whose_lanes_meet_past_the_exit_keeps_a_straight_line() {
-    let mut map = blank_map(5, 5);
+fn left_turn_curves_when_the_lanes_meet_at_the_exit_port() {
+    let mut map = blank_map(5, 3);
     corridor(
         &mut map,
-        &(0..=2).map(|x| point(x, 1)).collect::<Vec<_>>(),
+        &(0..=3).map(|x| point(x, 1)).collect::<Vec<_>>(),
         Some(Heading::East),
     );
-    connect(&mut map, point(2, 1), point(2, 2));
+    corridor(&mut map, &[point(2, 0), point(2, 1)], Some(Heading::North));
     automatic_junction(
         &mut map,
-        "past-exit-junction",
-        vec![point(1, 1), point(2, 1), point(2, 2)],
-        &[(point(1, 1), Heading::West), (point(2, 2), Heading::North)],
+        "exit-port-junction",
+        vec![point(1, 1), point(2, 1)],
+        &[(point(1, 1), Heading::West), (point(2, 1), Heading::North)],
     );
     let topology = RoadTopology::compile(&map).unwrap();
 
@@ -1792,9 +1794,71 @@ fn left_turn_whose_lanes_meet_past_the_exit_keeps_a_straight_line() {
         )
         .expect("junction left turn must exist");
     assert_eq!(transition.movement, MovementKind::LeftTurn);
+    assert_eq!(
+        transition.travel_millis, 3_500,
+        "the curve must not change the left turn's travel time"
+    );
+    let PathGeometry::QuadraticBezier { from, control, to } = &transition.geometry else {
+        panic!(
+            "left turn meeting at the exit port must curve, got {:?}",
+            transition.geometry
+        );
+    };
+    assert_eq!(*from, TripPosition::from(point(1, 1)));
+    assert_eq!(*control, TripPosition::from(point(2, 1)));
+    assert_eq!(*to, TripPosition::from(point(2, 0)));
+    for t in [0.25f64, 0.5, 0.75] {
+        let x = (1.0 - t) * (1.0 - t) * 1.0 + 2.0 * t * (1.0 - t) * 2.0 + t * t * 2.0;
+        let y = (1.0 - t) * (1.0 - t) * 1.0 + 2.0 * t * (1.0 - t) * 1.0 + t * t * 0.0;
+        let nearest = point(x.round() as i32, y.round() as i32);
+        let tile = map
+            .tile(nearest)
+            .expect("sampled curve point within bounds");
+        assert_eq!(
+            tile.kind, "road",
+            "sample at t={t} ({x}, {y}) stays on junction or lane asphalt"
+        );
+    }
+}
+
+/// D3's "before the exit" clause, measured against the exit lane tile: on
+/// this L-shaped junction the entry row sits above the tile the northbound
+/// path leaves through, so the lanes' intersection (2,0) lies strictly
+/// past the exit lane tile (2,1) along the northbound heading — the left
+/// turn keeps the straight line. (The exit port necessarily points at the
+/// junction tile between them: a meeting tile past the exit yet on the
+/// footprint only exists inside a non-convex junction.)
+#[test]
+fn left_turn_whose_lanes_meet_past_the_exit_keeps_a_straight_line() {
+    let mut map = blank_map(5, 5);
+    corridor(
+        &mut map,
+        &(0..=2).map(|x| point(x, 0)).collect::<Vec<_>>(),
+        Some(Heading::East),
+    );
+    connect(&mut map, point(2, 0), point(2, 1));
+    connect(&mut map, point(2, 1), point(2, 2));
+    automatic_junction(
+        &mut map,
+        "past-exit-junction",
+        vec![point(1, 0), point(2, 0), point(2, 1), point(2, 2)],
+        &[(point(1, 0), Heading::West), (point(2, 2), Heading::North)],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let transition = topology
+        .transition_for(
+            RoadState {
+                position: point(1, 0),
+                incoming_heading: Heading::East,
+            },
+            Heading::North,
+        )
+        .expect("junction left turn must exist");
+    assert_eq!(transition.movement, MovementKind::LeftTurn);
     assert!(
         matches!(&transition.geometry, PathGeometry::Line { .. }),
-        "meeting tile past the exit must keep the straight line, got {:?}",
+        "meeting tile past the exit lane tile must keep the straight line, got {:?}",
         transition.geometry
     );
 }

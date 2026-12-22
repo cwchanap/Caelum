@@ -761,7 +761,8 @@ fn build_road_path(
 /// entry lane and exit lane meet as the control point — their lines'
 /// intersection. The guard is positional: the meeting tile must lie
 /// strictly ahead of the entry along `incoming`, strictly before the exit
-/// along `outgoing`, and on the junction footprint. On uneven junctions
+/// lane tile the curve ends at along `outgoing`, and on the junction
+/// footprint. On uneven junctions
 /// the lanes meet off the asphalt and the turn keeps its straight line;
 /// right turns on a 2-Lane cross meet at their own entry port tile, so
 /// they stay straight; one-tile junctions hold the meeting tile under the
@@ -795,7 +796,8 @@ fn junction_transition_geometry(
     let (out_dx, out_dy) = offset_components(outgoing);
     let ahead_of_entry =
         (meeting.x - entry_point.x) * in_dx + (meeting.y - entry_point.y) * in_dy > 0;
-    let before_exit = (meeting.x - exit_point.x) * out_dx + (meeting.y - exit_point.y) * out_dy < 0;
+    let before_exit =
+        (meeting.x - exit_outside.x) * out_dx + (meeting.y - exit_outside.y) * out_dy < 0;
     let curves = matches!(movement, MovementKind::LeftTurn | MovementKind::RightTurn)
         && ahead_of_entry
         && before_exit
