@@ -1705,25 +1705,33 @@ describe("selectMapTextOverlayItems", () => {
       });
 
       it("does not announce Joins junction when the stroke only runs over the junction", () => {
-        // An accepted stroke that skips the junction's tiles (an existing
-        // arm runs over them) and changes only plain tiles elsewhere: the
-        // badge keeps its price but omits the joining segment.
+        // The stroke runs north along the existing south arm (x=7), passes
+        // over the junction's tiles in rows 8–9 (skipped — an existing arm
+        // runs over them), and changes only the plain new tiles beyond it:
+        // the badge keeps its price but omits the joining segment.
         const items = itemsOfKind(
           stateWithJunction(),
-          strokeUi(
-            previewResponse({
-              changedTiles: [
-                { x: 7, y: 12 },
-                { x: 7, y: 13 },
-              ],
-              skippedTiles: [
-                ...junctionFootprint,
-                { x: 7, y: 10 },
-                { x: 7, y: 11 },
-              ],
-              cost: 1000,
-            }),
-          ),
+          {
+            ...previewUi(
+              previewResponse({
+                changedTiles: [
+                  { x: 7, y: 6 },
+                  { x: 7, y: 7 },
+                ],
+                skippedTiles: [
+                  { x: 7, y: 8 },
+                  { x: 7, y: 9 },
+                ],
+                cost: 1000,
+              }),
+            ),
+            roadPreset: "twoWay",
+            drag: {
+              tool: "road",
+              start: { x: 7, y: 11 },
+              current: { x: 7, y: 6 },
+            },
+          },
           "cursorBadge",
         );
 
