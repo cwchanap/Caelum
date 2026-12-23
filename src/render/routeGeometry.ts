@@ -149,18 +149,28 @@ function offsetBezier(
   const startNormal = unitNormal(startTangent);
   const endNormal = unitNormal(endTangent);
 
-  // A 90° curve has perpendicular end normals. Each end then offsets to the
-  // side that the straight road at that end uses — south on east-west
-  // roads, west on north-south roads, the canonical sides once endpoints
-  // compare numerically — and the control point moves by both offsets
-  // together, so the gap stays even around the corner. Roundabout
-  // circulation and exit curves are 90° too and get the same fix. U-turn
-  // curves (antiparallel end normals) keep their local-normal offset.
+  // An axis-aligned 90° curve has perpendicular end normals. Each end then
+  // offsets to the side that the straight road at that end uses — south on
+  // east-west roads, west on north-south roads, the canonical sides once
+  // endpoints compare numerically — and the control point moves by both
+  // offsets together, so the gap stays even around the corner. Roundabout
+  // circulation and exit curves are axis-aligned 90° curves too and get the
+  // same fix. Non-axis-aligned arches and U-turn curves keep their
+  // local-normal offset: `straightSideNormal` is not their offset-tangent
+  // intersection.
   const perpendicularEnds =
     (startNormal.x !== 0 || startNormal.y !== 0) &&
     (endNormal.x !== 0 || endNormal.y !== 0) &&
     Math.abs(startNormal.x * endNormal.x + startNormal.y * endNormal.y) < 1e-6;
-  if (perpendicularEnds) {
+  const horizontal = (tangent: TripPosition) =>
+    Math.abs(tangent.x) >= 1e-6 && Math.abs(tangent.y) < 1e-6;
+  const vertical = (tangent: TripPosition) =>
+    Math.abs(tangent.x) < 1e-6 && Math.abs(tangent.y) >= 1e-6;
+  const axisAlignedPerpendicularEnds =
+    perpendicularEnds &&
+    ((horizontal(startTangent) && vertical(endTangent)) ||
+      (vertical(startTangent) && horizontal(endTangent)));
+  if (axisAlignedPerpendicularEnds) {
     const startSide = straightSideNormal(startTangent, pixels);
     const endSide = straightSideNormal(endTangent, pixels);
     return {

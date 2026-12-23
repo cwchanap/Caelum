@@ -203,7 +203,30 @@ describe("routePathPresentation", () => {
 });
 
 describe("offsetGeometry", () => {
-  it("offsets a 90° Bézier to the straight-road sides, control moved by both offsets", () => {
+  it("offsets an axis-aligned 90° Bézier to the straight-road sides, control moved by both offsets", () => {
+    const offset = offsetGeometry(
+      {
+        kind: "quadraticBezier",
+        from: { x: 1, y: 2 },
+        control: { x: 2, y: 2 },
+        to: { x: 2, y: 3 },
+      },
+      0.25,
+      { x: 1, y: 0 },
+    );
+
+    // End tangents (2, 0) and (0, 2): the horizontal end moves to the
+    // south side its straight road uses, the vertical end moves west, and
+    // the control point moves by both offsets together.
+    expect(offset).toEqual({
+      kind: "quadraticBezier",
+      from: { x: 1, y: 2.25 },
+      control: { x: 1.75, y: 2.25 },
+      to: { x: 1.75, y: 3 },
+    });
+  });
+
+  it("keeps the local-normal offset for a non-axis-aligned 90° Bézier", () => {
     const offset = offsetGeometry(
       {
         kind: "quadraticBezier",
@@ -215,15 +238,18 @@ describe("offsetGeometry", () => {
       { x: 1, y: 0 },
     );
 
-    // The end tangents (2, 2) and (2, -2) are perpendicular, so this is a
-    // 90° curve: each end offsets to the south side its straight road
-    // uses, and the control point moves by both offsets together.
-    expect(offset).toEqual({
-      kind: "quadraticBezier",
-      from: { x: 1, y: 2.25 },
-      control: { x: 2, y: 3.5 },
-      to: { x: 3, y: 2.25 },
-    });
+    // End tangents (2, 2) and (2, -2) are perpendicular but not
+    // axis-aligned, so the straight-road-side rule does not apply. Both
+    // local normals already point toward canonical normal (0, 1).
+    const n = 0.25 / Math.sqrt(2);
+    expect(offset.kind).toBe("quadraticBezier");
+    if (offset.kind !== "quadraticBezier") return;
+    expect(offset.from.x).toBeCloseTo(1 - n, 10);
+    expect(offset.from.y).toBeCloseTo(2 + n, 10);
+    expect(offset.control.x).toBeCloseTo(2, 10);
+    expect(offset.control.y).toBeCloseTo(3 + n, 10);
+    expect(offset.to.x).toBeCloseTo(3 + n, 10);
+    expect(offset.to.y).toBeCloseTo(2 + n, 10);
   });
 
   it("keeps the local-normal offset for U-turn Béziers", () => {
