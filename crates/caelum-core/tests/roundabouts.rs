@@ -1291,6 +1291,67 @@ fn approach_line_ending_at_roundabout_attaches_and_is_routable() {
     assert!(path.total_travel_seconds() > 0.0);
 }
 
+/// D4: the lane direction does not matter at a single-lane road end — a
+/// two-way end, a one-way arrow pointing towards the roundabout and a
+/// one-way arrow pointing away all attach: the end tile and the port tile
+/// gain the reciprocal edge, and the structure records the port with the
+/// matching direction.
+#[test]
+fn a_single_lane_road_end_attaches_two_way_towards_and_away() {
+    for (name, points, preset, expected_direction) in [
+        (
+            "two-way",
+            vec![point(5, 2), point(5, 3), point(5, 4)],
+            RoadPreset::TwoWay,
+            PortDirection::TwoWay,
+        ),
+        (
+            "one-way towards",
+            vec![point(5, 2), point(5, 3), point(5, 4)],
+            RoadPreset::OneWay,
+            PortDirection::Inbound,
+        ),
+        (
+            "one-way away",
+            vec![point(5, 4), point(5, 3), point(5, 2)],
+            RoadPreset::OneWay,
+            PortDirection::Outbound,
+        ),
+    ] {
+        let mut engine = blank_grid();
+        dispatch(
+            &mut engine,
+            GameIntent::PlaceRoundabout {
+                origin: point(5, 5),
+                size: RoundaboutSize::Compact2x2,
+            },
+        );
+        dispatch(&mut engine, GameIntent::LayRoadLine { points, preset });
+
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        assert!(
+            map.tile(point(5, 4))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::South),
+            "{name}: the road end must gain the edge towards the roundabout"
+        );
+        assert!(
+            map.tile(point(5, 5))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::North),
+            "{name}: the port tile must gain the reciprocal edge"
+        );
+        assert_eq!(
+            stored_ports(&snapshot),
+            vec![(point(5, 5), Heading::North, expected_direction)],
+            "{name}: the structure must record the port with the matching direction"
+        );
+    }
+}
+
 #[test]
 fn perpendicular_one_way_boundary_lane_rejects_with_the_complete_footprint() {
     let mut engine = GameEngine::new();
