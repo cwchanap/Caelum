@@ -1756,6 +1756,45 @@ fn a_dual_end_extended_to_one_port_after_placement_attaches_neither() {
     }
 }
 
+/// D4: a 1-Lane end that also joins a side street still runs directly at the
+/// roundabout port, so the stroke attaches it instead of disconnecting the
+/// through route.
+#[test]
+fn a_single_lane_end_with_a_side_street_attaches_when_extended_to_a_port() {
+    let mut engine = blank_grid();
+    place(&mut engine, point(10, 8), RoundaboutSize::Compact2x2);
+    road_line(&mut engine, (4..=7).map(|y| point(9, y)).collect());
+    road_line(&mut engine, (4..=9).map(|x| point(x, 8)).collect());
+    road_line(&mut engine, (12..=16).map(|x| point(x, 8)).collect());
+    let stop_a = add_stop(&mut engine, point(6, 9));
+    let stop_b = add_stop(&mut engine, point(14, 9));
+
+    assert_connected_loop(&engine, &stop_a, &stop_b, 1);
+    let snapshot = engine.snapshot();
+    let map = &snapshot.map;
+    assert!(
+        map.tile(point(9, 8))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::East),
+        "the side-street junction must not suppress the direct port attachment"
+    );
+    assert!(
+        map.tile(point(10, 8))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::West),
+        "the port tile must join the attached end"
+    );
+    assert!(stored_ports(&snapshot).contains(&(
+        point(10, 8),
+        Heading::West,
+        PortDirection::TwoWay,
+    )));
+    GameEngine::from_snapshot(engine.snapshot_for_save())
+        .expect("the city must load from its own snapshot");
+}
+
 /// D4's both-lanes-or-neither also holds for a short road whose bare end has
 /// no turnaround (D1 denies one to a two-tile road): the lane pair still
 /// counts as a pair, so the one lane that faces a port must not attach alone.

@@ -489,7 +489,9 @@ fn attach_end_at_port_slot(
         }
     } else if map.tile(approach).is_some_and(|tile| {
         is_road_end_running_at(tile, opposite(toward))
-            || (allow_bent_end && tile.road_connections.len() <= 1)
+            || (allow_bent_end
+                && (tile.road_connections.len() <= 1
+                    || tile.road_connections.contains(&opposite(toward))))
     }) {
         attach_approach_to_roundabout(map, approach, toward);
     }
