@@ -1612,13 +1612,17 @@ describe("selectMapTextOverlayItems", () => {
         { x: 8, y: 9 },
       ];
 
-      /** A T-junction west of a south arm: the junction sits on the map now,
-       *  and the drag runs down x=7 toward its northern tile. */
+      /** A T-junction west of a north–south through arm: the junction sits
+       *  on the map now, and a drag along x=7 can run over the existing
+       *  arm — south arm, junction rows, arm north of the junction — onto
+       *  new tiles beyond it. */
       function stateWithJunction(): GameState {
         const state = withRoads(createTestGameState(), [
           ...junctionFootprint,
           { x: 6, y: 8 },
           { x: 6, y: 9 },
+          { x: 7, y: 6 },
+          { x: 7, y: 7 },
           { x: 7, y: 10 },
           { x: 7, y: 11 },
         ]);
@@ -1705,22 +1709,28 @@ describe("selectMapTextOverlayItems", () => {
       });
 
       it("does not announce Joins junction when the stroke only runs over the junction", () => {
-        // The stroke runs north along the existing south arm (x=7), passes
-        // over the junction's tiles in rows 8–9 (skipped — an existing arm
-        // runs over them), and changes only the plain new tiles beyond it:
-        // the badge keeps its price but omits the joining segment.
+        // The stroke runs north along the existing through arm (x=7 from
+        // y=11 up to y=6): the south arm, the junction's tiles in rows 8–9,
+        // and the arm north of the junction are all existing tiles it
+        // merely runs over (skipped), and only the plain new tiles beyond
+        // the arm change — the badge keeps its price but omits the joining
+        // segment.
         const items = itemsOfKind(
           stateWithJunction(),
           {
             ...previewUi(
               previewResponse({
                 changedTiles: [
-                  { x: 7, y: 6 },
-                  { x: 7, y: 7 },
+                  { x: 7, y: 4 },
+                  { x: 7, y: 5 },
                 ],
                 skippedTiles: [
+                  { x: 7, y: 6 },
+                  { x: 7, y: 7 },
                   { x: 7, y: 8 },
                   { x: 7, y: 9 },
+                  { x: 7, y: 10 },
+                  { x: 7, y: 11 },
                 ],
                 cost: 1000,
               }),
@@ -1729,7 +1739,7 @@ describe("selectMapTextOverlayItems", () => {
             drag: {
               tool: "road",
               start: { x: 7, y: 11 },
-              current: { x: 7, y: 6 },
+              current: { x: 7, y: 4 },
             },
           },
           "cursorBadge",
