@@ -1289,11 +1289,11 @@ fn classify_road_contact(
     if tile.kind != "road" {
         return RoadContact::NonRoad;
     }
-    if crate::roundabouts::is_roundabout_owned(map, point) {
-        return RoadContact::Blocked;
-    }
     if is_automatic_junction_tile(map, point) {
         return RoadContact::CompatibleReuse;
+    }
+    if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
+        return RoadContact::Blocked;
     }
     let on_stroke_axis = has_axis(
         &tile.road_connections,

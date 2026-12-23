@@ -234,6 +234,11 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
     // the whole drag atomically. Ordinary road removals in the drag already
     // finished per tile through `remove_infrastructure_at_tile`.
     if !removed_roundabouts.ids.is_empty() {
+        // Ordinary road removals above each ran their own finish and may have
+        // put turnarounds back. Strip them again so this roundabout-level
+        // finish starts from plain lanes; keep the drag's original
+        // `bends_before_change` for lane-direction restoration.
+        crate::turnarounds::take_turnarounds_off(&mut next.map);
         crate::turnarounds::finish_road_change(&mut next.map, &[], &bends_before_change)?;
     }
 
