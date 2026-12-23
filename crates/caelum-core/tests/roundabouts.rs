@@ -1709,6 +1709,53 @@ fn a_dual_end_with_only_one_lane_on_a_port_keeps_its_turnaround() {
     }
 }
 
+/// D4's both-lanes-or-neither rule is the same when the roundabout already
+/// exists and the road is extended up to it: only one lane of this end meets a
+/// port, so neither lane attaches and the end keeps the turnaround that makes
+/// the loop preview connected. The placement-order control must behave the
+/// same way.
+#[test]
+fn a_dual_end_extended_to_one_port_after_placement_attaches_neither() {
+    for place_before_extension in [true, false] {
+        let mut engine = blank_grid();
+        dual_line(&mut engine, (4..=8).map(|x| point(x, 8)).collect());
+        let stop_a = add_stop(&mut engine, point(6, 9));
+        let stop_b = add_stop(&mut engine, point(6, 6));
+        if place_before_extension {
+            place(&mut engine, point(10, 8), RoundaboutSize::Compact2x2);
+            dual_line(&mut engine, (8..=9).map(|x| point(x, 8)).collect());
+        } else {
+            dual_line(&mut engine, (8..=9).map(|x| point(x, 8)).collect());
+            place(&mut engine, point(10, 8), RoundaboutSize::Compact2x2);
+        }
+
+        assert_connected_loop(&engine, &stop_a, &stop_b, 1);
+        let snapshot = engine.snapshot();
+        let map = &snapshot.map;
+        assert!(
+            !map.tile(point(9, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::East),
+            "the one aligned lane must not attach alone when placed in either order"
+        );
+        assert!(
+            !map.tile(point(10, 8))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::West),
+            "the port tile must not gain a one-sided edge"
+        );
+        assert!(
+            stored_ports(&snapshot).is_empty(),
+            "a port needs a reciprocal edge"
+        );
+        assert_turnaround(&snapshot, point(9, 7), point(9, 8));
+        GameEngine::from_snapshot(engine.snapshot_for_save())
+            .expect("the city must load from its own snapshot");
+    }
+}
+
 /// D4's both-lanes-or-neither also holds for a short road whose bare end has
 /// no turnaround (D1 denies one to a two-tile road): the lane pair still
 /// counts as a pair, so the one lane that faces a port must not attach alone.

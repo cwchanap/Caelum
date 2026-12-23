@@ -463,25 +463,35 @@ fn attach_roads_ending_at_ports(map: &mut GameMap, template: &RoundaboutTemplate
     for slot in &template.port_slots {
         let approach = offset(slot.point, slot.edge);
         let toward = opposite(slot.edge);
-        let is_plain_road = map
-            .tile(approach)
-            .is_some_and(|tile| tile.kind == "road" && tile.road_structure_id.is_none());
-        if !is_plain_road {
-            continue;
+        attach_end_at_port_slot(map, template, approach, toward, false);
+    }
+}
+
+fn attach_end_at_port_slot(
+    map: &mut GameMap,
+    template: &RoundaboutTemplate,
+    approach: Point,
+    toward: Heading,
+    allow_bent_end: bool,
+) {
+    let is_plain_road = map
+        .tile(approach)
+        .is_some_and(|tile| tile.kind == "road" && tile.road_structure_id.is_none());
+    if !is_plain_road {
+        return;
+    }
+    if let Some((a, b)) = crate::turnarounds::lane_pair(map, approach) {
+        // Decide before touching the map: attaching one lane of the pair
+        // removes its open end and breaks the loop on that road.
+        if faces_port_slot(template, a, toward) && faces_port_slot(template, b, toward) {
+            attach_approach_to_roundabout(map, a, toward);
+            attach_approach_to_roundabout(map, b, toward);
         }
-        if let Some((a, b)) = crate::turnarounds::lane_pair(map, approach) {
-            // Decide before touching the map: attaching one lane of the pair
-            // removes its open end and breaks the loop on that road.
-            if faces_port_slot(template, a, toward) && faces_port_slot(template, b, toward) {
-                attach_approach_to_roundabout(map, a, toward);
-                attach_approach_to_roundabout(map, b, toward);
-            }
-        } else if map
-            .tile(approach)
-            .is_some_and(|tile| is_road_end_running_at(tile, slot.edge))
-        {
-            attach_approach_to_roundabout(map, approach, toward);
-        }
+    } else if map.tile(approach).is_some_and(|tile| {
+        is_road_end_running_at(tile, opposite(toward))
+            || (allow_bent_end && tile.road_connections.len() <= 1)
+    }) {
+        attach_approach_to_roundabout(map, approach, toward);
     }
 }
 
@@ -506,11 +516,31 @@ fn is_road_end_running_at(tile: &Tile, edge: Heading) -> bool {
     crate::road::same_axis(*connection, edge)
 }
 
+/// Attach a newly laid road end to a neighboring roundabout port, using the
+/// same single-end and both-lanes-or-neither rule as placement. Strokes call
+/// this only after every lane exists; attaching as each lane is authored can
+/// otherwise join one half of a 2-Lane end before its partner is known.
+pub fn attach_road_end_at_roundabout(map: &mut GameMap, approach: Point, heading: Heading) {
+    let port_point = offset(approach, heading);
+    let Some(structure) = map.road_structures.iter().find(|structure| {
+        matches!(structure, RoadStructure::Roundabout { .. })
+            && structure.footprint().contains(&port_point)
+    }) else {
+        return;
+    };
+    let (size, origin) = match structure {
+        RoadStructure::Roundabout { size, origin, .. } => (*size, *origin),
+        RoadStructure::AutomaticJunction { .. } => return,
+    };
+    let template = roundabout_template(size, origin);
+    attach_end_at_port_slot(map, &template, approach, heading, true);
+}
+
 /// Attach a newly laid approach road tile to a neighboring roundabout port.
 ///
 /// `heading` is the direction from `approach` toward the roundabout-owned tile.
 /// Only template port slots accept attachments; structure ownership is preserved.
-pub fn attach_approach_to_roundabout(map: &mut GameMap, approach: Point, heading: Heading) {
+fn attach_approach_to_roundabout(map: &mut GameMap, approach: Point, heading: Heading) {
     let port_point = offset(approach, heading);
     let port_edge = opposite(heading);
     let Some(structure) = map.road_structures.iter().find(|structure| {

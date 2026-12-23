@@ -267,6 +267,7 @@ fn lay_single_road(
     };
     initialize_road_tile(tile, None);
     connect_neighbor_endpoints(&mut candidate.map, point);
+    connect_roundabout_endpoints(&mut candidate.map, &[point]);
     Ok(cost)
 }
 
@@ -374,6 +375,7 @@ fn lay_road_line(
             validate_one_way_parallel_spacing(&original.map, points, direction)?;
         }
     }
+    let mut roundabout_candidates = Vec::new();
     let forward = author_lane_tiles(
         candidate,
         original,
@@ -397,6 +399,7 @@ fn lay_road_line(
     for point in &forward.points {
         connect_neighbor_endpoints(&mut candidate.map, *point);
     }
+    roundabout_candidates.extend(forward.points.iter().copied());
     record_line_results(
         original,
         candidate,
@@ -426,6 +429,7 @@ fn lay_road_line(
         for point in &authored.points {
             connect_neighbor_endpoints(&mut candidate.map, *point);
         }
+        roundabout_candidates.extend(authored.points.iter().copied());
         record_line_results(
             original,
             candidate,
@@ -435,6 +439,8 @@ fn lay_road_line(
             skipped_tiles,
         );
     }
+
+    connect_roundabout_endpoints(&mut candidate.map, &roundabout_candidates);
 
     deduplicate_points(changed_tiles);
     deduplicate_points(skipped_tiles);
@@ -619,9 +625,8 @@ fn connect_neighbor_endpoints(map: &mut GameMap, point: Point) {
             continue;
         }
         if crate::roundabouts::is_roundabout_owned(map, neighbor_point) {
-            // Approach roads laid after placement attach through a valid port
-            // slot; structure ownership stays on the footprint tile.
-            crate::roundabouts::attach_approach_to_roundabout(map, point, heading);
+            // Port attachment is deferred until every lane in the stroke
+            // exists, so the 2-Lane pair guard reads the finished end.
             continue;
         }
         if neighbor.road_structure_id.is_some() {
@@ -655,6 +660,16 @@ fn connect_neighbor_endpoints(map: &mut GameMap, point: Point) {
             continue;
         }
         connect(map, point, heading);
+    }
+}
+
+fn connect_roundabout_endpoints(map: &mut GameMap, points: &[Point]) {
+    for point in points {
+        for heading in [Heading::North, Heading::East, Heading::South, Heading::West] {
+            if crate::roundabouts::is_roundabout_owned(map, offset(*point, heading)) {
+                crate::roundabouts::attach_road_end_at_roundabout(map, *point, heading);
+            }
+        }
     }
 }
 
