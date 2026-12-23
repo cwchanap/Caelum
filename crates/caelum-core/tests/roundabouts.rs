@@ -1554,6 +1554,30 @@ fn expect_invalid_route_legs(snapshot: caelum_core::GameSnapshot) {
     );
 }
 
+/// Positive control for the hand-edited route-path regressions below: the
+/// unedited fixture still loads, and its legs are the disconnected-with-
+/// retained-path shape those regressions hand-edit (the cut beside the
+/// southern stop keeps the loop from re-deriving as connected).
+#[test]
+fn the_unedited_committed_loop_fixture_loads_with_retained_paths() {
+    let engine = GameEngine::from_snapshot(committed_loop_with_retained_last_valid_paths())
+        .expect("the unedited fixture must load");
+    let snapshot = engine.snapshot();
+    let route = snapshot
+        .transit
+        .routes
+        .last()
+        .expect("committed loop route");
+    assert!(
+        route
+            .legs
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::NetworkDisconnected
+                && leg.last_valid_path.is_some()),
+        "every unedited leg must be disconnected with a retained last-valid path"
+    );
+}
+
 /// A committed loop whose stored last-valid path was hand-edited so the
 /// entry step still ends at the shared midpoint but the circulation step
 /// starts at its own tile centre — a half-tile gap — must be rejected on
@@ -1568,6 +1592,7 @@ fn a_half_tile_gap_between_entry_and_circulation_is_rejected() {
         .routes
         .last_mut()
         .expect("committed loop route");
+    let mut edited_legs = 0;
     for leg in &mut route.legs {
         let Some(TransitPath::Road { steps, .. }) = leg.last_valid_path.as_mut() else {
             continue;
@@ -1584,7 +1609,16 @@ fn a_half_tile_gap_between_entry_and_circulation_is_rejected() {
                 *from = centre;
             }
         }
+        edited_legs += 1;
     }
+    // The fixture guarantee: every committed leg's retained path carries a
+    // roundabout entry, so the edit really landed instead of the regression
+    // passing vacuously over untouched legs.
+    assert_eq!(
+        edited_legs,
+        route.legs.len(),
+        "the hand edit must land in every committed leg's retained path"
+    );
     expect_invalid_route_legs(saved);
 }
 
