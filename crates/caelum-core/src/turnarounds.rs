@@ -382,9 +382,10 @@ mod random_cities {
     }
 
     /// Seeded random building (brief Risks table / ruling R3): ten cities,
-    /// four applied strokes, roundabout placements or demolition drags each,
-    /// the three invariants asserted after every applied change. Prints
-    /// nothing on success and stays well inside a few seconds.
+    /// four applied strokes, roundabout placements or demolition drags each
+    /// (a drag sometimes targets a placed roundabout), the three invariants
+    /// asserted after every applied change. Prints nothing on success and
+    /// stays well inside a few seconds.
     #[test]
     fn random_strokes_and_roundabouts_stay_loadable_and_self_consistent() {
         let mut rng = Lcg(0x86_62);
@@ -425,8 +426,29 @@ mod random_cities {
                         },
                     }
                 } else if rng.below(3) == 0 && !removable_roads.is_empty() {
+                    // A drag sometimes targets a placed roundabout, so the
+                    // roundabout branch of RemoveAtTiles (take-off before
+                    // the removal, one finish after the loop) gets random
+                    // coverage too.
+                    let roundabout_tiles: Vec<Point> = engine
+                        .snapshot()
+                        .map
+                        .road_structures
+                        .iter()
+                        .flat_map(|structure| match structure {
+                            crate::model::RoadStructure::Roundabout { .. } => {
+                                structure.footprint().to_vec()
+                            }
+                            _ => Vec::new(),
+                        })
+                        .collect();
+                    let targets = if roundabout_tiles.is_empty() || rng.below(2) == 0 {
+                        &removable_roads
+                    } else {
+                        &roundabout_tiles
+                    };
                     let points = (0..1 + rng.below(3))
-                        .map(|_| removable_roads[rng.below(removable_roads.len() as u64) as usize])
+                        .map(|_| targets[rng.below(targets.len() as u64) as usize])
                         .collect();
                     GameIntent::RemoveAtTiles { points }
                 } else if rng.below(2) == 0 {
