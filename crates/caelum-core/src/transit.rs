@@ -246,9 +246,10 @@ pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<Gam
     let mut roundabout_candidate = state.clone();
     // D1 step 1: removing a roundabout takes turnarounds off before the
     // change so the shared road-change sequence below applies to plain
-    // lanes. This gate is roundabout-specific: demolition that hits no
-    // roundabout still runs the shared sequence per tile through
-    // `remove_infrastructure_at_tile`.
+    // lanes. This gate is roundabout-specific: ordinary ROAD demolition
+    // that hits no roundabout still runs the shared sequence per tile
+    // through `remove_infrastructure_at_tile` → `apply_road_mutation`;
+    // buildings, stops and track removals bypass it.
     if crate::roundabouts::is_roundabout_owned(&state.map, *point) {
         crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
     }

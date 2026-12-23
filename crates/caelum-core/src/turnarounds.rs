@@ -128,12 +128,13 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) {
 
 /// The two lane tiles of the 2-Lane road ending side by side at `end_tile`:
 /// D1's recognition conditions only — the tiles sit side by side pointing in
-/// opposite directions with the oncoming lane on the driver's left, and
-/// neither tile has any other connection or belongs to a structure. Unlike
-/// [`open_end_pair`] this does not require the tile behind each end to be an
-/// ordinary through tile, so a short road's bare end still counts as a pair
-/// for D4's both-lanes-or-neither attach — it is just not
-/// turnaround-eligible. The pair is sorted for determinism.
+/// opposite directions with the oncoming lane on the driver's left, both
+/// lane bodies extend the same way, and neither tile has any other
+/// connection or belongs to a structure. Unlike [`open_end_pair`] this does
+/// not require the tile behind each end to be an ordinary through tile, so a
+/// short road's bare end still counts as a pair for D4's
+/// both-lanes-or-neither attach — it is just not turnaround-eligible. The
+/// pair is sorted for determinism.
 pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
     let tile = map.tile(end_tile)?;
     if tile.kind != "road" || tile.road_structure_id.is_some() {
@@ -144,7 +145,7 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
     }
     let direction = tile.one_way?;
     // The end tile's only connection points at the tile behind it.
-    let [_behind_heading] = tile.road_connections.as_slice() else {
+    let [behind_heading] = tile.road_connections.as_slice() else {
         return None;
     };
     // Side by side, opposite directions, oncoming lane on the driver's left.
@@ -159,9 +160,17 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
     if partner_tile.one_way != Some(opposite(direction)) {
         return None;
     }
-    let [_partner_behind_heading] = partner_tile.road_connections.as_slice() else {
+    let [partner_behind_heading] = partner_tile.road_connections.as_slice() else {
         return None;
     };
+    // Both bodies must extend the same way: the pair is one 2-Lane road
+    // ending side by side, so an unrelated opposite-direction lane whose
+    // body extends the other way is not this end's partner — two opposing
+    // road ends whose bodies point away from each other are two separate
+    // ends, not the end of one paired road.
+    if *partner_behind_heading != *behind_heading {
+        return None;
+    }
     Some(if end_tile <= partner {
         (end_tile, partner)
     } else {
@@ -187,12 +196,6 @@ pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Po
         return None;
     };
     through_lane_tile(map, partner, *partner_behind_heading, opposite(direction))?;
-    // Both bodies must extend the same way: two opposing road ends whose
-    // bodies point away from each other are two separate ends, not the end
-    // of one paired road.
-    if *partner_behind_heading != *behind_heading {
-        return None;
-    }
     Some((end_tile, partner))
 }
 
@@ -289,7 +292,7 @@ fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredTurnaround> {
         if !same_axis(arrow_at_b, partner_behind_heading) {
             continue;
         }
-        // The same-side rule as `open_end_pair`: both through tiles sit on
+        // The same-side rule as `lane_pair`: both through tiles sit on
         // the same side, so a pair of opposing road ends is never taken off
         // or re-bent.
         if arrow_at_a != opposite(arrow_at_b)

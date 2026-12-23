@@ -942,6 +942,7 @@ fn validate_path_structure(
             .map(|s| (&s.position, &s.geometry, None))
             .collect(),
     };
+    let mut previous_to: Option<TripPosition> = None;
     for (index, (position, geometry, movement)) in steps.iter().enumerate() {
         if !tile_point_in_bounds(position, width, height) {
             return Err(PersistenceError::InvalidEntity {
@@ -960,6 +961,21 @@ fn validate_path_structure(
                 reason: EntityError::InvalidStaticShape,
             });
         }
+        // The per-step checks below accept each roundabout midpoint
+        // independently; consecutive steps must still share their boundary,
+        // so a hand-edited path cannot end one step at one midpoint and
+        // start the next step at another.
+        if previous_to
+            .as_ref()
+            .is_some_and(|previous_to| *previous_to != geo_from)
+        {
+            return Err(PersistenceError::InvalidEntity {
+                entity: route.clone(),
+                field: SnapshotField::RouteLegs,
+                reason: EntityError::InvalidStaticShape,
+            });
+        }
+        previous_to = Some(geo_to.clone());
         // Roundabout entry, circulation and exit are legitimately continuous:
         // their geometry runs through the half-tile midpoints between the
         // ring positions instead of centre to centre. For those steps accept
@@ -1002,10 +1018,12 @@ fn validate_path_structure(
 
 /// The exact half-tile midpoint between two adjacent integer tile positions,
 /// the form the roundabout topology builds its continuous geometry from.
+/// Converting before adding keeps an out-of-range stored position (rejected
+/// by the bounds checks) from overflowing the i32 add.
 fn midpoint_position(first: &Point, second: &Point) -> TripPosition {
     TripPosition {
-        x: f64::from(first.x + second.x) / 2.0,
-        y: f64::from(first.y + second.y) / 2.0,
+        x: (f64::from(first.x) + f64::from(second.x)) / 2.0,
+        y: (f64::from(first.y) + f64::from(second.y)) / 2.0,
     }
 }
 
