@@ -556,16 +556,18 @@ fn roundabout_with_attached_dual_road() -> GameEngine {
         placed.applied,
         "fixture roundabout should apply: {placed:?}"
     );
-    lay_dual(&mut engine, (4..=9).map(|x| point(x, 8)).collect());
+    lay_dual(&mut engine, (4..=9).map(|x| point(x, 9)).collect());
     let snapshot = engine.snapshot();
-    let approach = snapshot
-        .map
-        .tile(point(9, 8))
-        .expect("approach tile exists");
-    assert!(
-        approach.road_connections.contains(&Heading::East),
-        "fixture approach should attach to the roundabout port"
-    );
+    for approach_point in [point(9, 8), point(9, 9)] {
+        let approach = snapshot
+            .map
+            .tile(approach_point)
+            .expect("approach tile exists");
+        assert!(
+            approach.road_connections.contains(&Heading::East),
+            "fixture approach {approach_point:?} should attach to the roundabout port"
+        );
+    }
     engine
 }
 
@@ -601,9 +603,9 @@ fn removing_a_roundabout_by_click_and_by_drag_restores_the_turnarounds_on_the_ro
             "the roundabout is gone"
         );
         // The road end that lost the port got its turnaround back.
-        assert_turnaround(&engine, point(9, 7), point(9, 8));
+        assert_turnaround(&engine, point(9, 8), point(9, 9));
         // The untouched open end keeps its turnaround.
-        assert_turnaround(&engine, point(4, 7), point(4, 8));
+        assert_turnaround(&engine, point(4, 8), point(4, 9));
     }
 }
 
@@ -877,7 +879,7 @@ fn two_opposing_one_way_ends_are_not_joined_into_a_turnaround() {
 #[test]
 fn a_mixed_drag_removing_a_roundabout_and_road_tiles_finishes_the_road_change_once() {
     let mut engine = roundabout_with_attached_dual_road();
-    let drag = vec![point(10, 8), point(9, 8), point(9, 7)];
+    let drag = vec![point(10, 8), point(9, 8), point(9, 9)];
 
     let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
         mutation: RoadMutation::RemoveAtTiles {
@@ -912,7 +914,7 @@ fn a_mixed_drag_removing_a_roundabout_and_road_tiles_finishes_the_road_change_on
         point(11, 8),
         point(11, 9),
         point(9, 8),
-        point(9, 7),
+        point(9, 9),
     ] {
         let tile = map.tile(gone).expect("tile exists");
         assert_eq!(tile.kind, "empty", "dragged tile {gone:?} is cleared");
@@ -923,8 +925,8 @@ fn a_mixed_drag_removing_a_roundabout_and_road_tiles_finishes_the_road_change_on
     }
     // The shortened road ends with a turnaround at its new open end, and the
     // untouched open end keeps its own.
-    assert_turnaround(&engine, point(8, 7), point(8, 8));
-    assert_turnaround(&engine, point(4, 7), point(4, 8));
+    assert_turnaround(&engine, point(8, 8), point(8, 9));
+    assert_turnaround(&engine, point(4, 8), point(4, 9));
 
     // The city loads again from its own snapshot.
     let saved = engine.snapshot_for_save();
