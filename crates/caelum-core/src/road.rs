@@ -103,15 +103,24 @@ pub fn apply_road_mutation(
             cost,
         });
     }
+    // A stroke that leaves the plain lanes untouched authored nothing. Check
+    // before finalization: restoring turnarounds can change open ends outside
+    // the stroke on a city saved before D1, which is not the player's edit.
+    if let RoadMutation::LayRoadLine { points, .. } = mutation {
+        if candidate.map == baseline.map {
+            return Err(GameplayRejection::at(
+                RejectionCode::InvalidRoadStroke,
+                points[0],
+            ));
+        }
+    }
     // Steps 3–7: junctions, D5 arrow rule, reused-lane check, turnarounds,
     // roundabout ports recorded last from the finished map.
     crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles)?;
-    // Step 8: for a stroke, compare the final map with the map as it was
-    // before the stroke — the player's map, turnarounds included — so
-    // redrawing over an existing turnaround is still refused as a no-op. The
-    // plain baseline catches a stroke that authored nothing at all.
+    // Step 8: compare the final map with the player's map, turnarounds
+    // included, so a change that finalization cancels out is still a no-op.
     if let RoadMutation::LayRoadLine { points, .. } = mutation {
-        if candidate.map == state.map || candidate.map == baseline.map {
+        if candidate.map == state.map {
             return Err(GameplayRejection::at(
                 RejectionCode::InvalidRoadStroke,
                 points[0],

@@ -123,6 +123,53 @@ fn cutting_mid_road_gives_both_halves_a_turnaround_and_repairing_restores_the_ma
     assert_eq!(repaired, whole, "repairing the cut must restore the map");
 }
 
+/// A city saved before D1 can still have plain open 2-Lane ends. A stroke
+/// entirely inside that existing road authors nothing; restoring turnarounds
+/// must not turn that no-op into a free accepted edit.
+#[test]
+fn interior_stroke_on_a_loaded_plain_road_is_refused_as_a_no_op() {
+    let mut source = blank_engine();
+    lay_dual(&mut source, (4..=8).map(|x| point(x, 7)).collect());
+    let mut saved = source.snapshot_for_save();
+    for (end, across, arrow) in [
+        (point(4, 6), Heading::South, Heading::West),
+        (point(4, 7), Heading::North, Heading::East),
+        (point(8, 6), Heading::South, Heading::West),
+        (point(8, 7), Heading::North, Heading::East),
+    ] {
+        let tile = saved.map.tile_mut(end).expect("turnaround end exists");
+        tile.one_way = Some(arrow);
+        tile.road_connections.retain(|edge| *edge != across);
+    }
+    let mut engine = GameEngine::from_snapshot(saved).expect("plain v15 ends still load");
+    let before = engine.snapshot();
+    let points: Vec<_> = (5..=7).map(|x| point(x, 7)).collect();
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::DualBidirectional,
+        },
+        generation: 1,
+    });
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::InvalidRoadStroke),
+        "preview must keep the no-op refusal"
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(!result.applied, "the stroke authored nothing");
+    assert_eq!(
+        result.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::InvalidRoadStroke),
+    );
+    assert_eq!(engine.snapshot(), before);
+}
+
 #[test]
 fn one_tile_arms_get_no_turnaround_but_two_tile_arms_do() {
     let mut engine = blank_engine();
