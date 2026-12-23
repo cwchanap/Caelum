@@ -1,8 +1,9 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use caelum_core::model::{
-    EconomyPreset, GameSnapshot, Heading, MovementKind, Point, PortDirection, RoadPort,
-    RoadStructure, RoundaboutSize, RouteLegStatus, ServicePattern, TransitMode,
+    EconomyPreset, GameSnapshot, Heading, MovementKind, PathGeometry, Point, PortDirection,
+    RoadPort, RoadStructure, RoundaboutSize, RouteLegStatus, ServicePattern, TransitMode,
+    TransitPath, TripPosition,
 };
 use caelum_core::preview::{RoadMutationPreviewRequest, RoutePreviewRequest};
 use caelum_core::road::RoadMutation;
@@ -11,7 +12,7 @@ use caelum_core::roundabouts::{
     compile_roundabout_transitions, roundabout_structure_id, roundabout_template,
     RoundaboutTemplate, COMPACT_ROUNDABOUT_COST, STANDARD_ROUNDABOUT_COST,
 };
-use caelum_core::{GameEngine, GameIntent, RejectionCode, RoadPreset};
+use caelum_core::{GameEngine, GameIntent, RejectionCode, RoadPreset, SnapshotLoadError};
 
 fn point(x: i32, y: i32) -> Point {
     Point { x, y }
@@ -1445,6 +1446,115 @@ fn an_aligned_dual_end_connects_with_both_lanes_and_loops_through_the_roundabout
     }
 }
 
+/// The compact aligned-dual-end city with its loop route committed and a
+/// lane tile beside the southern stop cut, so both legs resolve
+/// disconnected and retain their stored last-valid loop paths — the only
+/// stored paths a restore validates, since connected legs are re-derived.
+/// The fixture the route-path regression tests below hand-edit.
+fn committed_loop_with_retained_last_valid_paths() -> caelum_core::GameSnapshot {
+    let mut engine = blank_grid();
+    dual_line(&mut engine, (4..=9).map(|x| point(x, 9)).collect());
+    dual_line(&mut engine, (10..=12).map(|y| point(10, y)).collect());
+    place(&mut engine, point(10, 8), RoundaboutSize::Compact2x2);
+    let stop_a = add_stop(&mut engine, point(6, 10));
+    let stop_b = add_stop(&mut engine, point(9, 11));
+    assert_connected_loop(&engine, &stop_a, &stop_b, 1);
+    dispatch(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec![stop_a, stop_b],
+        },
+    );
+    dispatch(
+        &mut engine,
+        GameIntent::RemoveAtTile {
+            point: point(10, 11),
+        },
+    );
+    engine.snapshot_for_save()
+}
+
+fn expect_invalid_route_legs(snapshot: caelum_core::GameSnapshot) {
+    let SnapshotLoadError::InvalidSnapshot(diagnostic) = (match GameEngine::from_snapshot(snapshot)
+    {
+        Ok(_) => panic!("the hand-edited stored loop path must be rejected"),
+        Err(error) => error,
+    }) else {
+        panic!("expected an invalid snapshot error");
+    };
+    let value: serde_json::Value = serde_json::from_str(&diagnostic).expect("diagnostic is JSON");
+    assert_eq!(value["code"], serde_json::json!("invalidEntity"));
+    assert_eq!(value["context"]["field"], serde_json::json!("routeLegs"));
+    assert_eq!(
+        value["context"]["reason"]["kind"],
+        serde_json::json!("invalidStaticShape")
+    );
+}
+
+/// A committed loop whose stored last-valid path was hand-edited so the
+/// entry step still ends at the shared midpoint but the circulation step
+/// starts at its own tile centre — a half-tile gap — must be rejected on
+/// restore: the per-step midpoint acceptance cannot let consecutive steps
+/// drift apart, because each step must start exactly where the previous
+/// step ended.
+#[test]
+fn a_half_tile_gap_between_entry_and_circulation_is_rejected() {
+    let mut saved = committed_loop_with_retained_last_valid_paths();
+    let route = saved
+        .transit
+        .routes
+        .last_mut()
+        .expect("committed loop route");
+    for leg in &mut route.legs {
+        let Some(TransitPath::Road { steps, .. }) = leg.last_valid_path.as_mut() else {
+            continue;
+        };
+        let Some(entry_index) = steps
+            .iter()
+            .position(|step| step.movement == MovementKind::RoundaboutEntry)
+        else {
+            continue;
+        };
+        let centre = TripPosition::from(steps[entry_index + 1].position);
+        match &mut steps[entry_index + 1].geometry {
+            PathGeometry::Line { from, .. } | PathGeometry::QuadraticBezier { from, .. } => {
+                *from = centre;
+            }
+        }
+    }
+    expect_invalid_route_legs(saved);
+}
+
+/// An out-of-range position on the step after a roundabout entry in a
+/// retained last-valid path must be rejected as an invalid shape — the
+/// midpoint arithmetic must not overflow on the not-yet-bounds-checked next
+/// position.
+#[test]
+fn an_out_of_range_next_roundabout_position_is_rejected_not_overflowed() {
+    let mut saved = committed_loop_with_retained_last_valid_paths();
+    let route = saved
+        .transit
+        .routes
+        .last_mut()
+        .expect("committed loop route");
+    let leg = route.legs.first_mut().expect("committed loop leg");
+    let TransitPath::Road { steps, .. } = leg.last_valid_path.as_mut().expect("retained path")
+    else {
+        panic!("a disconnected loop leg retains a road path");
+    };
+    let entry_index = steps
+        .iter()
+        .position(|step| step.movement == MovementKind::RoundaboutEntry)
+        .expect("the loop crosses the roundabout");
+    steps[entry_index + 1].position = Point {
+        x: i32::MAX,
+        y: i32::MAX,
+    };
+    expect_invalid_route_legs(saved);
+}
+
 /// D4: a 2-Lane end with only one lane beside a port position is attached
 /// neither way — attaching one lane broke the loop on that road — so the end
 /// keeps its derived turnaround and no port is recorded.
@@ -1524,6 +1634,79 @@ fn a_short_dual_end_with_one_lane_on_a_port_attaches_neither() {
         GameEngine::from_snapshot(engine.snapshot_for_save())
             .expect("the city must load from its own snapshot");
     }
+}
+
+/// Pair recognition keeps the same-side rule: an unrelated opposite-direction
+/// lane beside an end on the driver's left whose body extends the other way is
+/// not that end's partner, so the real one-way end still attaches through the
+/// single-road rule instead of the pair suppressing it as
+/// both-lanes-or-neither.
+#[test]
+fn an_unrelated_opposite_lane_extending_the_other_way_is_not_a_lane_pair() {
+    let mut engine = blank_grid();
+    dispatch(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (7..=9).map(|x| point(x, 8)).collect(),
+            preset: RoadPreset::OneWay,
+        },
+    );
+    // Hand-add the unrelated westbound lane ending at (9,7) with its body to
+    // the east — on the driver's left of the eastbound end at (9,8). The
+    // engine refuses adjacent opposing lanes when drawn, so the arrangement
+    // is built by snapshot restoration like the opposing-ends test in
+    // tests/turnarounds.rs.
+    let mut saved = engine.snapshot();
+    for (x, connections) in [
+        (9, vec![Heading::East]),
+        (10, vec![Heading::East, Heading::West]),
+        (11, vec![Heading::East, Heading::West]),
+        (12, vec![Heading::West]),
+    ] {
+        let tile = saved
+            .map
+            .tile_mut(point(x, 7))
+            .expect("blank-grid tile exists");
+        tile.kind = "road".to_string();
+        tile.one_way = Some(Heading::West);
+        tile.road_connections = connections;
+    }
+    let mut engine = GameEngine::from_snapshot(saved).expect("the arrangement loads");
+
+    place(&mut engine, point(10, 8), RoundaboutSize::Compact2x2);
+
+    let snapshot = engine.snapshot();
+    let map = &snapshot.map;
+    assert!(
+        map.tile(point(9, 8))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::East),
+        "the real one-way end must attach through the single-road rule"
+    );
+    assert!(
+        map.tile(point(10, 8))
+            .unwrap()
+            .road_connections
+            .contains(&Heading::West),
+        "the port tile must join the attached end"
+    );
+    assert_eq!(
+        stored_ports(&snapshot),
+        vec![(point(10, 8), Heading::West, PortDirection::Inbound)]
+    );
+    // The unrelated lane took no part: it keeps its own body and arrow.
+    assert_eq!(
+        map.tile(point(9, 7)).unwrap().road_connections,
+        vec![Heading::East]
+    );
+    assert_eq!(map.tile(point(9, 7)).unwrap().one_way, Some(Heading::West));
+    assert_eq!(
+        map.tile(point(10, 7)).unwrap().road_connections,
+        vec![Heading::East, Heading::West]
+    );
+    GameEngine::from_snapshot(engine.snapshot_for_save())
+        .expect("the city must load from its own snapshot");
 }
 
 /// D4: a short two-tile dual road whose two lanes both face port positions
