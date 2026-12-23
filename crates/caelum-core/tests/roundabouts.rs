@@ -1295,7 +1295,8 @@ fn approach_line_ending_at_roundabout_attaches_and_is_routable() {
 /// two-way end, a one-way arrow pointing towards the roundabout and a
 /// one-way arrow pointing away all attach: the end tile and the port tile
 /// gain the reciprocal edge, and the structure records the port with the
-/// matching direction.
+/// matching direction. The road is laid first, so the placement's
+/// single-road-end branch (`is_road_end_running_at`) is what attaches.
 #[test]
 fn a_single_lane_road_end_attaches_two_way_towards_and_away() {
     for (name, points, preset, expected_direction) in [
@@ -1319,6 +1320,19 @@ fn a_single_lane_road_end_attaches_two_way_towards_and_away() {
         ),
     ] {
         let mut engine = blank_grid();
+        dispatch(&mut engine, GameIntent::LayRoadLine { points, preset });
+        // Before the placement the dead end has no edge towards the
+        // footprint — the placement is what attaches the road end.
+        assert!(
+            !engine
+                .snapshot()
+                .map
+                .tile(point(5, 4))
+                .unwrap()
+                .road_connections
+                .contains(&Heading::South),
+            "{name}: before the placement the road end must not reach the roundabout"
+        );
         dispatch(
             &mut engine,
             GameIntent::PlaceRoundabout {
@@ -1326,7 +1340,6 @@ fn a_single_lane_road_end_attaches_two_way_towards_and_away() {
                 size: RoundaboutSize::Compact2x2,
             },
         );
-        dispatch(&mut engine, GameIntent::LayRoadLine { points, preset });
 
         let snapshot = engine.snapshot();
         let map = &snapshot.map;
@@ -1568,6 +1581,11 @@ fn the_unedited_committed_loop_fixture_loads_with_retained_paths() {
         .routes
         .last()
         .expect("committed loop route");
+    assert_eq!(
+        route.legs.len(),
+        2,
+        "the unedited fixture must carry its two committed loop legs"
+    );
     assert!(
         route
             .legs
@@ -1592,6 +1610,11 @@ fn a_half_tile_gap_between_entry_and_circulation_is_rejected() {
         .routes
         .last_mut()
         .expect("committed loop route");
+    assert_eq!(
+        route.legs.len(),
+        2,
+        "the committed fixture must carry its two loop legs"
+    );
     let mut edited_legs = 0;
     for leg in &mut route.legs {
         let Some(TransitPath::Road { steps, .. }) = leg.last_valid_path.as_mut() else {
