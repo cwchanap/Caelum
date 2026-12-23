@@ -76,8 +76,9 @@ pub fn apply_road_mutation(
     // reads; the player's `state` keeps the turnarounds and stays the step-8
     // no-op baseline.
     let mut baseline = state.clone();
+    let mut bends_before_change = HashSet::new();
     if !track {
-        crate::turnarounds::take_turnarounds_off(&mut baseline.map);
+        bends_before_change = crate::turnarounds::take_turnarounds_off(&mut baseline.map);
     }
     let mut candidate = baseline.clone();
     let mut changed_tiles = Vec::new();
@@ -116,7 +117,11 @@ pub fn apply_road_mutation(
     }
     // Steps 3–7: junctions, D5 arrow rule, reused-lane check, turnarounds,
     // roundabout ports recorded last from the finished map.
-    crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles)?;
+    crate::turnarounds::finish_road_change(
+        &mut candidate.map,
+        &reused_one_way_tiles,
+        &bends_before_change,
+    )?;
     // Step 8: compare the final map with the player's map, turnarounds
     // included, so a change that finalization cancels out is still a no-op.
     if let RoadMutation::LayRoadLine { points, .. } = mutation {
@@ -1058,8 +1063,11 @@ fn disconnect(map: &mut GameMap, point: Point, heading: Heading) {
     }
 }
 
-fn restore_unowned_lane_directions(map: &mut GameMap, former_footprint: &HashSet<Point>) {
-    for point in former_footprint.iter().copied() {
+pub(crate) fn restore_unowned_lane_directions(
+    map: &mut GameMap,
+    candidate_points: &HashSet<Point>,
+) {
+    for point in candidate_points.iter().copied() {
         let Some(tile) = map.tile(point) else {
             continue;
         };

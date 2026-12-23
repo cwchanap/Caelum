@@ -207,11 +207,12 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
     // apply to plain lanes. This pass is roundabout-specific: ordinary road
     // tiles in the same drag still run the shared sequence per tile through
     // `remove_infrastructure_at_tile`.
+    let mut bends_before_change = HashSet::new();
     if points
         .iter()
         .any(|point| crate::roundabouts::is_roundabout_owned(&next.map, *point))
     {
-        crate::turnarounds::take_turnarounds_off(&mut next.map);
+        bends_before_change = crate::turnarounds::take_turnarounds_off(&mut next.map);
     }
     let removed_roundabouts = crate::roundabouts::remove_owned_roundabouts(&mut next, points);
     let mut changed = !removed_roundabouts.ids.is_empty();
@@ -233,7 +234,7 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
     // the whole drag atomically. Ordinary road removals in the drag already
     // finished per tile through `remove_infrastructure_at_tile`.
     if !removed_roundabouts.ids.is_empty() {
-        crate::turnarounds::finish_road_change(&mut next.map, &[])?;
+        crate::turnarounds::finish_road_change(&mut next.map, &[], &bends_before_change)?;
     }
 
     if !changed {
@@ -250,15 +251,21 @@ pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<Gam
     // that hits no roundabout still runs the shared sequence per tile
     // through `remove_infrastructure_at_tile` → `apply_road_mutation`;
     // buildings, stops and track removals bypass it.
+    let mut bends_before_change = HashSet::new();
     if crate::roundabouts::is_roundabout_owned(&state.map, *point) {
-        crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
+        bends_before_change =
+            crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
     }
     let removed = crate::roundabouts::remove_owned_roundabouts(
         &mut roundabout_candidate,
         std::slice::from_ref(point),
     );
     if !removed.ids.is_empty() {
-        crate::turnarounds::finish_road_change(&mut roundabout_candidate.map, &[])?;
+        crate::turnarounds::finish_road_change(
+            &mut roundabout_candidate.map,
+            &[],
+            &bends_before_change,
+        )?;
         return Ok(roundabout_candidate);
     }
     let anchor = canonical_node_anchor(state, *point);

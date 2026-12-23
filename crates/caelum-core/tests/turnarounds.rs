@@ -8,7 +8,10 @@
 
 mod common;
 
-use caelum_core::model::{GameMap, Heading, Point, PortDirection, RoadStructure, RoundaboutSize};
+use caelum_core::model::{
+    GameMap, Heading, Point, PortDirection, RoadStructure, RoundaboutSize, RouteLegStatus,
+    ServicePattern, TransitMode,
+};
 use caelum_core::road::RoadMutation;
 use caelum_core::{GameEngine, GameIntent, RejectionCode, RoadMutationPreviewRequest, RoadPreset};
 
@@ -47,6 +50,98 @@ fn two_dual_strokes_touching_at_a_corner_load_from_their_own_snapshot() {
 
     let saved = engine.snapshot_for_save();
     GameEngine::from_snapshot(saved).expect("the city must load again from its own snapshot");
+}
+
+/// Review reproduction: placing one road tile beside an open 2-Lane end turns
+/// the end tile into a two-way bend. Demolishing that side tile must restore
+/// the end tile's lane arrow, its turnaround, the loop using it, and the
+/// player's ability to extend the road.
+#[test]
+fn demolishing_a_side_tile_restores_the_turnaround_loop_and_extension() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (3..=10).map(|x| point(x, 10)).collect());
+    for stop in [point(5, 8), point(8, 11)] {
+        let added = engine.dispatch(GameIntent::AddBusStop { point: stop });
+        assert!(added.applied, "fixture stop should apply: {added:?}");
+    }
+    let created = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(created.applied, "fixture loop should apply: {created:?}");
+    assert!(
+        engine.snapshot().transit.routes[0]
+            .legs
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::Connected),
+        "fixture loop starts connected: {:?}",
+        engine.snapshot().transit.routes[0].legs
+    );
+    let before = engine.snapshot();
+    assert_turnaround(&engine, point(10, 9), point(10, 10));
+
+    let placed = engine.dispatch(GameIntent::LayRoad {
+        point: point(10, 11),
+    });
+    assert!(placed.applied, "fixture side tile should apply: {placed:?}");
+    let removed = engine.dispatch(GameIntent::RemoveAtTile {
+        point: point(10, 11),
+    });
+    assert!(
+        removed.applied,
+        "fixture side tile removal should apply: {removed:?}"
+    );
+
+    assert_turnaround(&engine, point(10, 9), point(10, 10));
+    assert_eq!(
+        engine.snapshot().map,
+        before.map,
+        "place-then-demolish must restore the original road map"
+    );
+    assert!(
+        engine.snapshot().transit.routes[0]
+            .legs
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::Connected),
+        "the loop must reconnect: {:?}",
+        engine.snapshot().transit.routes[0].legs
+    );
+    let extended = engine.dispatch(GameIntent::LayRoadLine {
+        points: (10..=14).map(|x| point(x, 10)).collect(),
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(
+        extended.applied,
+        "extending the restored end should apply: {extended:?}"
+    );
+}
+
+/// Corner form of the same review reproduction: two 2-Lane roads meet side to
+/// side at the first road's end. Demolishing the second road must restore the
+/// first road exactly, including the turnaround hidden by the corner contact.
+#[test]
+fn demolishing_a_corner_touching_dual_road_restores_the_other_turnaround() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=12).rev().map(|y| point(10, y)).collect());
+    let before = engine.snapshot().map;
+    assert_turnaround(&engine, point(10, 12), point(11, 12));
+    lay_dual(&mut engine, (2..=9).map(|x| point(x, 13)).collect());
+
+    let removed = engine.dispatch(GameIntent::RemoveAtTiles {
+        points: (2..=9).flat_map(|x| [point(x, 12), point(x, 13)]).collect(),
+    });
+    assert!(
+        removed.applied,
+        "fixture corner road removal should apply: {removed:?}"
+    );
+
+    assert_turnaround(&engine, point(10, 12), point(11, 12));
+    assert_eq!(
+        engine.snapshot().map,
+        before,
+        "demolishing the corner-touching road must restore the original map"
+    );
 }
 
 /// The pair lookup: assert `a` and `b` form a turnaround on the stored map —

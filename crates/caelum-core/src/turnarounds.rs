@@ -8,6 +8,8 @@
 //! validations only ever see plain lanes, and a tile with an edge across its
 //! arrow (D5) becomes a bend instead of an unloadable save.
 
+use std::collections::HashSet;
+
 use crate::heading::{heading_between, heading_rank, offset, opposite};
 use crate::model::{GameMap, Heading, Point};
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
@@ -15,14 +17,15 @@ use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
 /// Steps 3–7 of the shared road-change sequence (spec D1): rebuild automatic
 /// junctions, clear arrows that no longer fit their tile (D5), keep the
-/// stroke's promise that reused tiles kept their arrows, put turnarounds back
-/// wherever an open 2-Lane end now exists, and record each roundabout's ports
-/// once from the finished map. Road changes that are not strokes (roundabout
-/// placement and removal) pass an empty `reused_one_way_tiles`, which skips
-/// step 5.
+/// stroke's promise that reused tiles kept their arrows, restore the arrow of
+/// a bend the change returned to a single axis, put turnarounds back wherever
+/// an open 2-Lane end now exists, and record each roundabout's ports once from
+/// the finished map. Road changes that are not strokes (roundabout placement
+/// and removal) pass an empty `reused_one_way_tiles`, which skips step 5.
 pub(crate) fn finish_road_change(
     map: &mut GameMap,
     reused_one_way_tiles: &[(Point, Heading)],
+    bends_before_change: &HashSet<Point>,
 ) -> GameplayResult<()> {
     crate::road::refresh_all_automatic_junctions(map)?;
     clear_arrows_across_edges(map);
@@ -34,6 +37,7 @@ pub(crate) fn finish_road_change(
             return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
         }
     }
+    crate::road::restore_unowned_lane_directions(map, bends_before_change);
     put_turnarounds_back(map);
     crate::roundabouts::sync_roundabout_ports(map);
     Ok(())
@@ -87,8 +91,10 @@ pub(crate) fn put_turnarounds_back(map: &mut GameMap) {
 
 /// D1 step 1: take every turnaround off, which gives the end tiles their
 /// arrows back from the tile behind them and removes the edge between the
-/// pair, so the road change applies to plain lanes.
-pub(crate) fn take_turnarounds_off(map: &mut GameMap) {
+/// pair, so the road change applies to plain lanes. Returns the unowned bends
+/// left in the plain-lane map; when the change removes such a bend's side
+/// edge, the finish step uses those points to restore the lane arrow it lost.
+pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
     let mut restored = Vec::new();
     for tile in &map.tiles {
         if tile.kind != "road" || tile.one_way.is_some() || tile.road_structure_id.is_some() {
@@ -124,6 +130,31 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) {
                 .retain(|edge| *edge != opposite(heading));
         }
     }
+    unowned_bends(map)
+}
+
+fn unowned_bends(map: &GameMap) -> HashSet<Point> {
+    map.tiles
+        .iter()
+        .filter(|tile| {
+            if tile.kind != "road" || tile.road_structure_id.is_some() || tile.one_way.is_some() {
+                return false;
+            }
+            let horizontal = tile
+                .road_connections
+                .iter()
+                .any(|edge| matches!(edge, Heading::East | Heading::West));
+            let vertical = tile
+                .road_connections
+                .iter()
+                .any(|edge| matches!(edge, Heading::North | Heading::South));
+            horizontal && vertical
+        })
+        .map(|tile| Point {
+            x: tile.x,
+            y: tile.y,
+        })
+        .collect()
 }
 
 /// The two lane tiles of the 2-Lane road ending side by side at `end_tile`:
