@@ -422,37 +422,28 @@ function samplePolyline(
   );
 }
 
-function segmentsIntersect(
-  firstFrom: TripPosition,
-  firstTo: TripPosition,
-  secondFrom: TripPosition,
-  secondTo: TripPosition,
-): boolean {
-  const cross = (
-    origin: TripPosition,
-    a: TripPosition,
-    b: TripPosition,
-  ): number =>
-    (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
-  const firstNormal = cross(secondFrom, secondTo, firstFrom);
-  const firstOther = cross(secondFrom, secondTo, firstTo);
-  const secondNormal = cross(firstFrom, firstTo, secondFrom);
-  const secondOther = cross(firstFrom, firstTo, secondTo);
-  const straddles = (one: number, other: number): boolean =>
-    (one > 0 && other < 0) || (one < 0 && other > 0);
-  return (
-    straddles(firstNormal, firstOther) && straddles(secondNormal, secondOther)
-  );
-}
-
 function countCrossings(first: TripPosition[], second: TripPosition[]): number {
+  // Same-parameter samples: a crossing is a flip of the side each second
+  // sample sits on relative to the first polyline's segment. A sample
+  // vertex hit scores zero, so a flip through it is counted once across
+  // the two adjacent segments, and a touch that returns to the same side
+  // is no crossing.
+  const sideOf = (index: number): number => {
+    const origin = first[Math.min(index, first.length - 2)];
+    const end = first[Math.min(index + 1, first.length - 1)];
+    const point = second[index];
+    return Math.sign(
+      (end.x - origin.x) * (point.y - origin.y) -
+        (end.y - origin.y) * (point.x - origin.x),
+    );
+  };
   let crossings = 0;
-  for (let i = 0; i < first.length - 1; i += 1) {
-    for (let j = 0; j < second.length - 1; j += 1) {
-      if (segmentsIntersect(first[i], first[i + 1], second[j], second[j + 1])) {
-        crossings += 1;
-      }
-    }
+  let previous = 0;
+  for (let index = 0; index < second.length; index += 1) {
+    const side = sideOf(index);
+    if (side === 0) continue;
+    if (previous !== 0 && side !== previous) crossings += 1;
+    previous = side;
   }
   return crossings;
 }
@@ -528,6 +519,24 @@ const LEFT_TURNS: Array<{
 ];
 
 describe("shared lines through 90° curves", () => {
+  it("counts a crossing that falls exactly on a sample vertex", () => {
+    // The strict-straddle segment test scored an exact vertex hit as 0 on
+    // both adjacent segments, so a zero-crossing assertion could hide a
+    // real crossing. Same-parameter samples that flip the relative side at
+    // a shared vertex count one crossing.
+    const first: TripPosition[] = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ];
+    const second: TripPosition[] = [
+      { x: 1, y: -1 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+    ];
+    expect(countCrossings(first, second)).toBe(1);
+  });
+
   it("meets both ends of all four left turns, crossing only where D3 lists it", () => {
     for (const turn of LEFT_TURNS) {
       const movements: RoadPathStep["movement"][] = [
