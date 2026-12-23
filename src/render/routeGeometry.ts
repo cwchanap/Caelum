@@ -354,12 +354,18 @@ export function canonicalCorridorPrimitive(
   const start = pointAndTangentAt(geometry, 0);
   const end = pointAndTangentAt(geometry, 1);
   // Numeric ordering is D3's fix for the straight-road sides (and the arcs
-  // that must agree with them). Béziers keep the string comparison they had
-  // before the 90° rule: a non-quarter-turn curve (a U-turn) keeps its
-  // pre-branch offset side, and the 90° rule reads its sides from the end
-  // tangents alone.
+  // that must agree with them). A Bézier whose end tangents are collinear
+  // in the same direction is a straight road segment too, so it uses the
+  // same ordering; other Béziers keep the string comparison they had before
+  // the 90° rule, preserving the pre-branch offset side of U-turns.
+  const straightSameDirectionBezier =
+    geometry.kind === "quadraticBezier" &&
+    dot(start.tangent, end.tangent) > 0 &&
+    Math.abs(
+      start.tangent.x * end.tangent.y - start.tangent.y * end.tangent.x,
+    ) < 1e-6;
   const forward =
-    geometry.kind === "quadraticBezier"
+    geometry.kind === "quadraticBezier" && !straightSameDirectionBezier
       ? pointKey(start.point) <= pointKey(end.point)
       : pointOrder(start.point, end.point) <= 0;
   return {

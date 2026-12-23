@@ -663,6 +663,45 @@ describe("shared lines through 90° curves", () => {
     }
   });
 
+  it("meets both joins of a straight 3×3 roundabout circulation Bézier", () => {
+    // The top edge of a standard 3×3 roundabout at origin (9,4): the ring
+    // enters at (11,4), runs west through (10,4), then turns south at (9,4).
+    const steps: PathGeometry[] = [
+      {
+        kind: "quadraticBezier",
+        from: { x: 11, y: 4.5 },
+        control: { x: 11, y: 4 },
+        to: { x: 10.5, y: 4 },
+      },
+      {
+        kind: "quadraticBezier",
+        from: { x: 10.5, y: 4 },
+        control: { x: 10, y: 4 },
+        to: { x: 9.5, y: 4 },
+      },
+      {
+        kind: "quadraticBezier",
+        from: { x: 9.5, y: 4 },
+        control: { x: 9, y: 4 },
+        to: { x: 9, y: 4.5 },
+      },
+    ];
+    const movements: RoadPathStep["movement"][] = [
+      "roundaboutCirculation",
+      "roundaboutCirculation",
+      "roundaboutCirculation",
+    ];
+    const corridors = buildCorridorGroups(sharedLines(steps, movements));
+    for (const routeId of ["route-0001", "route-0002"]) {
+      const presented = steps.map(
+        (geometry) =>
+          presentationForRoute(geometry, routeId, corridors).geometry,
+      );
+      expectSamePoint(endpointAt(presented[0], 1), endpointAt(presented[1], 0));
+      expectSamePoint(endpointAt(presented[1], 1), endpointAt(presented[2], 0));
+    }
+  });
+
   it("keeps two shared lines on their sides between tiles 9 and 10, and 99 and 100", () => {
     for (const [from, to] of [
       [8, 10],
