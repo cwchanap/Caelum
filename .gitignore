@@ -19,5 +19,46 @@ src/generated/caelum_wasm/
 # Put raw verification output (screenshots, traces and logs) here.
 /verification-output/
 
-# Legacy capture naming under docs assets; keep concept art addable.
+# Legacy dated ticket captures belong in verification-output, not docs assets.
+/docs/superpowers/assets/*-hpa-*.png
+/docs/superpowers/assets/*-caelum-*.png
+/docs/superpowers/assets/*-hpa-*.jpg
+/docs/superpowers/assets/*-caelum-*.jpg
+/docs/superpowers/assets/*-hpa-*.jpeg
+/docs/superpowers/assets/*-caelum-*.jpeg
+/docs/superpowers/assets/*-hpa-*.webp
+/docs/superpowers/assets/*-caelum-*.webp
+/docs/superpowers/assets/*-hpa-*.gif
+/docs/superpowers/assets/*-caelum-*.gif
+/docs/superpowers/assets/*-hpa-*.bmp
+/docs/superpowers/assets/*-caelum-*.bmp
+/docs/superpowers/assets/*-hpa-*.avif
+/docs/superpowers/assets/*-caelum-*.avif
+/docs/superpowers/assets/*-hpa-*.tif
+/docs/superpowers/assets/*-caelum-*.tif
+/docs/superpowers/assets/*-hpa-*.tiff
+/docs/superpowers/assets/*-caelum-*.tiff
+/docs/superpowers/assets/*-hpa-*.PNG
+/docs/superpowers/assets/*-caelum-*.PNG
+/docs/superpowers/assets/*-hpa-*.JPG
+/docs/superpowers/assets/*-caelum-*.JPG
+/docs/superpowers/assets/*-hpa-*.JPEG
+/docs/superpowers/assets/*-caelum-*.JPEG
+/docs/superpowers/assets/*-hpa-*.WEBP
+/docs/superpowers/assets/*-caelum-*.WEBP
+/docs/superpowers/assets/*-hpa-*.GIF
+/docs/superpowers/assets/*-caelum-*.GIF
+/docs/superpowers/assets/*-hpa-*.BMP
+/docs/superpowers/assets/*-caelum-*.BMP
+/docs/superpowers/assets/*-hpa-*.AVIF
+/docs/superpowers/assets/*-caelum-*.AVIF
+/docs/superpowers/assets/*-hpa-*.TIF
+/docs/superpowers/assets/*-caelum-*.TIF
+/docs/superpowers/assets/*-hpa-*.TIFF
+/docs/superpowers/assets/*-caelum-*.TIFF
+# Keep intentionally authored visual inputs, not captured screens.
+!/docs/superpowers/assets/*concept*
+!/docs/superpowers/assets/*mockup*
+!/docs/superpowers/assets/*wireframe*
+!/docs/superpowers/assets/*reference*
 /docs/superpowers/assets/*-canvas2d-fallback-*.png
