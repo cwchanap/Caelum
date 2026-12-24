@@ -317,6 +317,114 @@ fn a_side_street_drawn_onto_a_narrow_end_joins_it_into_a_junction() {
     assert_connected_both_ways(&engine, point(12, 3), point(17, 7));
 }
 
+/// D4 behind rule, literal: an end one tile past a side street has a
+/// junction immediately behind it, which is enough — no lane arrow is
+/// required beyond the junction. A three-tile piece between two streets
+/// narrows at BOTH ends; each end's immediate behind is the middle
+/// crossing's junction, and neither narrowing may look through it for
+/// arrows (the other end's stored piece is two-way and has none).
+#[test]
+fn narrowings_at_both_ends_of_a_three_tile_piece_survive_a_later_edit() {
+    let mut engine = blank_engine();
+    // Eastbound runs the whole way: two-way street, the three-tile dual
+    // piece, then a one-way street. The westbound carriageway exists only
+    // inside the piece, so both ends narrow.
+    lay(
+        &mut engine,
+        (13..=20).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay_dual(&mut engine, (10..=12).map(|x| point(x, 7)).collect());
+    lay(
+        &mut engine,
+        (4..=9).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // A crossing in the piece's middle junctions both lanes one tile
+    // behind each end.
+    lay(
+        &mut engine,
+        (5..=15).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert_narrowing(&engine, point(10, 6), point(10, 7));
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+
+    // An unrelated road change takes the pieces off and puts them back:
+    // recognition must not need arrows beyond the junction.
+    lay(
+        &mut engine,
+        vec![point(2, 12), point(3, 12)],
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(10, 6), point(10, 7));
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(10, 6))
+            .expect("tile")
+            .avenue_side
+            .is_some(),
+        "the west narrowing keeps its stored side"
+    );
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(12, 7))
+            .expect("tile")
+            .avenue_side
+            .is_some(),
+        "the east narrowing keeps its stored side"
+    );
+}
+
+/// D4 row 3 one tile past a junction: a narrow end whose tiles sit beside
+/// a junction one row back still joins into a junction when a side street
+/// is drawn onto it — and both directions keep working, including the
+/// return path back along the avenue.
+#[test]
+fn a_side_street_on_a_narrow_end_one_tile_past_a_junction_keeps_both_directions() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Side street crossing both lanes one tile before the end: the narrow
+    // end now sits one tile past a junction.
+    lay(
+        &mut engine,
+        (3..=8).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+
+    // A second side street drawn onto the narrow end joins it into the
+    // junction; the end tiles must not be left unjoined.
+    lay(
+        &mut engine,
+        (3..=5).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must be junction-owned: {tile:?}"
+        );
+    }
+    assert_connected_both_ways(&engine, point(5, 7), point(17, 7));
+    assert_connected_both_ways(&engine, point(5, 6), point(17, 7));
+    assert_connected(&engine, point(17, 7), point(5, 7));
+}
+
 /// D4 row 3 with a crossing avenue drawn onto the narrow end afterwards:
 /// the stroke takes the piece off, junctions the tiles, and puts back
 /// whatever end remains — both directions stay connected.
