@@ -466,10 +466,10 @@ describe("BuildPanel affordability", () => {
     const dual = screen.getByTestId("build-item-road-dual");
     expect(dual).not.toHaveClass("unaffordable");
     expect(dual).toHaveAccessibleDescription(
-      "1×1 · Free Divided road; builds one or both lanes as the stroke needs.",
+      "1×1 · Free Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
-      "Divided road; builds one or both lanes as the stroke needs.",
+      "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
     );
     expect(screen.getByTestId("panel-build").textContent).not.toContain("$");
   });
@@ -481,14 +481,13 @@ describe("BuildPanel affordability", () => {
       roadPreset: "dualBidirectional",
     });
     const dual = screen.getByTestId("build-item-road-dual");
-    // The quoted text is substituted from the item's own cost, so the
-    // description can never drift from the price badge or the central
-    // formatQuote policy.
+    // The widening quote's $100 is literal text from the shared street
+    // constant, not the item's own $200/tile price.
     expect(dual).toHaveAccessibleDescription(
-      "1×1 · $200/tile Divided road; up to $200 per stroke tile when both lanes need building.",
+      "1×1 · $200/tile Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
-      "Divided road; up to $200 per stroke tile when both lanes need building.",
+      "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",
     );
   });
 
@@ -593,7 +592,7 @@ describe("BuildPanel shortcuts", () => {
 describe("BuildPanel detail view", () => {
   it("selects a leaf action exactly once", async () => {
     const props = renderPanel({ activeBuildGroup: "roads" });
-    await fireEvent.click(screen.getByRole("button", { name: "2-Lane" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Avenue" }));
     expect(props.onSelectItem).toHaveBeenCalledTimes(1);
     expect(props.onSelectItem).toHaveBeenCalledWith({
       kind: "road",

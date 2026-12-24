@@ -831,7 +831,7 @@ describe("route selectors", () => {
       legKind: "service" as const,
       isLoopClosing: true,
       guidance:
-        "One-way roads block this leg. Add a turnaround, a roundabout or a two-way road.",
+        "One-way streets block this leg. Add a turnaround, a roundabout or a two-way road.",
     },
     {
       reason: "noRoadAccess" as const,

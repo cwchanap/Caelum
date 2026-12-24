@@ -72,12 +72,15 @@ const CROSSROADS_ARM_STOPS = [
   { x: 5, y: 7 },
   { x: 5, y: 10 },
 ] as const;
-// Both stops access the same westbound lane; the one-way test also removes
-// the x=0 cap so the eastbound first leg cannot loop around the arm.
-const CROSSROADS_ONE_WAY_STOPS = [
-  { x: 5, y: 7 },
-  { x: 10, y: 7 },
+// Two stops beside a hand-laid eastbound one-way street: the forward leg
+// connects but the return leg has no legal path, so the draft preview must
+// name the one-way fix.
+const ONE_WAY_LOOP_STOPS = [
+  { x: 5, y: 5 },
+  { x: 11, y: 5 },
 ] as const;
+const ONE_WAY_STREET_FROM = { x: 4, y: 6 } as const;
+const ONE_WAY_STREET_TO = { x: 12, y: 6 } as const;
 
 function roadMovements(leg: RouteLegPath): MovementKind[] {
   return leg.currentPath?.kind === "road"
@@ -510,30 +513,31 @@ test("runs a first Crossroads loop on the built-in arm caps", async ({
   });
 });
 
-test("names the one-way fix when a Crossroads loop loses an end cap", async ({
+test("names the one-way fix when a loop cannot return on a one-way street", async ({
   page,
 }, testInfo) => {
-  await createDefaultCity(page, "Crossroads One Way");
+  await createDefaultCity(page, "One Way Loop", "blankGrid");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
 
-  // Two roadside stops share the built-in westbound lane. The default x=0
-  // two-way cap normally closes this loop; removing its y=8 tile leaves only
-  // the one-way lanes, which the editor must identify and explain.
+  // A single eastbound one-way street: street ends grow no turnaround, so
+  // the return leg has no legal path even though the relaxed probe reaches
+  // back — the editor must identify and explain the one-way block.
+  await selectBuildLeaf(page, "roads", "road-oneWay");
+  await dragMapTiles(page, canvas, ONE_WAY_STREET_FROM, ONE_WAY_STREET_TO);
   await selectBuildLeaf(page, "transit", "busStop");
-  for (const stop of CROSSROADS_ONE_WAY_STOPS) {
+  for (const stop of ONE_WAY_LOOP_STOPS) {
     await clickMapTile(canvas, stop);
   }
-  await removeMapTile(page, canvas, { x: 0, y: 8 });
 
   await openCommandDestination(page, "lines");
   await page.getByRole("button", { name: "New bus line" }).click();
-  for (const stop of CROSSROADS_ONE_WAY_STOPS) {
+  for (const stop of ONE_WAY_LOOP_STOPS) {
     await clickMapTile(canvas, stop);
   }
   await openCommandDestination(page, "lines");
   await page.getByRole("radio", { name: "Loop" }).check();
   await expect(page.getByTestId("route-preview-failures")).toContainText(
-    "One-way roads block this leg. Add a turnaround, a roundabout or a two-way road.",
+    "One-way streets block this leg. Add a turnaround, a roundabout or a two-way road.",
   );
   await expect(page.locator(".route-failure")).toHaveCount(1);
   await expect(page.getByTestId("route-preview-status")).toHaveText(
@@ -541,7 +545,7 @@ test("names the one-way fix when a Crossroads loop loses an end cap", async ({
   );
   await expect(page.locator("button.route-save")).toBeDisabled();
   await page.screenshot({
-    path: testInfo.outputPath("crossroads-one-way-warning.png"),
+    path: testInfo.outputPath("one-way-loop-warning.png"),
   });
 });
 
@@ -1619,14 +1623,14 @@ test("creative sandbox prices the fleet nominally and never warns", async ({
   await expect.poll(fleetCount).toBe(2);
   expect(await service.textContent()).not.toContain("$");
 
-  // The build catalog describes the dual-lane road without its Standard
+  // The build catalog describes the avenue without its Standard
   // price, in both the card's aria description and the panel text.
   await openCommandDestination(page, "build");
   await page.getByTestId("build-group-roads").click();
   await expect(
     page.getByTestId("build-item-road-dual"),
   ).toHaveAccessibleDescription(
-    /Divided road; builds one or both lanes as the stroke needs\./,
+    /Main road with two lanes each way\. Traffic moves about 1\.6 times as fast as on a street\. Drag along a street to widen it\./,
   );
   await expect(page.getByTestId("panel-build")).not.toContainText("$");
 
@@ -3610,7 +3614,7 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   await page.setViewportSize({ width: 1024, height: 768 });
   await createDefaultCity(page, "Lines Dock Fit");
   await placeArmFixtureStops(page);
-  // The longest arm loop: a 74 s round trip over one bus reads "1 h 29 min"
+  // The longest arm loop: the avenue round trip over one bus reads "59 min"
   // on the game clock — the widest Every value the split row can show.
   await saveRunningLoop(
     page,
@@ -3628,7 +3632,7 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   // Pin the stress strings so the text-range measurement below is proven
   // on the values that actually squeeze the row (the commandShelf price-pin
   // pattern).
-  await expect(everyValue(page, "route-001")).toHaveText("1 h 29 min");
+  await expect(everyValue(page, "route-001")).toHaveText("59 min");
   await expect(page.getByTestId("route-headway-route-001")).toHaveText("2 h");
   // Interval text depends on the bundled fonts; wait for the font set so
   // the measurements are not taken mid-swap.
@@ -3691,17 +3695,17 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   ]);
 
   // The squeeze budget cannot hold the longest combination at this dock:
-  // "1 h 29 min" Every beside a stepped-down "1 h 30 min" Target needs
-  // ~273px of labels, values, 26px steppers and gaps in the 242px row —
-  // ~253px even with zero gaps — so the whole Target group wraps to
-  // a second line: both values stay whole and every control stays inside
-  // the row (L8, D5).
+  // "59 min" Every beside a stepped-down "1 h 30 min" Target still needs
+  // more than the 242px split row once labels, values, 26px steppers and
+  // gaps are counted, so the whole Target group wraps to a second line:
+  // both values stay whole and every control stays inside the row
+  // (L8, D5).
   await page.getByTestId("route-headway-decrease-route-001").click();
   await expect(page.getByTestId("route-headway-route-001")).toHaveText(
     "1 h 30 min",
     { timeout: 15_000 },
   );
-  await expect(everyValue(page, "route-001")).toHaveText("1 h 29 min");
+  await expect(everyValue(page, "route-001")).toHaveText("59 min");
   for (const [label, locator] of [
     ["Every", everyValue(page, "route-001")],
     ["Target", page.getByTestId("route-headway-route-001")],

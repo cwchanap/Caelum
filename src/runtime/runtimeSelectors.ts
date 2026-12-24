@@ -1126,6 +1126,20 @@ function selectActionFeedback(
     };
   }
   if (roadDirectionNotice !== null) {
+    if (roadDirectionNotice.kind === "stroke") {
+      // A built stroke only records this notice when it broke connected
+      // lines, so every entry is a warning (D4).
+      return {
+        source: "roadDirection",
+        tone: "warning",
+        message: "Some lines broke.",
+        details: roadDirectionNotice.brokenRouteNames.map(
+          (name) => `${name} became broken after this road change.`,
+        ),
+        dismissible: true,
+        announce: true,
+      };
+    }
     const { direction, brokenRouteNames } = roadDirectionNotice;
     const label =
       direction === null

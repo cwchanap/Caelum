@@ -1514,8 +1514,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road …",
-      a11yText: "Road, preview pending",
+      text: "⦿ Street …",
+      a11yText: "Street, preview pending",
     });
 
     previews.resolveRoad(1, roadPreview(1, { x: 5, y: 5 }));
@@ -1525,7 +1525,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(resolvedRoad.state, resolvedRoad.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road · $100");
+    ).toBe("⦿ Street · $100");
 
     runtime.setTool("track");
     runtime.startDrag({ x: 8, y: 5 });
@@ -1560,8 +1560,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road …",
-      a11yText: "Road, preview pending",
+      text: "⦿ Street …",
+      a11yText: "Street, preview pending",
     });
 
     runtime.cancelDrag();
@@ -1572,8 +1572,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road",
-      a11yText: "Road",
+      text: "⦿ Street",
+      a11yText: "Street",
     });
 
     runtime.setHoverTile({ x: 8, y: 5 });
@@ -1584,8 +1584,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road …",
-      a11yText: "Road, preview pending",
+      text: "⦿ Street …",
+      a11yText: "Street, preview pending",
     });
 
     const generation = rearmed.ui.roadPreviewGeneration;
@@ -1596,7 +1596,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(resolved.state, resolved.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road · $100");
+    ).toBe("⦿ Street · $100");
   });
 
   it("returns to a neutral label after a preview host failure and recovers on re-request", async () => {
@@ -1619,8 +1619,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road",
-      a11yText: "Road",
+      text: "⦿ Street",
+      a11yText: "Street",
     });
 
     runtime.setHoverTile({ x: 6, y: 5 });
@@ -1630,8 +1630,8 @@ describe("Game Runtime", () => {
         (item) => item.kind === "cursorBadge",
       ),
     ).toMatchObject({
-      text: "⦿ Road …",
-      a11yText: "Road, preview pending",
+      text: "⦿ Street …",
+      a11yText: "Street, preview pending",
     });
     previews.resolveRoad(2, roadPreview(2, { x: 6, y: 5 }));
     await flushPromises();
@@ -1641,7 +1641,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(resolved.state, resolved.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road · $100");
+    ).toBe("⦿ Street · $100");
   });
 
   it("drops a held preview that does not answer the drag's start tile", async () => {
@@ -1731,7 +1731,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(pending.state, pending.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road …");
+    ).toBe("⦿ Street …");
 
     await runtime.commitDrag();
     expect(previews.backend.intents.at(-1)).toEqual({
@@ -1781,7 +1781,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(snap.state, snap.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road · $200");
+    ).toBe("⦿ Street · $200");
 
     // An axis switch is not a prefix — the held answer drops to pending.
     runtime.setDragCurrent({ x: 4, y: 7 });
@@ -2013,7 +2013,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(settled.state, settled.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road → · Only straight roads can be one-way. ⊘");
+    ).toBe("⦿ One-way street · Only straight roads can be one-way. ⊘");
   });
 
   it("does not re-request a cleared preview on unrelated rejected dispatches or ticks", async () => {
@@ -2096,7 +2096,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(snapshot.state, snapshot.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road");
+    ).toBe("⦿ Street");
   });
 
   it("clears a pending road preview flag when the runtime stops", async () => {
@@ -2861,8 +2861,8 @@ describe("Game Runtime", () => {
           (item) => item.kind === "cursorBadge",
         ),
       ).toMatchObject({
-        text: "⦿ Road",
-        a11yText: "Road",
+        text: "⦿ Street",
+        a11yText: "Street",
       });
 
       store.releaseNext("updateCity");
@@ -2889,8 +2889,8 @@ describe("Game Runtime", () => {
           (item) => item.kind === "cursorBadge",
         ),
       ).toMatchObject({
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       });
 
       vi.advanceTimersByTime(50);
@@ -2907,7 +2907,7 @@ describe("Game Runtime", () => {
         selectMapTextOverlayItems(resolved.state, resolved.ui).find(
           (item) => item.kind === "cursorBadge",
         )?.text,
-      ).toBe("⦿ Road · $100");
+      ).toBe("⦿ Street · $100");
     });
 
     it("keeps the newer request's pending flag when a stale debounce fires", async () => {
@@ -2933,8 +2933,8 @@ describe("Game Runtime", () => {
           (item) => item.kind === "cursorBadge",
         ),
       ).toMatchObject({
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       });
     });
 
@@ -3007,7 +3007,7 @@ describe("Game Runtime", () => {
         selectMapTextOverlayItems(settled.state, settled.ui).find(
           (item) => item.kind === "cursorBadge",
         )?.text,
-      ).toBe("⦿ Road · $100");
+      ).toBe("⦿ Street · $100");
     });
 
     it("cancels a scheduled hover preview when a no-drag cancellation runs", async () => {
@@ -3039,8 +3039,8 @@ describe("Game Runtime", () => {
           (item) => item.kind === "cursorBadge",
         ),
       ).toMatchObject({
-        text: "⦿ Road",
-        a11yText: "Road",
+        text: "⦿ Street",
+        a11yText: "Street",
       });
     });
   });
@@ -7564,6 +7564,75 @@ describe("route creation and management", () => {
     expect(cancelled.shell.actionFeedback?.details).toEqual([
       "Bus 1 became broken after this direction change.",
     ]);
+  });
+
+  it("warns about a line a quick road stroke broke before its preview answered", async () => {
+    const previews = deferredPreviewBackend(routeSnapshotWithRoute());
+    const base = previews.backend;
+    const backend: BackendSpy = {
+      ...base,
+      async dispatch(intent) {
+        const result = await base.dispatch(intent);
+        if (
+          (intent.type === "layRoad" || intent.type === "layRoadLine") &&
+          result.applied &&
+          result.update.scene !== null
+        ) {
+          return {
+            ...result,
+            update: {
+              ...result.update,
+              scene: {
+                ...result.update.scene,
+                routes: result.update.scene.routes.map((route) =>
+                  route.id === "route-001"
+                    ? { ...route, pathBroken: true }
+                    : route,
+                ),
+              },
+            },
+          };
+        }
+        return result;
+      },
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+
+    // Hold a preview that breaks nothing, extend the stroke, and release on
+    // an end that breaks Bus 1 before the replacement preview answers: the
+    // post-build warning comes from the dispatch comparison, not the chip.
+    runtime.setTool("road");
+    runtime.startDrag({ x: 10, y: 5 });
+    runtime.setDragCurrent({ x: 12, y: 5 });
+    const held = runtime.getSnapshot().ui.roadPreviewGeneration;
+    previews.resolveRoad(held, roadPreview(held, { x: 12, y: 5 }));
+    await flushPromises();
+    expect(runtime.getSnapshot().ui.roadMutationPreview?.routeImpacts).toEqual(
+      [],
+    );
+
+    runtime.setDragCurrent({ x: 14, y: 5 });
+    await runtime.commitDrag();
+    await flushPromises();
+
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.state.transit.routes[0]?.pathBroken).toBe(true);
+    expect(snapshot.ui.roadDirectionNotice).toEqual({
+      kind: "stroke",
+      brokenRouteNames: ["Bus 1"],
+    });
+    expect(snapshot.shell.actionFeedback).toMatchObject({
+      source: "roadDirection",
+      tone: "warning",
+      message: "Some lines broke.",
+      details: ["Bus 1 became broken after this road change."],
+      dismissible: true,
+      announce: true,
+    });
   });
 
   it("defers a delayed dispatch rejection while a draft is open", async () => {

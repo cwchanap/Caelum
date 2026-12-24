@@ -110,10 +110,17 @@ export interface UiState {
   /** Recoverable host failure for the current road preview request. */
   roadMutationPreviewError: string | null;
   roadMutationPreviewPending: boolean;
-  roadDirectionNotice: {
-    direction: RoadDirection | null;
-    brokenRouteNames: string[];
-  } | null;
+  /** Post-dispatch road feedback: a direction cycle always records (it
+   *  confirms the new direction); a road stroke records only when it broke
+   *  lines that were connected, so `brokenRouteNames` is never empty there. */
+  roadDirectionNotice:
+    | {
+        kind: "direction";
+        direction: RoadDirection | null;
+        brokenRouteNames: string[];
+      }
+    | { kind: "stroke"; brokenRouteNames: string[] }
+    | null;
   /** Local Track tap guidance; null when absent. */
   trackTapNotice: TrackTapNotice | null;
   /** The closed-day record behind the live day-end notice, armed only by an

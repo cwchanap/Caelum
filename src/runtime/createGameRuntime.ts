@@ -101,6 +101,12 @@ const ROAD_MUTATION_INTENT_TYPES = new Set<GameIntent["type"]>([
   "removeAtTile",
   "removeAtTiles",
 ]);
+// Road strokes that can break a line get the post-build warning; roundabouts,
+// track and demolish are not strokes (D4: "every road stroke").
+const ROAD_STROKE_INTENT_TYPES = new Set<GameIntent["type"]>([
+  "layRoad",
+  "layRoadLine",
+]);
 // Pause and speed are simulation controls, not player edits: an applied
 // dispatch still dirties the durable snapshot (autosave, switch pre-saves,
 // native close saves) but never raises the player-edit flag behind the
@@ -675,31 +681,45 @@ export async function createGameRuntime(
       }
     }
     if (intent !== undefined) {
-      const notice =
+      // The broken-line comparison direction clicks use, shared by road
+      // strokes: a route that was connected before the dispatch and is
+      // broken after it gets named in the notice.
+      const brokenRouteNames =
+        result.applied &&
+        (intent.type === "cycleRoadDirection" ||
+          ROAD_STROKE_INTENT_TYPES.has(intent.type))
+          ? nextState.transit.routes
+              .filter(
+                (route) =>
+                  route.pathBroken &&
+                  state.transit.routes.find(
+                    (previous) => previous.id === route.id,
+                  )?.pathBroken === false,
+              )
+              .map((route) => route.name)
+          : [];
+      const notice: UiState["roadDirectionNotice"] =
         result.applied && intent.type === "cycleRoadDirection"
           ? {
+              kind: "direction",
               direction:
                 nextState.map.tiles.find((tile) =>
                   samePoint(tile, intent.point),
                 )?.oneWay ?? null,
-              brokenRouteNames: nextState.transit.routes
-                .filter(
-                  (route) =>
-                    route.pathBroken &&
-                    state.transit.routes.find(
-                      (previous) => previous.id === route.id,
-                    )?.pathBroken === false,
-                )
-                .map((route) => route.name),
+              brokenRouteNames,
             }
-          : // A later dispatch clears the notice — but only once the feedback
-            // strip could show it. While a route draft keeps it hidden, the
-            // recorded notice stays until it surfaces on close or is
-            // explicitly dismissed; an unrelated speed/pause dispatch must not
-            // silently discard it.
-            ui.routeDraft !== null
-            ? nextUi.roadDirectionNotice
-            : null;
+          : result.applied &&
+              ROAD_STROKE_INTENT_TYPES.has(intent.type) &&
+              brokenRouteNames.length > 0
+            ? { kind: "stroke", brokenRouteNames }
+            : // A later dispatch clears the notice — but only once the feedback
+              // strip could show it. While a route draft keeps it hidden, the
+              // recorded notice stays until it surfaces on close or is
+              // explicitly dismissed; an unrelated speed/pause dispatch must
+              // not silently discard it.
+              ui.routeDraft !== null
+              ? nextUi.roadDirectionNotice
+              : null;
       if (nextUi.roadDirectionNotice !== notice) {
         nextUi = { ...nextUi, roadDirectionNotice: notice };
       }

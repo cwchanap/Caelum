@@ -29,7 +29,7 @@ describe("rejectionMessage", () => {
     } satisfies GameplayRejection;
 
     expect(rejectionMessage(rejection)).toBe(
-      "Keep parallel one-way roads at least 3 tiles apart.",
+      "Keep parallel one-way streets at least 3 tiles apart.",
     );
   });
 
@@ -384,7 +384,7 @@ describe("routeFailureGuidance", () => {
         legKind: "service",
       }),
     ).toBe(
-      "One-way roads block this leg. Add a turnaround, a roundabout or a two-way road.",
+      "One-way streets block this leg. Add a turnaround, a roundabout or a two-way road.",
     );
   });
 

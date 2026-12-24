@@ -2591,7 +2591,7 @@ describe("App command shell", () => {
 
     await fireEvent.click(screen.getByTestId("command-destination-build"));
     await fireEvent.click(screen.getByTestId("command-plate-roads"));
-    await fireEvent.click(screen.getByRole("button", { name: "2-Lane" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Avenue" }));
     await tick();
 
     expect(screen.getByTestId("game-canvas-host")).toHaveFocus();
