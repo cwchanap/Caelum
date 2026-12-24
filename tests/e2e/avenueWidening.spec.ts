@@ -504,8 +504,18 @@ test("widens a street into an avenue across a side street and keeps the line run
       blockedReason: "busStop",
     });
   await expect(badge).toContainText("A stop is in the way.");
+  await expect(badge).not.toContainText("1-Lane");
+  await expect(badge).not.toContainText("2-Lane");
   await page.mouse.up();
   await drainGameplayQueue(page);
+
+  // The rejected commit reports the same message on the feedback card;
+  // check it for old preset names while it is on screen.
+  const feedback = page.getByTestId("action-feedback");
+  await expect(feedback).toBeVisible();
+  await expect(feedback).toContainText("A stop is in the way.");
+  await expect(feedback).not.toContainText("1-Lane");
+  await expect(feedback).not.toContainText("2-Lane");
 
   // All-or-nothing: nothing was built and nothing was charged.
   await expect
@@ -561,11 +571,13 @@ test("widens a street into an avenue across a side street and keeps the line run
   await expect(panel).toContainText("Street");
   await expect(panel).toContainText("One-way street");
   await expect(panel).toContainText("Avenue");
+  await expect(panel).not.toContainText("1-Lane");
+  await expect(panel).not.toContainText("2-Lane");
   await page.getByRole("button", { name: "Close Build" }).click();
   await selectBuildLeaf(page, "roads", "road-dual");
   await hoverMapTile(canvas, EMPTY_TILE_2);
   await expect(badge).toContainText("Street");
-  await expect(page.locator("body")).not.toContainText("1-Lane");
-  await expect(page.locator("body")).not.toContainText("2-Lane");
+  await expect(badge).not.toContainText("1-Lane");
+  await expect(badge).not.toContainText("2-Lane");
   await attachScreenshot(page, testInfo, "final");
 });
