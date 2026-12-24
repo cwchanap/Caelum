@@ -3951,9 +3951,10 @@ describe("createGameHost frame contents", () => {
 
   it("hides a held preview's avenue arrows and restores them on cancel", () => {
     // One-way street (3,2) becomes the north half of an avenue while (10,6)
-    // stays an ordinary one-way street. Frame solid batches carry clip-space
-    // vertices, so the shape triangle counts are the oracle: one arrow =
-    // shaft + two chevron strokes.
+    // stays an ordinary one-way street. The preview arrives mid-drag: an
+    // active road gesture whose held answer still describes it. Frame
+    // solid batches carry clip-space vertices, so the shape triangle counts
+    // are the oracle: one arrow = shaft + two chevron strokes.
     const state = unpaused(
       withOneWayRoads(
         withRoads(stateWithVehicleForFrame(), [
@@ -3969,9 +3970,19 @@ describe("createGameHost frame contents", () => {
     const fx = createFixture({
       state,
       ui: {
+        activeTool: "road",
+        drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 3 } },
         roadPreviewGeneration: 1,
         roadMutationPreview: {
           generation: 1,
+          mutation: {
+            type: "layRoadLine" as const,
+            points: [
+              { x: 3, y: 2 },
+              { x: 3, y: 3 },
+            ],
+            preset: "dualBidirectional" as const,
+          },
           changedTiles: [
             { x: 3, y: 2 },
             { x: 3, y: 3 },
@@ -4008,7 +4019,7 @@ describe("createGameHost frame contents", () => {
     ).toEqual([2, 2, 2]);
 
     // Cancelling the stroke restores the map's own arrows.
-    fx.setUi({ roadMutationPreview: null });
+    fx.setUi({ drag: null, roadMutationPreview: null });
     fx.fireFrame(33);
     const restored = fx.renderer.frames.at(-1)!;
     expect(
@@ -4021,7 +4032,7 @@ describe("createGameHost frame contents", () => {
   it("hides a held preview's generated-junction footprint arrows", () => {
     // A generated junction owns footprint tiles that never appear in
     // authoredTiles; its live one-way tile's arrow must still hide while the
-    // accepted preview is held (D5).
+    // accepted preview is held mid-drag (D5).
     const state = unpaused(
       withOneWayRoads(
         withRoads(stateWithVehicleForFrame(), [
@@ -4037,12 +4048,31 @@ describe("createGameHost frame contents", () => {
     const fx = createFixture({
       state,
       ui: {
+        activeTool: "road",
+        drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 6 } },
         roadPreviewGeneration: 1,
         roadMutationPreview: {
           generation: 1,
-          changedTiles: [{ x: 5, y: 5 }],
+          mutation: {
+            type: "layRoadLine" as const,
+            points: [
+              { x: 5, y: 5 },
+              { x: 5, y: 6 },
+            ],
+            preset: "twoWay" as const,
+          },
+          changedTiles: [
+            { x: 5, y: 5 },
+            { x: 5, y: 6 },
+          ],
           skippedTiles: [],
-          authoredTiles: [],
+          authoredTiles: [
+            {
+              point: { x: 5, y: 6 },
+              oneWay: null,
+              roadConnections: ["north" as const],
+            },
+          ],
           generatedStructures: [
             {
               kind: "automaticJunction",
@@ -4065,7 +4095,7 @@ describe("createGameHost frame contents", () => {
       Array.from(held.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2]);
 
-    fx.setUi({ roadMutationPreview: null });
+    fx.setUi({ drag: null, roadMutationPreview: null });
     fx.fireFrame(33);
     const restored = fx.renderer.frames.at(-1)!;
     expect(

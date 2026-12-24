@@ -38,8 +38,10 @@ import {
   avenueCornerFills,
   avenuePartnerHeadings,
   directionArrow,
+  drawNarrowingCutCorner,
   drawRoadReusePatch,
   drawRoadSilhouette,
+  narrowingCutCorner,
   roadCornerFills,
   terrainFillAt,
   tileOpenHeadings,
@@ -616,6 +618,7 @@ function previewOpenHeadings(
   corners: Set<RoadCorner>;
   mode: RoadSilhouetteMode;
   avenueSide?: Heading;
+  cutCorner?: RoadCorner;
 } {
   const avenueSide = tile.avenueSide ?? undefined;
   if (tile.roadStructureId == null) {
@@ -624,6 +627,21 @@ function previewOpenHeadings(
       corners: new Set(),
       mode: "ordinary",
       avenueSide,
+      // The narrowing's diagonal cut is shape, not marking: the preview
+      // shows it on the candidate silhouette exactly as release will.
+      cutCorner:
+        tileAt === undefined
+          ? undefined
+          : narrowingCutCorner(
+              tile.point,
+              {
+                kind: "road",
+                roadConnections: tile.roadConnections,
+                avenueSide: tile.avenueSide,
+                roadStructureId: tile.roadStructureId,
+              },
+              tileAt,
+            ),
     };
   }
   const structure = structures.structureById(tile.roadStructureId);
@@ -895,6 +913,16 @@ function drawRoadMutationPreview(
             candidateAvenueSide: candidate.avenueSide,
             groundFill: terrainFillAt(state.map, point),
           });
+          // A reused tile becoming a narrowing's end piece loses its outer
+          // corner to grass, exactly as the committed cut will.
+          if (candidate.cutCorner !== undefined) {
+            drawNarrowingCutCorner(
+              patch,
+              point,
+              candidate.cutCorner,
+              terrainFillAt(state.map, point),
+            );
+          }
         }
         // Roundabout stamps are existing construction: only the new port
         // opening is patched, with no reuse outline over the stamp.
@@ -923,16 +951,28 @@ function drawRoadMutationPreview(
     ) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
-        const { open, corners, mode, avenueSide } = previewOpenHeadings(
-          authored,
-          structures,
-          avenueTileAt ?? undefined,
-        );
+        const { open, corners, mode, avenueSide, cutCorner } =
+          previewOpenHeadings(
+            authored,
+            structures,
+            avenueTileAt ?? undefined,
+          );
         drawRoadSilhouette(g, point, open, PREVIEW_VALID, {
           mode,
           cornerFills: corners,
           avenueSide,
         });
+        // The narrowing's diagonal cut is shape, not marking: show the
+        // grass chamfer on the candidate silhouette exactly as release
+        // will draw it.
+        if (cutCorner !== undefined) {
+          drawNarrowingCutCorner(
+            g,
+            point,
+            cutCorner,
+            terrainFillAt(state.map, point),
+          );
+        }
         continue;
       }
     }
