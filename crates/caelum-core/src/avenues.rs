@@ -305,6 +305,9 @@ pub(crate) struct AvenueEndFacts {
     pub(crate) arrow_at_first: Heading,
     /// The lane arrow `second`'s side carried.
     pub(crate) arrow_at_second: Heading,
+    /// The axis direction both lane bodies extend toward the avenue —
+    /// behind each end, where its own lane or a junction must sit.
+    pub(crate) behind: Heading,
 }
 
 /// Recognise a candidate avenue end pair: two adjacent tiles `first` and
@@ -441,6 +444,7 @@ pub(crate) fn avenue_end_facts(
         side_street_second: side_streets[1],
         arrow_at_first,
         arrow_at_second,
+        behind,
     })
 }
 

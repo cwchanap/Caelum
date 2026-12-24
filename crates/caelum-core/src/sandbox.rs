@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{clock_minutes, day_index};
@@ -229,8 +227,12 @@ pub(crate) fn create_sandbox_candidate(
             // hand, and the resulting map is unchanged. The template calls
             // the whole shared finish step like every other road change, so
             // the derived avenue sides are worked out too (CAELUM-72 D1).
-            crate::turnarounds::finish_road_change(&mut map, &[], &HashSet::new())
-                .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
+            crate::turnarounds::finish_road_change(
+                &mut map,
+                &[],
+                &crate::turnarounds::PiecesTakenOff::default(),
+            )
+            .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             let topology = RoadTopology::compile(&map)
                 .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             validate_crossroads_candidate(&map, &topology)?;
@@ -269,7 +271,12 @@ fn create_small_town_candidate(
     // Same shared finish step as the other templates: its streets are all
     // two-way, so the turnaround, port and avenue passes change nothing but
     // the derived field.
-    crate::turnarounds::finish_road_change(&mut map, &[], &HashSet::new()).map_err(|_| fail())?;
+    crate::turnarounds::finish_road_change(
+        &mut map,
+        &[],
+        &crate::turnarounds::PiecesTakenOff::default(),
+    )
+    .map_err(|_| fail())?;
     let road_topology = RoadTopology::compile(&map).map_err(|_| fail())?;
 
     let mut snapshot = snapshot_shell(validated, map);
