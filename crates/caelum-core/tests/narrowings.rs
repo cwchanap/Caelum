@@ -1,0 +1,501 @@
+//! Narrowings at avenue ends (CAELUM-72 D4).
+//!
+//! Where an avenue's paired lanes end, the two end tiles are looked at: if
+//! one side goes on straight and no side street touches an end tile, both
+//! end tiles become two-way and are joined — the narrowing piece. With a
+//! side street on an end tile they are joined and become a junction. What
+//! lies behind each tile decides — its own lane's arrow or a junction —
+//! never the shape alone, so two parallel streets whose ends are joined
+//! stay streets.
+#![allow(deprecated)]
+
+mod common;
+
+use caelum_core::model::{GameMap, Heading, Point};
+use caelum_core::road_topology::RoadTopology;
+use caelum_core::{GameEngine, GameIntent, GameSnapshot, RoadPreset};
+
+fn point(x: i32, y: i32) -> Point {
+    Point { x, y }
+}
+
+fn blank_engine() -> GameEngine {
+    let mut request = caelum_core::canonical_default_request();
+    request.template_id = "blankGrid".to_string();
+    GameEngine::from_sandbox_request(request)
+        .expect("blank grid fixture request should remain valid")
+}
+
+fn lay(engine: &mut GameEngine, points: Vec<Point>, preset: RoadPreset) {
+    let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
+    assert!(result.applied, "fixture stroke should apply: {result:?}");
+}
+
+fn lay_dual(engine: &mut GameEngine, points: Vec<Point>) {
+    lay(engine, points, RoadPreset::DualBidirectional);
+}
+
+/// An avenue x=4..=12 whose dragged row is y=7: Eastbound lane on y=7,
+/// Westbound lane on y=6, open east end at x=12.
+fn avenue_ending_east(engine: &mut GameEngine) {
+    lay_dual(engine, (4..=12).map(|x| point(x, 7)).collect());
+}
+
+fn tile(map: &GameMap, point: Point) -> &caelum_core::model::Tile {
+    map.tile(point).expect("fixture tile exists")
+}
+
+/// The narrowing piece: both end tiles two-way, joined to each other, each
+/// carrying the avenue side toward its other half.
+fn assert_narrowing(engine: &GameEngine, a: Point, b: Point) {
+    let map = engine.snapshot().map;
+    let across = common::heading_between(a, b);
+    for (tile_point, toward_partner) in [(a, across), (b, common::opposite(across))] {
+        let tile = map.tile(tile_point).expect("narrowing tile exists");
+        assert_eq!(
+            tile.one_way, None,
+            "narrowing tile {tile_point:?} must be two-way"
+        );
+        assert!(
+            tile.road_connections.contains(&toward_partner),
+            "narrowing tile {tile_point:?} needs the join edge: {:?}",
+            tile.road_connections
+        );
+        assert_eq!(
+            tile.avenue_side,
+            Some(toward_partner),
+            "narrowing tile {tile_point:?} keeps its avenue side"
+        );
+    }
+}
+
+fn topology(engine: &GameEngine) -> RoadTopology {
+    RoadTopology::compile(&engine.snapshot().map).expect("fixture map must compile")
+}
+
+fn assert_connected(engine: &GameEngine, from: Point, to: Point) {
+    let map = engine.snapshot().map.clone();
+    let topo = topology(engine);
+    assert!(
+        topo.find_path(&map, &from, &to).is_some(),
+        "no path {from:?} -> {to:?}"
+    );
+}
+
+fn assert_connected_both_ways(engine: &GameEngine, from: Point, to: Point) {
+    assert_connected(engine, from, to);
+    assert_connected(engine, to, from);
+}
+
+/// D4 row 2 with a two-way street after the avenue's end: the Eastbound
+/// side goes on as a street, the Westbound side ends — the end tiles
+/// narrow to a two-way joined piece and both directions stay connected.
+#[test]
+fn a_two_way_street_after_the_avenue_end_narrows_the_piece() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    // The continuation is a street, not an avenue.
+    let map = engine.snapshot().map;
+    for x in 13..=18 {
+        assert_eq!(
+            map.tile(point(x, 7)).expect("street tile").avenue_side,
+            None
+        );
+    }
+    // Westbound lane still reaches the piece and Eastbound traffic reaches
+    // the street; the piece joins them both ways.
+    assert_connected_both_ways(&engine, point(12, 6), point(17, 7));
+    assert_connected_both_ways(&engine, point(5, 7), point(17, 7));
+}
+
+/// D4 row 2 with a one-way street after the avenue's end (drawn first —
+/// the spacing rule refuses a one-way stroke beside a live lane).
+#[test]
+fn a_one_way_street_after_the_avenue_end_narrows_the_piece() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (13..=20).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    avenue_ending_east(&mut engine);
+
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    // Eastbound traffic flows from the avenue onto the one-way street —
+    // the street itself only runs one way, so "both directions" here means
+    // the avenue's own two directions: eastbound reaches the street and
+    // the piece still joins the westbound lane.
+    assert_connected(&engine, point(5, 7), point(17, 7));
+    assert_connected(&engine, point(5, 7), point(5, 6));
+    let map = engine.snapshot().map.clone();
+    let topo = topology(&engine);
+    assert!(
+        topo.find_path(&map, &point(12, 6), &point(5, 6)).is_some(),
+        "the westbound side must stay connected through the piece"
+    );
+}
+
+/// D4 row 2 straight into a crossing: the continuing side runs into a
+/// junction one tile later — still a narrowing, and traffic crosses.
+#[test]
+fn a_crossing_after_the_avenue_end_narrows_the_piece() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (5..=9).map(|y| point(15, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    avenue_ending_east(&mut engine);
+
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "fixture must form the crossing junction"
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    // Eastbound reaches the street and crosses the junction both ways on
+    // the two-way crossing street; the piece still joins the avenue's two
+    // directions.
+    assert_connected(&engine, point(5, 7), point(16, 7));
+    assert_connected(&engine, point(5, 7), point(15, 5));
+    assert_connected(&engine, point(12, 6), point(15, 8));
+    assert_connected(&engine, point(5, 7), point(5, 6));
+}
+
+/// D4: an end may sit one tile past a side street, where turnarounds keep
+/// their stricter rule — the tiles behind the end are junctions, which the
+/// narrowing rule accepts on their own.
+#[test]
+fn an_end_one_tile_past_a_side_street_still_narrows() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    avenue_ending_east(&mut engine);
+    // Side street crossing both lanes one tile before the end.
+    lay(
+        &mut engine,
+        (3..=8).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(11, 6))
+            .expect("junction tile")
+            .road_structure_id
+            .is_some(),
+        "fixture must junction the lane one tile back"
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    assert_connected(&engine, point(5, 7), point(17, 7));
+    assert_connected(&engine, point(5, 7), point(5, 6));
+    assert_connected(&engine, point(11, 3), point(17, 7));
+}
+
+/// D4 rejected alternative: a 3-tile avenue piece with a side street in
+/// the middle narrows at its far end even though both tiles behind the
+/// end are junctions — the arrows come from the end's direction and the
+/// oncoming side, not from looking through the junction.
+#[test]
+fn a_three_tile_piece_with_a_side_street_in_the_middle_narrows() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay_dual(&mut engine, (10..=12).map(|x| point(x, 7)).collect());
+    lay(
+        &mut engine,
+        (3..=8).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    // The near end sits one tile past the junction: no turnaround there,
+    // the lane ends stay plain.
+    let snapshot = engine.snapshot();
+    let west_end_a = tile(&snapshot.map, point(10, 6));
+    let west_end_b = tile(&snapshot.map, point(10, 7));
+    assert!(
+        west_end_a.one_way.is_some() && west_end_b.one_way.is_some(),
+        "the near end keeps its lane arrows: {west_end_a:?} {west_end_b:?}"
+    );
+    assert!(
+        !west_end_a.road_connections.contains(&Heading::South)
+            && !west_end_b.road_connections.contains(&Heading::North),
+        "the near end is not joined"
+    );
+
+    // The far end narrows despite the junctions behind it.
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    let map = engine.snapshot().map.clone();
+    let topo = topology(&engine);
+    assert!(
+        topo.find_path(&map, &point(10, 7), &point(17, 7)).is_some(),
+        "eastbound must cross the piece onto the one-way street"
+    );
+    assert!(
+        topo.find_path(&map, &point(12, 6), &point(10, 6)).is_some(),
+        "the piece must join the westbound lane"
+    );
+    assert!(
+        topo.find_path(&map, &point(10, 7), &point(10, 6)).is_some(),
+        "the piece must join the avenue's two directions"
+    );
+    assert!(
+        topo.find_path(&map, &point(11, 3), &point(17, 7)).is_some(),
+        "the side street must reach the continuation"
+    );
+    assert!(
+        topo.find_path(&map, &point(11, 3), &point(10, 6)).is_some(),
+        "the side street must reach the westbound lane"
+    );
+    assert!(
+        topo.find_path(&map, &point(11, 3), &point(12, 6)).is_some(),
+        "the side street must reach the narrowing piece"
+    );
+}
+
+/// D4 row 3: a side street drawn onto a narrow end joins the end tiles
+/// into a junction, and both directions stay connected through it.
+#[test]
+fn a_side_street_drawn_onto_a_narrow_end_joins_it_into_a_junction() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+
+    // The side street ends one tile short of the end tile; the endpoint
+    // link still touches it, so the end has a side street.
+    lay(
+        &mut engine,
+        (3..=5).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must be junction-owned: {tile:?}"
+        );
+        assert_eq!(tile.avenue_side, None, "junction tiles carry no side");
+    }
+    assert!(
+        map.road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "the joined end must become a junction"
+    );
+    assert_connected_both_ways(&engine, point(5, 7), point(17, 7));
+    assert_connected_both_ways(&engine, point(12, 3), point(17, 7));
+}
+
+/// D4 row 3 with a crossing avenue drawn onto the narrow end afterwards:
+/// the stroke takes the piece off, junctions the tiles, and puts back
+/// whatever end remains — both directions stay connected.
+#[test]
+fn a_crossing_avenue_drawn_onto_a_narrow_end_keeps_both_directions() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+
+    // A vertical avenue crossing the narrow end.
+    lay_dual(&mut engine, (3..=10).map(|y| point(12, y)).collect());
+
+    let map = engine.snapshot().map;
+    assert!(
+        map.road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "the crossing must junction the end tiles"
+    );
+    assert_connected_both_ways(&engine, point(5, 7), point(17, 7));
+    assert_connected_both_ways(&engine, point(12, 3), point(17, 7));
+    assert_connected_both_ways(&engine, point(5, 6), point(12, 10));
+}
+
+/// Two parallel two-way streets whose ends the endpoint link joins,
+/// where the upper street goes on: the stored shape is identical to a
+/// narrowing, but the tiles behind are streets with no arrows — it must
+/// stay streets through a road change.
+fn streets_with_joined_ends(engine: &mut GameEngine) {
+    lay(
+        engine,
+        (4..=12).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // The longer street's endpoint links the two ends into the narrowing
+    // shape — a shape alone must never make it an avenue end piece.
+    let snapshot = engine.snapshot();
+    for (p, edge) in [
+        (point(12, 6), Heading::South),
+        (point(12, 7), Heading::North),
+    ] {
+        let tile = snapshot.map.tile(p).expect("street tile");
+        assert!(
+            tile.road_connections.contains(&edge),
+            "fixture must join the street ends: {tile:?}"
+        );
+    }
+}
+
+fn assert_street_pair_unchanged(engine: &GameEngine, before: &GameMap) {
+    let map = engine.snapshot().map;
+    for p in [
+        point(12, 6),
+        point(12, 7),
+        point(11, 6),
+        point(11, 7),
+        point(13, 7),
+    ] {
+        let now = map.tile(p).expect("tile");
+        let old = before.tile(p).expect("tile");
+        assert_eq!(
+            (now.one_way, &now.road_connections, now.avenue_side),
+            (old.one_way, &old.road_connections, old.avenue_side),
+            "street tile {p:?} must survive a road change unchanged"
+        );
+    }
+    for p in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(p).expect("tile");
+        assert_eq!(tile.one_way, None, "streets carry no arrows");
+        assert_eq!(tile.avenue_side, None, "streets are not avenues");
+    }
+}
+
+/// Two parallel two-way streets with joined ends, one going on, keep all
+/// their tiles through a later road change — the narrowing shape alone is
+/// never enough.
+#[test]
+fn parallel_streets_with_joined_ends_stay_streets() {
+    let mut engine = blank_engine();
+    streets_with_joined_ends(&mut engine);
+    let before = engine.snapshot().map.clone();
+
+    lay(
+        &mut engine,
+        vec![point(2, 10), point(3, 10)],
+        RoadPreset::TwoWay,
+    );
+    assert_street_pair_unchanged(&engine, &before);
+}
+
+/// The same beside a crossing street: junctions nearby must not turn the
+/// joined street ends into an avenue end piece either.
+#[test]
+fn parallel_streets_with_joined_ends_beside_a_crossing_stay_streets() {
+    let mut engine = blank_engine();
+    streets_with_joined_ends(&mut engine);
+    // A crossing street junctions both rows well away from the joined end.
+    lay(
+        &mut engine,
+        (7..=9).map(|y| point(8, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let before = engine.snapshot().map.clone();
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "fixture must form the crossing junction"
+    );
+
+    lay(
+        &mut engine,
+        vec![point(2, 12), point(3, 12)],
+        RoadPreset::TwoWay,
+    );
+    assert_street_pair_unchanged(&engine, &before);
+}
+
+/// Taking a narrowing off and putting it back is exact: strip the stored
+/// piece by hand into the plain-lane form a pre-D4 save would carry, let a
+/// road change run the shared sequence, and the piece must come back
+/// identical — arrows derived from the end, not read through anything.
+#[test]
+fn a_narrowing_round_trips_through_a_road_change() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+    let stored = engine.snapshot().map.clone();
+
+    // Hand-strip the piece into plain lanes: restore the lane arrows and
+    // drop the join edge, the form `take_turnarounds_off` produces.
+    let mut stripped = stored.clone();
+    {
+        let a = stripped.tile_mut(point(12, 6)).expect("tile");
+        a.one_way = Some(Heading::West);
+        a.road_connections.retain(|edge| *edge != Heading::South);
+        let b = stripped.tile_mut(point(12, 7)).expect("tile");
+        b.one_way = Some(Heading::East);
+        b.road_connections.retain(|edge| *edge != Heading::North);
+    }
+    let mut engine = GameEngine::from_snapshot(GameSnapshot {
+        map: stripped,
+        ..engine.snapshot()
+    })
+    .expect("plain-lane city loads");
+
+    // An unrelated road change runs take-off + put-back; the piece must
+    // come back exactly as stored.
+    lay(
+        &mut engine,
+        vec![point(2, 12), point(3, 12)],
+        RoadPreset::TwoWay,
+    );
+    let after = engine.snapshot().map;
+    for p in [point(12, 6), point(12, 7)] {
+        let now = after.tile(p).expect("tile");
+        let old = stored.tile(p).expect("tile");
+        assert_eq!(
+            (now.one_way, &now.road_connections, now.avenue_side),
+            (old.one_way, &old.road_connections, old.avenue_side),
+            "narrowing tile {p:?} must round-trip exactly"
+        );
+    }
+}
