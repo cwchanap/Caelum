@@ -7573,8 +7573,13 @@ describe("route creation and management", () => {
       ...base,
       async dispatch(intent) {
         const result = await base.dispatch(intent);
+        // Only the extended stroke breaks Bus 1: a release that dispatched
+        // the stale held stroke would end at (12, 5), mark nothing broken,
+        // and fail the warning assertions below.
         if (
-          (intent.type === "layRoad" || intent.type === "layRoadLine") &&
+          intent.type === "layRoadLine" &&
+          intent.points.at(-1)?.x === 14 &&
+          intent.points.at(-1)?.y === 5 &&
           result.applied &&
           result.update.scene !== null
         ) {
@@ -7616,8 +7621,30 @@ describe("route creation and management", () => {
     );
 
     runtime.setDragCurrent({ x: 14, y: 5 });
+    const extended = runtime.getSnapshot().ui;
+    // The replacement request for the extended stroke is in flight and
+    // unanswered when the release lands below.
+    expect(extended.roadPreviewGeneration).toBe(held + 1);
+    expect(extended.roadMutationPreviewPending).toBe(true);
+    expect(extended.roadMutationPreview?.generation).toBe(held);
+    expect(previews.roadRequestGenerations).toContain(held + 1);
+
     await runtime.commitDrag();
     await flushPromises();
+
+    // The release carried the extended stroke's endpoint, not the held
+    // preview's shorter one.
+    expect(previews.backend.intents).toContainEqual({
+      type: "layRoadLine",
+      points: [
+        { x: 10, y: 5 },
+        { x: 11, y: 5 },
+        { x: 12, y: 5 },
+        { x: 13, y: 5 },
+        { x: 14, y: 5 },
+      ],
+      preset: "twoWay",
+    });
 
     const snapshot = runtime.getSnapshot();
     expect(snapshot.state.transit.routes[0]?.pathBroken).toBe(true);
@@ -9250,6 +9277,60 @@ describe("runtime road drag", () => {
     const gesture = runtime.getSnapshot().ui.drag;
     expect(gesture).not.toBeNull();
     expect(gesture?.current).toEqual({ x: 4, y: 0 });
+  });
+
+  it("builds one street tile when an avenue drag retracts to its start", async () => {
+    // The brief's chip rule end to end: hover names Street with the avenue
+    // drag hint, dragging out names the armed preset, pulling back to the
+    // start restores the one-tile street, and the release builds the same
+    // layRoad a click sends — never a layRoadLine.
+    const previews = deferredPreviewBackend(fullRustSnapshot());
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: previews.backend,
+    });
+    const badgeText = (snap: RuntimeSnapshot) =>
+      selectMapTextOverlayItems(snap.state, snap.ui).find(
+        (item) => item.kind === "cursorBadge",
+      )?.text;
+
+    runtime.setTool("road");
+    runtime.setRoadPreset("dualBidirectional");
+
+    // Hover: one tile is always a street; the hint names what a drag lays.
+    runtime.setHoverTile({ x: 5, y: 5 });
+    expect(badgeText(runtime.getSnapshot())).toBe(
+      "⦿ Street · Drag for an avenue …",
+    );
+
+    // Press and drag out: the stroke names the armed preset.
+    runtime.startDrag({ x: 5, y: 5 });
+    runtime.setDragCurrent({ x: 8, y: 5 });
+    expect(badgeText(runtime.getSnapshot())).toBe("⦿ Avenue …");
+
+    // Pull back to the start: the chip returns to the one-tile street.
+    runtime.setDragCurrent({ x: 5, y: 5 });
+    expect(badgeText(runtime.getSnapshot())).toBe(
+      "⦿ Street · Drag for an avenue …",
+    );
+
+    // Release: the same single-tile layRoad a click sends.
+    await runtime.commitDrag();
+    await flushPromises();
+    expect(previews.backend.intents).toContainEqual({
+      type: "layRoad",
+      point: { x: 5, y: 5 },
+    });
+    expect(
+      previews.backend.intents.some((intent) => intent.type === "layRoadLine"),
+    ).toBe(false);
+    expect(tileKind(runtime, 5, 5)).toBe("road");
+    expect(
+      runtime
+        .getSnapshot()
+        .state.map.tiles.find((tile) => tile.x === 5 && tile.y === 5)?.oneWay,
+    ).toBeUndefined();
   });
 });
 
