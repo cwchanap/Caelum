@@ -175,7 +175,17 @@ fn avenue_end_pairs(map: &GameMap) -> (Vec<EndPair>, Vec<EndPair>) {
             if facts.side_street_first || facts.side_street_second {
                 junction.insert(pair);
             } else if facts.continues_first != facts.continues_second {
-                narrowing.insert(pair);
+                // A narrowing is created only from plain lane ends: both
+                // tiles must still carry the arrows the pair derives, so
+                // two unjoined street ends beside a junction — which the
+                // lenient recognition accepts for stored pieces — never
+                // qualify. A side street clears an end's arrow, which is
+                // why only this row demands them.
+                if tile.one_way == Some(facts.arrow_at_first)
+                    && second_tile.one_way == Some(facts.arrow_at_second)
+                {
+                    narrowing.insert(pair);
+                }
             }
         }
     }
