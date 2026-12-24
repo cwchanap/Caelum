@@ -7,7 +7,9 @@ import type {
   WaitingLocationView,
 } from "../../src/domain/types";
 import { buildOverlayRanges } from "../../src/render/webgpu/overlayBatch";
-import { terrainFillAt } from "../../src/render/webgpu/mapBatch";
+import { buildMapBatch, terrainFillAt } from "../../src/render/webgpu/mapBatch";
+import { SPRITE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
+import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import {
   SOLID_VERTEX_FLOATS,
   parseColor,
@@ -100,6 +102,20 @@ function hasVertexNearRgba(
         (value, index) => Math.abs(value - rgba[index]!) < EPSILON,
       ),
   );
+}
+
+function spriteRowsOf(sprites: Float32Array): number[][] {
+  const rows: number[][] = [];
+  for (
+    let offset = 0;
+    offset < sprites.length;
+    offset += SPRITE_INSTANCE_FLOATS
+  ) {
+    rows.push(
+      Array.from(sprites.slice(offset, offset + SPRITE_INSTANCE_FLOATS)),
+    );
+  }
+  return rows;
 }
 
 /** Counts whole-board `state.map.tiles` scans made by one overlay build. */
@@ -990,14 +1006,17 @@ describe("buildOverlayRanges placement and mutation previews", () => {
   it("clips a narrowing end's corner out of the preview silhouette", () => {
     // Two new tiles form a narrowing end pair over track art: (8,8) joins
     // its other half east and the continuing street south, so its NW corner
-    // is chamfered exactly as the committed cut will leave it. The preview
-    // clips the green silhouette to the cut instead of repainting grass —
-    // an opaque post-sprite fill would erase the track art beneath. (5,8)/
-    // (6,8) is a turnaround-shaped control: two connections on the partner,
-    // no cut.
+    // is chamfered exactly as the committed cut will leave it. Track enters
+    // (8,8) from the north and leaves west, so the tile's west–north corner
+    // piece — not a straight run down the middle — crosses the cut triangle.
+    // The preview clips the green silhouette to the cut instead of
+    // repainting grass — an opaque post-sprite fill would erase the track
+    // art beneath. (5,8)/(6,8) is a turnaround-shaped control: two
+    // connections on the partner, no cut.
     const state = withTracks(createTestGameState(), [
       { x: 8, y: 8 },
-      { x: 9, y: 8 },
+      { x: 8, y: 7 },
+      { x: 7, y: 8 },
     ]);
     const ui = {
       ...createUiState(),
@@ -1080,6 +1099,26 @@ describe("buildOverlayRanges placement and mutation previews", () => {
         y: 260,
       }),
     ).toBe(false);
+    // The fixture really puts corner art over the cut: (8,8)'s track
+    // neighbours sit north and west, so its sprite is the west–north corner
+    // piece whose rails cross the chamfered triangle. Sprites draw between
+    // the solid ranges, so "remains visible" means the post-sprite range
+    // covers the cut with nothing opaque.
+    const corner = spriteRowsOf(buildMapBatch(state, "hidden").sprites).find(
+      (row) =>
+        row[0] === 272 &&
+        row[1] === 272 &&
+        row[2] === 0 &&
+        row[7] === TRANSIT_SPRITE_LAYERS.trackCorner,
+    );
+    expect(corner).toBeDefined();
+    for (const point of [
+      { x: 264, y: 260 },
+      { x: 262, y: 262 },
+    ]) {
+      const cover = topmostCover(underRoutes, point);
+      expect(cover === null || cover[3]! < 1).toBe(true);
+    }
     // Only the chamfer's kerb edge is painted, and it lives in the
     // pre-sprite patch range so it cannot erase art either.
     expect(coversPoint(underSprites, colors.roadCurb, { x: 264, y: 264 })).toBe(

@@ -23,6 +23,19 @@ import {
   type GameHost,
   type GameHostContext,
 } from "../../src/runtime/createGameHost";
+import { createGameRuntime } from "../../src/runtime/createGameRuntime";
+import type {
+  GameBackend,
+  RoadMutationPreviewRequest,
+  RoadMutationPreviewResponse,
+} from "../../src/runtime/backend/types";
+import {
+  createPresentationUpdate,
+  createRustSnapshot,
+  previewBackendStubs,
+} from "../fixtures/rustSnapshot";
+import { coversPoint } from "../helpers/vertexCoverage";
+import { colors } from "../../src/render/colors";
 import {
   SPRITE_INSTANCE_FLOATS,
   VEHICLE_HALF_LENGTH,
@@ -426,6 +439,152 @@ function dispatchPointer(
   } = {},
 ) {
   canvas.dispatchEvent(new FakePointerEvent(type, init));
+}
+
+interface RuntimeRoadFixture {
+  runtime: Awaited<ReturnType<typeof createGameRuntime>>;
+  renderer: FakeRenderer;
+  canvas: HTMLCanvasElement;
+  container: HTMLDivElement;
+  boardWidth: number;
+  boardHeight: number;
+  previewRoadMutation: Mock;
+  fireFrame: (timestamp: number) => void;
+}
+
+/** Mounts the real runtime — backend preview pipeline, drag derivation, and
+ *  cancellation — around the same fake-renderer host `createFixture` uses, so
+ *  pointer events drive `api.startDrag`/`setDragCurrent`/`cancelDrag` for
+ *  real instead of hand-published UI. `preview` is the backend's held answer
+ *  (minus `generation`, which the stub echoes from the request). */
+async function mountRuntimeRoadFixture(options: {
+  state: GameState;
+  preview: Omit<RoadMutationPreviewResponse, "generation">;
+}): Promise<RuntimeRoadFixture> {
+  const snapshot = createRustSnapshot({
+    map: options.state.map,
+    budget: options.state.budget,
+  });
+  const previewRoadMutation = vi.fn(
+    async (
+      request: RoadMutationPreviewRequest,
+    ): Promise<RoadMutationPreviewResponse> => ({
+      ...options.preview,
+      generation: request.generation,
+    }),
+  );
+  const backend: GameBackend = {
+    ...previewBackendStubs(),
+    presentation: async () => createPresentationUpdate(snapshot),
+    previewRoadMutation,
+    async dispatch() {
+      return {
+        update: createPresentationUpdate(snapshot, false),
+        applied: false,
+        rejection: null,
+      };
+    },
+    async tick() {
+      return {
+        update: createPresentationUpdate(snapshot, false),
+        applied: false,
+        rejection: null,
+      };
+    },
+    async reset() {
+      return { ok: true, update: createPresentationUpdate(snapshot) };
+    },
+  };
+  const renderer = createFakeRenderer();
+  const runtime = await createGameRuntime({
+    backend,
+    hoverPreviewDebounceMs: 0,
+    createHost: async (context) =>
+      createGameHostWithRenderer(
+        context,
+        renderer as unknown as GameplayRenderer,
+      ),
+  });
+  runtime.armRoad("twoWay");
+
+  const boardWidth =
+    options.state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
+  const boardHeight =
+    options.state.map.height * tileSize +
+    2 * BOARD_FRAME_OUTSET_PX +
+    HUD_INSET.top +
+    HUD_INSET.bottom;
+  Element.prototype.getBoundingClientRect = vi.fn(
+    () =>
+      ({
+        width: boardWidth,
+        height: boardHeight,
+        left: 0,
+        top: 0,
+        right: boardWidth,
+        bottom: boardHeight,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect,
+  );
+
+  const container = document.createElement("div");
+  container.style.width = `${boardWidth}px`;
+  container.style.height = `${boardHeight}px`;
+  document.body.appendChild(container);
+  const unmount = runtime.mountCanvas(container);
+  mountedFixtureCleanups.push(() => {
+    unmount();
+    runtime.dispose();
+  });
+  const canvas = container.querySelector("canvas") as HTMLCanvasElement;
+  runtime.start();
+
+  return {
+    runtime,
+    renderer,
+    canvas,
+    container,
+    boardWidth,
+    boardHeight,
+    previewRoadMutation,
+    fireFrame: (timestamp: number) => {
+      const pending = [...rafCallbacks];
+      rafCallbacks.length = 0;
+      for (const callback of pending) callback(timestamp);
+    },
+  };
+}
+
+/** Clip-space position of a world-px point in a runtime fixture's frames —
+ *  the same world→clip affine `syncSize` derives (DPR is pinned to 1). */
+function clipPointFor(
+  fixture: RuntimeRoadFixture,
+  world: { x: number; y: number },
+): { x: number; y: number } {
+  const snapshot = fixture.runtime.getSnapshot();
+  const board = getBoardTransform(
+    { width: fixture.boardWidth, height: fixture.boardHeight },
+    snapshot.state.map,
+    snapshot.camera,
+  );
+  return {
+    x:
+      world.x * ((2 * board.scale) / fixture.boardWidth) +
+      (2 * board.offsetX) / fixture.boardWidth -
+      1,
+    y:
+      world.y * (-(2 * board.scale) / fixture.boardHeight) +
+      1 -
+      (2 * board.offsetY) / fixture.boardHeight,
+  };
+}
+
+/** Lets every queued preview-response continuation run: one macrotask drains
+ *  the whole microtask chain (backend promise → coordinator → commit). */
+async function flushPreviewResponse(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** Dispatch a Space key event on `target` (bubbles to the window-level host
@@ -3956,82 +4115,66 @@ describe("createGameHost frame contents", () => {
     fx.host.stop();
   });
 
-  it("hides a held preview's avenue arrows and restores them on cancel", () => {
-    // One-way street (3,2) becomes the north half of an avenue while (10,6)
-    // stays an ordinary one-way street. The stroke runs through the host's
-    // real pointer path — press, drag, then a touch pointercancel, the one
-    // cancellation the canvas itself exposes — with the runtime's
-    // mid-gesture publishes (drag, then the held backend answer) applied
-    // the way they arrive. Frame solid batches carry clip-space vertices,
-    // so the shape triangle counts are the arrow oracle: one arrow = shaft
-    // + two chevron strokes.
-    const state = unpaused(
-      withOneWayRoads(
-        withRoads(stateWithVehicleForFrame(), [
-          { x: 3, y: 2 },
-          { x: 10, y: 6 },
-        ]),
-        [
-          { x: 3, y: 2, oneWay: "east" },
-          { x: 10, y: 6, oneWay: "west" },
-        ],
-      ),
+  it("hides a held preview's avenue arrows and restores them on cancel", async () => {
+    // An east–west two-way stroke along the street widens its segment into
+    // an avenue: each dragged tile and its new southern half become avenue
+    // halves sharing the carriageway, while the street continues unchanged
+    // on both sides. The whole gesture runs through the real runtime — the
+    // host's pointer stream drives `api.startDrag`/`setDragCurrent`, the
+    // runtime derives the `layRoadLine` mutation from the drag and the armed
+    // `twoWay` preset, the backend answers it, and a touch pointercancel
+    // takes the runtime's own `cancelDrag` path. Frame solid batches carry
+    // clip-space vertices, so the shape triangle counts are the arrow
+    // oracle (one arrow = shaft + two chevron strokes) and `coversPoint`
+    // checks painted coverage at the candidate tiles themselves.
+    const state = withOneWayRoads(
+      withRoads(createTestGameState(), [
+        { x: 2, y: 2 },
+        { x: 3, y: 2 },
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+        { x: 6, y: 2 },
+        { x: 10, y: 6 },
+      ]),
+      [
+        { x: 4, y: 2, oneWay: "east" },
+        { x: 10, y: 6, oneWay: "west" },
+      ],
     );
-    const fx = createFixture({ state, ui: { activeTool: "road" } });
-    fx.host.start();
-    fx.fireFrame(16);
-    const idleOverlayVertices =
-      fx.renderer.frames.at(-1)!.overSprites![1]!.vertices.length;
-
-    dispatchPointer(fx.canvas, "pointerdown", {
-      ...center({ x: 3, y: 2 }),
-      pointerId: 1,
-      button: 0,
-      buttons: 1,
-      pointerType: "touch",
-    });
-    expect(fx.callbacks.onDragStart).toHaveBeenCalledWith({ x: 3, y: 2 });
-    // The runtime publishes the gesture, then the stroke's current tile,
-    // then the backend's held answer for it.
-    fx.setUi({
-      drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 2 } },
-    });
-    dispatchPointer(fx.canvas, "pointermove", {
-      ...center({ x: 3, y: 3 }),
-      pointerId: 1,
-      buttons: 1,
-      pointerType: "touch",
-    });
-    expect(fx.callbacks.onDragCurrent).toHaveBeenLastCalledWith({ x: 3, y: 3 });
-    fx.setUi({
-      drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 3 } },
-    });
-    fx.setUi({
-      roadPreviewGeneration: 1,
-      roadMutationPreview: {
-        generation: 1,
-        mutation: {
-          type: "layRoadLine" as const,
-          points: [
-            { x: 3, y: 2 },
-            { x: 3, y: 3 },
-          ],
-          preset: "dualBidirectional" as const,
-        },
+    const fx = await mountRuntimeRoadFixture({
+      state,
+      preview: {
         changedTiles: [
-          { x: 3, y: 2 },
-          { x: 3, y: 3 },
+          { x: 4, y: 2 },
+          { x: 5, y: 2 },
+          { x: 4, y: 3 },
+          { x: 5, y: 3 },
         ],
-        skippedTiles: [],
+        skippedTiles: [
+          { x: 3, y: 2 },
+          { x: 6, y: 2 },
+        ],
         authoredTiles: [
           {
-            point: { x: 3, y: 2 },
-            oneWay: "east" as const,
+            point: { x: 4, y: 2 },
+            oneWay: null,
             roadConnections: ["west" as const, "east" as const],
             avenueSide: "south" as const,
           },
           {
-            point: { x: 3, y: 3 },
+            point: { x: 4, y: 3 },
+            oneWay: null,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "north" as const,
+          },
+          {
+            point: { x: 5, y: 2 },
+            oneWay: null,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "south" as const,
+          },
+          {
+            point: { x: 5, y: 3 },
             oneWay: null,
             roadConnections: ["west" as const, "east" as const],
             avenueSide: "north" as const,
@@ -4044,92 +4187,135 @@ describe("createGameHost frame contents", () => {
         rejection: null,
       },
     });
+    fx.fireFrame(16);
+    const idle = fx.renderer.frames.at(-1)!;
+    expect(Array.from(idle.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
+      [2, 2, 2, 2, 2, 2],
+    );
+
+    dispatchPointer(fx.canvas, "pointerdown", {
+      ...center({ x: 4, y: 2 }),
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    dispatchPointer(fx.canvas, "pointermove", {
+      ...center({ x: 5, y: 2 }),
+      pointerId: 1,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    await flushPreviewResponse();
+
+    // Gesture, preset, and published preview describe one stroke: the
+    // runtime derived the axis-locked line and tagged it `twoWay`, and the
+    // backend was asked about exactly that mutation.
+    const dragging = fx.runtime.getSnapshot().ui;
+    expect(dragging.drag).toEqual({
+      tool: "road",
+      start: { x: 4, y: 2 },
+      current: { x: 5, y: 2 },
+    });
+    expect(dragging.roadMutationPreview?.mutation).toEqual({
+      type: "layRoadLine",
+      points: [
+        { x: 4, y: 2 },
+        { x: 5, y: 2 },
+      ],
+      preset: "twoWay",
+    });
+    expect(fx.previewRoadMutation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mutation: {
+          type: "layRoadLine",
+          points: [
+            { x: 4, y: 2 },
+            { x: 5, y: 2 },
+          ],
+          preset: "twoWay",
+        },
+      }),
+    );
+
     fx.fireFrame(33);
     const held = fx.renderer.frames.at(-1)!;
     // Only the unrelated street's arrow remains ...
     expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
       [2, 2, 2],
     );
-    // ... and the preview geometry itself is painted: the dynamic overlay
-    // range carries the candidate silhouette the idle frame lacked.
-    expect(held.overSprites![1]!.vertices.length).toBeGreaterThan(
-      idleOverlayVertices,
-    );
+    // ... and the preview geometry itself is painted at the candidate
+    // tiles: the new southern halves carry the green silhouette, and the
+    // reused northern halves carry the neutral reuse outline in the
+    // pre-sprite patch range.
+    expect(
+      coversPoint(
+        held.overSprites![1]!.vertices,
+        colors.previewValid,
+        clipPointFor(fx, { x: 144, y: 112 }),
+      ),
+    ).toBe(true);
+    expect(
+      coversPoint(
+        held.overSprites![1]!.vertices,
+        colors.previewValid,
+        clipPointFor(fx, { x: 176, y: 112 }),
+      ),
+    ).toBe(true);
+    const patch = held.solids.find((batch) => batch.role === "dynamic");
+    expect(patch).toBeDefined();
+    expect(
+      coversPoint(
+        patch!.vertices,
+        colors.roadCurb,
+        clipPointFor(fx, { x: 176, y: 66 }),
+      ),
+    ).toBe(true);
 
-    // Cancelling the stroke through the pointer stream invokes the host's
-    // onDragCancel, whose runtime publish clears the held answer too.
+    // A touch pointercancel takes the runtime's cancellation path: the drag
+    // and the held answer clear through `cancelDrag`, not a test mock.
     dispatchPointer(fx.canvas, "pointercancel", {
-      ...center({ x: 3, y: 3 }),
+      ...center({ x: 5, y: 2 }),
       pointerId: 1,
       pointerType: "touch",
     });
-    expect(fx.callbacks.onDragCancel).toHaveBeenCalledTimes(1);
+    const cancelled = fx.runtime.getSnapshot().ui;
+    expect(cancelled.drag).toBeNull();
+    expect(cancelled.roadMutationPreview).toBeNull();
     fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
     expect(
       Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(restored.overSprites![1]!.vertices.length).toBe(idleOverlayVertices);
-
-    fx.host.stop();
+    expect(
+      coversPoint(
+        restored.overSprites![1]!.vertices,
+        colors.previewValid,
+        clipPointFor(fx, { x: 144, y: 112 }),
+      ),
+    ).toBe(false);
   });
 
-  it("hides a held preview's generated-junction footprint arrows", () => {
+  it("hides a held preview's generated-junction footprint arrows", async () => {
     // A generated junction owns footprint tiles that never appear in
     // authoredTiles; its live one-way tile's arrow must still hide while the
-    // accepted preview is held mid-drag (D5). Same real pointer drag and
-    // touch-pointercancel cancellation as the avenue test above.
-    const state = unpaused(
-      withOneWayRoads(
-        withRoads(stateWithVehicleForFrame(), [
-          { x: 5, y: 5 },
-          { x: 12, y: 8 },
-        ]),
-        [
-          { x: 5, y: 5, oneWay: "east" },
-          { x: 12, y: 8, oneWay: "west" },
-        ],
-      ),
+    // accepted preview is held mid-drag (D5). The gesture is the runtime's
+    // own again — a vertical two-way stroke whose backend answer stamps an
+    // automatic junction over the stroke's start tile — and the touch
+    // pointercancel takes `cancelDrag` for real.
+    const state = withOneWayRoads(
+      withRoads(createTestGameState(), [
+        { x: 5, y: 5 },
+        { x: 12, y: 8 },
+      ]),
+      [
+        { x: 5, y: 5, oneWay: "east" },
+        { x: 12, y: 8, oneWay: "west" },
+      ],
     );
-    const fx = createFixture({ state, ui: { activeTool: "road" } });
-    fx.host.start();
-    fx.fireFrame(16);
-    const idleOverlayVertices =
-      fx.renderer.frames.at(-1)!.overSprites![1]!.vertices.length;
-
-    dispatchPointer(fx.canvas, "pointerdown", {
-      ...center({ x: 5, y: 5 }),
-      pointerId: 1,
-      button: 0,
-      buttons: 1,
-      pointerType: "touch",
-    });
-    expect(fx.callbacks.onDragStart).toHaveBeenCalledWith({ x: 5, y: 5 });
-    fx.setUi({
-      drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 5 } },
-    });
-    dispatchPointer(fx.canvas, "pointermove", {
-      ...center({ x: 5, y: 6 }),
-      pointerId: 1,
-      buttons: 1,
-      pointerType: "touch",
-    });
-    expect(fx.callbacks.onDragCurrent).toHaveBeenLastCalledWith({ x: 5, y: 6 });
-    fx.setUi({
-      drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 6 } },
-    });
-    fx.setUi({
-      roadPreviewGeneration: 1,
-      roadMutationPreview: {
-        generation: 1,
-        mutation: {
-          type: "layRoadLine" as const,
-          points: [
-            { x: 5, y: 5 },
-            { x: 5, y: 6 },
-          ],
-          preset: "twoWay" as const,
-        },
+    const fx = await mountRuntimeRoadFixture({
+      state,
+      preview: {
         changedTiles: [
           { x: 5, y: 5 },
           { x: 5, y: 6 },
@@ -4156,29 +4342,78 @@ describe("createGameHost frame contents", () => {
         rejection: null,
       },
     });
+    fx.fireFrame(16);
+    const idle = fx.renderer.frames.at(-1)!;
+    expect(Array.from(idle.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
+      [2, 2, 2, 2, 2, 2],
+    );
+
+    dispatchPointer(fx.canvas, "pointerdown", {
+      ...center({ x: 5, y: 5 }),
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    dispatchPointer(fx.canvas, "pointermove", {
+      ...center({ x: 5, y: 6 }),
+      pointerId: 1,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    await flushPreviewResponse();
+
+    // The published preview is the runtime's answer to the gesture's own
+    // mutation — the vertical stroke under the armed twoWay preset.
+    const dragging = fx.runtime.getSnapshot().ui;
+    expect(dragging.drag).toEqual({
+      tool: "road",
+      start: { x: 5, y: 5 },
+      current: { x: 5, y: 6 },
+    });
+    expect(dragging.roadMutationPreview?.mutation).toEqual({
+      type: "layRoadLine",
+      points: [
+        { x: 5, y: 5 },
+        { x: 5, y: 6 },
+      ],
+      preset: "twoWay",
+    });
+
     fx.fireFrame(33);
     const held = fx.renderer.frames.at(-1)!;
     expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
       [2, 2, 2],
     );
-    expect(held.overSprites![1]!.vertices.length).toBeGreaterThan(
-      idleOverlayVertices,
-    );
+    // The new tile's silhouette is painted at the candidate tile itself.
+    expect(
+      coversPoint(
+        held.overSprites![1]!.vertices,
+        colors.previewValid,
+        clipPointFor(fx, { x: 176, y: 208 }),
+      ),
+    ).toBe(true);
 
     dispatchPointer(fx.canvas, "pointercancel", {
       ...center({ x: 5, y: 6 }),
       pointerId: 1,
       pointerType: "touch",
     });
-    expect(fx.callbacks.onDragCancel).toHaveBeenCalledTimes(1);
+    const cancelled = fx.runtime.getSnapshot().ui;
+    expect(cancelled.drag).toBeNull();
+    expect(cancelled.roadMutationPreview).toBeNull();
     fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
     expect(
       Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(restored.overSprites![1]!.vertices.length).toBe(idleOverlayVertices);
-
-    fx.host.stop();
+    expect(
+      coversPoint(
+        restored.overSprites![1]!.vertices,
+        colors.previewValid,
+        clipPointFor(fx, { x: 176, y: 208 }),
+      ),
+    ).toBe(false);
   });
 });
 
