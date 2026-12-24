@@ -38,6 +38,7 @@ import {
   routeStyleKeyFor,
 } from "../render/webgpu/transitBatch";
 import { buildOverlayRanges } from "../render/webgpu/overlayBatch";
+import { staleHeldRoadPreview } from "./runtimeSelectors";
 import {
   encodeVehicleInstances,
   interpolationAlpha,
@@ -246,6 +247,7 @@ export function createGameHostWithRenderer(
   let routeCache: BatchCache | null = null;
   let filteredArrowsCache: {
     key: string;
+    preview: UiState["roadMutationPreview"];
     arrows: Float32Array<ArrayBuffer> | null;
   } | null = null;
   type ProjectedSprites = {
@@ -354,24 +356,63 @@ export function createGameHostWithRenderer(
     return routeCache;
   };
 
-  /** One-way arrows with the selected route's own tiles removed, cached
-   *  beside the route batch under the same emphasis key: selection and scene
-   *  revision are exactly what the exclusion set derives from. A selection
-   *  that covers no road tiles — a metro, or a pathless route — keeps the
-   *  original scene buffer: no second tessellation, no separate buffer. */
+  /** One-way arrows with the selected route's own tiles and any accepted
+   *  preview's avenue/junction tiles removed, cached beside the route batch.
+   *  The cache key is the route emphasis, the tool mode, the held preview's
+   *  freshness, and the preview object identity: each resolved preview
+   *  response replaces `ui.roadMutationPreview`, so an unchanged held preview
+   *  hits without rescanning tiles. */
   const filteredArrowBatch = (
     state: GameState,
     ui: UiState,
     revision: number,
     sceneArrows: Float32Array<ArrayBuffer>,
   ): Float32Array<ArrayBuffer> => {
-    const key = routeStyleKeyFor(ui, revision);
-    if (filteredArrowsCache !== null && filteredArrowsCache.key === key) {
+    // The route emphasis key alone misses the tool and the held preview's
+    // freshness: leaving Select mode with a retained selection must drop the
+    // route exclusion, and a stale held answer draws no preview tiles, so its
+    // arrow exclusion must lift too. Both ride along in the cache key.
+    const preview = ui.roadMutationPreview;
+    const previewStale = staleHeldRoadPreview(state, ui);
+    const key = `${routeStyleKeyFor(ui, revision)}:${isSelectMode(ui) ? "s" : "o"}:${previewStale ? "t" : "f"}`;
+    if (
+      filteredArrowsCache !== null &&
+      filteredArrowsCache.key === key &&
+      filteredArrowsCache.preview === preview
+    ) {
       return filteredArrowsCache.arrows ?? sceneArrows;
     }
-    const exclude = selectedRouteRoadTileKeys(state, ui.selectedRouteId);
+    const exclude = new Set<string>();
+    if (isSelectMode(ui) && ui.selectedRouteId !== null) {
+      for (const tileKey of selectedRouteRoadTileKeys(
+        state,
+        ui.selectedRouteId,
+      )) {
+        exclude.add(tileKey);
+      }
+    }
+    // Tiles becoming an avenue half or a structure-owned junction show no
+    // arrow while the accepted preview is held; the yellow/dashes and the
+    // map's own arrow state return on release (D5). A stale held answer
+    // draws no preview tiles, so its exclusion lifts with it. Generated
+    // junctions own footprint tiles that never appear in authoredTiles, so
+    // their points exclude too — committing clears one_way on them
+    // (road.rs).
+    if (preview !== null && preview.rejection === null && !previewStale) {
+      for (const tile of preview.authoredTiles) {
+        if (tile.avenueSide != null || tile.roadStructureId != null) {
+          exclude.add(`${tile.point.x},${tile.point.y}`);
+        }
+      }
+      for (const structure of preview.generatedStructures) {
+        for (const point of structure.footprint) {
+          exclude.add(`${point.x},${point.y}`);
+        }
+      }
+    }
     filteredArrowsCache = {
       key,
+      preview,
       arrows: exclude.size === 0 ? null : buildDirectionArrows(state, exclude),
     };
     return filteredArrowsCache.arrows ?? sceneArrows;
@@ -615,13 +656,15 @@ export function createGameHostWithRenderer(
     const scene = sceneBatch(latest, revision, gridMode);
     const route = routeBatch(latest, ui, revision);
     // Select mode with a selected bus route hides only the one-way glyphs its
-    // own path covers; a metro (any selection with no road tiles) and every
-    // other tool — even with a retained selection — keep the unfiltered
-    // scene arrows.
-    const structuralArrows =
-      isSelectMode(ui) && ui.selectedRouteId !== null
-        ? filteredArrowBatch(latest, ui, revision, scene.directionArrows)
-        : scene.directionArrows;
+    // own path covers; a held accepted preview additionally hides the arrows
+    // of tiles becoming avenues or junctions. Every other state keeps the
+    // unfiltered scene arrows.
+    const structuralArrows = filteredArrowBatch(
+      latest,
+      ui,
+      revision,
+      scene.directionArrows,
+    );
     const { instances, vehicleIds } = encodeVehicleInstances({
       previous,
       latest,

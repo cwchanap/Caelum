@@ -33,6 +33,10 @@ import { tileSize } from "../boardTransform";
 import { colors } from "../colors";
 import { failedLegMarkerPoint } from "../mapTextOverlay";
 import {
+  type AvenueTileAt,
+  type AvenueTileFacts,
+  avenueCornerFills,
+  avenuePartnerHeadings,
   directionArrow,
   drawRoadReusePatch,
   drawRoadSilhouette,
@@ -563,12 +567,64 @@ function previewRoadLookup(
   };
 }
 
+/** Candidate-state neighbour lookup for the avenue rules: authored tiles win
+ *  over generated structure footprints, which win over the live map. Generated
+ *  footprint tiles are structure-owned roads, so they never carry
+ *  `avenue_side`; authored tiles override them with their real connections. */
+function previewAvenueTileAt(
+  preview: RoadMutationPreviewView,
+  live: LiveRoadLookup,
+): AvenueTileAt {
+  const authoredByKey = new Map<string, AvenueTileFacts>();
+  for (const tile of preview.authoredTiles) {
+    authoredByKey.set(`${tile.point.x},${tile.point.y}`, {
+      kind: "road",
+      roadConnections: tile.roadConnections,
+      avenueSide: tile.avenueSide ?? undefined,
+      roadStructureId: tile.roadStructureId ?? undefined,
+    });
+  }
+  const generatedByKey = new Map<string, AvenueTileFacts>();
+  for (const structure of preview.generatedStructures) {
+    for (const point of structure.footprint) {
+      const key = `${point.x},${point.y}`;
+      if (authoredByKey.has(key)) continue;
+      generatedByKey.set(key, {
+        kind: "road",
+        roadConnections: [],
+        avenueSide: undefined,
+        roadStructureId: structure.id,
+      });
+    }
+  }
+  return (point) => {
+    const key = `${point.x},${point.y}`;
+    return (
+      authoredByKey.get(key) ??
+      generatedByKey.get(key) ??
+      live.tilesByKey.get(key)
+    );
+  };
+}
+
 function previewOpenHeadings(
   tile: AuthoredRoadTilePreview,
   structures: PreviewRoadLookup,
-): { open: Heading[]; corners: Set<RoadCorner>; mode: RoadSilhouetteMode } {
+  tileAt?: AvenueTileAt,
+): {
+  open: Heading[];
+  corners: Set<RoadCorner>;
+  mode: RoadSilhouetteMode;
+  avenueSide?: Heading;
+} {
+  const avenueSide = tile.avenueSide ?? undefined;
   if (tile.roadStructureId == null) {
-    return { open: tile.roadConnections, corners: new Set(), mode: "ordinary" };
+    return {
+      open: tile.roadConnections,
+      corners: new Set(),
+      mode: "ordinary",
+      avenueSide,
+    };
   }
   const structure = structures.structureById(tile.roadStructureId);
   const open = new Set<Heading>();
@@ -587,6 +643,13 @@ function previewOpenHeadings(
       if (structures.isCarriageway(key)) {
         internal.add(heading);
       }
+    }
+  }
+  // A lane beside the junction whose other half is this tile opens the edge
+  // so the two asphalt edges meet with no grass gap (D5).
+  if (tileAt !== undefined) {
+    for (const heading of avenuePartnerHeadings(tile.point, tileAt)) {
+      open.add(heading);
     }
   }
   const corners = roadCornerFills(
@@ -610,6 +673,12 @@ function previewOpenHeadings(
       });
     },
   );
+  // The corner between an avenue's two halves is asphalt, not a grass notch.
+  if (tileAt !== undefined) {
+    for (const corner of avenueCornerFills(tile.point, open, tileAt)) {
+      corners.add(corner);
+    }
+  }
   return { open: [...open], corners, mode: "structure" };
 }
 
@@ -620,6 +689,7 @@ function structureOpenHeadings(
   point: Point,
   footprint: ReadonlySet<string>,
   isCarriageway?: (key: string) => boolean,
+  tileAt?: AvenueTileAt,
 ): { open: Heading[]; corners: Set<RoadCorner> } {
   const open = new Set<Heading>();
   const internal = new Set<Heading>();
@@ -634,6 +704,13 @@ function structureOpenHeadings(
       internal.add(heading);
     }
   }
+  // A lane beside the junction whose other half is this tile opens the edge
+  // so the two asphalt edges meet with no grass gap (D5).
+  if (tileAt !== undefined) {
+    for (const heading of avenuePartnerHeadings(point, tileAt)) {
+      open.add(heading);
+    }
+  }
   const corners = roadCornerFills(point, internal, (candidate, required) => {
     const carriageway = (key: string) =>
       footprint.has(key) && (isCarriageway === undefined || isCarriageway(key));
@@ -643,6 +720,12 @@ function structureOpenHeadings(
       return carriageway(`${candidate.x + offset.x},${candidate.y + offset.y}`);
     });
   });
+  // The corner between an avenue's two halves is asphalt, not a grass notch.
+  if (tileAt !== undefined) {
+    for (const corner of avenueCornerFills(point, open, tileAt)) {
+      corners.add(corner);
+    }
+  }
   return { open: [...open], corners };
 }
 
@@ -654,12 +737,14 @@ function liveOpenHeadings(
   open: Heading[];
   corners: ReadonlySet<RoadCorner>;
   mode: RoadSilhouetteMode;
+  avenueSide?: Heading;
 } {
   const openings = tileOpenHeadings(liveTile, liveStructures, liveTiles);
   return {
     open: [...openings.open],
     corners: openings.corners,
     mode: openings.mode,
+    avenueSide: openings.avenueSide,
   };
 }
 
@@ -748,6 +833,8 @@ function drawRoadMutationPreview(
         );
   const structures =
     roadLookup === null ? null : previewRoadLookup(preview, roadLookup);
+  const avenueTileAt =
+    roadLookup === null ? null : previewAvenueTileAt(preview, roadLookup);
   const neutralKeys = new Set<string>();
   const handled = new Set([...changed, ...skipped]);
 
@@ -768,7 +855,11 @@ function drawRoadMutationPreview(
         const authored = authoredByKey.get(key);
         const candidate =
           authored !== undefined
-            ? previewOpenHeadings(authored, structures)
+            ? previewOpenHeadings(
+                authored,
+                structures,
+                avenueTileAt ?? undefined,
+              )
             : null;
         const live =
           liveTile !== undefined
@@ -800,6 +891,8 @@ function drawRoadMutationPreview(
             candidateMode: candidate.mode,
             liveCornerFills: live.corners,
             candidateCornerFills: candidate.corners,
+            liveAvenueSide: live.avenueSide,
+            candidateAvenueSide: candidate.avenueSide,
             groundFill: terrainFillAt(state.map, point),
           });
         }
@@ -810,12 +903,13 @@ function drawRoadMutationPreview(
           roadLookup.structuresById.get(liveTile.roadStructureId)?.kind ===
             "roundabout";
         if (!liveRoundabout) {
-          strokeReuseOutline(
-            patch,
-            point,
-            candidate?.open ?? live?.open ?? [],
-            PREVIEW_REUSE_STROKE,
-          );
+          // The side facing an avenue's other half counts as open, so the
+          // outline draws no bar down the middle of the widened road (D5).
+          const outlineOpen = new Set(candidate?.open ?? live?.open ?? []);
+          const outlineSide =
+            candidate === null ? live?.avenueSide : candidate.avenueSide;
+          if (outlineSide !== undefined) outlineOpen.add(outlineSide);
+          strokeReuseOutline(patch, point, outlineOpen, PREVIEW_REUSE_STROKE);
         }
         continue;
       }
@@ -829,13 +923,15 @@ function drawRoadMutationPreview(
     ) {
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
-        const { open, corners, mode } = previewOpenHeadings(
+        const { open, corners, mode, avenueSide } = previewOpenHeadings(
           authored,
           structures,
+          avenueTileAt ?? undefined,
         );
         drawRoadSilhouette(g, point, open, PREVIEW_VALID, {
           mode,
           cornerFills: corners,
+          avenueSide,
         });
         continue;
       }
@@ -888,6 +984,7 @@ function drawRoadMutationPreview(
           point,
           footprint,
           structures.isCarriageway,
+          avenueTileAt ?? undefined,
         );
         const live = liveOpenHeadings(
           liveTile,
@@ -907,6 +1004,7 @@ function drawRoadMutationPreview(
             candidateMode: "structure",
             liveCornerFills: live.corners,
             candidateCornerFills: candidate.corners,
+            liveAvenueSide: live.avenueSide,
             groundFill: terrainFillAt(state.map, point),
           });
         }
@@ -921,6 +1019,7 @@ function drawRoadMutationPreview(
         neutralScope && structures !== null
           ? structures.isCarriageway
           : undefined,
+        avenueTileAt ?? undefined,
       );
       drawRoadSilhouette(
         g,
@@ -936,7 +1035,13 @@ function drawRoadMutationPreview(
     drawAuthoredRoadConnections(g, tile);
   }
   for (const tile of preview.authoredTiles) {
-    if (tile.oneWay != null) {
+    // A tile becoming an avenue half or a structure-owned junction never
+    // shows a direction arrow; markings only appear on release (D5).
+    if (
+      tile.oneWay != null &&
+      tile.avenueSide == null &&
+      tile.roadStructureId == null
+    ) {
       directionArrow(g, tile.point, tile.oneWay, ONE_WAY_ARROW);
     }
   }

@@ -47,7 +47,7 @@ import {
   fitScale,
   tileSize,
 } from "../../src/render/boardTransform";
-import { coversPoint } from "../helpers/vertexCoverage";
+import { coveredStripFraction, coversPoint } from "../helpers/vertexCoverage";
 import {
   addTestBusStop,
   addTestMetroStation,
@@ -185,6 +185,63 @@ function withJunction(state: GameState, structure: RoadStructure): GameState {
       roadStructures: [...state.map.roadStructures, structure],
     },
   };
+}
+
+interface RoadSpec {
+  point: Point;
+  connections: Heading[];
+  avenueSide?: Heading;
+  oneWay?: Heading;
+}
+
+/** Direct tile specs for avenue fixtures: `withRoads` derives connections
+ *  from neighbours but cannot express `avenue_side` or narrowing end pieces. */
+function withRoadSpecs(state: GameState, specs: RoadSpec[]): GameState {
+  const byKey = new Map(
+    specs.map((spec) => [`${spec.point.x},${spec.point.y}`, spec]),
+  );
+  return {
+    ...state,
+    map: {
+      ...state.map,
+      tiles: state.map.tiles.map((tile) => {
+        const spec = byKey.get(`${tile.x},${tile.y}`);
+        if (spec === undefined) return tile;
+        return {
+          ...tile,
+          kind: "road" as const,
+          roadConnections: spec.connections,
+          avenueSide: spec.avenueSide,
+          oneWay: spec.oneWay,
+        };
+      }),
+    },
+  };
+}
+
+/** Two rows of an east-west avenue: `side` is the heading each row's other
+ *  half sits on (north row faces south, south row faces north). */
+function avenueRows(
+  rows: Array<{ y: number; side: Heading }>,
+  xFrom = 7,
+  xTo = 10,
+): RoadSpec[] {
+  const specs: RoadSpec[] = [];
+  for (const { y, side } of rows) {
+    for (let x = xFrom; x <= xTo; x += 1) {
+      specs.push({
+        point: { x, y },
+        connections:
+          x === xFrom
+            ? (["east"] as Heading[])
+            : x === xTo
+              ? (["west"] as Heading[])
+              : ["west", "east"],
+        avenueSide: side,
+      });
+    }
+  }
+  return specs;
 }
 
 describe("buildMapBatch tile layer", () => {
@@ -1305,6 +1362,207 @@ describe("buildMapBatch one-way layer", () => {
     const unfiltered = buildDirectionArrows(state, metroKeys);
     expect(hasVertexNear(unfiltered, colors.oneWayArrow, 264, 271)).toBe(true);
     expect(hasVertexNear(unfiltered, colors.oneWayArrow, 120, 111)).toBe(true);
+  });
+});
+
+describe("buildMapBatch avenues", () => {
+  it("joins the two halves with no grass gap or kerb on the shared edge", () => {
+    const state = withRoadSpecs(
+      createTestGameState(),
+      avenueRows([
+        { y: 8, side: "south" },
+        { y: 9, side: "north" },
+      ]),
+    );
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Asphalt reaches the shared edge from both halves: no grass gap at y=288.
+    expect(coversPoint(batch, colors.road, { x: 272, y: 287 })).toBe(true);
+    expect(coversPoint(batch, colors.road, { x: 272, y: 289 })).toBe(true);
+    // No kerb band runs along the shared edge ...
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 287 })).toBe(false);
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 289 })).toBe(false);
+    // ... while the outer edges keep theirs.
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 260.2 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 315.8 })).toBe(true);
+    // The double yellow sits on the shared edge only.
+    expect(
+      coversPoint(batch, colors.roadAvenueLine, { x: 272, y: 286.5 }),
+    ).toBe(true);
+    expect(
+      coversPoint(batch, colors.roadAvenueLine, { x: 272, y: 289.5 }),
+    ).toBe(true);
+    expect(
+      verticesOfColor(batch, colors.roadAvenueLine).every(
+        ([, vy]) => Math.abs(vy - 288) <= 3,
+      ),
+    ).toBe(true);
+    // Each half keeps its own dashed lane line at its middle, and the grey
+    // centreline is gone from every avenue tile.
+    for (const y of [272, 304]) {
+      const covered = coveredStripFraction(batch, colors.roadLaneLine, {
+        kind: "line",
+        from: { x: 260, y },
+        to: { x: 284, y },
+      });
+      expect(covered).toBeGreaterThan(0.3);
+      expect(covered).toBeLessThan(0.95);
+    }
+    expect(verticesOfColor(batch, colors.roadCenterline)).toHaveLength(0);
+  });
+
+  it("draws the yellow line only on each avenue's shared edge", () => {
+    const state = withRoadSpecs(createTestGameState(), [
+      ...avenueRows([
+        { y: 8, side: "south" },
+        { y: 9, side: "north" },
+      ]),
+      ...avenueRows([
+        { y: 10, side: "south" },
+        { y: 11, side: "north" },
+      ]),
+    ]);
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Avenue A shares y=288, avenue B shares y=352.
+    for (const y of [286.5, 289.5, 350.5, 353.5]) {
+      expect(
+        coversPoint(batch, colors.roadAvenueLine, { x: 272, y }),
+        `yellow at ${y}`,
+      ).toBe(true);
+    }
+    expect(
+      verticesOfColor(batch, colors.roadAvenueLine).every(
+        ([, vy]) => Math.abs(vy - 288) <= 3 || Math.abs(vy - 352) <= 3,
+      ),
+    ).toBe(true);
+    // The facing outer edges of the two avenues keep ordinary kerbs and the
+    // grass gap between them.
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 315.8 })).toBe(
+      true,
+    );
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 324.2 })).toBe(
+      true,
+    );
+    expect(coversPoint(batch, colors.road, { x: 272, y: 320 })).toBe(false);
+  });
+
+  it("shows arrows on one-way streets only, never on avenue lanes", () => {
+    const avenue = avenueRows([
+      { y: 8, side: "south" },
+      { y: 9, side: "north" },
+    ]).map((spec) => ({
+      ...spec,
+      oneWay: spec.point.y === 8 ? ("east" as const) : ("west" as const),
+    }));
+    const state = withRoadSpecs(createTestGameState(), [
+      ...avenue,
+      { point: { x: 3, y: 3 }, connections: ["west", "east"], oneWay: "east" },
+    ]);
+    const batch = buildMapBatch(state);
+    const arrows = verticesOfColor(batch.directionArrows, colors.oneWayArrow);
+
+    // The one-way street keeps its arrow; no avenue lane emits one.
+    expect(
+      arrows.some(([vx, vy]) => vx >= 96 && vx < 128 && vy >= 96 && vy < 128),
+    ).toBe(true);
+    expect(
+      arrows.some(([vx, vy]) => vx >= 224 && vx < 352 && vy >= 256 && vy < 320),
+    ).toBe(false);
+    // The street draws the dashed lane line under its arrow.
+    const streetDashes = coveredStripFraction(
+      batch.vertices,
+      colors.roadLaneLine,
+      {
+        kind: "line",
+        from: { x: 100, y: 112 },
+        to: { x: 124, y: 112 },
+      },
+    );
+    expect(streetDashes).toBeGreaterThan(0.3);
+    expect(streetDashes).toBeLessThan(0.95);
+  });
+
+  it("cuts a narrowing's ending corner but leaves a turnaround square", () => {
+    const narrowing = withRoadSpecs(createTestGameState(), [
+      // End piece: joins its other half east and the street axis south. The
+      // partner keeps three connections, so the street continues: a narrowing.
+      {
+        point: { x: 8, y: 8 },
+        connections: ["east", "south"],
+        avenueSide: "east",
+      },
+      { point: { x: 9, y: 8 }, connections: ["west", "north", "south"] },
+    ]);
+    const cut = buildMapBatch(narrowing, "hidden").vertices;
+    // The tile centre stays asphalt ...
+    expect(coversPoint(cut, colors.road, { x: 272, y: 272 })).toBe(true);
+    // ... and the outer corner is chamfered edge-mid to edge-mid: a kerb
+    // runs along the new diagonal through (264,264).
+    expect(coversPoint(cut, colors.roadCurb, { x: 264, y: 264 })).toBe(true);
+    expect(coversPoint(cut, colors.roadCurb, { x: 260, y: 258 })).toBe(false);
+
+    const turnaround = withRoadSpecs(createTestGameState(), [
+      {
+        point: { x: 8, y: 8 },
+        connections: ["east", "south"],
+        avenueSide: "east",
+      },
+      // Two connections only: a turnaround end piece, never a narrowing.
+      { point: { x: 9, y: 8 }, connections: ["west", "south"] },
+    ]);
+    const square = buildMapBatch(turnaround, "hidden").vertices;
+    expect(coversPoint(square, colors.road, { x: 272, y: 272 })).toBe(true);
+    expect(coversPoint(square, colors.roadCurb, { x: 264, y: 264 })).toBe(
+      false,
+    );
+  });
+
+  it("opens an avenue arm into a junction with no gap, kerb, or corner notch", () => {
+    const avenue = avenueRows([
+      { y: 8, side: "south" },
+      { y: 9, side: "north" },
+    ]).filter((spec) => !(spec.point.x === 8 && spec.point.y === 8));
+    let state = withRoadSpecs(createTestGameState(), [
+      // Side street joining the north half only.
+      { point: { x: 8, y: 7 }, connections: ["south"] },
+      // The junction tile keeps road kind; the structure owns it below.
+      { point: { x: 8, y: 8 }, connections: ["west", "east", "north"] },
+      ...avenue,
+    ]);
+    state = withJunction(state, {
+      kind: "automaticJunction",
+      id: "junction-avenue",
+      footprint: [{ x: 8, y: 8 }],
+      // No south port: that edge opens only through the avenue lane's
+      // avenue_side pointing at the structure.
+      ports: [
+        { id: "port-west", point: { x: 8, y: 8 }, edge: "west" },
+        { id: "port-east", point: { x: 8, y: 8 }, edge: "east" },
+        { id: "port-north", point: { x: 8, y: 8 }, edge: "north" },
+      ],
+    });
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // The junction's south edge and the lane's top edge meet with no gap.
+    expect(coversPoint(batch, colors.road, { x: 272, y: 287.5 })).toBe(true);
+    expect(coversPoint(batch, colors.road, { x: 272, y: 288.5 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 287 })).toBe(false);
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 289 })).toBe(false);
+    // The corner between the avenue's two halves beside the side street is
+    // asphalt, not a grass notch.
+    expect(coversPoint(batch, colors.road, { x: 258, y: 285 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 258, y: 285 })).toBe(false);
+    // Port centrelines stay off the avenue arms but still stub the street.
+    expect(coversPoint(batch, colors.roadCenterline, { x: 264, y: 272 })).toBe(
+      false,
+    );
+    expect(coversPoint(batch, colors.roadCenterline, { x: 280, y: 272 })).toBe(
+      false,
+    );
+    expect(coversPoint(batch, colors.roadCenterline, { x: 272, y: 264 })).toBe(
+      true,
+    );
   });
 });
 
