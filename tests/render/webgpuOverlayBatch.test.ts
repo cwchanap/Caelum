@@ -982,6 +982,169 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
   });
 
+  it("cuts a narrowing end's corner in the preview silhouette", () => {
+    // Two new tiles form a narrowing end pair: (8,8) joins its other half
+    // east and the continuing street south, so its NW corner is chamfered
+    // exactly as the committed cut will draw it. (5,8)/(6,8) is a
+    // turnaround-shaped control: two connections on the partner, no cut.
+    const state = createTestGameState();
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 8, y: 8 },
+            { x: 9, y: 8 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 5, y: 8 },
+          { x: 6, y: 8 },
+          { x: 8, y: 8 },
+          { x: 9, y: 8 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 8, y: 8 },
+            oneWay: null,
+            roadConnections: ["east" as const, "south" as const],
+            avenueSide: "east" as const,
+          },
+          {
+            point: { x: 9, y: 8 },
+            oneWay: null,
+            roadConnections: [
+              "west" as const,
+              "north" as const,
+              "south" as const,
+            ],
+          },
+          {
+            point: { x: 5, y: 8 },
+            oneWay: null,
+            roadConnections: ["east" as const, "south" as const],
+            avenueSide: "east" as const,
+          },
+          {
+            point: { x: 6, y: 8 },
+            oneWay: null,
+            roadConnections: ["west" as const, "south" as const],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes } = buildOverlayRanges(state, ui);
+
+    // The end piece's silhouette stays green at its centre ...
+    expect(coversPoint(underRoutes, colors.previewValid, { x: 272, y: 272 })).toBe(
+      true,
+    );
+    // ... but its NW corner is cut: a grass tip vertex at (256,256) and the
+    // chamfer kerb along the diagonal through (264,264).
+    expect(
+      hasVertexNearRgba(
+        underRoutes,
+        terrainFillAt(state.map, { x: 8, y: 8 }),
+        256,
+        256,
+      ),
+    ).toBe(true);
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
+      true,
+    );
+    // The turnaround-shaped pair keeps its square corner: no grass tip, no
+    // chamfer kerb at the mirrored location.
+    expect(
+      hasVertexNearRgba(
+        underRoutes,
+        terrainFillAt(state.map, { x: 5, y: 8 }),
+        160,
+        256,
+      ),
+    ).toBe(false);
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 168, y: 264 })).toBe(
+      false,
+    );
+  });
+
+  it("cuts a reused tile's corner in the neutral patch", () => {
+    // Live road at (8,8) is reused as a narrowing's end piece; the cut must
+    // paint over both the patch asphalt and the committed road beneath.
+    const state = withRoads(createTestGameState(), [{ x: 8, y: 8 }]);
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 8, y: 8 },
+            { x: 9, y: 8 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 8, y: 8 },
+          { x: 9, y: 8 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 8, y: 8 },
+            oneWay: null,
+            roadConnections: ["east" as const, "south" as const],
+            avenueSide: "east" as const,
+          },
+          {
+            point: { x: 9, y: 8 },
+            oneWay: null,
+            roadConnections: [
+              "west" as const,
+              "north" as const,
+              "south" as const,
+            ],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
+
+    // The neutral patch carries the grass tip and chamfer kerb; the overlay
+    // range above sprites does not.
+    expect(
+      hasVertexNearRgba(
+        underSprites,
+        terrainFillAt(state.map, { x: 8, y: 8 }),
+        256,
+        256,
+      ),
+    ).toBe(true);
+    expect(coversPoint(underSprites, colors.roadCurb, { x: 264, y: 264 })).toBe(
+      true,
+    );
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
+      false,
+    );
+  });
+
   it("keeps direction-cycle and track-on-road highlights valid", () => {
     const state = withRoads(createTestGameState(), [
       { x: 4, y: 5 },

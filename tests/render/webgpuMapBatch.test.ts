@@ -1518,6 +1518,112 @@ describe("buildMapBatch avenues", () => {
     );
   });
 
+  it("fills the corner squares where an avenue end meets its other half", () => {
+    // East-west avenue lanes at y=7/y=8 narrow at x=10 into a street that
+    // continues east from the north half only. Both end tiles carry
+    // `avenue_side` along their join, so the side facing the other half is
+    // a real connection — the corner squares beside it must still fill.
+    const lanes: RoadSpec[] = [];
+    for (const y of [7, 8] as const) {
+      for (let x = 7; x <= 9; x += 1) {
+        lanes.push({
+          point: { x, y },
+          connections:
+            x === 7
+              ? (["east"] as Heading[])
+              : (["west", "east"] as Heading[]),
+          avenueSide: y === 7 ? "south" : "north",
+          oneWay: y === 7 ? "east" : "west",
+        });
+      }
+    }
+    const state = withRoadSpecs(createTestGameState(), [
+      ...lanes,
+      // Street continuing east from the north half.
+      { point: { x: 11, y: 7 }, connections: ["west", "east"] },
+      { point: { x: 12, y: 7 }, connections: ["west"] },
+      {
+        point: { x: 10, y: 7 },
+        connections: ["west", "south", "east"],
+        avenueSide: "south",
+      },
+      {
+        point: { x: 10, y: 8 },
+        connections: ["west", "north"],
+        avenueSide: "north",
+      },
+    ]);
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Inner corners where the end pair meets the straight lanes: asphalt,
+    // no kerb notch. (10,7) SW and (10,8) NW sit on the lane-side seam.
+    expect(coversPoint(batch, colors.road, { x: 321.6, y: 254.4 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 321.6, y: 254.4 })).toBe(
+      false,
+    );
+    expect(coversPoint(batch, colors.road, { x: 321.6, y: 257.6 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 321.6, y: 257.6 })).toBe(
+      false,
+    );
+    // The corners toward the continuing street fill the same way.
+    expect(coversPoint(batch, colors.road, { x: 350.4, y: 254.4 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 350.4, y: 254.4 })).toBe(
+      false,
+    );
+    // Closed-side corners stay grass: north of (10,7), south/east of (10,8).
+    expect(coversPoint(batch, colors.road, { x: 350.4, y: 225.6 })).toBe(false);
+    expect(coversPoint(batch, colors.road, { x: 321.6, y: 286.4 })).toBe(false);
+    expect(coversPoint(batch, colors.road, { x: 350.4, y: 286.4 })).toBe(false);
+  });
+
+  it("fills the mirrored end-piece corners on the west side", () => {
+    // Mirror of the narrowing above: lanes at x=5..8, end pair at x=4, the
+    // street continues west from the north half.
+    const lanes: RoadSpec[] = [];
+    for (const y of [7, 8] as const) {
+      for (let x = 5; x <= 8; x += 1) {
+        lanes.push({
+          point: { x, y },
+          connections:
+            x === 8
+              ? (["west"] as Heading[])
+              : (["west", "east"] as Heading[]),
+          avenueSide: y === 7 ? "south" : "north",
+          oneWay: y === 7 ? "west" : "east",
+        });
+      }
+    }
+    const state = withRoadSpecs(createTestGameState(), [
+      ...lanes,
+      { point: { x: 2, y: 7 }, connections: ["west"] },
+      { point: { x: 3, y: 7 }, connections: ["west", "east"] },
+      {
+        point: { x: 4, y: 7 },
+        connections: ["east", "south", "west"],
+        avenueSide: "south",
+      },
+      {
+        point: { x: 4, y: 8 },
+        connections: ["east", "north"],
+        avenueSide: "north",
+      },
+    ]);
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // (4,7) SE and (4,8) NE are the mirrored inner corners.
+    expect(coversPoint(batch, colors.road, { x: 158.4, y: 254.4 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 158.4, y: 254.4 })).toBe(
+      false,
+    );
+    expect(coversPoint(batch, colors.road, { x: 158.4, y: 257.6 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 158.4, y: 257.6 })).toBe(
+      false,
+    );
+    // Closed-side corners stay grass.
+    expect(coversPoint(batch, colors.road, { x: 129.6, y: 225.6 })).toBe(false);
+    expect(coversPoint(batch, colors.road, { x: 158.4, y: 286.4 })).toBe(false);
+  });
+
   it("opens an avenue arm into a junction with no gap, kerb, or corner notch", () => {
     const avenue = avenueRows([
       { y: 8, side: "south" },
@@ -1563,6 +1669,76 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(batch, colors.roadCenterline, { x: 272, y: 264 })).toBe(
       true,
     );
+  });
+
+  it("fills the inner corners where two junction tiles shadow one lane row", () => {
+    // A two-tile junction in the north row of an east-west avenue takes
+    // over (10,8)/(11,8); the south row's lanes at those columns keep
+    // `avenue_side` pointing at the structure. Junction tiles never carry
+    // the field themselves, so the mutual-pair proof cannot see the join —
+    // the stored side of the junction-facing lanes is the evidence.
+    const northRow: RoadSpec[] = [];
+    for (const x of [7, 8, 9, 12, 13] as const) {
+      northRow.push({
+        point: { x, y: 8 },
+        connections:
+          x === 7
+            ? (["east"] as Heading[])
+            : x === 13
+              ? (["west"] as Heading[])
+              : (["west", "east"] as Heading[]),
+        avenueSide: "south",
+        oneWay: "east",
+      });
+    }
+    const southRow: RoadSpec[] = [];
+    for (let x = 7; x <= 13; x += 1) {
+      southRow.push({
+        point: { x, y: 9 },
+        connections:
+          x === 7
+            ? (["east"] as Heading[])
+            : x === 13
+              ? (["west"] as Heading[])
+              : (["west", "east"] as Heading[]),
+        avenueSide: "north",
+        oneWay: "west",
+      });
+    }
+    let state = withRoadSpecs(createTestGameState(), [
+      ...northRow,
+      ...southRow,
+      { point: { x: 10, y: 8 }, connections: ["west", "south", "east"] },
+      { point: { x: 11, y: 8 }, connections: ["west", "east", "south"] },
+    ]);
+    state = withJunction(state, {
+      kind: "automaticJunction",
+      id: "junction-shadow-row",
+      footprint: [
+        { x: 10, y: 8 },
+        { x: 11, y: 8 },
+      ],
+      ports: [
+        { id: "port-west", point: { x: 10, y: 8 }, edge: "west" },
+        { id: "port-east", point: { x: 11, y: 8 }, edge: "east" },
+      ],
+    });
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // The inner corner squares between the two junction tiles and the two
+    // shadowed lanes are asphalt with no kerb notch.
+    expect(coversPoint(batch, colors.road, { x: 350.4, y: 286.4 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 350.4, y: 286.4 })).toBe(
+      false,
+    );
+    expect(coversPoint(batch, colors.road, { x: 353.6, y: 286.4 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 353.6, y: 286.4 })).toBe(
+      false,
+    );
+    // The outer corners keep working through the ordinary mutual pairs:
+    // J1's SW via lanes (9,8)/(9,9), J2's SE via lanes (12,8)/(12,9).
+    expect(coversPoint(batch, colors.road, { x: 321.6, y: 286.4 })).toBe(true);
+    expect(coversPoint(batch, colors.road, { x: 382.4, y: 286.4 })).toBe(true);
   });
 });
 

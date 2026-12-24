@@ -471,15 +471,16 @@ function drawAvenueCenterline(
 
 /** Diagonal cut at a narrowing's ending tile: the corner triangle is repainted
  *  in the tile's own grass and a kerb follows the new diagonal edge, so the
- *  outer corner reads as a chamfer instead of square asphalt. */
-function drawNarrowingCutCorner(
+ *  outer corner reads as a chamfer instead of square asphalt. The drag
+ *  preview draws the same shape over its candidate silhouette. */
+export function drawNarrowingCutCorner(
   g: SolidGeometry,
-  tile: Tile,
+  point: Point,
   corner: RoadCorner,
   grass: Rgba,
 ): void {
-  const x0 = tile.x * tileSize;
-  const y0 = tile.y * tileSize;
+  const x0 = point.x * tileSize;
+  const y0 = point.y * tileSize;
   const midX = x0 + tileSize / 2;
   const midY = y0 + tileSize / 2;
   const farX = x0 + tileSize;
@@ -686,7 +687,11 @@ export function avenuePartnerHeadings(
  *  tile and the tile across one edge are mutual avenue partners, and both
  *  edges of the corner stay open, so the notch between the halves is asphalt
  *  instead of grass. The mutual `avenue_side` pointers are the pair proof —
- *  two unrelated avenue tiles can never satisfy them. */
+ *  two unrelated avenue tiles can never satisfy them. A structure tile
+ *  across the corner cannot point back (junction tiles never carry the
+ *  field), but the diagonal's stored side still names it: the structure
+ *  opens that edge through `avenuePartnerHeadings`, which reads the same
+ *  field, so the join is proven one way. */
 export function avenueCornerFills(
   point: Point,
   open: ReadonlySet<Heading>,
@@ -704,12 +709,18 @@ export function avenueCornerFills(
     // the sum of the two edge offsets), and vice versa.
     const acrossFirst = tileAtOffset(point, first, tileAt);
     const acrossSecond = tileAtOffset(point, second, tileAt);
+    const structureAcross = (tile: AvenueTileFacts | undefined) =>
+      tile?.kind === "road" && tile.roadStructureId != null;
     const paired =
       (acrossFirst?.kind === "road" &&
         acrossFirst.avenueSide === second &&
         diagonal.avenueSide === OPPOSITE_HEADING[second]) ||
       (acrossSecond?.kind === "road" &&
         acrossSecond.avenueSide === first &&
+        diagonal.avenueSide === OPPOSITE_HEADING[first]) ||
+      (structureAcross(acrossFirst) &&
+        diagonal.avenueSide === OPPOSITE_HEADING[second]) ||
+      (structureAcross(acrossSecond) &&
         diagonal.avenueSide === OPPOSITE_HEADING[first]);
     if (paired) corners.add(corner);
   }
@@ -821,14 +832,10 @@ function buildRoadSilhouette(
   const openWest = openHeadings.has("west");
   const vertical = openNorth || openSouth;
   const horizontal = openEast || openWest;
-  // A side facing the avenue's other half counts as open only when it is not
-  // already a real connection: end pieces join their partner along
-  // `avenue_side`, and that edge is served by the ordinary strips —
-  // extending it here would add asphalt tabs in the closed corners.
-  const partnerSide =
-    avenueSide !== undefined && !openHeadings.has(avenueSide)
-      ? avenueSide
-      : undefined;
+  // `avenue_side` always reaches the tile boundary toward the other half:
+  // on lanes it is not a connection, and on end pieces it is the join itself
+  // — either way the side counts as open and its corner squares fill (D5).
+  const partnerSide = avenueSide;
   // The strip's cross edge reaches the tile boundary so the two halves
   // share one asphalt piece.
   const avenueTop = partnerSide === "north" ? y0 : undefined;
