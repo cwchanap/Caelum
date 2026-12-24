@@ -49,7 +49,11 @@ import {
   fitScale,
   tileSize,
 } from "../../src/render/boardTransform";
-import { coveredStripFraction, coversPoint } from "../helpers/vertexCoverage";
+import {
+  coveredStripFraction,
+  coversPoint,
+  topmostCover,
+} from "../helpers/vertexCoverage";
 import {
   addTestBusStop,
   addTestMetroStation,
@@ -244,6 +248,172 @@ function avenueRows(
     }
   }
   return specs;
+}
+
+/** Float32-rounded vertex colours: batches store float32 channels. */
+function expectTopmostPaint(
+  vertices: Float32Array,
+  point: Point,
+  paint: Rgba,
+): void {
+  expect(topmostCover(vertices, point)).toEqual(
+    Array.from(new Float32Array(paint)),
+  );
+}
+
+function expectTopmostColor(
+  vertices: Float32Array,
+  point: Point,
+  css: string,
+): void {
+  expectTopmostPaint(vertices, point, parseColor(css));
+}
+
+/** East-ending narrowing: lanes at x=7..9, end pair at x=10, street east. */
+function eastNarrowingState(): GameState {
+  const lanes: RoadSpec[] = [];
+  for (const y of [7, 8] as const) {
+    for (let x = 7; x <= 9; x += 1) {
+      lanes.push({
+        point: { x, y },
+        connections:
+          x === 7 ? (["east"] as Heading[]) : (["west", "east"] as Heading[]),
+        avenueSide: y === 7 ? "south" : "north",
+        oneWay: y === 7 ? "east" : "west",
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), [
+    ...lanes,
+    { point: { x: 11, y: 7 }, connections: ["west", "east"] },
+    { point: { x: 12, y: 7 }, connections: ["west"] },
+    {
+      point: { x: 10, y: 7 },
+      connections: ["west", "south", "east"],
+      avenueSide: "south",
+    },
+    {
+      point: { x: 10, y: 8 },
+      connections: ["west", "north"],
+      avenueSide: "north",
+    },
+  ]);
+}
+
+/** West-ending mirror of `eastNarrowingState`. */
+function westNarrowingState(): GameState {
+  const lanes: RoadSpec[] = [];
+  for (const y of [7, 8] as const) {
+    for (let x = 5; x <= 8; x += 1) {
+      lanes.push({
+        point: { x, y },
+        connections:
+          x === 8 ? (["west"] as Heading[]) : (["west", "east"] as Heading[]),
+        avenueSide: y === 7 ? "south" : "north",
+        oneWay: y === 7 ? "west" : "east",
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), [
+    ...lanes,
+    { point: { x: 2, y: 7 }, connections: ["west"] },
+    { point: { x: 3, y: 7 }, connections: ["west", "east"] },
+    {
+      point: { x: 4, y: 7 },
+      connections: ["east", "south", "west"],
+      avenueSide: "south",
+    },
+    {
+      point: { x: 4, y: 8 },
+      connections: ["east", "north"],
+      avenueSide: "north",
+    },
+  ]);
+}
+
+/** South-ending vertical narrowing: columns x=7/x=8 narrow into x=7. */
+function southNarrowingState(): GameState {
+  const specs: RoadSpec[] = [];
+  for (const x of [7, 8] as const) {
+    for (let y = 7; y <= 9; y += 1) {
+      specs.push({
+        point: { x, y },
+        connections:
+          y === 7
+            ? (["south"] as Heading[])
+            : (["north", "south"] as Heading[]),
+        avenueSide: x === 7 ? "east" : "west",
+        oneWay: x === 7 ? "south" : "north",
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), [
+    ...specs,
+    {
+      point: { x: 7, y: 10 },
+      connections: ["north", "south", "east"],
+      avenueSide: "east",
+    },
+    {
+      point: { x: 8, y: 10 },
+      connections: ["north", "west"],
+      avenueSide: "west",
+    },
+    { point: { x: 7, y: 11 }, connections: ["north", "south"] },
+    { point: { x: 7, y: 12 }, connections: ["north"] },
+  ]);
+}
+
+/** An east-west avenue with turnaround end pairs at both ends. */
+function turnaroundAvenueState(): GameState {
+  const specs: RoadSpec[] = [];
+  for (let x = 7; x <= 10; x += 1) {
+    for (const y of [8, 9] as const) {
+      const connections =
+        x === 7
+          ? y === 8
+            ? (["east", "south"] as Heading[])
+            : (["east", "north"] as Heading[])
+          : x === 10
+            ? y === 8
+              ? (["west", "south"] as Heading[])
+              : (["west", "north"] as Heading[])
+            : (["west", "east"] as Heading[]);
+      specs.push({
+        point: { x, y },
+        connections,
+        avenueSide: y === 8 ? "south" : "north",
+        oneWay: y === 8 ? "east" : "west",
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), specs);
+}
+
+/** A north-south avenue with turnaround end pairs at both ends. */
+function verticalTurnaroundAvenueState(): GameState {
+  const specs: RoadSpec[] = [];
+  for (let y = 7; y <= 10; y += 1) {
+    for (const x of [7, 8] as const) {
+      const connections =
+        y === 7
+          ? x === 7
+            ? (["south", "east"] as Heading[])
+            : (["south", "west"] as Heading[])
+          : y === 10
+            ? x === 7
+              ? (["north", "east"] as Heading[])
+              : (["north", "west"] as Heading[])
+            : (["north", "south"] as Heading[]);
+      specs.push({
+        point: { x, y },
+        connections,
+        avenueSide: x === 7 ? "east" : "west",
+        oneWay: x === 7 ? "south" : "north",
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), specs);
 }
 
 describe("buildMapBatch tile layer", () => {
@@ -1504,8 +1674,10 @@ describe("buildMapBatch avenues", () => {
     // The tile centre stays asphalt ...
     expect(coversPoint(cut, colors.road, { x: 272, y: 272 })).toBe(true);
     // ... and the outer corner is chamfered edge-mid to edge-mid: a kerb
-    // runs along the new diagonal through (264,264).
-    expect(coversPoint(cut, colors.roadCurb, { x: 264, y: 264 })).toBe(true);
+    // runs just inside the new diagonal.
+    expect(coversPoint(cut, colors.roadCurb, { x: 264.7, y: 264.7 })).toBe(
+      true,
+    );
     expect(coversPoint(cut, colors.roadCurb, { x: 260, y: 258 })).toBe(false);
 
     const turnaround = withRoadSpecs(createTestGameState(), [
@@ -1522,6 +1694,140 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(square, colors.roadCurb, { x: 264, y: 264 })).toBe(
       false,
     );
+  });
+
+  it("terminates a narrowing's chamfer kerb at the paved contour", () => {
+    const state = eastNarrowingState();
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // The south end tile (10,8) cuts its SE corner. The kerb belongs one
+    // world px inside the chamfer, meeting the bottom and right kerbs instead
+    // of projecting past them into grass.
+    expectTopmostColor(batch, { x: 343, y: 279 }, colors.roadCurb);
+    const grass = expectedGrass(state.map, { x: 10, y: 8 });
+    for (const point of [
+      { x: 336.5, y: 287.5 },
+      { x: 351.5, y: 272.5 },
+    ]) {
+      expectTopmostPaint(batch, point, grass);
+    }
+
+    // The mirrored west end cuts the opposite diagonal (SW) with the same
+    // inset termination.
+    const westState = westNarrowingState();
+    const west = buildMapBatch(westState, "hidden").vertices;
+    expectTopmostColor(west, { x: 136.5, y: 278.5 }, colors.roadCurb);
+    const westGrass = expectedGrass(westState.map, { x: 4, y: 8 });
+    for (const point of [
+      { x: 128.5, y: 272.5 },
+      { x: 143.5, y: 287.5 },
+    ]) {
+      expectTopmostPaint(west, point, westGrass);
+    }
+  });
+
+  it("terminates double yellow before narrowing transitions in every orientation", () => {
+    const east = buildMapBatch(eastNarrowingState(), "hidden").vertices;
+    for (const y of [254.5, 257.5]) {
+      // Before the taper the divider is continuous ...
+      expectTopmostColor(east, { x: 333, y }, colors.roadAvenueLine);
+      expectTopmostColor(east, { x: 335.5, y }, colors.roadAvenueLine);
+      // ... but it stops at the taper centre instead of crossing the
+      // transition or the exposed end kerb.
+      expectTopmostColor(east, { x: 336.5, y }, colors.road);
+      expectTopmostColor(east, { x: 340, y }, colors.road);
+    }
+    expectTopmostColor(east, { x: 347.5, y: 257.5 }, colors.roadCurb);
+
+    const west = buildMapBatch(westNarrowingState(), "hidden").vertices;
+    for (const y of [254.5, 257.5]) {
+      expectTopmostColor(west, { x: 148, y }, colors.roadAvenueLine);
+      expectTopmostColor(west, { x: 144.5, y }, colors.roadAvenueLine);
+      expectTopmostColor(west, { x: 143.5, y }, colors.road);
+      expectTopmostColor(west, { x: 136, y }, colors.road);
+    }
+    expectTopmostColor(west, { x: 132.5, y: 257.5 }, colors.roadCurb);
+
+    const south = buildMapBatch(southNarrowingState(), "hidden").vertices;
+    for (const x of [254.5, 257.5]) {
+      expectTopmostColor(south, { x, y: 332 }, colors.roadAvenueLine);
+      expectTopmostColor(south, { x, y: 335.5 }, colors.roadAvenueLine);
+      expectTopmostColor(south, { x, y: 336.5 }, colors.road);
+      expectTopmostColor(south, { x, y: 340 }, colors.road);
+    }
+    expectTopmostColor(south, { x: 257.5, y: 347.5 }, colors.roadCurb);
+  });
+
+  it("keeps turnaround lane markings from breaking the yellow divider", () => {
+    const batch = buildMapBatch(turnaroundAvenueState(), "hidden").vertices;
+
+    // The curved end markings used to cross the lower yellow band at both
+    // turnaround centres. The divider's final painted colour stays yellow.
+    for (const x of [240.5, 335.5]) {
+      expectTopmostColor(batch, { x, y: 290.5 }, colors.roadAvenueLine);
+    }
+    // The upper band was already continuous and must remain so.
+    for (const x of [240, 336]) {
+      expectTopmostColor(batch, { x, y: 286.5 }, colors.roadAvenueLine);
+    }
+    // A turnaround has no narrowing taper: both bands still run through the
+    // end tile to the inset closed-end kerb rather than stopping at centre.
+    // They do not paint over that exposed kerb.
+    for (const y of [286.5, 290.5]) {
+      expectTopmostColor(batch, { x: 232, y }, colors.roadAvenueLine);
+      expectTopmostColor(batch, { x: 344, y }, colors.roadAvenueLine);
+      expectTopmostColor(batch, { x: 228.5, y }, colors.roadCurb);
+      expectTopmostColor(batch, { x: 347.5, y }, colors.roadCurb);
+    }
+  });
+
+  it("keeps vertical turnaround markings from breaking the yellow divider", () => {
+    const batch = buildMapBatch(
+      verticalTurnaroundAvenueState(),
+      "hidden",
+    ).vertices;
+
+    // Rotated end pairs: the outer yellow band remains continuous at both
+    // turnaround centres instead of taking a white curved-marking stripe.
+    for (const y of [240.5, 335.5]) {
+      expectTopmostColor(batch, { x: 257.5, y }, colors.roadAvenueLine);
+    }
+    for (const x of [254.5, 257.5]) {
+      expectTopmostColor(batch, { x, y: 232 }, colors.roadAvenueLine);
+      expectTopmostColor(batch, { x, y: 344 }, colors.roadAvenueLine);
+      expectTopmostColor(batch, { x, y: 228.5 }, colors.roadCurb);
+      expectTopmostColor(batch, { x, y: 347.5 }, colors.roadCurb);
+    }
+  });
+
+  it("does not stub narrowing lane markings across the continuing lane line", () => {
+    const east = buildMapBatch(eastNarrowingState(), "hidden").vertices;
+    // The east narrowing's continuing north tile has a west/east lane line.
+    // Its partner-side join is not a third arm, so no vertical white stub
+    // forms a T at the tile centre.
+    expectTopmostColor(east, { x: 336, y: 244 }, colors.road);
+    // The terminating half's first dash starts at the tile boundary, keeping
+    // the line continuous with the straight run before it ends at the centre.
+    expectTopmostColor(east, { x: 324, y: 272 }, colors.roadLaneLine);
+    expect(
+      coveredStripFraction(east, colors.roadLaneLine, {
+        kind: "line",
+        from: { x: 320, y: 240 },
+        to: { x: 352, y: 240 },
+      }),
+    ).toBeGreaterThan(0.3);
+
+    const south = buildMapBatch(southNarrowingState(), "hidden").vertices;
+    // Same rule rotated: the continuing west tile keeps its north/south lane
+    // line without a horizontal partner-side stub.
+    expectTopmostColor(south, { x: 248, y: 336 }, colors.road);
+    expect(
+      coveredStripFraction(south, colors.roadLaneLine, {
+        kind: "line",
+        from: { x: 240, y: 320 },
+        to: { x: 240, y: 352 },
+      }),
+    ).toBeGreaterThan(0.3);
   });
 
   it("clips the narrowing cut out of the shared silhouette itself", () => {
@@ -1557,34 +1863,7 @@ describe("buildMapBatch avenues", () => {
     // continues east from the north half only. Both end tiles carry
     // `avenue_side` along their join, so the side facing the other half is
     // a real connection — the corner squares beside it must still fill.
-    const lanes: RoadSpec[] = [];
-    for (const y of [7, 8] as const) {
-      for (let x = 7; x <= 9; x += 1) {
-        lanes.push({
-          point: { x, y },
-          connections:
-            x === 7 ? (["east"] as Heading[]) : (["west", "east"] as Heading[]),
-          avenueSide: y === 7 ? "south" : "north",
-          oneWay: y === 7 ? "east" : "west",
-        });
-      }
-    }
-    const state = withRoadSpecs(createTestGameState(), [
-      ...lanes,
-      // Street continuing east from the north half.
-      { point: { x: 11, y: 7 }, connections: ["west", "east"] },
-      { point: { x: 12, y: 7 }, connections: ["west"] },
-      {
-        point: { x: 10, y: 7 },
-        connections: ["west", "south", "east"],
-        avenueSide: "south",
-      },
-      {
-        point: { x: 10, y: 8 },
-        connections: ["west", "north"],
-        avenueSide: "north",
-      },
-    ]);
+    const state = eastNarrowingState();
     const batch = buildMapBatch(state, "hidden").vertices;
 
     // Inner corners where the end pair meets the straight lanes: asphalt,
@@ -1611,33 +1890,7 @@ describe("buildMapBatch avenues", () => {
   it("fills the mirrored end-piece corners on the west side", () => {
     // Mirror of the narrowing above: lanes at x=5..8, end pair at x=4, the
     // street continues west from the north half.
-    const lanes: RoadSpec[] = [];
-    for (const y of [7, 8] as const) {
-      for (let x = 5; x <= 8; x += 1) {
-        lanes.push({
-          point: { x, y },
-          connections:
-            x === 8 ? (["west"] as Heading[]) : (["west", "east"] as Heading[]),
-          avenueSide: y === 7 ? "south" : "north",
-          oneWay: y === 7 ? "west" : "east",
-        });
-      }
-    }
-    const state = withRoadSpecs(createTestGameState(), [
-      ...lanes,
-      { point: { x: 2, y: 7 }, connections: ["west"] },
-      { point: { x: 3, y: 7 }, connections: ["west", "east"] },
-      {
-        point: { x: 4, y: 7 },
-        connections: ["east", "south", "west"],
-        avenueSide: "south",
-      },
-      {
-        point: { x: 4, y: 8 },
-        connections: ["east", "north"],
-        avenueSide: "north",
-      },
-    ]);
+    const state = westNarrowingState();
     const batch = buildMapBatch(state, "hidden").vertices;
 
     // (4,7) SE and (4,8) NE are the mirrored inner corners.
@@ -1686,9 +1939,13 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 287 })).toBe(false);
     expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 289 })).toBe(false);
     // The corner between the avenue's two halves beside the side street is
-    // asphalt, not a grass notch.
+    // asphalt, not a grass notch. The divider also keeps going beside the
+    // junction tile that is the lane's other half.
     expect(coversPoint(batch, colors.road, { x: 258, y: 285 })).toBe(true);
     expect(coversPoint(batch, colors.roadCurb, { x: 258, y: 285 })).toBe(false);
+    for (const y of [286.5, 289.5]) {
+      expectTopmostColor(batch, { x: 272, y }, colors.roadAvenueLine);
+    }
     // Port centrelines stay off the avenue arms but still stub the street.
     expect(coversPoint(batch, colors.roadCenterline, { x: 264, y: 272 })).toBe(
       false,

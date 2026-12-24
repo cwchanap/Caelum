@@ -320,9 +320,17 @@ function drawOrdinaryRoad(g: SolidGeometry, tile: Tile): void {
  *  one-way streets (D5): opposite connection pairs draw one edge-to-edge
  *  dash so the pattern continues across tiles, corner pieces follow the
  *  same quadratic the grey centreline would, and leftover arms stub from
- *  the centre like ordinary roads. */
-function drawLaneMarkings(g: SolidGeometry, tile: Tile): void {
-  const connections = tile.roadConnections;
+ *  the centre like ordinary roads. `avenueSide` is the join to the other
+ *  carriageway, not another marking arm: end pieces terminate at the tile
+ *  centre instead of stubbing through the double yellow. */
+function drawLaneMarkings(
+  g: SolidGeometry,
+  tile: Tile,
+  avenueSide?: Heading,
+): void {
+  const connections = tile.roadConnections.filter(
+    (heading) => heading !== avenueSide,
+  );
   if (isCorner(connections)) {
     g.dashedCurve(
       {
@@ -363,11 +371,19 @@ function drawLaneMarkings(g: SolidGeometry, tile: Tile): void {
       LANE_LINE,
     );
   }
+  const terminatesAtCenter =
+    avenueSide !== undefined &&
+    tile.roadConnections.includes(avenueSide) &&
+    connections.length === 1;
   for (const heading of connections) {
     if (paired.has(heading)) continue;
+    const endpoint = connectionEndpoint(tile, heading);
+    // End pieces enter from their one remaining edge and stop at the centre.
+    // Starting the dash at that edge keeps its phase continuous with the
+    // straight run instead of jumping to the taper/turnaround centre.
     g.dashedLine(
-      center(tile),
-      connectionEndpoint(tile, heading),
+      terminatesAtCenter ? endpoint : center(tile),
+      terminatesAtCenter ? center(tile) : endpoint,
       LANE_LINE_WIDTH,
       LANE_DASH_LENGTH,
       LANE_GAP_LENGTH,
@@ -413,27 +429,80 @@ function avenueEdgeSegments(
   return segments;
 }
 
+interface AvenueEdgeGeometry {
+  tile: Point;
+  open: ReadonlySet<Heading>;
+  mode: RoadSilhouetteMode;
+  corners: ReadonlySet<RoadCorner>;
+  avenueSide?: Heading;
+}
+
+type EdgeSpan = { start: number; end: number };
+
+function mergeEdgeSpans(spans: EdgeSpan[]): EdgeSpan[] {
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+  const merged: EdgeSpan[] = [];
+  for (const span of sorted) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && span.start <= last.end + 1e-6) {
+      last.end = Math.max(last.end, span.end);
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
+
+function intersectEdgeSpans(first: EdgeSpan[], second: EdgeSpan[]): EdgeSpan[] {
+  const intersections: EdgeSpan[] = [];
+  for (const a of first) {
+    for (const b of second) {
+      const start = Math.max(a.start, b.start);
+      const end = Math.min(a.end, b.end);
+      if (end > start) intersections.push({ start, end });
+    }
+  }
+  return mergeEdgeSpans(intersections);
+}
+
+/** Asphalt edge spans, excluding kerbs, on `edgeSide`. */
+function innerAvenueEdgeSpans(
+  facts: AvenueEdgeGeometry,
+  edgeSide: Heading,
+): EdgeSpan[] {
+  const x0 = facts.tile.x * tileSize;
+  const y0 = facts.tile.y * tileSize;
+  const silhouette = buildRoadSilhouette(
+    facts.tile,
+    facts.open,
+    facts.mode,
+    CURB_WIDTH,
+    facts.corners,
+    facts.avenueSide,
+  );
+  return mergeEdgeSpans(avenueEdgeSegments(silhouette, x0, y0, edgeSide));
+}
+
 /** The double yellow centre line on the shared edge between an avenue's two
- *  halves: two bands straddling the tile boundary, drawn only where asphalt
- *  actually reaches that edge. */
+ *  halves. Both bands stay inside the intersection of the two halves' asphalt
+ *  edge spans; a narrowing end pair additionally stops at the tile centre
+ *  where its taper begins. */
 function drawAvenueCenterline(
   g: SolidGeometry,
-  tile: Tile,
-  open: ReadonlySet<Heading>,
-  mode: RoadSilhouetteMode,
-  corners: ReadonlySet<RoadCorner>,
-  avenueSide: Heading,
+  facts: AvenueEdgeGeometry & { avenueSide: Heading },
+  partner: AvenueEdgeGeometry | undefined,
+  transitionEnd?: Heading,
 ): void {
-  const x0 = tile.x * tileSize;
-  const y0 = tile.y * tileSize;
-  const silhouette = buildRoadSilhouette(
-    tile,
-    open,
-    mode,
-    0,
-    corners,
-    avenueSide,
-  );
+  const avenueSide = facts.avenueSide;
+  const x0 = facts.tile.x * tileSize;
+  const y0 = facts.tile.y * tileSize;
+  let spans = innerAvenueEdgeSpans(facts, avenueSide);
+  if (partner !== undefined) {
+    spans = intersectEdgeSpans(
+      spans,
+      innerAvenueEdgeSpans(partner, OPPOSITE_HEADING[avenueSide]),
+    );
+  }
   const horizontal = avenueSide === "north" || avenueSide === "south";
   const edge =
     avenueSide === "north"
@@ -443,19 +512,27 @@ function drawAvenueCenterline(
         : avenueSide === "west"
           ? x0
           : x0 + tileSize;
-  for (const segment of avenueEdgeSegments(silhouette, x0, y0, avenueSide)) {
+  const centerX = x0 + tileSize / 2;
+  const centerY = y0 + tileSize / 2;
+  for (const span of spans) {
+    let { start, end } = span;
+    if (transitionEnd === "east") end = Math.min(end, centerX);
+    if (transitionEnd === "west") start = Math.max(start, centerX);
+    if (transitionEnd === "south") end = Math.min(end, centerY);
+    if (transitionEnd === "north") start = Math.max(start, centerY);
+    if (end <= start) continue;
     for (const offset of [-AVENUE_LINE_OFFSET, AVENUE_LINE_OFFSET]) {
       if (horizontal) {
         g.thickLine(
-          { x: segment.start, y: edge + offset },
-          { x: segment.end, y: edge + offset },
+          { x: start, y: edge + offset },
+          { x: end, y: edge + offset },
           AVENUE_LINE_WIDTH,
           AVENUE_LINE,
         );
       } else {
         g.thickLine(
-          { x: edge + offset, y: segment.start },
-          { x: edge + offset, y: segment.end },
+          { x: edge + offset, y: start },
+          { x: edge + offset, y: end },
           AVENUE_LINE_WIDTH,
           AVENUE_LINE,
         );
@@ -505,6 +582,60 @@ export function narrowingCutPoints(
   return points[corner];
 }
 
+function intersectLines(a1: Point, a2: Point, b1: Point, b2: Point): Point {
+  const denominator =
+    (a1.x - a2.x) * (b1.y - b2.y) - (a1.y - a2.y) * (b1.x - b2.x);
+  const aCross = a1.x * a2.y - a1.y * a2.x;
+  const bCross = b1.x * b2.y - b1.y * b2.x;
+  return {
+    x: (aCross * (b1.x - b2.x) - (a1.x - a2.x) * bCross) / denominator,
+    y: (aCross * (b1.y - b2.y) - (a1.y - a2.y) * bCross) / denominator,
+  };
+}
+
+/** The visible chamfer kerb centreline. The tile-midpoint cut line is the
+ *  outer boundary; like every other kerb, the stroke sits half its width
+ *  inside that boundary. Its ends are the intersections with the straight
+ *  kerb centrelines on the two closed edges, so no fragment projects into
+ *  the grass beyond the inset paved contour. */
+function narrowingCutKerbSegment(
+  point: Point,
+  corner: RoadCorner,
+): { from: Point; to: Point } {
+  const { a, b } = narrowingCutPoints(point, corner);
+  const tileCenter = center(point);
+  const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const inwardLength = Math.hypot(
+    tileCenter.x - middle.x,
+    tileCenter.y - middle.y,
+  );
+  const insetX = ((tileCenter.x - middle.x) / inwardLength) * (CURB_WIDTH / 2);
+  const insetY = ((tileCenter.y - middle.y) / inwardLength) * (CURB_WIDTH / 2);
+  const shiftedA = { x: a.x + insetX, y: a.y + insetY };
+  const shiftedB = { x: b.x + insetX, y: b.y + insetY };
+  const x0 = point.x * tileSize;
+  const y0 = point.y * tileSize;
+  const kerbInset = ROAD_SIDE_INSET + CURB_WIDTH / 2;
+  const north = corner === "northEast" || corner === "northWest";
+  const west = corner === "northWest" || corner === "southWest";
+  const horizontalY = north ? y0 + kerbInset : y0 + tileSize - kerbInset;
+  const verticalX = west ? x0 + kerbInset : x0 + tileSize - kerbInset;
+  return {
+    from: intersectLines(
+      shiftedA,
+      shiftedB,
+      { x: x0, y: horizontalY },
+      { x: x0 + tileSize, y: horizontalY },
+    ),
+    to: intersectLines(
+      shiftedA,
+      shiftedB,
+      { x: verticalX, y: y0 },
+      { x: verticalX, y: y0 + tileSize },
+    ),
+  };
+}
+
 /** Diagonal cut at a narrowing's ending tile: the corner triangle is repainted
  *  in the tile's own grass and a kerb follows the new diagonal edge, so the
  *  outer corner reads as a chamfer instead of square asphalt. */
@@ -515,8 +646,9 @@ export function drawNarrowingCutCorner(
   grass: Rgba,
 ): void {
   const { a, b, tip } = narrowingCutPoints(point, corner);
+  const kerb = narrowingCutKerbSegment(point, corner);
   g.triangle(a, b, tip, grass);
-  g.thickLine(a, b, CURB_WIDTH, CURB);
+  g.thickLine(kerb.from, kerb.to, CURB_WIDTH, CURB);
 }
 
 /** Only the chamfer's kerb edge. The drag preview clips its silhouette to
@@ -528,8 +660,8 @@ export function drawNarrowingCutKerb(
   point: Point,
   corner: RoadCorner,
 ): void {
-  const { a, b } = narrowingCutPoints(point, corner);
-  g.thickLine(a, b, CURB_WIDTH, CURB);
+  const kerb = narrowingCutKerbSegment(point, corner);
+  g.thickLine(kerb.from, kerb.to, CURB_WIDTH, CURB);
 }
 
 // --- Shared road silhouette -------------------------------------------------
@@ -781,6 +913,44 @@ export function narrowingCutCorner(
     (definition) =>
       wanted.has(definition.first) && wanted.has(definition.second),
   )?.corner;
+}
+
+/** Axis end at which a narrowing leaves the continuous part of the avenue:
+ *  exactly one half connects past the end pair, so the divider terminates at
+ *  the tile centre on that outward side. Turnarounds and junction-shadowed
+ *  lanes return no end; their dividers keep following the shared paved edge. */
+function narrowingTransitionEnd(
+  tile: AvenueTileFacts,
+  partner: AvenueTileFacts | undefined,
+): Heading | undefined {
+  const side = tile.avenueSide ?? undefined;
+  if (
+    side == null ||
+    !tile.roadConnections.includes(side) ||
+    partner?.kind !== "road" ||
+    partner.roadStructureId != null ||
+    partner.avenueSide !== OPPOSITE_HEADING[side] ||
+    !partner.roadConnections.includes(OPPOSITE_HEADING[side])
+  ) {
+    return undefined;
+  }
+  const axis =
+    side === "north" || side === "south"
+      ? (["east", "west"] as const)
+      : (["north", "south"] as const);
+  const ownEnd = axis.find(
+    (heading) => !tile.roadConnections.includes(heading),
+  );
+  const partnerEnd = axis.find(
+    (heading) => !partner.roadConnections.includes(heading),
+  );
+  // Both halves ending together is a turnaround, not a narrowing taper: the
+  // divider still spans the full shared paved edge. Only a narrowing — where
+  // exactly one half continues past the pair — terminates at the tile centre.
+  if (ownEnd !== undefined && partnerEnd !== undefined) {
+    return undefined;
+  }
+  return ownEnd ?? partnerEnd;
 }
 
 /** Fills the 3.2px corner notch where four carriageways meet, so adjacent
@@ -2405,6 +2575,9 @@ export function buildMapBatch(
       roadTiles.push({ tile, open, corners, mode, avenueSide, cutCorner });
     }
   }
+  const roadTileByKey = new Map(
+    roadTiles.map((facts) => [keyOf(facts.tile), facts] as const),
+  );
   // Emit every opaque asphalt silhouette consecutively so Canvas2D fills
   // connected roads in one path instead of leaving AA seams across the run.
   // The asphalt is inset by the curb width; the kerb pass below paints the
@@ -2493,8 +2666,19 @@ export function buildMapBatch(
       drawNarrowingCutCorner(g, tile, cutCorner, grassFill(state.map, tile));
     }
     if (avenueSide !== undefined) {
-      drawAvenueCenterline(g, tile, open, mode, corners, avenueSide);
-      drawLaneMarkings(g, tile);
+      const partner = roadTileByKey.get(
+        keyOf({
+          x: tile.x + ROAD_DIRECTION_OFFSET[avenueSide].x,
+          y: tile.y + ROAD_DIRECTION_OFFSET[avenueSide].y,
+        }),
+      );
+      drawAvenueCenterline(
+        g,
+        { tile, open, mode, corners, avenueSide },
+        partner,
+        narrowingTransitionEnd(tile, partner?.tile),
+      );
+      drawLaneMarkings(g, tile, avenueSide);
     } else if (tile.oneWay !== undefined) {
       drawLaneMarkings(g, tile);
     } else {
