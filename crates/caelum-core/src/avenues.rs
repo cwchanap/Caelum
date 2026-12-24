@@ -76,14 +76,21 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
                 if oncoming == OncomingSide::Lane {
                     sides.insert(point, side);
                 }
-                lanes.insert(
-                    point,
-                    LaneMark {
-                        direction,
-                        side,
-                        oncoming,
-                    },
-                );
+                // Only paired and structure-shadowed tiles form lane runs.
+                // An unpaired tile is a gap: it neither earns the field nor
+                // carries it to structure-shadowed tiles beyond it, so a
+                // one-way street beside an unrelated junction cannot reach a
+                // distant pair through the street's unpaired stretch.
+                if oncoming != OncomingSide::None {
+                    lanes.insert(
+                        point,
+                        LaneMark {
+                            direction,
+                            side,
+                            oncoming,
+                        },
+                    );
+                }
             }
             // A stored turnaround pair is an avenue's two-way end piece.
             None => {
@@ -98,9 +105,9 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
 
     // A lane tile beside a structure tile keeps its avenue side when its own
     // lane leads to a pair: flood each connected run of same-direction lane
-    // tiles and share the pair with the shadowed members. `None`-partner
-    // tiles still belong to the run — they are the same lane where the other
-    // half is missing — they just never earn the field themselves.
+    // tiles and share the pair with the shadowed members. Runs contain only
+    // paired and structure-shadowed tiles — unpaired tiles are gaps, so a
+    // shadowed tile separated from every pair by street stays a street.
     let mut visited = HashSet::new();
     for start in lanes.keys().copied().collect::<Vec<_>>() {
         if !visited.insert(start) {
@@ -194,16 +201,12 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
     };
     // Side by side, opposite directions, oncoming lane on the driver's left.
     let partner = reverse_lane_points(&[end_tile], direction)[0];
+    // The same opposite-arrow recognition the avenue refresh uses: the
+    // oncoming-side position must classify as a paired lane.
+    if classify_oncoming(map, partner, direction) != OncomingSide::Lane {
+        return None;
+    }
     let partner_tile = map.tile(partner)?;
-    if partner_tile.kind != "road"
-        || partner_tile.road_structure_id.is_some()
-        || crate::roundabouts::is_roundabout_owned(map, partner)
-    {
-        return None;
-    }
-    if partner_tile.one_way != Some(opposite(direction)) {
-        return None;
-    }
     let [partner_behind_heading] = partner_tile.road_connections.as_slice() else {
         return None;
     };
