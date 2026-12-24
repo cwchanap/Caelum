@@ -203,7 +203,7 @@ fn apply_linear_tiles_in_order(
     blocked_tiles: &mut Vec<Point>,
     unaffordable_tiles: &mut Vec<Point>,
     contact_map: &GameMap,
-    deferred_billing: bool,
+    avenue_stroke: bool,
 ) -> GameplayResult<(i32, Vec<(Point, Heading)>)> {
     let mut reused_one_way_tiles = Vec::new();
     let cost = match mutation {
@@ -221,7 +221,7 @@ fn apply_linear_tiles_in_order(
                 changed_tiles,
                 skipped_tiles,
                 contact_map,
-                deferred_billing,
+                avenue_stroke,
             )?;
             *blocked_tiles = outcome.blocked;
             *unaffordable_tiles = outcome.unaffordable;
@@ -332,11 +332,12 @@ fn compatible_reuse_one_way_tiles(
     points: &[Point],
     stroke_axis: Heading,
     lane_direction: Option<Heading>,
+    avenue_stroke: bool,
 ) -> Vec<(Point, Heading)> {
     points
         .iter()
         .filter_map(|point| {
-            if classify_road_contact(map, *point, stroke_axis, lane_direction)
+            if classify_road_contact(map, *point, stroke_axis, lane_direction, avenue_stroke)
                 != RoadContact::CompatibleReuse
             {
                 return None;
@@ -364,7 +365,7 @@ fn lay_road_line(
     changed_tiles: &mut Vec<Point>,
     skipped_tiles: &mut Vec<Point>,
     contact_map: &GameMap,
-    deferred_billing: bool,
+    avenue_stroke: bool,
 ) -> GameplayResult<LayRoadLineOutcome> {
     if points.is_empty() {
         return Err(GameplayRejection::new(RejectionCode::InvalidRoadStroke));
@@ -408,12 +409,13 @@ fn lay_road_line(
         // lane of a dual stroke has its own requested arrow. The contact
         // map is the widened one for avenue strokes (CAELUM-72 D3), the
         // original map otherwise.
-        validate_road_line_contacts(contact_map, points, stroke_axis, direction)?;
+        validate_road_line_contacts(contact_map, points, stroke_axis, direction, avenue_stroke)?;
         reused_one_way_tiles.extend(compatible_reuse_one_way_tiles(
             &original.map,
             points,
             stroke_axis,
             direction,
+            avenue_stroke,
         ));
         if let Some(reverse_points) = &reverse_points {
             let reverse_direction = dual_direction.map(opposite);
@@ -422,12 +424,14 @@ fn lay_road_line(
                 reverse_points,
                 stroke_axis,
                 reverse_direction,
+                avenue_stroke,
             )?;
             reused_one_way_tiles.extend(compatible_reuse_one_way_tiles(
                 &original.map,
                 reverse_points,
                 stroke_axis,
                 reverse_direction,
+                avenue_stroke,
             ));
         }
     }
@@ -445,7 +449,7 @@ fn lay_road_line(
         direction,
         false,
         contact_map,
-        deferred_billing,
+        avenue_stroke,
     )?;
     let mut cost = forward.cost;
     let mut blocked = forward.blocked;
@@ -481,7 +485,7 @@ fn lay_road_line(
             dual_direction.map(opposite),
             !axis_resolved,
             contact_map,
-            deferred_billing,
+            avenue_stroke,
         )?;
         cost += authored.cost;
         blocked.extend(authored.blocked.iter().copied());
@@ -541,7 +545,7 @@ fn author_lane_tiles(
     direction: Option<Heading>,
     reverse_lane: bool,
     contact_map: &GameMap,
-    deferred_billing: bool,
+    avenue_stroke: bool,
 ) -> GameplayResult<AuthoredLane> {
     let mut lane = AuthoredLane {
         points: Vec::new(),
@@ -565,7 +569,7 @@ fn author_lane_tiles(
                 // endpoint links: a reused tile may already have gained a
                 // lateral edge whose perpendicular heading would otherwise
                 // turn it into a crossing merge and clear its arrow.
-                match classify_road_contact(contact_map, *point, axis, direction) {
+                match classify_road_contact(contact_map, *point, axis, direction, avenue_stroke) {
                     // Built road is kept as-is: no merge, no arrow rewrite, no
                     // charge, and not a newly authored sequence point.
                     RoadContact::CompatibleReuse => {
@@ -598,7 +602,7 @@ fn author_lane_tiles(
         }
         // Avenue strokes bill the whole stroke once the map is worked out
         // (CAELUM-72 D3): count the nominal price here, touch no budget.
-        let nominal_cost = if deferred_billing {
+        let nominal_cost = if avenue_stroke {
             ROAD_COST
         } else {
             let quote = CostPolicy::from_snapshot(original).quote(ROAD_COST, candidate.budget);
@@ -1370,6 +1374,7 @@ fn classify_road_contact(
     point: Point,
     stroke_axis: Heading,
     lane_direction: Option<Heading>,
+    avenue_stroke: bool,
 ) -> RoadContact {
     let Some(tile) = map.tile(point) else {
         return RoadContact::NonRoad;
@@ -1382,6 +1387,17 @@ fn classify_road_contact(
     }
     if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
         return RoadContact::Blocked;
+    }
+    // CAELUM-72 D3: on an avenue stroke a tile with a side edge — a street
+    // corner — takes no arrow and counts as a crossing; the junction
+    // rebuild joins it once the lanes land.
+    if avenue_stroke
+        && tile
+            .road_connections
+            .iter()
+            .any(|edge| !same_axis(*edge, stroke_axis))
+    {
+        return RoadContact::PerpendicularCrossing;
     }
     let on_stroke_axis = has_axis(
         &tile.road_connections,
@@ -1408,9 +1424,12 @@ fn validate_road_line_contacts(
     points: &[Point],
     stroke_axis: Heading,
     lane_direction: Option<Heading>,
+    avenue_stroke: bool,
 ) -> GameplayResult<()> {
     for point in points {
-        if classify_road_contact(map, *point, stroke_axis, lane_direction) == RoadContact::Blocked {
+        if classify_road_contact(map, *point, stroke_axis, lane_direction, avenue_stroke)
+            == RoadContact::Blocked
+        {
             return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
         }
     }
@@ -1617,6 +1636,13 @@ fn avenue_stroke_plan(
     if *preset != RoadPreset::DualBidirectional {
         return Ok(None);
     }
+    // The direction helpers below subtract consecutive stroke coordinates;
+    // host-sent extremes would overflow here before `lay_road_line`'s own
+    // guard gets to reject the stroke. Leave the plan out so that guard
+    // keeps its InvalidRoadStroke code and point.
+    if stroke_direction_overflows(points) {
+        return Ok(None);
+    }
     let Some(axis) = axis_resolved_stroke_direction(points) else {
         return Ok(None);
     };
@@ -1666,16 +1692,26 @@ fn avenue_stroke_plan(
             {
                 continue;
             }
+            // A lane of another avenue is never taken over — a direct pair
+            // or a lane whose pair position a junction shadows alike, plus
+            // the avenue's stored end pieces. `avenue_side` is the derived
+            // pre-stroke evidence; `is_paired_lane` is the structural
+            // backstop for a stale field.
+            if tile.avenue_side.is_some() {
+                continue;
+            }
             if let Some(direction) = tile.one_way {
                 if crate::avenues::is_paired_lane(&state.map, *point, direction) {
                     continue;
                 }
             }
-            let lies_along = tile.road_connections.is_empty()
-                || tile
-                    .road_connections
-                    .iter()
-                    .any(|edge| same_axis(*edge, axis));
+            // A tile lies along the stroke only when every edge stays on the
+            // stroke axis. A tile with a side edge — a street corner — takes
+            // no arrow: it counts as a crossing for the contact check.
+            let lies_along = tile
+                .road_connections
+                .iter()
+                .all(|edge| same_axis(*edge, axis));
             if !lies_along {
                 continue;
             }
@@ -1711,7 +1747,7 @@ fn avenue_stroke_plan(
         for point in row_points {
             let blocked = match contact_map_ref.tile(*point) {
                 Some(existing) if existing.kind == "road" => {
-                    classify_road_contact(contact_map_ref, *point, axis, Some(row_direction))
+                    classify_road_contact(contact_map_ref, *point, axis, Some(row_direction), true)
                         == RoadContact::Blocked
                 }
                 Some(_) => !is_valid_road_placement(state, *point),
