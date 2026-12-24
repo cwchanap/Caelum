@@ -190,6 +190,21 @@ export class SolidGeometry {
     });
   }
 
+  /** Fills a convex polygon as a triangle fan — one recorded shape, so a
+   *  clipped silhouette keeps a single shape-count entry per piece. */
+  polygon(points: readonly TripPosition[], color: Rgba): this {
+    return this.recordShape(() => {
+      for (let index = 1; index + 1 < points.length; index += 1) {
+        this.pushTriangle(
+          points[0]!,
+          points[index]!,
+          points[index + 1]!,
+          color,
+        );
+      }
+    });
+  }
+
   circle(
     center: TripPosition,
     radius: number,
