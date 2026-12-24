@@ -261,24 +261,50 @@ fn widening_up_to_a_side_street_meeting_only_the_new_row_applies() {
     let stroke = widen_stroke(8..=15, 6);
     let preview = preview(&engine, stroke.clone());
     assert_eq!(preview.rejection, None, "preview: {:?}", preview.rejection);
-    // The preview works out the junction the side street will form.
+    // The preview works out the junction the side street will form: one
+    // automatic junction whose footprint covers both row ends.
     assert!(
         preview.generated_structures.iter().any(|structure| {
-            structure.footprint().contains(&point(15, 6))
-                || structure.footprint().contains(&point(15, 7))
+            structure.is_automatic_junction()
+                && structure.footprint().contains(&point(15, 5))
+                && structure.footprint().contains(&point(15, 6))
         }),
-        "preview must plan a junction at the side street's join: {:?}",
+        "preview must plan one junction over both row ends: {:?}",
         preview.generated_structures
     );
 
     let result = commit(&mut engine, stroke);
     assert!(result.applied, "widening up to the side street: {result:?}");
     let after = engine.snapshot();
-    // The new row and the side street connect through a junction.
-    let meeting = tile(&after, point(15, 6));
+    // The stroke's endpoint joins the side street through ONE automatic
+    // junction covering both row ends: (15,5) and (15,6) share a structure
+    // id and connect to each other reciprocally.
+    let old_end = tile(&after, point(15, 5));
+    let new_end = tile(&after, point(15, 6));
+    let junction_id = old_end
+        .road_structure_id
+        .clone()
+        .expect("(15,5) must carry a junction id");
+    assert_eq!(
+        new_end.road_structure_id.as_deref(),
+        Some(junction_id.as_str()),
+        "(15,6) must share the junction: {new_end:?}"
+    );
     assert!(
-        meeting.road_structure_id.is_some() || meeting.road_connections.contains(&Heading::South),
-        "the new row must join the side street at (15,6): {meeting:?}"
+        after.map.road_structures.iter().any(|structure| {
+            structure.is_automatic_junction() && structure.id() == junction_id
+        }),
+        "the shared structure must be an automatic junction"
+    );
+    assert!(
+        old_end.road_connections.contains(&Heading::South)
+            && new_end.road_connections.contains(&Heading::North),
+        "the two junction tiles must connect to each other: {old_end:?} / {new_end:?}"
+    );
+    // The new row's end reaches the side street through the same junction.
+    assert!(
+        new_end.road_connections.contains(&Heading::South),
+        "the junction must reach the side street: {new_end:?}"
     );
     let stub = tile(&after, point(15, 7));
     assert!(
