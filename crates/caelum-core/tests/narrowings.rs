@@ -538,6 +538,64 @@ fn street_ends_beside_a_junction_never_become_a_narrowing() {
     assert_plain_street_ends(&engine);
 }
 
+/// D4 junction row needs avenue evidence: an unrelated one-way street
+/// beside a two-way street end must not be joined just because junctions
+/// and a matching arrow sit behind the pair — neither road is an avenue.
+#[test]
+fn mixed_street_ends_beside_junctions_never_join_into_a_piece() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        &mut engine,
+        (4..=12).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Side streets junction the y=6 row one tile behind the candidate
+    // pair: (11,6) becomes a junction and (12,6) carries a side street.
+    lay(
+        &mut engine,
+        (1..=6).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let assert_plain = |engine: &GameEngine| {
+        let map = engine.snapshot().map;
+        let end = map.tile(point(12, 6)).expect("tile");
+        assert_eq!(end.one_way, None, "the two-way street end stays two-way");
+        assert_eq!(end.avenue_side, None, "the two-way street end is no avenue");
+        let lane = map.tile(point(12, 7)).expect("tile");
+        assert_eq!(
+            lane.one_way,
+            Some(Heading::East),
+            "the one-way street keeps its arrow"
+        );
+        assert_eq!(lane.avenue_side, None, "the one-way street is no avenue");
+        assert!(
+            !end.road_connections.contains(&Heading::South)
+                && !lane.road_connections.contains(&Heading::North),
+            "the street ends must not be joined into a piece"
+        );
+    };
+    assert_plain(&engine);
+
+    // A later unrelated edit must not resurrect the pair either.
+    lay(
+        &mut engine,
+        vec![point(2, 12), point(3, 12)],
+        RoadPreset::TwoWay,
+    );
+    assert_plain(&engine);
+}
+
 /// D4 row 3 one tile past a junction: a narrow end whose tiles sit beside
 /// a junction one row back still joins into a junction when a side street
 /// is drawn onto it — and both directions keep working, including the
