@@ -16,6 +16,7 @@ use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::{RoadState, RoadTopology};
 use caelum_core::roundabouts::compile_roundabout_transitions;
 use caelum_core::{GameEngine, GameIntent, RoadMutationPreviewRequest, RoadPreset};
+use serde_json::json;
 
 fn point(x: i32, y: i32) -> Point {
     Point { x, y }
@@ -207,6 +208,75 @@ fn a_one_way_street_beside_a_two_way_street_with_a_side_street_stays_a_one_way_s
             "no tile may be an avenue without an opposite-arrow partner: {},{}",
             tile.x, tile.y
         );
+    }
+}
+
+/// An unpaired gap is a barrier, not a connector: a one-way street whose
+/// oncoming side is shadowed by an unrelated junction stays a one-way
+/// street even when the same lane run reaches a real pair further along.
+/// Only structure-shadowed tiles inside a genuinely paired run keep the
+/// field (D1).
+#[test]
+fn a_one_way_street_beside_an_unrelated_junction_stays_a_one_way_street() {
+    let mut engine = blank_engine();
+    // One-way street, eastbound, x=4..=24 on y=7.
+    lay(
+        &mut engine,
+        (4..=24).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    // A two-way stub on y=6 gives the junction tiles their through edges
+    // without pairing with the street (a two-way tile is no opposite lane).
+    lay(
+        &mut engine,
+        (7..=13).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Two side streets end on the stub at x=10 and x=12, junctioning those
+    // tiles; the street tiles above them lose their oncoming-side partner.
+    for x in [10, 12] {
+        lay(
+            &mut engine,
+            (3..=6).map(|y| point(x, y)).collect(),
+            RoadPreset::TwoWay,
+        );
+    }
+    // An unrelated real avenue begins at x=15: the dual stroke reuses the
+    // street's east lane and adds the west lane on y=6.
+    lay_dual(&mut engine, (15..=21).map(|x| point(x, 7)).collect());
+
+    // Fixture sanity: junctions formed on the stub and the distant pair
+    // really is an avenue.
+    let snapshot = engine.snapshot();
+    assert!(
+        snapshot
+            .map
+            .road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "fixture must form junctions at the side streets"
+    );
+    for x in [10, 12] {
+        assert!(
+            snapshot
+                .map
+                .tile(point(x, 6))
+                .expect("stub tile")
+                .road_structure_id
+                .is_some(),
+            "tile ({x},6) must be junction-owned"
+        );
+    }
+
+    // The junction-shadowed tiles and every unpaired tile on the street
+    // carry no field: the distant pair cannot reach them across the gap.
+    for x in [9, 10, 11, 12, 13] {
+        assert_not_avenue(&engine, point(x, 7));
+    }
+    // The real avenue still pairs on both rows.
+    for x in 15..=21 {
+        assert_avenue(&engine, point(x, 6), Heading::South);
+        assert_avenue(&engine, point(x, 7), Heading::North);
     }
 }
 
@@ -450,6 +520,44 @@ fn a_wrong_or_missing_avenue_side_is_corrected_on_load() {
     let missing: GameSnapshot =
         serde_json::from_value(json).expect("save without avenueSide must deserialize");
     let reloaded = GameEngine::from_snapshot(missing).expect("missing field must load");
+    for (point, side) in &expected {
+        assert_eq!(
+            avenue_side(&reloaded, *point),
+            *side,
+            "tile {point:?} must reload with its derived side"
+        );
+    }
+}
+
+/// A stored `avenueSide` that is not a valid heading is not a load error:
+/// the field is derived, so the bad value is ignored and re-derived like a
+/// missing one.
+#[test]
+fn an_invalid_avenue_side_value_is_re_derived_on_load() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=12).map(|x| point(x, 7)).collect());
+    lay(
+        &mut engine,
+        (2..=5).map(|y| point(8, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let saved = engine.snapshot_for_save();
+    let expected: Vec<_> = saved
+        .map
+        .tiles
+        .iter()
+        .map(|tile| (point(tile.x, tile.y), tile.avenue_side))
+        .collect();
+
+    let mut json = serde_json::to_value(&saved).expect("save must serialize");
+    for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
+        tile.as_object_mut()
+            .expect("tile object")
+            .insert("avenueSide".to_string(), json!("incorrect"));
+    }
+    let snapshot: GameSnapshot =
+        serde_json::from_value(json).expect("invalid avenueSide must deserialize");
+    let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
     for (point, side) in &expected {
         assert_eq!(
             avenue_side(&reloaded, *point),

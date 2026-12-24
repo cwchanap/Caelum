@@ -48,7 +48,7 @@ fn validate_and_compile(mut snapshot: GameSnapshot) -> PersistenceResult<Prepare
         });
     }
     map::normalize_shell(&mut snapshot);
-    let topology = map::validate_shell_rules_map_and_compile(&snapshot)?;
+    let topology = map::validate_shell_rules_map_and_compile(&mut snapshot)?;
     // Validate only the references and ownership that normalization traverses.
     // The complete entity/trip checks run again below, after derived fields have
     // been rebuilt, so stale serialized caches do not decide loadability.
@@ -73,6 +73,9 @@ pub(crate) fn prepare_snapshot(snapshot: GameSnapshot) -> PersistenceResult<Prep
 
 pub(crate) fn normalize_snapshot_for_save(snapshot: &mut GameSnapshot, topology: &RoadTopology) {
     map::normalize_shell(snapshot);
+    // Engine maps are shape-valid by construction, so the derived-side pass
+    // stays linear; it re-asserts the field the same way load does.
+    map::refresh_derived_tile_fields(snapshot);
     normalize_derived_fields(snapshot, topology);
 }
 
@@ -302,6 +305,32 @@ mod tests {
                 }
             ),
             Ok(_) => panic!("row-major tile drift should be rejected"),
+        }
+    }
+
+    #[test]
+    fn hostile_tile_coordinates_reject_with_a_typed_tile_error() {
+        // Duplicate and extreme coordinates must be rejected by map-shape
+        // validation before the derived `avenue_side` pass runs: that pass
+        // would otherwise pay the linear `GameMap::tile` fallback per lookup
+        // on a malformed grid.
+        let mut snapshot = paused_snapshot();
+        for (index, tile) in snapshot.map.tiles.iter_mut().enumerate() {
+            if index % 2 == 0 {
+                tile.x = 0;
+                tile.y = 0;
+            } else if index % 7 == 0 {
+                tile.x = i32::MAX;
+                tile.y = i32::MIN;
+            }
+        }
+        match validate_and_compile(snapshot) {
+            Err(PersistenceError::InvalidTile { reason, .. }) => assert!(matches!(
+                reason,
+                TileError::WrongRowMajorCoordinate { .. } | TileError::CountMismatch { .. }
+            )),
+            Err(error) => panic!("unexpected rejection: {error:?}"),
+            Ok(_) => panic!("hostile coordinates should be rejected"),
         }
     }
 }

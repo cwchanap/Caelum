@@ -11,7 +11,7 @@ use super::{
 };
 
 pub(super) fn validate_shell_rules_map_and_compile(
-    snapshot: &GameSnapshot,
+    snapshot: &mut GameSnapshot,
 ) -> PersistenceResult<RoadTopology> {
     if snapshot.schema_version != crate::model::SNAPSHOT_SCHEMA_VERSION {
         return Err(PersistenceError::UnsupportedSchema {
@@ -22,15 +22,14 @@ pub(super) fn validate_shell_rules_map_and_compile(
     validate_scalar_state(snapshot)?;
     validate_rules(snapshot)?;
     validate_map(snapshot)?;
+    refresh_derived_tile_fields(snapshot);
     RoadTopology::compile(&snapshot.map).map_err(PersistenceError::from)
 }
 
 /// Normalize direct scalar and ordering derivations before any validator reads
 /// them. Callers may pass unchecked `time` values, including invalid ones that
 /// `validate_scalar_state` rejects immediately after this returns; this only
-/// rewrites `paused`, the clock derivations, connection ordering, and the
-/// derived `avenue_side` (CAELUM-72 D1: a wrong or missing value in a file is
-/// replaced by the one the lanes give, so it needs no validation error).
+/// rewrites `paused`, the clock derivations, and connection ordering.
 pub(super) fn normalize_shell(snapshot: &mut GameSnapshot) {
     snapshot.paused = true;
     snapshot.day = clock::day_index(snapshot.time);
@@ -39,6 +38,16 @@ pub(super) fn normalize_shell(snapshot: &mut GameSnapshot) {
         tile.road_connections
             .sort_by_key(|heading| heading_rank(*heading));
     }
+}
+
+/// Re-derive tile fields computed from the finished lanes (CAELUM-72 D1:
+/// `avenue_side`; a wrong, missing, or invalid value in a file is replaced
+/// by the one the lanes give, so it needs no validation error). Runs only
+/// after `validate_map` has proven row-major in-bounds coordinates — the
+/// pair walk would otherwise pay the linear `GameMap::tile` fallback on
+/// every lookup of a malformed grid — and before topology compilation,
+/// which reads the field for driving time.
+pub(super) fn refresh_derived_tile_fields(snapshot: &mut GameSnapshot) {
     crate::avenues::refresh_avenue_sides(&mut snapshot.map);
 }
 

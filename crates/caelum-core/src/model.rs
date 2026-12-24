@@ -495,8 +495,14 @@ pub struct Tile {
     pub road_structure_id: Option<String>,
     /// Which side this tile's other half of the avenue is on (CAELUM-72 D1).
     /// Worked out from the lanes after every road change and again on load;
-    /// never set by hand. `None` means the tile is not an avenue.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// never set by hand. `None` means the tile is not an avenue. A stored
+    /// value that is not a valid heading is ignored and re-derived rather
+    /// than rejected: derived state never fails a load.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_derived_heading",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub avenue_side: Option<Heading>,
 }
 
@@ -926,6 +932,25 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer)
+}
+
+/// Lenient reader for derived `Option<Heading>` fields: a missing, null, or
+/// non-heading value deserializes as `None` so the authoritative value can
+/// be re-derived after load. Serialization stays canonical.
+fn deserialize_derived_heading<'de, D>(deserializer: D) -> Result<Option<Heading>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Heading(Heading),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Option::<Raw>::deserialize(deserializer)? {
+        Some(Raw::Heading(heading)) => Some(heading),
+        _ => None,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
