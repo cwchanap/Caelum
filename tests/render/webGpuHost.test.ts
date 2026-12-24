@@ -49,7 +49,11 @@ import {
   createSpriteAtlasTexture,
   loadSpriteImages,
 } from "../../src/render/webgpu/spriteAtlas";
-import { createUiState, type UiState } from "../../src/ui/uiState";
+import {
+  clearRoadMutationPreview,
+  createUiState,
+  type UiState,
+} from "../../src/ui/uiState";
 import { createTestGameState } from "../helpers/gameState";
 import { withOneWayRoads, withRoads, withTracks } from "../helpers/mapFixtures";
 import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
@@ -286,11 +290,14 @@ function createFixture(options?: {
     onRouteDraftContextMenu: vi.fn(() => false),
     onDragStart: vi.fn(() => options?.onDragStartResult ?? true),
     onDragCurrent: vi.fn(),
+    // The runtime's commit/cancel clear the held road answer together with
+    // the stroke; the fixture cannot dispatch the mutation itself, so it
+    // clears the same UI fields the runtime's publishes would.
     onDragCommit: vi.fn(() => {
-      ui.drag = null;
+      ui = { ...clearRoadMutationPreview(ui), drag: null };
     }),
     onDragCancel: vi.fn(() => {
-      ui.drag = null;
+      ui = { ...clearRoadMutationPreview(ui), drag: null };
     }),
     onFatalError: vi.fn(),
     onCameraChange: vi.fn((next: Camera | null) => {
@@ -3951,10 +3958,13 @@ describe("createGameHost frame contents", () => {
 
   it("hides a held preview's avenue arrows and restores them on cancel", () => {
     // One-way street (3,2) becomes the north half of an avenue while (10,6)
-    // stays an ordinary one-way street. The preview arrives mid-drag: an
-    // active road gesture whose held answer still describes it. Frame
-    // solid batches carry clip-space vertices, so the shape triangle counts
-    // are the oracle: one arrow = shaft + two chevron strokes.
+    // stays an ordinary one-way street. The stroke runs through the host's
+    // real pointer path — press, drag, then a touch pointercancel, the one
+    // cancellation the canvas itself exposes — with the runtime's
+    // mid-gesture publishes (drag, then the held backend answer) applied
+    // the way they arrive. Frame solid batches carry clip-space vertices,
+    // so the shape triangle counts are the arrow oracle: one arrow = shaft
+    // + two chevron strokes.
     const state = unpaused(
       withOneWayRoads(
         withRoads(stateWithVehicleForFrame(), [
@@ -3967,64 +3977,99 @@ describe("createGameHost frame contents", () => {
         ],
       ),
     );
-    const fx = createFixture({
-      state,
-      ui: {
-        activeTool: "road",
-        drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 3 } },
-        roadPreviewGeneration: 1,
-        roadMutationPreview: {
-          generation: 1,
-          mutation: {
-            type: "layRoadLine" as const,
-            points: [
-              { x: 3, y: 2 },
-              { x: 3, y: 3 },
-            ],
-            preset: "dualBidirectional" as const,
-          },
-          changedTiles: [
+    const fx = createFixture({ state, ui: { activeTool: "road" } });
+    fx.host.start();
+    fx.fireFrame(16);
+    const idleOverlayVertices =
+      fx.renderer.frames.at(-1)!.overSprites![1]!.vertices.length;
+
+    dispatchPointer(fx.canvas, "pointerdown", {
+      ...center({ x: 3, y: 2 }),
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragStart).toHaveBeenCalledWith({ x: 3, y: 2 });
+    // The runtime publishes the gesture, then the stroke's current tile,
+    // then the backend's held answer for it.
+    fx.setUi({
+      drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 2 } },
+    });
+    dispatchPointer(fx.canvas, "pointermove", {
+      ...center({ x: 3, y: 3 }),
+      pointerId: 1,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragCurrent).toHaveBeenLastCalledWith({ x: 3, y: 3 });
+    fx.setUi({
+      drag: { tool: "road", start: { x: 3, y: 2 }, current: { x: 3, y: 3 } },
+    });
+    fx.setUi({
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
             { x: 3, y: 2 },
             { x: 3, y: 3 },
           ],
-          skippedTiles: [],
-          authoredTiles: [
-            {
-              point: { x: 3, y: 2 },
-              oneWay: "east" as const,
-              roadConnections: ["west" as const, "east" as const],
-              avenueSide: "south" as const,
-            },
-            {
-              point: { x: 3, y: 3 },
-              oneWay: null,
-              roadConnections: ["west" as const, "east" as const],
-              avenueSide: "north" as const,
-            },
-          ],
-          generatedStructures: [],
-          cost: 0,
-          routeImpacts: [],
-          warnings: [],
-          rejection: null,
+          preset: "dualBidirectional" as const,
         },
+        changedTiles: [
+          { x: 3, y: 2 },
+          { x: 3, y: 3 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 3, y: 2 },
+            oneWay: "east" as const,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "south" as const,
+          },
+          {
+            point: { x: 3, y: 3 },
+            oneWay: null,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "north" as const,
+          },
+        ],
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
       },
     });
-    fx.host.start();
-    fx.fireFrame(16);
-    const held = fx.renderer.frames.at(-1)!;
-    // Only the unrelated street's arrow remains.
-    expect(
-      Array.from(held.overSprites![0]!.shapeTriangleCounts ?? []),
-    ).toEqual([2, 2, 2]);
-
-    // Cancelling the stroke restores the map's own arrows.
-    fx.setUi({ drag: null, roadMutationPreview: null });
     fx.fireFrame(33);
+    const held = fx.renderer.frames.at(-1)!;
+    // Only the unrelated street's arrow remains ...
+    expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
+      [2, 2, 2],
+    );
+    // ... and the preview geometry itself is painted: the dynamic overlay
+    // range carries the candidate silhouette the idle frame lacked.
+    expect(held.overSprites![1]!.vertices.length).toBeGreaterThan(
+      idleOverlayVertices,
+    );
+
+    // Cancelling the stroke through the pointer stream invokes the host's
+    // onDragCancel, whose runtime publish clears the held answer too.
+    dispatchPointer(fx.canvas, "pointercancel", {
+      ...center({ x: 3, y: 3 }),
+      pointerId: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragCancel).toHaveBeenCalledTimes(1);
+    fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
     expect(
       Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(restored.overSprites![1]!.vertices.length).toBe(idleOverlayVertices);
 
     fx.host.stop();
   });
@@ -4032,7 +4077,8 @@ describe("createGameHost frame contents", () => {
   it("hides a held preview's generated-junction footprint arrows", () => {
     // A generated junction owns footprint tiles that never appear in
     // authoredTiles; its live one-way tile's arrow must still hide while the
-    // accepted preview is held mid-drag (D5).
+    // accepted preview is held mid-drag (D5). Same real pointer drag and
+    // touch-pointercancel cancellation as the avenue test above.
     const state = unpaused(
       withOneWayRoads(
         withRoads(stateWithVehicleForFrame(), [
@@ -4045,62 +4091,92 @@ describe("createGameHost frame contents", () => {
         ],
       ),
     );
-    const fx = createFixture({
-      state,
-      ui: {
-        activeTool: "road",
-        drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 6 } },
-        roadPreviewGeneration: 1,
-        roadMutationPreview: {
-          generation: 1,
-          mutation: {
-            type: "layRoadLine" as const,
-            points: [
-              { x: 5, y: 5 },
-              { x: 5, y: 6 },
-            ],
-            preset: "twoWay" as const,
-          },
-          changedTiles: [
+    const fx = createFixture({ state, ui: { activeTool: "road" } });
+    fx.host.start();
+    fx.fireFrame(16);
+    const idleOverlayVertices =
+      fx.renderer.frames.at(-1)!.overSprites![1]!.vertices.length;
+
+    dispatchPointer(fx.canvas, "pointerdown", {
+      ...center({ x: 5, y: 5 }),
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragStart).toHaveBeenCalledWith({ x: 5, y: 5 });
+    fx.setUi({
+      drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 5 } },
+    });
+    dispatchPointer(fx.canvas, "pointermove", {
+      ...center({ x: 5, y: 6 }),
+      pointerId: 1,
+      buttons: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragCurrent).toHaveBeenLastCalledWith({ x: 5, y: 6 });
+    fx.setUi({
+      drag: { tool: "road", start: { x: 5, y: 5 }, current: { x: 5, y: 6 } },
+    });
+    fx.setUi({
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
             { x: 5, y: 5 },
             { x: 5, y: 6 },
           ],
-          skippedTiles: [],
-          authoredTiles: [
-            {
-              point: { x: 5, y: 6 },
-              oneWay: null,
-              roadConnections: ["north" as const],
-            },
-          ],
-          generatedStructures: [
-            {
-              kind: "automaticJunction",
-              id: "jx-1",
-              footprint: [{ x: 5, y: 5 }],
-              ports: [],
-            },
-          ],
-          cost: 0,
-          routeImpacts: [],
-          warnings: [],
-          rejection: null,
+          preset: "twoWay" as const,
         },
+        changedTiles: [
+          { x: 5, y: 5 },
+          { x: 5, y: 6 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [
+          {
+            point: { x: 5, y: 6 },
+            oneWay: null,
+            roadConnections: ["north" as const],
+          },
+        ],
+        generatedStructures: [
+          {
+            kind: "automaticJunction",
+            id: "jx-1",
+            footprint: [{ x: 5, y: 5 }],
+            ports: [],
+          },
+        ],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
       },
     });
-    fx.host.start();
-    fx.fireFrame(16);
-    const held = fx.renderer.frames.at(-1)!;
-    expect(
-      Array.from(held.overSprites![0]!.shapeTriangleCounts ?? []),
-    ).toEqual([2, 2, 2]);
-
-    fx.setUi({ drag: null, roadMutationPreview: null });
     fx.fireFrame(33);
+    const held = fx.renderer.frames.at(-1)!;
+    expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
+      [2, 2, 2],
+    );
+    expect(held.overSprites![1]!.vertices.length).toBeGreaterThan(
+      idleOverlayVertices,
+    );
+
+    dispatchPointer(fx.canvas, "pointercancel", {
+      ...center({ x: 5, y: 6 }),
+      pointerId: 1,
+      pointerType: "touch",
+    });
+    expect(fx.callbacks.onDragCancel).toHaveBeenCalledTimes(1);
+    fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
     expect(
       Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
+    expect(restored.overSprites![1]!.vertices.length).toBe(idleOverlayVertices);
 
     fx.host.stop();
   });

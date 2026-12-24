@@ -39,9 +39,11 @@ import {
   avenuePartnerHeadings,
   directionArrow,
   drawNarrowingCutCorner,
+  drawNarrowingCutKerb,
   drawRoadReusePatch,
   drawRoadSilhouette,
   narrowingCutCorner,
+  narrowingCutPoints,
   roadCornerFills,
   terrainFillAt,
   tileOpenHeadings,
@@ -119,31 +121,83 @@ function strokeTile(g: SolidGeometry, point: Point, color: Rgb): void {
   );
 }
 
+/** The pieces of segment p→q lying outside the narrowing cut triangle.
+ *  The triangle is convex, so the inside set is one interval; subtracting
+ *  it from the segment leaves at most two outside pieces. */
+function segmentOutsideCut(
+  p: Point,
+  q: Point,
+  cut: { a: Point; b: Point; tip: Point },
+): Array<readonly [Point, Point]> {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  // f(t) = edgeCross(edge, p + t·d); inside the triangle ⇔ f(t) has the
+  // interior sign (or zero) on every edge. Each constraint is linear.
+  let t0 = 0;
+  let t1 = 1;
+  const edges = [
+    { from: cut.a, to: cut.b, opposite: cut.tip },
+    { from: cut.b, to: cut.tip, opposite: cut.a },
+    { from: cut.tip, to: cut.a, opposite: cut.b },
+  ];
+  for (const { from, to, opposite } of edges) {
+    const ex = to.x - from.x;
+    const ey = to.y - from.y;
+    const at = (t: number): number =>
+      ex * (p.y + t * dy - from.y) - ey * (p.x + t * dx - from.x);
+    const refSign =
+      Math.sign(ex * (opposite.y - from.y) - ey * (opposite.x - from.x)) || 1;
+    const a = at(0) * refSign;
+    const b = (at(1) - at(0)) * refSign;
+    if (b === 0) {
+      if (a < 0) return [[p, q]];
+      continue;
+    }
+    const bound = -a / b;
+    if (b > 0) {
+      t0 = Math.max(t0, bound);
+    } else {
+      t1 = Math.min(t1, bound);
+    }
+  }
+  if (t0 >= t1) return [[p, q]];
+  if (t0 <= 0 && t1 >= 1) return [];
+  const lerp = (t: number): Point => ({ x: p.x + dx * t, y: p.y + dy * t });
+  const pieces: Array<readonly [Point, Point]> = [];
+  if (t0 > 1e-9) pieces.push([p, lerp(t0)]);
+  if (t1 < 1 - 1e-9) pieces.push([lerp(t1), q]);
+  return pieces;
+}
+
 /** Neutral reuse outline with the sides facing an open port clipped out, so
- *  it never draws a kerb-coloured bar across a repaired lane. */
+ *  it never draws a kerb-coloured bar across a repaired lane. `cutCorner`
+ *  clips the rectangle to a narrowing's chamfer the same way. */
 function strokeReuseOutline(
   g: SolidGeometry,
   point: Point,
   openHeadings: Iterable<Heading>,
   color: Rgb,
+  cutCorner?: RoadCorner,
 ): void {
   const open = new Set(openHeadings);
   const x0 = point.x * tileSize + previewStrokeInset;
   const y0 = point.y * tileSize + previewStrokeInset;
   const x1 = point.x * tileSize + tileSize - previewStrokeInset;
   const y1 = point.y * tileSize + tileSize - previewStrokeInset;
-  if (!open.has("north")) {
-    g.thickLine({ x: x0, y: y0 }, { x: x1, y: y0 }, 2, color);
-  }
-  if (!open.has("east")) {
-    g.thickLine({ x: x1, y: y0 }, { x: x1, y: y1 }, 2, color);
-  }
-  if (!open.has("south")) {
-    g.thickLine({ x: x1, y: y1 }, { x: x0, y: y1 }, 2, color);
-  }
-  if (!open.has("west")) {
-    g.thickLine({ x: x0, y: y1 }, { x: x0, y: y0 }, 2, color);
-  }
+  const cut =
+    cutCorner === undefined ? null : narrowingCutPoints(point, cutCorner);
+  const edge = (from: Point, to: Point, skip: boolean): void => {
+    if (skip) return;
+    const pieces =
+      cut === null ? [[from, to] as const] : segmentOutsideCut(from, to, cut);
+    for (const [a, b] of pieces) {
+      g.thickLine(a, b, 2, color);
+    }
+  };
+  edge({ x: x0, y: y0 }, { x: x1, y: y0 }, open.has("north"));
+  edge({ x: x1, y: y0 }, { x: x1, y: y1 }, open.has("east"));
+  edge({ x: x1, y: y1 }, { x: x0, y: y1 }, open.has("south"));
+  edge({ x: x0, y: y1 }, { x: x0, y: y0 }, open.has("west"));
 }
 
 function isInMap(state: GameState, point: Point): boolean {
@@ -937,7 +991,13 @@ function drawRoadMutationPreview(
           const outlineSide =
             candidate === null ? live?.avenueSide : candidate.avenueSide;
           if (outlineSide !== undefined) outlineOpen.add(outlineSide);
-          strokeReuseOutline(patch, point, outlineOpen, PREVIEW_REUSE_STROKE);
+          strokeReuseOutline(
+            patch,
+            point,
+            outlineOpen,
+            PREVIEW_REUSE_STROKE,
+            candidate?.cutCorner,
+          );
         }
         continue;
       }
@@ -952,26 +1012,20 @@ function drawRoadMutationPreview(
       const authored = authoredByKey.get(key);
       if (authored !== undefined) {
         const { open, corners, mode, avenueSide, cutCorner } =
-          previewOpenHeadings(
-            authored,
-            structures,
-            avenueTileAt ?? undefined,
-          );
+          previewOpenHeadings(authored, structures, avenueTileAt ?? undefined);
         drawRoadSilhouette(g, point, open, PREVIEW_VALID, {
           mode,
           cornerFills: corners,
           avenueSide,
+          cutCorner,
         });
-        // The narrowing's diagonal cut is shape, not marking: show the
-        // grass chamfer on the candidate silhouette exactly as release
-        // will draw it.
+        // The narrowing's diagonal cut is shape, not marking: the silhouette
+        // above is clipped to the chamfer, so terrain, track and sprite art
+        // underneath shows through exactly as release leaves it. Only the
+        // kerb edge is painted, into the pre-sprite range so it cannot
+        // erase art either.
         if (cutCorner !== undefined) {
-          drawNarrowingCutCorner(
-            g,
-            point,
-            cutCorner,
-            terrainFillAt(state.map, point),
-          );
+          drawNarrowingCutKerb(patch, point, cutCorner);
         }
         continue;
       }

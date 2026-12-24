@@ -83,3 +83,60 @@ export function coversPoint(
     insideTriangle(point.x, point.y, triangle),
   );
 }
+
+/** Whether any triangle whose vertices carry exactly `rgba` covers the world
+ *  point — the `coversPoint` counterpart for computed fills (terrain grass
+ *  shades) that have no stylesheet color. */
+export function coversRgba(
+  vertices: Float32Array,
+  rgba: readonly number[],
+  point: { x: number; y: number },
+): boolean {
+  const rows: number[][] = [];
+  for (
+    let offset = 0;
+    offset < vertices.length;
+    offset += SOLID_VERTEX_FLOATS
+  ) {
+    const row = Array.from(
+      vertices.slice(offset, offset + SOLID_VERTEX_FLOATS),
+    );
+    if (
+      row
+        .slice(2, 6)
+        .every((value, index) => Math.abs(value - rgba[index]) < COLOR_EPSILON)
+    ) {
+      rows.push(row);
+    }
+  }
+  for (let index = 0; index + 2 < rows.length; index += 3) {
+    if (insideTriangle(point.x, point.y, rows.slice(index, index + 3))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The rgba of the last triangle covering the world point — the final
+ *  painted coverage once earlier shapes are overdrawn. The vertex stream is
+ *  shape-ordered, so the last match wins; returns null when nothing covers. */
+export function topmostCover(
+  vertices: Float32Array,
+  point: { x: number; y: number },
+): number[] | null {
+  const rows: number[][] = [];
+  for (
+    let offset = 0;
+    offset < vertices.length;
+    offset += SOLID_VERTEX_FLOATS
+  ) {
+    rows.push(Array.from(vertices.slice(offset, offset + SOLID_VERTEX_FLOATS)));
+  }
+  let top: number[] | null = null;
+  for (let index = 0; index + 2 < rows.length; index += 3) {
+    if (insideTriangle(point.x, point.y, rows.slice(index, index + 3))) {
+      top = rows[index]!.slice(2, 6);
+    }
+  }
+  return top;
+}

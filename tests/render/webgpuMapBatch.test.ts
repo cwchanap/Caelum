@@ -20,6 +20,7 @@ import {
   TRACK_PIECES,
   buildDirectionArrows,
   buildMapBatch,
+  drawRoadSilhouette,
   gridModeForTool,
   gridModeForUi,
   selectedRouteRoadTileKeys,
@@ -37,6 +38,7 @@ import {
 import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
 import {
   SOLID_VERTEX_FLOATS,
+  SolidGeometry,
   parseColor,
   withAlpha,
   type Rgba,
@@ -1383,8 +1385,12 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 287 })).toBe(false);
     expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 289 })).toBe(false);
     // ... while the outer edges keep theirs.
-    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 260.2 })).toBe(true);
-    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 315.8 })).toBe(true);
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 260.2 })).toBe(
+      true,
+    );
+    expect(coversPoint(batch, colors.roadCurb, { x: 272, y: 315.8 })).toBe(
+      true,
+    );
     // The double yellow sits on the shared edge only.
     expect(
       coversPoint(batch, colors.roadAvenueLine, { x: 272, y: 286.5 }),
@@ -1518,6 +1524,34 @@ describe("buildMapBatch avenues", () => {
     );
   });
 
+  it("clips the narrowing cut out of the shared silhouette itself", () => {
+    // The drag preview asks the same builder for a chamfered fill: the cut
+    // triangle is subtracted from the silhouette cells, not repainted, so
+    // whatever sits under the tile (terrain, track or tree art) survives.
+    const g = new SolidGeometry();
+    drawRoadSilhouette(
+      g,
+      { x: 8, y: 8 },
+      ["east", "south"],
+      parseColor(colors.road),
+      {
+        avenueSide: "east",
+        cutCorner: "northWest",
+      },
+    );
+    const clipped = g.toFloat32Array();
+
+    // The centre stays asphalt and coverage resumes right at the chamfer's
+    // outer edge — the clip removes exactly the cut triangle.
+    expect(coversPoint(clipped, colors.road, { x: 272, y: 272 })).toBe(true);
+    expect(coversPoint(clipped, colors.road, { x: 270, y: 270 })).toBe(true);
+    // Inside the cut triangle nothing is painted ...
+    expect(coversPoint(clipped, colors.road, { x: 264, y: 260 })).toBe(false);
+    expect(coversPoint(clipped, colors.road, { x: 262, y: 262 })).toBe(false);
+    // ... while the untouched SW grass notch is exactly as before.
+    expect(coversPoint(clipped, colors.road, { x: 258, y: 286 })).toBe(false);
+  });
+
   it("fills the corner squares where an avenue end meets its other half", () => {
     // East-west avenue lanes at y=7/y=8 narrow at x=10 into a street that
     // continues east from the north half only. Both end tiles carry
@@ -1529,9 +1563,7 @@ describe("buildMapBatch avenues", () => {
         lanes.push({
           point: { x, y },
           connections:
-            x === 7
-              ? (["east"] as Heading[])
-              : (["west", "east"] as Heading[]),
+            x === 7 ? (["east"] as Heading[]) : (["west", "east"] as Heading[]),
           avenueSide: y === 7 ? "south" : "north",
           oneWay: y === 7 ? "east" : "west",
         });
@@ -1585,9 +1617,7 @@ describe("buildMapBatch avenues", () => {
         lanes.push({
           point: { x, y },
           connections:
-            x === 8
-              ? (["west"] as Heading[])
-              : (["west", "east"] as Heading[]),
+            x === 8 ? (["west"] as Heading[]) : (["west", "east"] as Heading[]),
           avenueSide: y === 7 ? "south" : "north",
           oneWay: y === 7 ? "west" : "east",
         });

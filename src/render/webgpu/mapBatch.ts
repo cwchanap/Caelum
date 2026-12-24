@@ -443,12 +443,7 @@ function drawAvenueCenterline(
         : avenueSide === "west"
           ? x0
           : x0 + tileSize;
-  for (const segment of avenueEdgeSegments(
-    silhouette,
-    x0,
-    y0,
-    avenueSide,
-  )) {
+  for (const segment of avenueEdgeSegments(silhouette, x0, y0, avenueSide)) {
     for (const offset of [-AVENUE_LINE_OFFSET, AVENUE_LINE_OFFSET]) {
       if (horizontal) {
         g.thickLine(
@@ -469,16 +464,14 @@ function drawAvenueCenterline(
   }
 }
 
-/** Diagonal cut at a narrowing's ending tile: the corner triangle is repainted
- *  in the tile's own grass and a kerb follows the new diagonal edge, so the
- *  outer corner reads as a chamfer instead of square asphalt. The drag
- *  preview draws the same shape over its candidate silhouette. */
-export function drawNarrowingCutCorner(
-  g: SolidGeometry,
+/** The narrowing cut's geometry in world px: the two edge midpoints `a`/`b`
+ *  the chamfer runs between and the removed tile `corner` — the triangle
+ *  tip. Shared by the committed repaint, the reuse patch, the preview
+ *  silhouette clip, and the reuse-outline clip. */
+export function narrowingCutPoints(
   point: Point,
   corner: RoadCorner,
-  grass: Rgba,
-): void {
+): { a: Point; b: Point; tip: Point } {
   const x0 = point.x * tileSize;
   const y0 = point.y * tileSize;
   const midX = x0 + tileSize / 2;
@@ -487,30 +480,55 @@ export function drawNarrowingCutCorner(
   const farY = y0 + tileSize;
   // The two edge midpoints the cut runs between, and the tile corner it
   // removes, per corner name.
-  const points: Record<RoadCorner, { a: Point; b: Point; corner: Point }> = {
+  const points: Record<RoadCorner, { a: Point; b: Point; tip: Point }> = {
     northEast: {
       a: { x: midX, y: y0 },
       b: { x: farX, y: midY },
-      corner: { x: farX, y: y0 },
+      tip: { x: farX, y: y0 },
     },
     northWest: {
       a: { x: midX, y: y0 },
       b: { x: x0, y: midY },
-      corner: { x: x0, y: y0 },
+      tip: { x: x0, y: y0 },
     },
     southEast: {
       a: { x: midX, y: farY },
       b: { x: farX, y: midY },
-      corner: { x: farX, y: farY },
+      tip: { x: farX, y: farY },
     },
     southWest: {
       a: { x: midX, y: farY },
       b: { x: x0, y: midY },
-      corner: { x: x0, y: farY },
+      tip: { x: x0, y: farY },
     },
   };
-  const { a, b, corner: tip } = points[corner];
+  return points[corner];
+}
+
+/** Diagonal cut at a narrowing's ending tile: the corner triangle is repainted
+ *  in the tile's own grass and a kerb follows the new diagonal edge, so the
+ *  outer corner reads as a chamfer instead of square asphalt. */
+export function drawNarrowingCutCorner(
+  g: SolidGeometry,
+  point: Point,
+  corner: RoadCorner,
+  grass: Rgba,
+): void {
+  const { a, b, tip } = narrowingCutPoints(point, corner);
   g.triangle(a, b, tip, grass);
+  g.thickLine(a, b, CURB_WIDTH, CURB);
+}
+
+/** Only the chamfer's kerb edge. The drag preview clips its silhouette to
+ *  the cut instead of repainting grass, so just the diagonal edge remains
+ *  to draw — into the pre-sprite range so it cannot erase track or tree
+ *  art either. */
+export function drawNarrowingCutKerb(
+  g: SolidGeometry,
+  point: Point,
+  corner: RoadCorner,
+): void {
+  const { a, b } = narrowingCutPoints(point, corner);
   g.thickLine(a, b, CURB_WIDTH, CURB);
 }
 
@@ -756,9 +774,7 @@ export function narrowingCutCorner(
     side === "north" || side === "south"
       ? (["east", "west"] as const)
       : (["north", "south"] as const);
-  const end = across.find(
-    (heading) => !tile.roadConnections.includes(heading),
-  );
+  const end = across.find((heading) => !tile.roadConnections.includes(heading));
   if (end === undefined) return undefined;
   const wanted = new Set<Heading>([end, OPPOSITE_HEADING[side]]);
   return CORNER_DEFINITIONS.find(
@@ -1077,6 +1093,71 @@ function drawRoundedCornerDisks(
   }
 }
 
+/** Convex outline of a rounded box, clockwise from the top edge, using the
+ *  same six-segment arc tessellation as `quarterDisk` — the polygon covers
+ *  exactly what `drawRoundedBox` paints, for clipping against a cut. */
+function roundedBoxOutline(
+  box: Rect & { radius: number; rounded: RoundedCorners },
+): Point[] {
+  const radius = Math.min(
+    box.radius,
+    (box.right - box.left) / 2,
+    (box.bottom - box.top) / 2,
+  );
+  const { left, top, right, bottom } = box;
+  const outline: Point[] = [];
+  const push = (p: Point): void => {
+    const last = outline[outline.length - 1];
+    if (last === undefined || last.x !== p.x || last.y !== p.y) {
+      outline.push(p);
+    }
+  };
+  // Arc points for a corner, matching quarterDisk's segments exactly:
+  // center + radius·(cos, sin) at startRadians + sweep·i/6 for i = 0..6.
+  const arc = (
+    cx: number,
+    cy: number,
+    startRadians: number,
+    sweepRadians: number,
+  ): void => {
+    for (let index = 0; index <= 6; index += 1) {
+      const angle = startRadians + (sweepRadians * index) / 6;
+      push({
+        x: cx + Math.cos(angle) * radius,
+        y: cy + Math.sin(angle) * radius,
+      });
+    }
+  };
+  const rounded = radius > 0 ? box.rounded : null;
+  const tl = rounded?.topLeft ?? false;
+  const tr = rounded?.topRight ?? false;
+  const br = rounded?.bottomRight ?? false;
+  const bl = rounded?.bottomLeft ?? false;
+  // Top edge, then each corner chain clockwise; unrounded corners are
+  // already landed on by the preceding edge point.
+  push({ x: left + (tl ? radius : 0), y: top });
+  push({ x: right - (tr ? radius : 0), y: top });
+  if (tr) arc(right - radius, top + radius, (Math.PI * 3) / 2, Math.PI / 2);
+  push({ x: right, y: bottom - (br ? radius : 0) });
+  if (br) arc(right - radius, bottom - radius, 0, Math.PI / 2);
+  push({ x: left + (bl ? radius : 0), y: bottom });
+  if (bl) arc(left + radius, bottom - radius, Math.PI / 2, Math.PI / 2);
+  push({ x: left, y: top + (tl ? radius : 0) });
+  if (tl) arc(left + radius, top + radius, Math.PI, Math.PI / 2);
+  const first = outline[0];
+  const last = outline[outline.length - 1];
+  if (
+    outline.length > 1 &&
+    first !== undefined &&
+    last !== undefined &&
+    first.x === last.x &&
+    first.y === last.y
+  ) {
+    outline.pop();
+  }
+  return outline;
+}
+
 function drawRoundedBox(
   g: SolidGeometry,
   box: Rect & { radius: number; rounded: RoundedCorners },
@@ -1125,7 +1206,9 @@ function drawRoundedBox(
   drawRoundedCornerDisks(g, box, color);
 }
 
-/** Fills the shared road silhouette for a tile (or a preview tile). */
+/** Fills the shared road silhouette for a tile (or a preview tile).
+ *  `cutCorner` subtracts a narrowing's cut triangle from the fill itself —
+ *  the preview's way of showing the chamfer without an opaque overpaint. */
 export function drawRoadSilhouette(
   g: SolidGeometry,
   point: Point,
@@ -1136,6 +1219,7 @@ export function drawRoadSilhouette(
     inset?: number;
     cornerFills?: Iterable<RoadCorner>;
     avenueSide?: Heading;
+    cutCorner?: RoadCorner;
   } = {},
 ): void {
   const silhouette = buildRoadSilhouette(
@@ -1146,6 +1230,35 @@ export function drawRoadSilhouette(
     new Set(options.cornerFills ?? []),
     options.avenueSide,
   );
+  if (options.cutCorner !== undefined) {
+    const cut = narrowingCutPoints(point, options.cutCorner);
+    if (silhouette.roundedBox !== null) {
+      // The rounded box is convex: clip its outline polygon — the same arc
+      // tessellation drawRoundedBox emits — so even a dead-end cap corner
+      // stays inside the chamfer.
+      for (const piece of subtractCutTriangle(
+        roundedBoxOutline(silhouette.roundedBox),
+        cut,
+      )) {
+        g.polygon(piece, color);
+      }
+      return;
+    }
+    for (const rect of silhouette.rects) {
+      for (const piece of subtractCutTriangle(
+        [
+          { x: rect.left, y: rect.top },
+          { x: rect.right, y: rect.top },
+          { x: rect.right, y: rect.bottom },
+          { x: rect.left, y: rect.bottom },
+        ],
+        cut,
+      )) {
+        g.polygon(piece, color);
+      }
+    }
+    return;
+  }
   if (silhouette.roundedBox !== null) {
     drawRoundedBox(g, silhouette.roundedBox, color);
     return;
@@ -1251,6 +1364,105 @@ function subtractRects(cells: Rect[], holes: Rect[]): Rect[] {
   return result.filter(
     (rect) => rect.right > rect.left && rect.bottom > rect.top,
   );
+}
+
+// --- Silhouette clipping ----------------------------------------------------
+//
+// The drag preview cannot repaint a narrowing's cut corner in grass: the
+// preview fills are translucent and drawn after structural sprites, so an
+// opaque overpaint would erase track or tree art. Instead the silhouette
+// tessellation itself emits the chamfered shape — the cut triangle is
+// subtracted from the fill cells here, and whatever sits under the tile
+// shows through exactly as release leaves it.
+
+/** Cross product of directed edge from→to with point p; positive when p
+ *  lies to the edge's left in world coordinates. */
+function edgeCross(from: Point, to: Point, p: Point): number {
+  return (to.x - from.x) * (p.y - from.y) - (to.y - from.y) * (p.x - from.x);
+}
+
+/** Sutherland–Hodgman clip of a convex polygon to one side of the directed
+ *  edge from→to. `keepSign` is the sign `edgeCross` must have (or zero) for
+ *  a point to stay; the result is convex with at most one vertex added. */
+function clipPolygonHalfPlane(
+  poly: readonly Point[],
+  from: Point,
+  to: Point,
+  keepSign: number,
+): Point[] {
+  const inside = (p: Point): boolean => {
+    const cross = edgeCross(from, to, p);
+    return keepSign > 0 ? cross >= -1e-9 : cross <= 1e-9;
+  };
+  const intersect = (a: Point, b: Point): Point => {
+    const crossA = edgeCross(from, to, a);
+    const crossB = edgeCross(from, to, b);
+    const t = crossA / (crossA - crossB);
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  };
+  const out: Point[] = [];
+  for (let index = 0; index < poly.length; index += 1) {
+    const current = poly[index]!;
+    const previous = poly[(index + poly.length - 1) % poly.length]!;
+    const currentIn = inside(current);
+    const previousIn = inside(previous);
+    if (currentIn) {
+      if (!previousIn) out.push(intersect(previous, current));
+      out.push(current);
+    } else if (previousIn) {
+      out.push(intersect(previous, current));
+    }
+  }
+  return out;
+}
+
+function polygonArea(poly: readonly Point[]): number {
+  let sum = 0;
+  for (let index = 0; index < poly.length; index += 1) {
+    const a = poly[index]!;
+    const b = poly[(index + 1) % poly.length]!;
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) / 2;
+}
+
+/** Disjoint convex pieces covering a convex `cell` polygon minus the
+ *  narrowing cut triangle. The triangle's complement is the union of its
+ *  three outer half-planes; assigning each exterior region to the
+ *  lowest-index violated edge keeps the pieces disjoint, which the
+ *  translucent preview fill requires (an overlap would double-blend). */
+function subtractCutTriangle(
+  cell: readonly Point[],
+  cut: { a: Point; b: Point; tip: Point },
+): Point[][] {
+  const edges = [
+    { from: cut.a, to: cut.b, opposite: cut.tip },
+    { from: cut.b, to: cut.tip, opposite: cut.a },
+    { from: cut.tip, to: cut.a, opposite: cut.b },
+  ];
+  // The interior side sign of each edge, from its opposite triangle vertex.
+  const innerSign = edges.map(({ from, to, opposite }) =>
+    edgeCross(from, to, opposite) >= 0 ? 1 : -1,
+  );
+  const pieces: Point[][] = [];
+  for (let index = 0; index < edges.length; index += 1) {
+    const { from, to } = edges[index]!;
+    // Piece `index` = outer(edge_index) ∩ inner(edge_j) for every j < index:
+    // disjoint by construction and together they cover cell \ triangle.
+    let piece = clipPolygonHalfPlane(cell, from, to, -innerSign[index]!);
+    for (let prior = 0; prior < index; prior += 1) {
+      piece = clipPolygonHalfPlane(
+        piece,
+        edges[prior]!.from,
+        edges[prior]!.to,
+        innerSign[prior]!,
+      );
+    }
+    if (piece.length >= 3 && polygonArea(piece) > 1e-9) {
+      pieces.push(piece);
+    }
+  }
+  return pieces;
 }
 
 /** Paints an existing reused road tile's candidate silhouette so a repaired

@@ -22,7 +22,12 @@ import { createUiState } from "../../src/ui/uiState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createTestGameState } from "../helpers/gameState";
 import { withAreas, withRoads, withTracks } from "../helpers/mapFixtures";
-import { coveredStripFraction, coversPoint } from "../helpers/vertexCoverage";
+import {
+  coveredStripFraction,
+  coversPoint,
+  coversRgba,
+  topmostCover,
+} from "../helpers/vertexCoverage";
 
 const EPSILON = 1e-4;
 
@@ -982,12 +987,18 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
   });
 
-  it("cuts a narrowing end's corner in the preview silhouette", () => {
-    // Two new tiles form a narrowing end pair: (8,8) joins its other half
-    // east and the continuing street south, so its NW corner is chamfered
-    // exactly as the committed cut will draw it. (5,8)/(6,8) is a
-    // turnaround-shaped control: two connections on the partner, no cut.
-    const state = createTestGameState();
+  it("clips a narrowing end's corner out of the preview silhouette", () => {
+    // Two new tiles form a narrowing end pair over track art: (8,8) joins
+    // its other half east and the continuing street south, so its NW corner
+    // is chamfered exactly as the committed cut will leave it. The preview
+    // clips the green silhouette to the cut instead of repainting grass —
+    // an opaque post-sprite fill would erase the track art beneath. (5,8)/
+    // (6,8) is a turnaround-shaped control: two connections on the partner,
+    // no cut.
+    const state = withTracks(createTestGameState(), [
+      { x: 8, y: 8 },
+      { x: 9, y: 8 },
+    ]);
     const ui = {
       ...createUiState(),
       activeTool: "road" as const,
@@ -1044,35 +1055,47 @@ describe("buildOverlayRanges placement and mutation previews", () => {
         rejection: null,
       },
     };
-    const { underRoutes } = buildOverlayRanges(state, ui);
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
 
-    // The end piece's silhouette stays green at its centre ...
-    expect(coversPoint(underRoutes, colors.previewValid, { x: 272, y: 272 })).toBe(
-      true,
-    );
-    // ... but its NW corner is cut: a grass tip vertex at (256,256) and the
-    // chamfer kerb along the diagonal through (264,264).
+    // The end piece's silhouette stays green at its centre and resumes
+    // coverage right at the chamfer's outer edge ...
     expect(
-      hasVertexNearRgba(
-        underRoutes,
-        terrainFillAt(state.map, { x: 8, y: 8 }),
-        256,
-        256,
-      ),
+      coversPoint(underRoutes, colors.previewValid, { x: 272, y: 272 }),
     ).toBe(true);
-    expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 270, y: 270 }),
+    ).toBe(true);
+    // ... but the cut triangle itself is clipped out: no green and no
+    // opaque grass repaint covers it in the post-sprite range, so the
+    // track art underneath stays visible exactly as release leaves it.
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 264, y: 260 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 262, y: 262 }),
+    ).toBe(false);
+    expect(
+      coversRgba(underRoutes, terrainFillAt(state.map, { x: 8, y: 8 }), {
+        x: 264,
+        y: 260,
+      }),
+    ).toBe(false);
+    // Only the chamfer's kerb edge is painted, and it lives in the
+    // pre-sprite patch range so it cannot erase art either.
+    expect(coversPoint(underSprites, colors.roadCurb, { x: 264, y: 264 })).toBe(
       true,
     );
-    // The turnaround-shaped pair keeps its square corner: no grass tip, no
-    // chamfer kerb at the mirrored location.
+    expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
+      false,
+    );
+    // The turnaround-shaped pair keeps its square corner: its silhouette
+    // covers the same region the cut would have removed, with no kerb.
     expect(
-      hasVertexNearRgba(
-        underRoutes,
-        terrainFillAt(state.map, { x: 5, y: 8 }),
-        160,
-        256,
-      ),
-    ).toBe(false);
+      coversPoint(underRoutes, colors.previewValid, { x: 168, y: 264 }),
+    ).toBe(true);
+    expect(coversPoint(underSprites, colors.roadCurb, { x: 164, y: 260 })).toBe(
+      false,
+    );
     expect(coversPoint(underRoutes, colors.roadCurb, { x: 168, y: 264 })).toBe(
       false,
     );
@@ -1143,6 +1166,30 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
       false,
     );
+    // The rectangular reuse outline is clipped to the same chamfer: its
+    // north and west edges stop at the diagonal instead of stroking
+    // kerb-coloured bars back across the cut. Final painted coverage inside
+    // the triangle stays grass; on the diagonal it is the chamfer kerb; the
+    // remaining outline segments still draw past the cut.
+    // Solid batches store colour as float32, so compare against the
+    // float32-rounded values the vertices actually carry.
+    const f32 = (rgba: readonly number[]): number[] =>
+      Array.from(new Float32Array(rgba));
+    const grass = f32(terrainFillAt(state.map, { x: 8, y: 8 }));
+    const curb = f32(parseColor(colors.roadCurb));
+    for (const point of [
+      { x: 264, y: 258 },
+      { x: 258, y: 264 },
+    ]) {
+      expect(topmostCover(underSprites, point)).toEqual(grass);
+    }
+    expect(topmostCover(underSprites, { x: 264, y: 264 })).toEqual(curb);
+    for (const point of [
+      { x: 278, y: 258 },
+      { x: 258, y: 278 },
+    ]) {
+      expect(topmostCover(underSprites, point)).toEqual(curb);
+    }
   });
 
   it("keeps direction-cycle and track-on-road highlights valid", () => {
