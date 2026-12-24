@@ -18,6 +18,17 @@ use crate::model::{GameMap, Heading, Point};
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
 use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
+/// What taking end pieces off leaves for the finish step: the unowned
+/// bends of the plain-lane map (for lane-direction restoration) and the
+/// paired-lane arrows the map carried once the pieces were stripped —
+/// the strongest provenance the junction row can ask for, captured
+/// before the change's authoring can clear arrows or rebuild ownership.
+#[derive(Default)]
+pub(crate) struct PiecesTakenOff {
+    pub(crate) bends: HashSet<Point>,
+    pub(crate) lane_arrows: HashMap<Point, Heading>,
+}
+
 /// Steps 3–8 of the shared road-change sequence (spec D1): rebuild automatic
 /// junctions, clear arrows that no longer fit their tile (D5), keep the
 /// stroke's promise that reused tiles kept their arrows, restore the arrow of
@@ -30,13 +41,18 @@ use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 pub(crate) fn finish_road_change(
     map: &mut GameMap,
     reused_one_way_tiles: &[(Point, Heading)],
-    bends_before_change: &HashSet<Point>,
+    taken_off: &PiecesTakenOff,
 ) -> GameplayResult<()> {
-    // Capture which tiles are paired lane tiles BEFORE junction rebuilding
-    // and the D5 arrow rule strip arrows and ownership: the end-piece rules
-    // ask this for evidence that a junction-row candidate was a genuine
-    // avenue end, not two street tiles that merely sit beside a junction.
-    let lane_arrows = crate::avenues::paired_lane_arrows(map);
+    // Lane-pair evidence comes from two captures, unioned: the pre-change
+    // scan inside `take_turnarounds_off` (stored pieces already stripped
+    // to lanes, before authoring can clear their arrows) and a scan of
+    // the authored map here, before junction rebuilding and the D5 arrow
+    // rule strip arrows and ownership — the latter covers lanes the
+    // change itself just authored. The end-piece rules revalidate either
+    // source against the final geometry; evidence only proves the tile
+    // was an avenue lane, never that it still is one.
+    let mut lane_arrows = taken_off.lane_arrows.clone();
+    lane_arrows.extend(crate::avenues::paired_lane_arrows(map));
     crate::road::refresh_all_automatic_junctions(map)?;
     clear_arrows_across_edges(map);
     for (point, direction) in reused_one_way_tiles {
@@ -47,7 +63,7 @@ pub(crate) fn finish_road_change(
             return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
         }
     }
-    crate::road::restore_unowned_lane_directions(map, bends_before_change);
+    crate::road::restore_unowned_lane_directions(map, &taken_off.bends);
     put_turnarounds_back(map, &lane_arrows)?;
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
@@ -188,13 +204,23 @@ fn avenue_end_pairs(
                 (second, point)
             };
             if facts.side_street_first || facts.side_street_second {
-                // Both end tiles must be paired lane tiles carrying the
-                // derived arrows as captured before the change: genuine
-                // avenue ends were lanes (a stored piece's arrows were
-                // just restored, or the stroke assigned them), while two
-                // street tiles beside junctions have no such evidence.
-                if lane_arrows.get(&point) == Some(&facts.arrow_at_first)
-                    && lane_arrows.get(&second) == Some(&facts.arrow_at_second)
+                // Both end tiles must prove they are avenue ends: either
+                // the tile itself was a paired lane carrying the derived
+                // arrow (a stored piece's arrows restored before the
+                // change, a lane the change authored, or a lane whose
+                // arrow a side street has since cleared), or — for an
+                // end the junction itself shadows, which never carries
+                // an arrow at any capture time — the run behind it must
+                // reach this side's paired lane. Street tiles beside
+                // junctions have neither and stay streets.
+                if end_lane_evidence(map, lane_arrows, point, facts.arrow_at_first, facts.behind)
+                    && end_lane_evidence(
+                        map,
+                        lane_arrows,
+                        second,
+                        facts.arrow_at_second,
+                        facts.behind,
+                    )
                 {
                     junction.insert(pair);
                 }
@@ -219,13 +245,47 @@ fn avenue_end_pairs(
     )
 }
 
+/// Whether an end tile proves it belongs to an avenue: the tile itself
+/// was captured as a paired lane carrying `arrow`, or — when it never
+/// carried one, as a junction-shadowed end does not — the run behind it
+/// reaches that side's paired lane. Only structure tiles are looked
+/// through: the first unowned tile on the run decides, so a two-way
+/// street or an unpaired one-way street behind the end is no lane and
+/// the walk ends there. Roundabout tiles and non-road always end it.
+fn end_lane_evidence(
+    map: &GameMap,
+    lane_arrows: &HashMap<Point, Heading>,
+    end: Point,
+    arrow: Heading,
+    behind: Heading,
+) -> bool {
+    if lane_arrows.get(&end) == Some(&arrow) {
+        return true;
+    }
+    let mut cursor = offset(end, behind);
+    loop {
+        let Some(tile) = map.tile(cursor) else {
+            return false;
+        };
+        if tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, cursor) {
+            return false;
+        }
+        if tile.road_structure_id.is_none() {
+            return lane_arrows.get(&cursor) == Some(&arrow);
+        }
+        cursor = offset(cursor, behind);
+    }
+}
+
 /// D1 step 1: take every end piece off — turnarounds and narrowings — which
 /// gives the end tiles their arrows back from the lanes behind them and
 /// removes the edge between the pair, so the road change applies to plain
-/// lanes. Returns the unowned bends left in the plain-lane map; when the
+/// lanes. Returns the unowned bends left in the plain-lane map — when the
 /// change removes such a bend's side edge, the finish step uses those
-/// points to restore the lane arrow it lost.
-pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
+/// points to restore the lane arrow it lost — together with the paired-lane
+/// arrows of that plain-lane map, the pre-change provenance the junction
+/// row revalidates against the finished geometry.
+pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> PiecesTakenOff {
     let mut restored = Vec::new();
     let mut narrowed = Vec::new();
     for tile in &map.tiles {
@@ -282,7 +342,14 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
                 .retain(|edge| *edge != opposite(heading));
         }
     }
-    unowned_bends(map)
+    PiecesTakenOff {
+        bends: unowned_bends(map),
+        // Captured on the stripped plain-lane map: stored end pieces show
+        // up here as the paired lanes they are about to become again, so
+        // the junction row can prove they were avenue ends even after the
+        // change's authoring clears their arrows.
+        lane_arrows: crate::avenues::paired_lane_arrows(map),
+    }
 }
 
 fn unowned_bends(map: &GameMap) -> HashSet<Point> {
@@ -508,9 +575,8 @@ mod random_cities {
         let map = engine.snapshot().map.clone();
         // (2) Taking end pieces off and putting them back changes nothing.
         let mut roundtrip = map.clone();
-        take_turnarounds_off(&mut roundtrip);
-        let lane_arrows = crate::avenues::paired_lane_arrows(&roundtrip);
-        put_turnarounds_back(&mut roundtrip, &lane_arrows)
+        let taken = take_turnarounds_off(&mut roundtrip);
+        put_turnarounds_back(&mut roundtrip, &taken.lane_arrows)
             .expect("putting end pieces back must apply to a valid city");
         assert_eq!(
             roundtrip, map,

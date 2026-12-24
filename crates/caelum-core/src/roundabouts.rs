@@ -104,7 +104,7 @@ pub fn place_roundabout(
     // view, never the stored turnaround form — the same split the stroke
     // path draws between its baseline and the player's state.
     let mut candidate = state.clone();
-    let bends_before_change = crate::turnarounds::take_turnarounds_off(&mut candidate.map);
+    let pieces_off = crate::turnarounds::take_turnarounds_off(&mut candidate.map);
     validate_replaceable_occupancy(&candidate, &template)?;
     validate_complete_structure_overlap(&candidate.map, &template)?;
     let captured_ports = capture_boundary_connections(&candidate.map, &template)?;
@@ -124,7 +124,7 @@ pub fn place_roundabout(
     // boundary connectivity outside its footprint too, so the same topology
     // rebuild, D5 arrow rule, turnaround put-back, and port recording from
     // the finished map run here as on every other road mutation.
-    crate::turnarounds::finish_road_change(&mut candidate.map, &[], &bends_before_change)?;
+    crate::turnarounds::finish_road_change(&mut candidate.map, &[], &pieces_off)?;
     let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
     Ok(RoadMutationResult {
         snapshot: candidate,

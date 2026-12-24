@@ -639,6 +639,111 @@ fn a_side_street_on_a_narrow_end_one_tile_past_a_junction_keeps_both_directions(
     assert_connected(&engine, point(17, 7), point(5, 7));
 }
 
+/// D4 row 3 with the side street drawn ONTO the end tile itself: the
+/// stroke authors (12,6), clearing the narrowing end's arrow before the
+/// finish step runs — the pre-change lane evidence must still prove the
+/// pair was an avenue end, so the tiles rejoin into the junction.
+#[test]
+fn a_side_street_authored_onto_a_narrow_end_tile_rejoins_it() {
+    let mut engine = blank_engine();
+    avenue_ending_east(&mut engine);
+    lay(
+        &mut engine,
+        (13..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_narrowing(&engine, point(12, 6), point(12, 7));
+
+    // The stroke's southernmost point IS the westbound end tile: authoring
+    // merges it as a crossing and clears its arrow before evidence capture.
+    lay(
+        &mut engine,
+        (3..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must be junction-owned: {tile:?}"
+        );
+    }
+    assert!(
+        map.road_structures
+            .iter()
+            .any(|structure| structure.is_automatic_junction()),
+        "the joined end must become a junction"
+    );
+    assert_connected_both_ways(&engine, point(5, 7), point(17, 7));
+    assert_connected_both_ways(&engine, point(12, 3), point(17, 7));
+}
+
+/// D4 row 3 for a junction-shadowed end: a side street touching only the
+/// Westbound lane junctions that lane mid-avenue while the Eastbound lane
+/// continues. Removing the lane tile past the junction leaves an end
+/// pair whose tiles never carried arrows at capture time — the paired
+/// lanes behind the junction are the evidence, and the end must still
+/// join so the continuation keeps its path to the westbound lane.
+#[test]
+fn a_demolition_past_a_one_sided_junction_still_joins_the_end() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=18).map(|x| point(x, 7)).collect());
+    // The side street junctions only the Westbound lane (y=6) at x=12.
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(12, 6))
+            .expect("tile")
+            .road_structure_id
+            .is_some(),
+        "fixture must junction the Westbound lane mid-avenue"
+    );
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(12, 7))
+            .expect("tile")
+            .road_structure_id
+            .is_none(),
+        "the Eastbound lane stays a plain lane"
+    );
+
+    // Removing the Westbound lane one tile past the junction leaves the
+    // end pair: the junction shrinks and (12,6) becomes an avenue end.
+    let removed = engine.dispatch(GameIntent::RemoveAtTiles {
+        points: vec![point(13, 6)],
+    });
+    assert!(
+        removed.applied,
+        "fixture demolition should apply: {removed:?}"
+    );
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must be junction-owned: {tile:?}"
+        );
+    }
+    // The westbound lane still reaches the continuing eastbound side, and
+    // eastbound traffic can still turn onto the westbound lane at the join
+    // (the tile east of the gap is a one-way lane, so there is no
+    // westbound path back along it — that is the demolition's doing).
+    assert_connected(&engine, point(5, 6), point(17, 7));
+    assert_connected(&engine, point(5, 7), point(5, 6));
+    assert_connected(&engine, point(12, 3), point(17, 7));
+}
+
 /// D4 row 3 with a crossing avenue drawn onto the narrow end afterwards:
 /// the stroke takes the piece off, junctions the tiles, and puts back
 /// whatever end remains — both directions stay connected.
