@@ -33,11 +33,17 @@ Each avenue tile stores **which side its other half is on**, in one optional fie
 
 The side is stored instead of a yes/no because two avenues can lie directly beside each other. Their inner lanes also point in opposite directions, so a renderer that only sees "avenue" would have to work out the pairs again, including the driving side.
 
-The field is worked out again after every road change, as the last map step of the sequence that HPA-862 added. Nobody sets it by hand. Demolishing one side therefore leaves a one-way street without an extra rule.
+The field is worked out again after every road change, as the last map step of the sequence that HPA-862 added. Nobody sets it by hand, and no rule reads it to decide what a lane is. Demolishing one side therefore leaves a one-way street without an extra rule.
+
+Three other places have to know the field:
+
+- **New cities.** The Crossroads and Small Town templates call parts of the sequence themselves today. They call the whole shared step instead. Trial: at all three map sizes the maps stay the same, apart from the new field.
+- **Loading and saving.** The field is worked out again there too, next to the day and the clock, before the road topology is compiled. A wrong or missing value in a file is replaced, so it needs no validation error of its own. Trial: a city with the field missing or wrong on every tile loads as the original.
+- **Change detection.** A tile whose only change is this field counts as changed. Otherwise the preview would leave out a one-way street that becomes half of an avenue.
 
 Junction tiles never carry the field. CAELUM-73 will read it from the tiles outside a junction.
 
-This lives in one new module, `avenues.rs`: the pair rule, the narrowing piece and the stored side. `turnarounds.rs` keeps the sequence and calls it. "Which side is oncoming" stays in the one function it is in today, which is what CAELUM-70 (driving on the left) needs.
+This lives in one new module, `avenues.rs`: the pair rule, the narrowing piece and the stored side. The existing `lane_pair` check for a 2-Lane end moves there and builds on the same pair rule, so pairs are recognised in one place. `turnarounds.rs` keeps the sequence and calls it, and `roundabouts.rs` calls the moved check. "Which side is oncoming" stays in the one function it is in today, which is what CAELUM-70 (driving on the left) needs.
 
 Rejected: a road-type field that the player's stroke sets. It could disagree with the lanes after a demolition or a direction click, and would need its own repair rules.
 
@@ -78,7 +84,18 @@ A refused stroke changes nothing and costs nothing, and the preview shows the sa
 | No room to narrow (D4) | "The avenue doesn't fit the road here. Widen at least 3 tiles in a row." |
 | Anything else | "That tile is blocked." |
 
-"A stop is in the way." needs the cause on the rejection. CAELUM-62 plans one field for that, with a closed set of values. Whichever ticket lands first adds the field. This ticket needs only the value for a bus stop. The narrowing message gets its own rejection code, because it is a different rule and not a blocked tile.
+When a stroke has several problems, the player sees the first of these:
+
+1. outside the map;
+2. something in the way, including another avenue's lane and old streets in both rows;
+3. no room to narrow;
+4. too little money.
+
+Money comes last, so a stroke that can never be built does not ask for money. This means that an avenue stroke is priced as a whole after it is worked out, not tile by tile.
+
+"A stop is in the way." needs the cause on the rejection. CAELUM-62 plans "one more field on the existing rejection, with a closed set of values" but gives no name, and it is not built yet. The name is fixed here: `blocked_reason` on `RejectionContext`, with the type `BlockedTileReason`. On the wire it is `blockedReason: "busStop"`. This ticket adds only that value, and CAELUM-62 adds its own.
+
+A bus terminal is both a building and a stop. It counts as a stop, so stops are checked before buildings. The narrowing message gets its own rejection code, because it is a different rule and not a blocked tile.
 
 ## D4 — Narrowing
 
@@ -93,7 +110,16 @@ Where an avenue ends, look at its two end tiles:
 
 It makes no difference if the road goes on as a street, as a one-way street or straight into a crossing. Like the turnaround, a narrowing is taken off before each road change and put back after it, so a stroke only sees plain lanes.
 
-A narrowing also works when the tile behind it is a junction, so an end may be one tile past a side street. Turnarounds keep their stricter rule. A narrowing can be told apart from any road the player can draw, because an ordinary tile with three edges is always a junction.
+**Recognising a narrowing.** The stored form is two ordinary two-way tiles side by side, joined to each other, where one also goes on straight. Its shape alone is not enough: two parallel streets whose ends are joined look the same. What lies behind the two tiles decides, for each tile on its own:
+
+- **Its own lane.** The one-way tile behind it has the arrow of this side. Behind parallel streets there are no such arrows.
+- **A junction.** An end may be one tile past a side street, where turnarounds keep their stricter rule. A pair that the player draws beside a junction never stays separate: the junction rebuild takes a joined pair that touches a junction into that junction. Narrowings are put back after the last rebuild, so only they can be there.
+
+The arrows to put back follow from the direction of the end and the oncoming side. They are not read from the tile behind, because a junction tile has none.
+
+Rejected: finding the arrows by looking through the junction to the lanes on its far side. Trial: it refuses a piece of 3 tiles with a side street in the middle, because the far side is then a narrowing too and has no arrows. That is an ordinary way to widen a street, and the rule above handles it.
+
+Trial: 57,000 random changes in crowded cities built only from streets never produced an avenue tile or an arrow, with 28,000 sightings of an ordinary tile with three edges.
 
 The third row was missing in the ticket's trial. Without it, a side street drawn onto the narrow end cut one direction of the line. The end tiles are joined after junctions are rebuilt, and junctions are then rebuilt once more, only if something was joined.
 
@@ -117,12 +143,29 @@ Both renderers paint the same tessellated map, so there is one drawing change.
 - **Junctions:** no lane or yellow line inside the crossing on the avenue's arms.
 - **Narrowing:** the outer corner of the tile that ends is cut diagonally, from the middle of one edge to the middle of the next. The tile centre stays on asphalt, so vehicles and lines do not run over the kerb.
 
-The renderer reads `avenue_side` and the tile's edges. It never works out lanes or pairs. The stroke preview carries the field too, so the road looks the same before and after release.
+The renderer reads `avenue_side` and the tile's edges. It never works out pairs or the driving side. It looks at a neighbour in two cases only, because the tile itself does not have the answer:
+
+- **A junction tile looks at the tile outside each port.** If that tile is an avenue, the junction has no centre line on that arm, and the corner between the avenue's two halves is asphalt instead of a notch of grass.
+- **The end tile of an avenue looks at its other half.** The end tiles of a turnaround and a narrowing carry the same fields. The other half has three edges at a narrowing and two at a turnaround. Only the narrowing's corner is cut.
+
+A side that faces the other half counts as open, corners included. One shared helper works out the open sides and corners for the map and for the preview.
+
+### Preview while dragging
+
+The preview shows the shape of the road, not its markings:
+
+| Tile | While dragging |
+| --- | --- |
+| New | Green, as today. Open towards the other half, so there is no gap between the rows. |
+| Reused street | Neutral, as today. The gap on the inner side is filled with asphalt, and the outline has no bar down the middle. |
+| Any avenue tile | No arrow. |
+
+The yellow line and the dashed lines appear on release. Until then a reused street keeps its grey centre line. The preview carries `avenue_side` for these shapes.
 
 Accepted differences from the mockup:
 
 - Vehicles and line colours keep using tile centres, so a line makes two square turns at a narrowing instead of a diagonal.
-- In the preview, reused street tiles keep HPA-862's neutral outline. Green always means "you pay for this".
+- In the preview, reused street tiles stay neutral instead of green. Green always means "you pay for this".
 - "1 wide" and "2 wide" appear if CAELUM-62 has landed.
 
 ## D6 — Names
@@ -133,7 +176,7 @@ Accepted differences from the mockup:
 | 1-Lane One-Way | One-way street | "Two lanes in one direction. Traffic follows the drag." |
 | 2-Lane | Avenue | "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street." |
 
-The avenue also says "Drag along a street to widen it for $100/tile". In Creative it says the same without the price. The cursor chip uses the type name, such as "Avenue · $1,300", instead of "Road ⇄". The two messages about one-way roads say "streets". Item ids and icon file names stay, because CAELUM-63 replaces the files in place.
+The avenue also says "Drag along a street to widen it for $100/tile". In Creative it says the same without the price. The panel fills in only the item's own price, which is $200 here, so the $100 is part of the text. Both the text and the Street item take it from one constant in the catalog. The cursor chip uses the type name, such as "Avenue · $1,300", instead of "Road ⇄". The two messages about one-way roads say "streets". Item ids and icon file names stay, because CAELUM-63 replaces the files in place.
 
 ## Saves
 
