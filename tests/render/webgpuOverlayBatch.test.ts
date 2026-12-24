@@ -896,6 +896,92 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
   });
 
+  it("previews an avenue over a reused street with no middle bar, arrow, or gap", () => {
+    // Live map: a two-way street row; the stroke widens (8,8) into the north
+    // half of an avenue and lays (8,9) as its south half.
+    const state = withRoads(createTestGameState(), [
+      { x: 7, y: 8 },
+      { x: 8, y: 8 },
+      { x: 9, y: 8 },
+    ]);
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: [
+            { x: 8, y: 8 },
+            { x: 8, y: 9 },
+          ],
+          preset: "twoWay" as const,
+        },
+        changedTiles: [
+          { x: 8, y: 8 },
+          { x: 8, y: 9 },
+          { x: 10, y: 8 },
+        ],
+        skippedTiles: [
+          { x: 7, y: 8 },
+          { x: 9, y: 8 },
+        ],
+        authoredTiles: [
+          {
+            point: { x: 8, y: 8 },
+            oneWay: "east" as const,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "south" as const,
+          },
+          {
+            point: { x: 8, y: 9 },
+            oneWay: null,
+            roadConnections: ["west" as const, "east" as const],
+            avenueSide: "north" as const,
+          },
+          // Control: a plain one-way tile keeps its preview arrow.
+          {
+            point: { x: 10, y: 8 },
+            oneWay: "east" as const,
+            roadConnections: ["west" as const, "east" as const],
+          },
+        ],
+        generatedStructures: [],
+        cost: 200,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underSprites, underRoutes } = buildOverlayRanges(state, ui);
+
+    // The reused tile's candidate silhouette reaches the shared edge, so the
+    // neutral patch fills the inner gap with asphalt.
+    expect(coversPoint(underSprites, colors.road, { x: 272, y: 287 })).toBe(
+      true,
+    );
+    // ... but no kerb-coloured bar crosses the middle of the widened road.
+    expect(coversPoint(underSprites, colors.roadCurb, { x: 272, y: 287 })).toBe(
+      false,
+    );
+    expect(coversPoint(underSprites, colors.roadCurb, { x: 272, y: 289 })).toBe(
+      false,
+    );
+    // The new half opens toward the reused one: green asphalt meets the edge.
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 272, y: 289.5 }),
+    ).toBe(true);
+    // Tiles becoming avenue or junction show no preview arrow; the plain
+    // one-way tile keeps its own.
+    expect(hasVertexNear(underRoutes, colors.oneWayArrow, 264, 271, 2)).toBe(
+      false,
+    );
+    expect(hasVertexNear(underRoutes, colors.oneWayArrow, 328, 271, 2)).toBe(
+      true,
+    );
+  });
+
   it("keeps direction-cycle and track-on-road highlights valid", () => {
     const state = withRoads(createTestGameState(), [
       { x: 4, y: 5 },

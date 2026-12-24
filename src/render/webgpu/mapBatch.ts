@@ -53,6 +53,14 @@ const LOT_DASH_LENGTH = 6;
 const LOT_GAP_LENGTH = 4;
 const CURB_WIDTH = 2;
 const ROOF_SHADOW_OFFSET = 3;
+/** Double yellow centre line on the shared edge between avenue halves:
+ *  two 2px bands straddling the tile boundary, 1px apart. */
+const AVENUE_LINE_WIDTH = 2;
+const AVENUE_LINE_OFFSET = 1.5;
+const LANE_LINE_WIDTH = 2;
+/** Dash+gap divides the tile size so per-tile dashes join seamlessly. */
+const LANE_DASH_LENGTH = 8;
+const LANE_GAP_LENGTH = 8;
 const TREE_RATE = 0.12;
 const TREE_JITTER_PX = 10;
 export const TREE_MIN_RADIUS = 6;
@@ -80,6 +88,8 @@ const ONE_WAY_ARROW = parseColor(colors.oneWayArrow);
 const ROUNDABOUT_ISLAND = parseColor(colors.roundaboutIsland);
 const BUILDING_SHADOW = parseColor(BUILDING_SHADOW_COLOR);
 const CURB = parseColor(colors.roadCurb);
+const AVENUE_LINE = parseColor(colors.roadAvenueLine);
+const LANE_LINE = parseColor(colors.roadLaneLine);
 const BOARD_FRAME = parseColor(colors.boardFrame);
 const BOARD_FRAME_BEVEL = parseColor(colors.boardFrameBevel);
 
@@ -306,6 +316,203 @@ function drawOrdinaryRoad(g: SolidGeometry, tile: Tile): void {
   }
 }
 
+/** Dashed white lane line in the middle of each tile for avenues and
+ *  one-way streets (D5): opposite connection pairs draw one edge-to-edge
+ *  dash so the pattern continues across tiles, corner pieces follow the
+ *  same quadratic the grey centreline would, and leftover arms stub from
+ *  the centre like ordinary roads. */
+function drawLaneMarkings(g: SolidGeometry, tile: Tile): void {
+  const connections = tile.roadConnections;
+  if (isCorner(connections)) {
+    g.dashedCurve(
+      {
+        kind: "quadraticBezier",
+        from: connectionEndpoint(tile, connections[0]),
+        control: center(tile),
+        to: connectionEndpoint(tile, connections[1]),
+      },
+      LANE_LINE_WIDTH,
+      LANE_DASH_LENGTH,
+      LANE_GAP_LENGTH,
+      LANE_LINE,
+    );
+    return;
+  }
+  const paired = new Set<Heading>();
+  if (connections.includes("west") && connections.includes("east")) {
+    paired.add("west");
+    paired.add("east");
+    g.dashedLine(
+      connectionEndpoint(tile, "west"),
+      connectionEndpoint(tile, "east"),
+      LANE_LINE_WIDTH,
+      LANE_DASH_LENGTH,
+      LANE_GAP_LENGTH,
+      LANE_LINE,
+    );
+  }
+  if (connections.includes("north") && connections.includes("south")) {
+    paired.add("north");
+    paired.add("south");
+    g.dashedLine(
+      connectionEndpoint(tile, "north"),
+      connectionEndpoint(tile, "south"),
+      LANE_LINE_WIDTH,
+      LANE_DASH_LENGTH,
+      LANE_GAP_LENGTH,
+      LANE_LINE,
+    );
+  }
+  for (const heading of connections) {
+    if (paired.has(heading)) continue;
+    g.dashedLine(
+      center(tile),
+      connectionEndpoint(tile, heading),
+      LANE_LINE_WIDTH,
+      LANE_DASH_LENGTH,
+      LANE_GAP_LENGTH,
+      LANE_LINE,
+    );
+  }
+}
+
+/** Asphalt segments of `silhouette` lying on the tile edge `side` faces:
+ *  each strip reaching that boundary contributes its span along the edge. */
+function avenueEdgeSegments(
+  silhouette: RoadSilhouette,
+  x0: number,
+  y0: number,
+  side: Heading,
+): Array<{ start: number; end: number }> {
+  const edge =
+    side === "north"
+      ? y0
+      : side === "south"
+        ? y0 + tileSize
+        : side === "west"
+          ? x0
+          : x0 + tileSize;
+  const horizontal = side === "north" || side === "south";
+  const segments: Array<{ start: number; end: number }> = [];
+  const push = (rect: Rect): void => {
+    const touches = horizontal
+      ? side === "north"
+        ? rect.top === edge
+        : rect.bottom === edge
+      : side === "west"
+        ? rect.left === edge
+        : rect.right === edge;
+    if (!touches) return;
+    const start = horizontal ? rect.left : rect.top;
+    const end = horizontal ? rect.right : rect.bottom;
+    if (end > start) segments.push({ start, end });
+  };
+  for (const strip of silhouette.strips) push(strip);
+  const box = silhouette.roundedBox;
+  if (box !== null && silhouette.strips.length === 0) push(box);
+  return segments;
+}
+
+/** The double yellow centre line on the shared edge between an avenue's two
+ *  halves: two bands straddling the tile boundary, drawn only where asphalt
+ *  actually reaches that edge. */
+function drawAvenueCenterline(
+  g: SolidGeometry,
+  tile: Tile,
+  open: ReadonlySet<Heading>,
+  mode: RoadSilhouetteMode,
+  corners: ReadonlySet<RoadCorner>,
+  avenueSide: Heading,
+): void {
+  const x0 = tile.x * tileSize;
+  const y0 = tile.y * tileSize;
+  const silhouette = buildRoadSilhouette(
+    tile,
+    open,
+    mode,
+    0,
+    corners,
+    avenueSide,
+  );
+  const horizontal = avenueSide === "north" || avenueSide === "south";
+  const edge =
+    avenueSide === "north"
+      ? y0
+      : avenueSide === "south"
+        ? y0 + tileSize
+        : avenueSide === "west"
+          ? x0
+          : x0 + tileSize;
+  for (const segment of avenueEdgeSegments(
+    silhouette,
+    x0,
+    y0,
+    avenueSide,
+  )) {
+    for (const offset of [-AVENUE_LINE_OFFSET, AVENUE_LINE_OFFSET]) {
+      if (horizontal) {
+        g.thickLine(
+          { x: segment.start, y: edge + offset },
+          { x: segment.end, y: edge + offset },
+          AVENUE_LINE_WIDTH,
+          AVENUE_LINE,
+        );
+      } else {
+        g.thickLine(
+          { x: edge + offset, y: segment.start },
+          { x: edge + offset, y: segment.end },
+          AVENUE_LINE_WIDTH,
+          AVENUE_LINE,
+        );
+      }
+    }
+  }
+}
+
+/** Diagonal cut at a narrowing's ending tile: the corner triangle is repainted
+ *  in the tile's own grass and a kerb follows the new diagonal edge, so the
+ *  outer corner reads as a chamfer instead of square asphalt. */
+function drawNarrowingCutCorner(
+  g: SolidGeometry,
+  tile: Tile,
+  corner: RoadCorner,
+  grass: Rgba,
+): void {
+  const x0 = tile.x * tileSize;
+  const y0 = tile.y * tileSize;
+  const midX = x0 + tileSize / 2;
+  const midY = y0 + tileSize / 2;
+  const farX = x0 + tileSize;
+  const farY = y0 + tileSize;
+  // The two edge midpoints the cut runs between, and the tile corner it
+  // removes, per corner name.
+  const points: Record<RoadCorner, { a: Point; b: Point; corner: Point }> = {
+    northEast: {
+      a: { x: midX, y: y0 },
+      b: { x: farX, y: midY },
+      corner: { x: farX, y: y0 },
+    },
+    northWest: {
+      a: { x: midX, y: y0 },
+      b: { x: x0, y: midY },
+      corner: { x: x0, y: y0 },
+    },
+    southEast: {
+      a: { x: midX, y: farY },
+      b: { x: farX, y: midY },
+      corner: { x: farX, y: farY },
+    },
+    southWest: {
+      a: { x: midX, y: farY },
+      b: { x: x0, y: midY },
+      corner: { x: x0, y: farY },
+    },
+  };
+  const { a, b, corner: tip } = points[corner];
+  g.triangle(a, b, tip, grass);
+  g.thickLine(a, b, CURB_WIDTH, CURB);
+}
+
 // --- Shared road silhouette -------------------------------------------------
 //
 // One geometry definition drives committed roads, their kerbs, and the drag
@@ -342,6 +549,9 @@ interface RoadStrip {
   open: ReadonlySet<Heading>;
   /** Corners where four carriageways meet: flush fill, no interior kerbs. */
   fillCorners: ReadonlySet<RoadCorner>;
+  /** Cross edge that reaches the tile boundary toward the avenue's other
+   *  half: asphalt continues and no kerb is drawn along it. */
+  avenueSide?: Heading;
 }
 
 interface RoadSilhouette {
@@ -418,6 +628,134 @@ export function roadCornerFills(
   return corners;
 }
 
+// --- Avenue-aware openings (CAELUM-72 D5) -----------------------------------
+//
+// The renderer never works out avenue pairs: `avenue_side` already names the
+// side a tile's other half sits on. Two neighbour lookups remain because the
+// tile itself cannot answer them — a junction tile checks the lanes beside
+// it, and an avenue's end tile checks its other half's edge count. Both the
+// committed map and the drag preview share these helpers; each supplies its
+// own neighbour lookup.
+
+/** The tile facts the avenue drawing rules read. `Tile` and the preview's
+ *  `AuthoredRoadTilePreview` both satisfy it (preview tiles are implicitly
+ *  road, so callers synthesize `kind`). */
+export interface AvenueTileFacts {
+  kind: string;
+  roadConnections: readonly Heading[];
+  avenueSide?: Heading | null;
+  roadStructureId?: string | null;
+}
+
+/** Cardinal neighbour lookup for the avenue rules; undefined off-map or for
+ *  tiles that cannot participate (empty land, buildings). */
+export type AvenueTileAt = (point: Point) => AvenueTileFacts | undefined;
+
+function tileAtOffset(
+  point: Point,
+  heading: Heading,
+  tileAt: AvenueTileAt,
+): AvenueTileFacts | undefined {
+  const offsetVector = ROAD_DIRECTION_OFFSET[heading];
+  return tileAt({ x: point.x + offsetVector.x, y: point.y + offsetVector.y });
+}
+
+/** Headings that count as open on a structure tile because they face an
+ *  avenue lane whose other half is this tile (a junction-shadowed lane keeps
+ *  `avenue_side` pointing at the structure). Opening the edge lets the two
+ *  asphalt edges meet with no grass gap; the lane's own side reaches the tile
+ *  boundary through its `avenue_side` strip extension. */
+export function avenuePartnerHeadings(
+  point: Point,
+  tileAt: AvenueTileAt,
+): Set<Heading> {
+  const open = new Set<Heading>();
+  for (const { heading, offset } of CARDINAL_OFFSETS) {
+    const neighbor = tileAt({ x: point.x + offset.x, y: point.y + offset.y });
+    if (
+      neighbor?.kind === "road" &&
+      neighbor.avenueSide === OPPOSITE_HEADING[heading]
+    ) {
+      open.add(heading);
+    }
+  }
+  return open;
+}
+
+/** Corners where an avenue's two halves meet a structure tile: the diagonal
+ *  tile and the tile across one edge are mutual avenue partners, and both
+ *  edges of the corner stay open, so the notch between the halves is asphalt
+ *  instead of grass. The mutual `avenue_side` pointers are the pair proof —
+ *  two unrelated avenue tiles can never satisfy them. */
+export function avenueCornerFills(
+  point: Point,
+  open: ReadonlySet<Heading>,
+  tileAt: AvenueTileAt,
+): Set<RoadCorner> {
+  const corners = new Set<RoadCorner>();
+  const diagonalOffset = (corner: (typeof CORNER_DEFINITIONS)[number]) =>
+    tileAt({ x: point.x + corner.offset.x, y: point.y + corner.offset.y });
+  for (const { corner, first, second, offset } of CORNER_DEFINITIONS) {
+    if (!open.has(first) || !open.has(second)) continue;
+    const diagonal = diagonalOffset({ corner, first, second, offset });
+    if (diagonal?.kind !== "road" || diagonal.avenueSide == null) continue;
+    // The diagonal's partner must sit across one of the corner's edges:
+    // across `first` the partner heading is `second` (the corner offset is
+    // the sum of the two edge offsets), and vice versa.
+    const acrossFirst = tileAtOffset(point, first, tileAt);
+    const acrossSecond = tileAtOffset(point, second, tileAt);
+    const paired =
+      (acrossFirst?.kind === "road" &&
+        acrossFirst.avenueSide === second &&
+        diagonal.avenueSide === OPPOSITE_HEADING[second]) ||
+      (acrossSecond?.kind === "road" &&
+        acrossSecond.avenueSide === first &&
+        diagonal.avenueSide === OPPOSITE_HEADING[first]);
+    if (paired) corners.add(corner);
+  }
+  return corners;
+}
+
+/** The diagonal cut at a narrowing's ending tile. End tiles of a turnaround
+ *  and a narrowing carry the same fields; only the narrowing's corner is
+ *  cut, which the other half's edge count tells apart — three edges where
+ *  the street continues, two at a turnaround. The tile must be an end piece
+ *  (`avenue_side` is one of its connections) so lanes and junction-shadowed
+ *  tiles never match. */
+export function narrowingCutCorner(
+  point: Point,
+  tile: AvenueTileFacts,
+  tileAt: AvenueTileAt,
+): RoadCorner | undefined {
+  const side = tile.avenueSide ?? undefined;
+  if (side == null || !tile.roadConnections.includes(side)) {
+    return undefined;
+  }
+  const partner = tileAtOffset(point, side, tileAt);
+  if (
+    partner?.kind !== "road" ||
+    partner.roadStructureId != null ||
+    partner.roadConnections.length <= 2
+  ) {
+    return undefined;
+  }
+  // The cut sits diagonally opposite the end piece's inner bend: the axis
+  // heading it does not connect along, plus the side opposite its partner.
+  const across =
+    side === "north" || side === "south"
+      ? (["east", "west"] as const)
+      : (["north", "south"] as const);
+  const end = across.find(
+    (heading) => !tile.roadConnections.includes(heading),
+  );
+  if (end === undefined) return undefined;
+  const wanted = new Set<Heading>([end, OPPOSITE_HEADING[side]]);
+  return CORNER_DEFINITIONS.find(
+    (definition) =>
+      wanted.has(definition.first) && wanted.has(definition.second),
+  )?.corner;
+}
+
 /** Fills the 3.2px corner notch where four carriageways meet, so adjacent
  *  tiles join in solid asphalt instead of a grass hole ringed by kerbs.
  *  External ports keep their 80% arms. */
@@ -468,6 +806,7 @@ function buildRoadSilhouette(
   mode: RoadSilhouetteMode,
   inset: number,
   fillCorners: ReadonlySet<RoadCorner> = new Set(),
+  avenueSide?: Heading,
 ): RoadSilhouette {
   const x0 = point.x * tileSize;
   const y0 = point.y * tileSize;
@@ -482,6 +821,20 @@ function buildRoadSilhouette(
   const openWest = openHeadings.has("west");
   const vertical = openNorth || openSouth;
   const horizontal = openEast || openWest;
+  // A side facing the avenue's other half counts as open only when it is not
+  // already a real connection: end pieces join their partner along
+  // `avenue_side`, and that edge is served by the ordinary strips —
+  // extending it here would add asphalt tabs in the closed corners.
+  const partnerSide =
+    avenueSide !== undefined && !openHeadings.has(avenueSide)
+      ? avenueSide
+      : undefined;
+  // The strip's cross edge reaches the tile boundary so the two halves
+  // share one asphalt piece.
+  const avenueTop = partnerSide === "north" ? y0 : undefined;
+  const avenueBottom = partnerSide === "south" ? y0 + tileSize : undefined;
+  const avenueLeft = partnerSide === "west" ? x0 : undefined;
+  const avenueRight = partnerSide === "east" ? x0 + tileSize : undefined;
 
   if (!vertical && !horizontal) {
     const box =
@@ -518,10 +871,17 @@ function buildRoadSilhouette(
   const bothAxes = vertical && horizontal;
   const strips: RoadStrip[] = [];
   if (vertical) {
+    // A vertical strip's cross edges face east/west: `avenue_side` east or
+    // west reaches the tile boundary there (its north/south ends are the
+    // strip's own axis and stay governed by `open`).
+    const stripAvenueSide =
+      partnerSide === "west" || partnerSide === "east"
+        ? partnerSide
+        : undefined;
     strips.push({
       orientation: "vertical",
-      left: x0 + side,
-      right: x0 + tileSize - side,
+      left: avenueLeft ?? x0 + side,
+      right: avenueRight ?? x0 + tileSize - side,
       top: openNorth ? y0 : y0 + (bothAxes ? side : tip),
       bottom: openSouth
         ? y0 + tileSize
@@ -531,20 +891,26 @@ function buildRoadSilhouette(
       roundedEnd: !bothAxes && !openSouth && mode === "ordinary",
       open: openHeadings,
       fillCorners,
+      avenueSide: stripAvenueSide,
     });
   }
   if (horizontal) {
+    const stripAvenueSide =
+      partnerSide === "north" || partnerSide === "south"
+        ? partnerSide
+        : undefined;
     strips.push({
       orientation: "horizontal",
       left: openWest ? x0 : x0 + (bothAxes ? side : tip),
       right: openEast ? x0 + tileSize : x0 + tileSize - (bothAxes ? side : tip),
-      top: y0 + side,
-      bottom: y0 + tileSize - side,
+      top: avenueTop ?? y0 + side,
+      bottom: avenueBottom ?? y0 + tileSize - side,
       radius: cornerRadius,
       roundedStart: !bothAxes && !openWest && mode === "ordinary",
       roundedEnd: !bothAxes && !openEast && mode === "ordinary",
       open: openHeadings,
       fillCorners,
+      avenueSide: stripAvenueSide,
     });
   }
 
@@ -762,6 +1128,7 @@ export function drawRoadSilhouette(
     mode?: RoadSilhouetteMode;
     inset?: number;
     cornerFills?: Iterable<RoadCorner>;
+    avenueSide?: Heading;
   } = {},
 ): void {
   const silhouette = buildRoadSilhouette(
@@ -770,6 +1137,7 @@ export function drawRoadSilhouette(
     options.mode ?? "ordinary",
     options.inset ?? 0,
     new Set(options.cornerFills ?? []),
+    options.avenueSide,
   );
   if (silhouette.roundedBox !== null) {
     drawRoundedBox(g, silhouette.roundedBox, color);
@@ -892,6 +1260,8 @@ export function drawRoadReusePatch(
     candidateMode?: RoadSilhouetteMode;
     liveCornerFills?: Iterable<RoadCorner>;
     candidateCornerFills?: Iterable<RoadCorner>;
+    liveAvenueSide?: Heading;
+    candidateAvenueSide?: Heading;
     groundFill?: Rgba;
   } = {},
 ): void {
@@ -905,6 +1275,7 @@ export function drawRoadReusePatch(
     options.candidateMode ?? "ordinary",
     0,
     candidateCorners,
+    options.candidateAvenueSide,
   );
   const liveInner = buildRoadSilhouette(
     point,
@@ -912,6 +1283,7 @@ export function drawRoadReusePatch(
     options.liveMode ?? "ordinary",
     CURB_WIDTH,
     liveCorners,
+    options.liveAvenueSide,
   );
   const closesLiveGeometry =
     [...liveOpen].some((heading) => !candidateOpen.has(heading)) ||
@@ -923,6 +1295,7 @@ export function drawRoadReusePatch(
       options.liveMode ?? "ordinary",
       0,
       liveCorners,
+      options.liveAvenueSide,
     );
     const candidateOuter = buildRoadSilhouette(
       point,
@@ -930,6 +1303,7 @@ export function drawRoadReusePatch(
       options.candidateMode ?? "ordinary",
       0,
       candidateCorners,
+      options.candidateAvenueSide,
     );
     for (const rect of subtractRects(
       silhouetteCells(liveOuter),
@@ -963,6 +1337,7 @@ export function drawRoadReusePatch(
       options.candidateMode ?? "ordinary",
       CURB_WIDTH,
       candidateCorners,
+      options.candidateAvenueSide,
     );
     if (candidateInner.roundedBox !== null) {
       drawRoundedCornerDisks(g, candidateInner.roundedBox, ROAD_FILL);
@@ -974,6 +1349,7 @@ export function drawRoadReusePatch(
     candidateOpen,
     options.candidateMode ?? "ordinary",
     candidateCorners,
+    options.candidateAvenueSide,
   );
 }
 
@@ -1091,6 +1467,12 @@ function drawStripKerbs(
     }
     return segments.filter((segment) => segment.end > segment.start);
   };
+  // The edge facing the avenue's other half is an interior join, not a road
+  // boundary: asphalt continues and no kerb runs along it.
+  const avenueWest = strip.avenueSide === "west";
+  const avenueEast = strip.avenueSide === "east";
+  const avenueNorth = strip.avenueSide === "north";
+  const avenueSouth = strip.avenueSide === "south";
   if (strip.orientation === "vertical") {
     const start = strip.roundedStart ? top + radius : top;
     const end = strip.roundedEnd ? bottom - radius : bottom;
@@ -1102,22 +1484,26 @@ function drawStripKerbs(
       other !== undefined && right > other.left && right < other.right
         ? { start: other.top, end: other.bottom }
         : null;
-    for (const segment of sideSegments(
-      start,
-      end,
-      westCover,
-      fillCorners.has("northWest"),
-      fillCorners.has("southWest"),
-    )) {
+    for (const segment of avenueWest
+      ? []
+      : sideSegments(
+          start,
+          end,
+          westCover,
+          fillCorners.has("northWest"),
+          fillCorners.has("southWest"),
+        )) {
       line({ x: left + 1, y: segment.start }, { x: left + 1, y: segment.end });
     }
-    for (const segment of sideSegments(
-      start,
-      end,
-      eastCover,
-      fillCorners.has("northEast"),
-      fillCorners.has("southEast"),
-    )) {
+    for (const segment of avenueEast
+      ? []
+      : sideSegments(
+          start,
+          end,
+          eastCover,
+          fillCorners.has("northEast"),
+          fillCorners.has("southEast"),
+        )) {
       line(
         { x: right - 1, y: segment.start },
         { x: right - 1, y: segment.end },
@@ -1143,22 +1529,26 @@ function drawStripKerbs(
     other !== undefined && bottom > other.top && bottom < other.bottom
       ? { start: other.left, end: other.right }
       : null;
-  for (const segment of sideSegments(
-    start,
-    end,
-    northCover,
-    fillCorners.has("northWest"),
-    fillCorners.has("northEast"),
-  )) {
+  for (const segment of avenueNorth
+    ? []
+    : sideSegments(
+        start,
+        end,
+        northCover,
+        fillCorners.has("northWest"),
+        fillCorners.has("northEast"),
+      )) {
     line({ x: segment.start, y: top + 1 }, { x: segment.end, y: top + 1 });
   }
-  for (const segment of sideSegments(
-    start,
-    end,
-    southCover,
-    fillCorners.has("southWest"),
-    fillCorners.has("southEast"),
-  )) {
+  for (const segment of avenueSouth
+    ? []
+    : sideSegments(
+        start,
+        end,
+        southCover,
+        fillCorners.has("southWest"),
+        fillCorners.has("southEast"),
+      )) {
     line(
       { x: segment.start, y: bottom - 1 },
       { x: segment.end, y: bottom - 1 },
@@ -1251,6 +1641,7 @@ function drawRoadKerbs(
   openHeadings: ReadonlySet<Heading>,
   mode: RoadSilhouetteMode,
   cornerFills: ReadonlySet<RoadCorner> = new Set(),
+  avenueSide?: Heading,
 ): void {
   const silhouette = buildRoadSilhouette(
     point,
@@ -1258,6 +1649,7 @@ function drawRoadKerbs(
     mode,
     0,
     cornerFills,
+    avenueSide,
   );
   if (silhouette.strips.length === 0 && silhouette.roundedBox !== null) {
     drawRoundedBoxKerbs(g, silhouette.roundedBox);
@@ -1270,7 +1662,10 @@ function drawRoadKerbs(
 }
 
 /** Authored openings for a committed tile; structure tiles open at their
- *  captured ports and across same-structure internal edges, never by contact. */
+ *  captured ports and across same-structure internal edges, never by contact.
+ *  Avenue tiles additionally report the side facing their other half
+ *  (`avenueSide`, which counts as open for the silhouette) and the diagonal
+ *  cut a narrowing's ending tile takes (`cutCorner`). */
 export function tileOpenHeadings(
   tile: Tile,
   structureById: ReadonlyMap<string, RoadStructure>,
@@ -1279,16 +1674,21 @@ export function tileOpenHeadings(
   open: ReadonlySet<Heading>;
   corners: ReadonlySet<RoadCorner>;
   mode: RoadSilhouetteMode;
+  avenueSide?: Heading;
+  cutCorner?: RoadCorner;
 } {
   const structure =
     tile.roadStructureId === undefined
       ? undefined
       : structureById.get(tile.roadStructureId);
+  const tileAt: AvenueTileAt = (point) => tileByKey.get(keyOf(point));
   if (structure === undefined) {
     return {
       open: new Set(tile.roadConnections),
       corners: new Set(),
       mode: "ordinary",
+      avenueSide: tile.avenueSide,
+      cutCorner: narrowingCutCorner(tile, tile, tileAt),
     };
   }
   const open = new Set<Heading>();
@@ -1312,25 +1712,36 @@ export function tileOpenHeadings(
       }
     }
   }
-  const corners = roadCornerFills(tile, internal, (diagonal, required) => {
-    const diagonalTile = tileByKey.get(keyOf(diagonal));
-    if (
-      diagonalTile?.kind !== "road" ||
-      diagonalTile.roadStructureId !== tile.roadStructureId
-    ) {
-      return false;
-    }
-    return required.every((heading) => {
-      const offset = ROAD_DIRECTION_OFFSET[heading];
-      const neighbor = tileByKey.get(
-        keyOf({ x: diagonal.x + offset.x, y: diagonal.y + offset.y }),
-      );
-      return (
-        neighbor?.kind === "road" &&
-        neighbor.roadStructureId === tile.roadStructureId
-      );
-    });
-  });
+  // A lane beside the junction whose other half is this tile opens the edge
+  // so the two asphalt edges meet with no grass gap (D5).
+  for (const heading of avenuePartnerHeadings(tile, tileAt)) {
+    open.add(heading);
+  }
+  const corners = new Set(
+    roadCornerFills(tile, internal, (diagonal, required) => {
+      const diagonalTile = tileByKey.get(keyOf(diagonal));
+      if (
+        diagonalTile?.kind !== "road" ||
+        diagonalTile.roadStructureId !== tile.roadStructureId
+      ) {
+        return false;
+      }
+      return required.every((heading) => {
+        const offset = ROAD_DIRECTION_OFFSET[heading];
+        const neighbor = tileByKey.get(
+          keyOf({ x: diagonal.x + offset.x, y: diagonal.y + offset.y }),
+        );
+        return (
+          neighbor?.kind === "road" &&
+          neighbor.roadStructureId === tile.roadStructureId
+        );
+      });
+    }),
+  );
+  // The corner between an avenue's two halves is asphalt, not a grass notch.
+  for (const corner of avenueCornerFills(tile, open, tileAt)) {
+    corners.add(corner);
+  }
   return { open, corners, mode: "structure" };
 }
 
@@ -1690,6 +2101,9 @@ export function buildDirectionArrows(
     if (
       tile.kind === "road" &&
       tile.oneWay !== undefined &&
+      // Avenue lanes carry one-way arrows internally but show none: the
+      // double yellow already says traffic moves both ways (D5).
+      tile.avenueSide == null &&
       !excludeTileKeys?.has(keyOf(tile))
     ) {
       directionArrow(arrows, tile, tile.oneWay, ONE_WAY_ARROW);
@@ -1756,29 +2170,33 @@ export function buildMapBatch(
     open: ReadonlySet<Heading>;
     corners: ReadonlySet<RoadCorner>;
     mode: RoadSilhouetteMode;
+    avenueSide?: Heading;
+    cutCorner?: RoadCorner;
   }> = [];
   drawBoardFrame(g, state.map);
   for (const tile of state.map.tiles) {
     const color = tileFillColor(state.map, tile, islandKeys, tileOwners);
     fillTileRect(g, tile, color);
     if (tile.kind === "road") {
-      const { open, corners, mode } = tileOpenHeadings(
+      const { open, corners, mode, avenueSide, cutCorner } = tileOpenHeadings(
         tile,
         structureById,
         tileByKey,
       );
-      roadTiles.push({ tile, open, corners, mode });
+      roadTiles.push({ tile, open, corners, mode, avenueSide, cutCorner });
     }
   }
   // Emit every opaque asphalt silhouette consecutively so Canvas2D fills
   // connected roads in one path instead of leaving AA seams across the run.
   // The asphalt is inset by the curb width; the kerb pass below paints the
-  // remaining band inside the same silhouette.
-  for (const { tile, open, corners, mode } of roadTiles) {
+  // remaining band inside the same silhouette. `avenueSide` reaches the tile
+  // boundary toward the other half so the two halves share one asphalt piece.
+  for (const { tile, open, corners, mode, avenueSide } of roadTiles) {
     drawRoadSilhouette(g, tile, open, ROAD_FILL, {
       mode,
       inset: CURB_WIDTH,
       cornerFills: corners,
+      avenueSide,
     });
   }
 
@@ -1836,25 +2254,46 @@ export function buildMapBatch(
     );
   }
 
-  const structureKinds = new Map(
-    state.map.roadStructures.map((structure) => [structure.id, structure.kind]),
-  );
-  for (const { tile, open, corners, mode } of roadTiles) {
-    drawRoadKerbs(g, tile, open, mode, corners);
+  for (const { tile, open, corners, mode, avenueSide } of roadTiles) {
+    drawRoadKerbs(g, tile, open, mode, corners, avenueSide);
   }
-  for (const tile of state.map.tiles) {
-    if (tile.kind !== "road") continue;
-    const structureKind =
-      tile.roadStructureId === undefined
-        ? undefined
-        : structureKinds.get(tile.roadStructureId);
-    if (structureKind === undefined) {
+  // Markings: the grey centreline stays on streets only. Avenue tiles draw
+  // the double yellow on their shared edge plus the dashed lane line; one-way
+  // streets draw the dashed lane line under their arrow; a narrowing's ending
+  // tile has its outer corner cut back to grass.
+  for (const {
+    tile,
+    open,
+    corners,
+    mode,
+    avenueSide,
+    cutCorner,
+  } of roadTiles) {
+    if (mode !== "ordinary") continue;
+    if (cutCorner !== undefined) {
+      drawNarrowingCutCorner(g, tile, cutCorner, grassFill(state.map, tile));
+    }
+    if (avenueSide !== undefined) {
+      drawAvenueCenterline(g, tile, open, mode, corners, avenueSide);
+      drawLaneMarkings(g, tile);
+    } else if (tile.oneWay !== undefined) {
+      drawLaneMarkings(g, tile);
+    } else {
       drawOrdinaryRoad(g, tile);
     }
   }
   for (const structure of state.map.roadStructures) {
     if (structure.kind !== "automaticJunction") continue;
     for (const port of structure.ports) {
+      // An avenue arm carries no centre line inside the crossing (D5): the
+      // port's outside neighbour being an avenue tile suppresses the stub.
+      const outside = tileByKey.get(
+        keyOf({
+          x: port.point.x + ROAD_DIRECTION_OFFSET[port.edge].x,
+          y: port.point.y + ROAD_DIRECTION_OFFSET[port.edge].y,
+        }),
+      );
+      if (outside?.kind === "road" && outside.avenueSide != null) continue;
       g.thickLine(
         center(port.point),
         connectionEndpoint(port.point, port.edge),

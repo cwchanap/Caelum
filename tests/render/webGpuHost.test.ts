@@ -3948,6 +3948,132 @@ describe("createGameHost frame contents", () => {
 
     fx.host.stop();
   });
+
+  it("hides a held preview's avenue arrows and restores them on cancel", () => {
+    // One-way street (3,2) becomes the north half of an avenue while (10,6)
+    // stays an ordinary one-way street. Frame solid batches carry clip-space
+    // vertices, so the shape triangle counts are the oracle: one arrow =
+    // shaft + two chevron strokes.
+    const state = unpaused(
+      withOneWayRoads(
+        withRoads(stateWithVehicleForFrame(), [
+          { x: 3, y: 2 },
+          { x: 10, y: 6 },
+        ]),
+        [
+          { x: 3, y: 2, oneWay: "east" },
+          { x: 10, y: 6, oneWay: "west" },
+        ],
+      ),
+    );
+    const fx = createFixture({
+      state,
+      ui: {
+        roadPreviewGeneration: 1,
+        roadMutationPreview: {
+          generation: 1,
+          changedTiles: [
+            { x: 3, y: 2 },
+            { x: 3, y: 3 },
+          ],
+          skippedTiles: [],
+          authoredTiles: [
+            {
+              point: { x: 3, y: 2 },
+              oneWay: "east" as const,
+              roadConnections: ["west" as const, "east" as const],
+              avenueSide: "south" as const,
+            },
+            {
+              point: { x: 3, y: 3 },
+              oneWay: null,
+              roadConnections: ["west" as const, "east" as const],
+              avenueSide: "north" as const,
+            },
+          ],
+          generatedStructures: [],
+          cost: 0,
+          routeImpacts: [],
+          warnings: [],
+          rejection: null,
+        },
+      },
+    });
+    fx.host.start();
+    fx.fireFrame(16);
+    const held = fx.renderer.frames.at(-1)!;
+    // Only the unrelated street's arrow remains.
+    expect(
+      Array.from(held.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2]);
+
+    // Cancelling the stroke restores the map's own arrows.
+    fx.setUi({ roadMutationPreview: null });
+    fx.fireFrame(33);
+    const restored = fx.renderer.frames.at(-1)!;
+    expect(
+      Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2, 2, 2, 2]);
+
+    fx.host.stop();
+  });
+
+  it("hides a held preview's generated-junction footprint arrows", () => {
+    // A generated junction owns footprint tiles that never appear in
+    // authoredTiles; its live one-way tile's arrow must still hide while the
+    // accepted preview is held (D5).
+    const state = unpaused(
+      withOneWayRoads(
+        withRoads(stateWithVehicleForFrame(), [
+          { x: 5, y: 5 },
+          { x: 12, y: 8 },
+        ]),
+        [
+          { x: 5, y: 5, oneWay: "east" },
+          { x: 12, y: 8, oneWay: "west" },
+        ],
+      ),
+    );
+    const fx = createFixture({
+      state,
+      ui: {
+        roadPreviewGeneration: 1,
+        roadMutationPreview: {
+          generation: 1,
+          changedTiles: [{ x: 5, y: 5 }],
+          skippedTiles: [],
+          authoredTiles: [],
+          generatedStructures: [
+            {
+              kind: "automaticJunction",
+              id: "jx-1",
+              footprint: [{ x: 5, y: 5 }],
+              ports: [],
+            },
+          ],
+          cost: 0,
+          routeImpacts: [],
+          warnings: [],
+          rejection: null,
+        },
+      },
+    });
+    fx.host.start();
+    fx.fireFrame(16);
+    const held = fx.renderer.frames.at(-1)!;
+    expect(
+      Array.from(held.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2]);
+
+    fx.setUi({ roadMutationPreview: null });
+    fx.fireFrame(33);
+    const restored = fx.renderer.frames.at(-1)!;
+    expect(
+      Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
+    ).toEqual([2, 2, 2, 2, 2, 2]);
+
+    fx.host.stop();
+  });
 });
 
 describe("createGameHost grid mode scene caching", () => {
