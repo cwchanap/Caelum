@@ -12,7 +12,9 @@ import type {
   GameMap,
   GameState,
   MetroLine,
+  Point,
   RoadPathStep,
+  RoadPreset,
   RouteLegPath,
   TransitPath,
   Vehicle,
@@ -26,15 +28,12 @@ import {
 import { createGameRuntime } from "../../src/runtime/createGameRuntime";
 import type {
   GameBackend,
+  GameIntent,
   RoadMutationPreviewRequest,
-  RoadMutationPreviewResponse,
 } from "../../src/runtime/backend/types";
-import {
-  createPresentationUpdate,
-  createRustSnapshot,
-  previewBackendStubs,
-} from "../fixtures/rustSnapshot";
-import { coversPoint } from "../helpers/vertexCoverage";
+import initCaelumWasm from "../../src/generated/caelum_wasm/caelum_wasm";
+import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
+import { coversPoint, coversRgba } from "../helpers/vertexCoverage";
 import { colors } from "../../src/render/colors";
 import {
   SPRITE_INSTANCE_FLOATS,
@@ -452,48 +451,106 @@ interface RuntimeRoadFixture {
   fireFrame: (timestamp: number) => void;
 }
 
+function horizontalLine(fromX: number, toX: number, y: number): Point[] {
+  const step = toX >= fromX ? 1 : -1;
+  return Array.from({ length: Math.abs(toX - fromX) + 1 }, (_, index) => ({
+    x: fromX + index * step,
+    y,
+  }));
+}
+
+function verticalLine(x: number, fromY: number, toY: number): Point[] {
+  const step = toY >= fromY ? 1 : -1;
+  return Array.from({ length: Math.abs(toY - fromY) + 1 }, (_, index) => ({
+    x,
+    y: fromY + index * step,
+  }));
+}
+
+async function dispatchApplied(
+  backend: GameBackend,
+  intent: GameIntent,
+): Promise<void> {
+  const result = await backend.dispatch(intent);
+  expect(result).toMatchObject({ applied: true, rejection: null });
+}
+
+/** One isolated eastbound arrow far from the avenue fixture: a two-tile
+ *  one-way stroke with its second tile demolished again. */
+async function addUnrelatedOneWayArrow(backend: GameBackend): Promise<void> {
+  await dispatchApplied(backend, {
+    type: "layRoadLine",
+    points: horizontalLine(20, 21, 12),
+    preset: "oneWay",
+  });
+  await dispatchApplied(backend, {
+    type: "removeAtTile",
+    point: { x: 21, y: 12 },
+  });
+}
+
+/** A real blank-grid WASM backend. The ui project runs under jsdom, where
+ *  Vite rewrites the generated wasm's file URL to the dev-server origin, so
+ *  `wasmBackend`'s browser branch cannot fetch it. Read the artifact through
+ *  Node once here; after the shared module is initialized, `createWasmBackend`
+ *  is the same authoritative backend the runtime-project tests use. */
+async function createBlankWasmBackend(): Promise<GameBackend> {
+  // @ts-expect-error - node:fs/promises is available in Vitest, not browser types
+  const { readFile } = await import(/* @vite-ignore */ "node:fs/promises");
+  await initCaelumWasm({
+    module_or_path: await readFile(
+      "src/generated/caelum_wasm/caelum_wasm_bg.wasm",
+    ),
+  });
+  const backend = await createWasmBackend();
+  const city = await backend.buildSandboxSnapshot({
+    templateId: "blankGrid",
+    mapSize: "small",
+    economyPreset: "standard",
+    startingCapital: 120_000,
+    demandMultiplier: 1,
+  });
+  if (!city.ok) {
+    throw new Error(`sandbox build failed: ${city.error.code}`);
+  }
+  const restored = await backend.restoreSnapshot(city.snapshot);
+  if (!restored.ok) {
+    throw new Error(`snapshot restore failed: ${restored.error.code}`);
+  }
+  return backend;
+}
+
+/** One arrow is three 2-triangle shapes (shaft plus two chevron strokes). */
+function expectArrowShapeCounts(frame: RenderFrame, arrows: number): void {
+  expect(Array.from(frame.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
+    Array(arrows * 3).fill(2),
+  );
+}
+
+/** A sample inside a horizontal road silhouette but away from its opaque
+ *  4px connection stroke: eight px right of centre and seven below it. */
+function horizontalLaneFillSample(tile: Point): Point {
+  return {
+    x: tile.x * tileSize + tileSize / 2 + 8,
+    y: tile.y * tileSize + tileSize / 2 + 7,
+  };
+}
+
 /** Mounts the real runtime — backend preview pipeline, drag derivation, and
  *  cancellation — around the same fake-renderer host `createFixture` uses, so
  *  pointer events drive `api.startDrag`/`setDragCurrent`/`cancelDrag` for
- *  real instead of hand-published UI. `preview` is the backend's held answer
- *  (minus `generation`, which the stub echoes from the request). */
+ *  real. The backend is the real WASM core already holding the fixture city;
+ *  only its preview method is spied on, not substituted. */
 async function mountRuntimeRoadFixture(options: {
-  state: GameState;
-  preview: Omit<RoadMutationPreviewResponse, "generation">;
+  backend: GameBackend;
+  roadPreset: RoadPreset;
 }): Promise<RuntimeRoadFixture> {
-  const snapshot = createRustSnapshot({
-    map: options.state.map,
-    budget: options.state.budget,
-  });
-  const previewRoadMutation = vi.fn(
-    async (
-      request: RoadMutationPreviewRequest,
-    ): Promise<RoadMutationPreviewResponse> => ({
-      ...options.preview,
-      generation: request.generation,
-    }),
+  const previewRoadMutation = vi.fn((request: RoadMutationPreviewRequest) =>
+    options.backend.previewRoadMutation(request),
   );
   const backend: GameBackend = {
-    ...previewBackendStubs(),
-    presentation: async () => createPresentationUpdate(snapshot),
+    ...options.backend,
     previewRoadMutation,
-    async dispatch() {
-      return {
-        update: createPresentationUpdate(snapshot, false),
-        applied: false,
-        rejection: null,
-      };
-    },
-    async tick() {
-      return {
-        update: createPresentationUpdate(snapshot, false),
-        applied: false,
-        rejection: null,
-      };
-    },
-    async reset() {
-      return { ok: true, update: createPresentationUpdate(snapshot) };
-    },
   };
   const renderer = createFakeRenderer();
   const runtime = await createGameRuntime({
@@ -505,12 +562,12 @@ async function mountRuntimeRoadFixture(options: {
         renderer as unknown as GameplayRenderer,
       ),
   });
-  runtime.armRoad("twoWay");
+  runtime.armRoad(options.roadPreset);
 
-  const boardWidth =
-    options.state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
+  const state = runtime.getSnapshot().state;
+  const boardWidth = state.map.width * tileSize + 2 * BOARD_FRAME_OUTSET_PX;
   const boardHeight =
-    options.state.map.height * tileSize +
+    state.map.height * tileSize +
     2 * BOARD_FRAME_OUTSET_PX +
     HUD_INSET.top +
     HUD_INSET.bottom;
@@ -579,6 +636,24 @@ function clipPointFor(
       1 -
       (2 * board.offsetY) / fixture.boardHeight,
   };
+}
+
+/** Whether the frame's structural-arrow batch paints `tile`'s centre. The
+ *  batch contains only arrows, so the shared RGB cannot be confused with the
+ *  preview's connection strokes there. */
+function arrowCoversTile(
+  fixture: RuntimeRoadFixture,
+  frame: RenderFrame,
+  tile: Point,
+): boolean {
+  return coversPoint(
+    frame.overSprites![0]!.vertices,
+    colors.oneWayArrow,
+    clipPointFor(fixture, {
+      x: tile.x * tileSize + tileSize / 2,
+      y: tile.y * tileSize + tileSize / 2,
+    }),
+  );
 }
 
 /** Lets every queued preview-response continuation run: one macrotask drains
@@ -4116,150 +4191,113 @@ describe("createGameHost frame contents", () => {
   });
 
   it("hides a held preview's avenue arrows and restores them on cancel", async () => {
-    // An east–west two-way stroke along the street widens its segment into
-    // an avenue: each dragged tile and its new southern half become avenue
-    // halves sharing the carriageway, while the street continues unchanged
-    // on both sides. The whole gesture runs through the real runtime — the
-    // host's pointer stream drives `api.startDrag`/`setDragCurrent`, the
-    // runtime derives the `layRoadLine` mutation from the drag and the armed
-    // `twoWay` preset, the backend answers it, and a touch pointercancel
-    // takes the runtime's own `cancelDrag` path. Frame solid batches carry
-    // clip-space vertices, so the shape triangle counts are the arrow
-    // oracle (one arrow = shaft + two chevron strokes) and `coversPoint`
-    // checks painted coverage at the candidate tiles themselves.
-    const state = withOneWayRoads(
-      withRoads(createTestGameState(), [
-        { x: 2, y: 2 },
-        { x: 3, y: 2 },
-        { x: 4, y: 2 },
-        { x: 5, y: 2 },
-        { x: 6, y: 2 },
-        { x: 10, y: 6 },
-      ]),
-      [
-        { x: 4, y: 2, oneWay: "east" },
-        { x: 10, y: 6, oneWay: "west" },
-      ],
-    );
-    const fx = await mountRuntimeRoadFixture({
-      state,
-      preview: {
-        changedTiles: [
-          { x: 4, y: 2 },
-          { x: 5, y: 2 },
-          { x: 4, y: 3 },
-          { x: 5, y: 3 },
-        ],
-        skippedTiles: [
-          { x: 3, y: 2 },
-          { x: 6, y: 2 },
-        ],
-        authoredTiles: [
-          {
-            point: { x: 4, y: 2 },
-            oneWay: null,
-            roadConnections: ["west" as const, "east" as const],
-            avenueSide: "south" as const,
-          },
-          {
-            point: { x: 4, y: 3 },
-            oneWay: null,
-            roadConnections: ["west" as const, "east" as const],
-            avenueSide: "north" as const,
-          },
-          {
-            point: { x: 5, y: 2 },
-            oneWay: null,
-            roadConnections: ["west" as const, "east" as const],
-            avenueSide: "south" as const,
-          },
-          {
-            point: { x: 5, y: 3 },
-            oneWay: null,
-            roadConnections: ["west" as const, "east" as const],
-            avenueSide: "north" as const,
-          },
-        ],
-        generatedStructures: [],
-        cost: 0,
-        routeImpacts: [],
-        warnings: [],
-        rejection: null,
-      },
+    // Real-core fixture: a five-tile westbound one-way street on y=5 and
+    // one unrelated isolated eastbound arrow. Dragging the empty row beside
+    // it eastward with the avenue preset is a valid D3 widening stroke: the
+    // real core takes the one-way row over as the westbound lane and authors
+    // the dragged row as the eastbound lane. No part of the preview answer
+    // is written by the test.
+    const backend = await createBlankWasmBackend();
+    await dispatchApplied(backend, {
+      type: "layRoadLine",
+      points: horizontalLine(18, 14, 5),
+      preset: "oneWay",
     });
+    await addUnrelatedOneWayArrow(backend);
+    const fx = await mountRuntimeRoadFixture({
+      backend,
+      roadPreset: "dualBidirectional",
+    });
+
+    const affected = { x: 16, y: 5 };
+    const unrelated = { x: 20, y: 12 };
+    const before = fx.runtime.getSnapshot().state.map;
+    expect(
+      before.tiles.find((tile) => tile.x === 16 && tile.y === 5),
+    ).toMatchObject({ kind: "road", oneWay: "west" });
+    expect(
+      before.tiles.find((tile) => tile.x === 20 && tile.y === 12),
+    ).toMatchObject({ kind: "road", oneWay: "east" });
+
     fx.fireFrame(16);
     const idle = fx.renderer.frames.at(-1)!;
-    expect(Array.from(idle.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
-      [2, 2, 2, 2, 2, 2],
-    );
+    expectArrowShapeCounts(idle, 6);
+    expect(arrowCoversTile(fx, idle, affected)).toBe(true);
+    expect(arrowCoversTile(fx, idle, unrelated)).toBe(true);
 
     dispatchPointer(fx.canvas, "pointerdown", {
-      ...center({ x: 4, y: 2 }),
+      ...center({ x: 14, y: 6 }),
       pointerId: 1,
       button: 0,
       buttons: 1,
       pointerType: "touch",
     });
     dispatchPointer(fx.canvas, "pointermove", {
-      ...center({ x: 5, y: 2 }),
+      ...center({ x: 18, y: 6 }),
       pointerId: 1,
       buttons: 1,
       pointerType: "touch",
     });
     await flushPreviewResponse();
 
-    // Gesture, preset, and published preview describe one stroke: the
-    // runtime derived the axis-locked line and tagged it `twoWay`, and the
-    // backend was asked about exactly that mutation.
+    // Gesture, armed preset, runtime mutation, backend request, and accepted
+    // answer all describe the same stroke. The answer itself is whatever the
+    // real WASM core derived; the assertions only read its authoritative
+    // avenue facts.
+    const stroke = horizontalLine(14, 18, 6);
     const dragging = fx.runtime.getSnapshot().ui;
     expect(dragging.drag).toEqual({
       tool: "road",
-      start: { x: 4, y: 2 },
-      current: { x: 5, y: 2 },
+      start: { x: 14, y: 6 },
+      current: { x: 18, y: 6 },
     });
     expect(dragging.roadMutationPreview?.mutation).toEqual({
       type: "layRoadLine",
-      points: [
-        { x: 4, y: 2 },
-        { x: 5, y: 2 },
-      ],
-      preset: "twoWay",
+      points: stroke,
+      preset: "dualBidirectional",
     });
-    expect(fx.previewRoadMutation).toHaveBeenCalledWith(
+    expect(fx.previewRoadMutation).toHaveBeenLastCalledWith(
       expect.objectContaining({
         mutation: {
           type: "layRoadLine",
-          points: [
-            { x: 4, y: 2 },
-            { x: 5, y: 2 },
-          ],
-          preset: "twoWay",
+          points: stroke,
+          preset: "dualBidirectional",
         },
       }),
+    );
+    expect(dragging.roadMutationPreview?.rejection).toBeNull();
+    expect(dragging.roadMutationPreview?.authoredTiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          point: { x: 16, y: 5 },
+          avenueSide: "south",
+        }),
+        expect.objectContaining({
+          point: { x: 16, y: 6 },
+          avenueSide: "north",
+        }),
+      ]),
     );
 
     fx.fireFrame(33);
     const held = fx.renderer.frames.at(-1)!;
-    // Only the unrelated street's arrow remains ...
-    expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
-      [2, 2, 2],
-    );
-    // ... and the preview geometry itself is painted at the candidate
-    // tiles: the new southern halves carry the green silhouette, and the
-    // reused northern halves carry the neutral reuse outline in the
-    // pre-sprite patch range.
+    // Only the unrelated arrow remains: every live arrow on the taken-over
+    // one-way row is inside the accepted preview's avenue tiles.
+    expectArrowShapeCounts(held, 1);
+    expect(arrowCoversTile(fx, held, affected)).toBe(false);
+    expect(arrowCoversTile(fx, held, unrelated)).toBe(true);
+
+    // The preview geometry itself is painted. Sample the translucent fill by
+    // its full RGBA, eight px right and seven below centre — inside the
+    // horizontal silhouette but away from the opaque 4px connection stroke
+    // whose RGB is the same green. The reused street row carries the neutral
+    // outline in the pre-sprite patch range.
+    const fillSample = horizontalLaneFillSample({ x: 16, y: 6 });
     expect(
-      coversPoint(
+      coversRgba(
         held.overSprites![1]!.vertices,
-        colors.previewValid,
-        clipPointFor(fx, { x: 144, y: 112 }),
-      ),
-    ).toBe(true);
-    expect(
-      coversPoint(
-        held.overSprites![1]!.vertices,
-        colors.previewValid,
-        clipPointFor(fx, { x: 176, y: 112 }),
+        parseColor(colors.previewValid),
+        clipPointFor(fx, fillSample),
       ),
     ).toBe(true);
     const patch = held.solids.find((batch) => batch.role === "dynamic");
@@ -4268,14 +4306,17 @@ describe("createGameHost frame contents", () => {
       coversPoint(
         patch!.vertices,
         colors.roadCurb,
-        clipPointFor(fx, { x: 176, y: 66 }),
+        clipPointFor(fx, {
+          x: 16 * tileSize + tileSize / 2,
+          y: 5 * tileSize + 2,
+        }),
       ),
     ).toBe(true);
 
     // A touch pointercancel takes the runtime's cancellation path: the drag
     // and the held answer clear through `cancelDrag`, not a test mock.
     dispatchPointer(fx.canvas, "pointercancel", {
-      ...center({ x: 5, y: 2 }),
+      ...center({ x: 18, y: 6 }),
       pointerId: 1,
       pointerType: "touch",
     });
@@ -4284,118 +4325,152 @@ describe("createGameHost frame contents", () => {
     expect(cancelled.roadMutationPreview).toBeNull();
     fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
+    expectArrowShapeCounts(restored, 6);
+    expect(arrowCoversTile(fx, restored, affected)).toBe(true);
+    expect(arrowCoversTile(fx, restored, unrelated)).toBe(true);
     expect(
-      Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
-    ).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(
-      coversPoint(
+      coversRgba(
         restored.overSprites![1]!.vertices,
-        colors.previewValid,
-        clipPointFor(fx, { x: 144, y: 112 }),
+        parseColor(colors.previewValid),
+        clipPointFor(fx, fillSample),
       ),
     ).toBe(false);
   });
 
   it("hides a held preview's generated-junction footprint arrows", async () => {
-    // A generated junction owns footprint tiles that never appear in
-    // authoredTiles; its live one-way tile's arrow must still hide while the
-    // accepted preview is held mid-drag (D5). The gesture is the runtime's
-    // own again — a vertical two-way stroke whose backend answer stamps an
-    // automatic junction over the stroke's start tile — and the touch
-    // pointercancel takes `cancelDrag` for real.
-    const state = withOneWayRoads(
-      withRoads(createTestGameState(), [
-        { x: 5, y: 5 },
-        { x: 12, y: 8 },
-      ]),
-      [
-        { x: 5, y: 5, oneWay: "east" },
-        { x: 12, y: 8, oneWay: "west" },
-      ],
-    );
-    const fx = await mountRuntimeRoadFixture({
-      state,
-      preview: {
-        changedTiles: [
-          { x: 5, y: 5 },
-          { x: 5, y: 6 },
-        ],
-        skippedTiles: [],
-        authoredTiles: [
-          {
-            point: { x: 5, y: 6 },
-            oneWay: null,
-            roadConnections: ["north" as const],
-          },
-        ],
-        generatedStructures: [
-          {
-            kind: "automaticJunction",
-            id: "jx-1",
-            footprint: [{ x: 5, y: 5 }],
-            ports: [],
-          },
-        ],
-        cost: 0,
-        routeImpacts: [],
-        warnings: [],
-        rejection: null,
-      },
+    // Real-core fixture: a westbound one-way street ending at x=15 on y=5,
+    // with a separate two-way side street below the empty dragged row. The
+    // valid D3 widening stroke ends beside that side street, so the real core
+    // plans one automatic junction over (15,5)+(15,6). (15,5)'s live arrow
+    // belongs to a tile the accepted answer turns into that junction.
+    const backend = await createBlankWasmBackend();
+    await dispatchApplied(backend, {
+      type: "layRoadLine",
+      points: horizontalLine(15, 12, 5),
+      preset: "oneWay",
     });
+    await dispatchApplied(backend, {
+      type: "layRoadLine",
+      points: verticalLine(15, 7, 10),
+      preset: "twoWay",
+    });
+    await addUnrelatedOneWayArrow(backend);
+    const fx = await mountRuntimeRoadFixture({
+      backend,
+      roadPreset: "dualBidirectional",
+    });
+
+    const junctionTile = { x: 15, y: 5 };
+    const unrelated = { x: 20, y: 12 };
+    const before = fx.runtime.getSnapshot().state.map;
+    expect(
+      before.tiles.find((tile) => tile.x === 15 && tile.y === 5),
+    ).toMatchObject({ kind: "road", oneWay: "west" });
+    expect(
+      before.tiles.find((tile) => tile.x === 20 && tile.y === 12),
+    ).toMatchObject({ kind: "road", oneWay: "east" });
+
     fx.fireFrame(16);
     const idle = fx.renderer.frames.at(-1)!;
-    expect(Array.from(idle.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
-      [2, 2, 2, 2, 2, 2],
-    );
+    expectArrowShapeCounts(idle, 5);
+    expect(arrowCoversTile(fx, idle, junctionTile)).toBe(true);
+    expect(arrowCoversTile(fx, idle, unrelated)).toBe(true);
 
     dispatchPointer(fx.canvas, "pointerdown", {
-      ...center({ x: 5, y: 5 }),
+      ...center({ x: 12, y: 6 }),
       pointerId: 1,
       button: 0,
       buttons: 1,
       pointerType: "touch",
     });
     dispatchPointer(fx.canvas, "pointermove", {
-      ...center({ x: 5, y: 6 }),
+      ...center({ x: 15, y: 6 }),
       pointerId: 1,
       buttons: 1,
       pointerType: "touch",
     });
     await flushPreviewResponse();
 
-    // The published preview is the runtime's answer to the gesture's own
-    // mutation — the vertical stroke under the armed twoWay preset.
+    // Gesture, preset, runtime mutation, backend request, and accepted real
+    // core answer are the same stroke. The junction assertion reads the
+    // structure the core itself generated for it.
+    const stroke = horizontalLine(12, 15, 6);
     const dragging = fx.runtime.getSnapshot().ui;
     expect(dragging.drag).toEqual({
       tool: "road",
-      start: { x: 5, y: 5 },
-      current: { x: 5, y: 6 },
+      start: { x: 12, y: 6 },
+      current: { x: 15, y: 6 },
     });
     expect(dragging.roadMutationPreview?.mutation).toEqual({
       type: "layRoadLine",
-      points: [
-        { x: 5, y: 5 },
-        { x: 5, y: 6 },
-      ],
-      preset: "twoWay",
+      points: stroke,
+      preset: "dualBidirectional",
     });
+    expect(fx.previewRoadMutation).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mutation: {
+          type: "layRoadLine",
+          points: stroke,
+          preset: "dualBidirectional",
+        },
+      }),
+    );
+    expect(dragging.roadMutationPreview?.rejection).toBeNull();
+    const generated = dragging.roadMutationPreview?.generatedStructures.find(
+      (structure) => structure.kind === "automaticJunction",
+    );
+    expect(generated).toBeDefined();
+    expect(generated?.footprint).toEqual(
+      expect.arrayContaining([
+        { x: 15, y: 5 },
+        { x: 15, y: 6 },
+      ]),
+    );
+    expect(dragging.roadMutationPreview?.authoredTiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          point: { x: 15, y: 5 },
+          roadStructureId: generated?.id,
+        }),
+      ]),
+    );
 
     fx.fireFrame(33);
     const held = fx.renderer.frames.at(-1)!;
-    expect(Array.from(held.overSprites![0]!.shapeTriangleCounts ?? [])).toEqual(
-      [2, 2, 2],
-    );
-    // The new tile's silhouette is painted at the candidate tile itself.
+    // Only the unrelated arrow remains. In particular the generated junction
+    // footprint tile's arrow is gone: its candidate authoring is
+    // structure-owned and, like every junction tile, carries no avenueSide.
+    expectArrowShapeCounts(held, 1);
+    expect(arrowCoversTile(fx, held, junctionTile)).toBe(false);
+    expect(arrowCoversTile(fx, held, unrelated)).toBe(true);
+
+    // The preview geometry itself is painted. As in the avenue case, assert
+    // the translucent fill's exact RGBA at a horizontal-silhouette point away
+    // from the opaque connection stroke sharing its RGB; the generated
+    // junction's reused tile carries its neutral outline in the patch range.
+    const fillSample = horizontalLaneFillSample({ x: 13, y: 6 });
+    expect(
+      coversRgba(
+        held.overSprites![1]!.vertices,
+        parseColor(colors.previewValid),
+        clipPointFor(fx, fillSample),
+      ),
+    ).toBe(true);
+    const patch = held.solids.find((batch) => batch.role === "dynamic");
+    expect(patch).toBeDefined();
     expect(
       coversPoint(
-        held.overSprites![1]!.vertices,
-        colors.previewValid,
-        clipPointFor(fx, { x: 176, y: 208 }),
+        patch!.vertices,
+        colors.roadCurb,
+        clipPointFor(fx, {
+          x: 15 * tileSize + tileSize / 2,
+          y: 5 * tileSize + 2,
+        }),
       ),
     ).toBe(true);
 
     dispatchPointer(fx.canvas, "pointercancel", {
-      ...center({ x: 5, y: 6 }),
+      ...center({ x: 15, y: 6 }),
       pointerId: 1,
       pointerType: "touch",
     });
@@ -4404,14 +4479,14 @@ describe("createGameHost frame contents", () => {
     expect(cancelled.roadMutationPreview).toBeNull();
     fx.fireFrame(50);
     const restored = fx.renderer.frames.at(-1)!;
+    expectArrowShapeCounts(restored, 5);
+    expect(arrowCoversTile(fx, restored, junctionTile)).toBe(true);
+    expect(arrowCoversTile(fx, restored, unrelated)).toBe(true);
     expect(
-      Array.from(restored.overSprites![0]!.shapeTriangleCounts ?? []),
-    ).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(
-      coversPoint(
+      coversRgba(
         restored.overSprites![1]!.vertices,
-        colors.previewValid,
-        clipPointFor(fx, { x: 176, y: 208 }),
+        parseColor(colors.previewValid),
+        clipPointFor(fx, fillSample),
       ),
     ).toBe(false);
   });
