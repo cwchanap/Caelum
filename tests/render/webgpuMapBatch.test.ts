@@ -1958,6 +1958,135 @@ describe("buildMapBatch avenues", () => {
     );
   });
 
+  it("continues both yellow bands across the full edge beside one-sided junctions", () => {
+    // Rows y=8/y=9 stay continuous, but a north-side street joins only the
+    // upper half at (11,8) and a south-side street joins only the lower half
+    // at (16,9). The junction tiles are still the adjacent lanes' other half,
+    // so D5 keeps the divider unbroken along their whole shared edge.
+    const avenue = avenueRows(
+      [
+        { y: 8, side: "south" },
+        { y: 9, side: "north" },
+      ],
+      7,
+      18,
+    ).filter(
+      (spec) =>
+        !(spec.point.x === 11 && spec.point.y === 8) &&
+        !(spec.point.x === 16 && spec.point.y === 9),
+    );
+    let state = withRoadSpecs(createTestGameState(), [
+      { point: { x: 11, y: 7 }, connections: ["south"] },
+      { point: { x: 16, y: 10 }, connections: ["north"] },
+      { point: { x: 11, y: 8 }, connections: ["west", "east", "north"] },
+      { point: { x: 16, y: 9 }, connections: ["west", "east", "south"] },
+      ...avenue,
+    ]);
+    state = withJunction(state, {
+      kind: "automaticJunction",
+      id: "junction-upper-half",
+      footprint: [{ x: 11, y: 8 }],
+      ports: [
+        { id: "upper-port-west", point: { x: 11, y: 8 }, edge: "west" },
+        { id: "upper-port-east", point: { x: 11, y: 8 }, edge: "east" },
+        { id: "upper-port-north", point: { x: 11, y: 8 }, edge: "north" },
+      ],
+    });
+    state = withJunction(state, {
+      kind: "automaticJunction",
+      id: "junction-lower-half",
+      footprint: [{ x: 16, y: 9 }],
+      ports: [
+        { id: "lower-port-west", point: { x: 16, y: 9 }, edge: "west" },
+        { id: "lower-port-east", point: { x: 16, y: 9 }, edge: "east" },
+        { id: "lower-port-south", point: { x: 16, y: 9 }, edge: "south" },
+      ],
+    });
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    for (const tileX of [11, 16]) {
+      const start = tileX * tileSize;
+      for (let x = start + 0.5; x < start + tileSize; x += 1) {
+        for (const y of [286.5, 289.5]) {
+          expectTopmostColor(batch, { x, y }, colors.roadAvenueLine);
+        }
+      }
+    }
+  });
+
+  it("keeps the divider out of a junction crossing both avenue rows", () => {
+    // A 2x2 junction occupies both rows at x=11/12. The avenue divider may
+    // run right up to the structure on the approach tiles, but no yellow is
+    // painted inside the junction arms themselves.
+    const avenue = avenueRows(
+      [
+        { y: 8, side: "south" },
+        { y: 9, side: "north" },
+      ],
+      7,
+      16,
+    ).filter((spec) => spec.point.x !== 11 && spec.point.x !== 12);
+    const junctionTiles: RoadSpec[] = [];
+    for (const x of [11, 12]) {
+      for (const y of [8, 9]) {
+        junctionTiles.push({
+          point: { x, y },
+          connections: ["north", "east", "south", "west"],
+        });
+      }
+    }
+    let state = withRoadSpecs(createTestGameState(), [
+      ...avenue,
+      ...junctionTiles,
+      { point: { x: 11, y: 7 }, connections: ["south"] },
+      { point: { x: 12, y: 7 }, connections: ["south"] },
+      { point: { x: 11, y: 10 }, connections: ["north"] },
+      { point: { x: 12, y: 10 }, connections: ["north"] },
+    ]);
+    const portDefs: Array<{ point: Point; edge: Heading }> = [
+      { point: { x: 11, y: 8 }, edge: "north" },
+      { point: { x: 12, y: 8 }, edge: "north" },
+      { point: { x: 11, y: 9 }, edge: "south" },
+      { point: { x: 12, y: 9 }, edge: "south" },
+      { point: { x: 11, y: 8 }, edge: "west" },
+      { point: { x: 11, y: 9 }, edge: "west" },
+      { point: { x: 12, y: 8 }, edge: "east" },
+      { point: { x: 12, y: 9 }, edge: "east" },
+    ];
+    state = withJunction(state, {
+      kind: "automaticJunction",
+      id: "junction-both-rows",
+      footprint: [
+        { x: 11, y: 8 },
+        { x: 12, y: 8 },
+        { x: 11, y: 9 },
+        { x: 12, y: 9 },
+      ],
+      ports: portDefs.map((port, index) => ({
+        id: `both-rows-port-${index}`,
+        point: port.point,
+        edge: port.edge,
+      })),
+    });
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    for (const x of [351.5, 416.5]) {
+      for (const y of [286.5, 289.5]) {
+        expectTopmostColor(batch, { x, y }, colors.roadAvenueLine);
+      }
+    }
+    const start = 11 * tileSize;
+    const end = 13 * tileSize;
+    for (let x = start + 0.5; x < end; x += 1) {
+      for (const y of [286.5, 289.5]) {
+        expect(
+          coversPoint(batch, colors.roadAvenueLine, { x, y }),
+          `no junction yellow at ${x},${y}`,
+        ).toBe(false);
+      }
+    }
+  });
+
   it("fills the inner corners where two junction tiles shadow one lane row", () => {
     // A two-tile junction in the north row of an east-west avenue takes
     // over (10,8)/(11,8); the south row's lanes at those columns keep

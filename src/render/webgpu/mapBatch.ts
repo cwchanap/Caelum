@@ -392,8 +392,9 @@ function drawLaneMarkings(
   }
 }
 
-/** Asphalt segments of `silhouette` lying on the tile edge `side` faces:
- *  each strip reaching that boundary contributes its span along the edge. */
+/** Asphalt segments of `silhouette` lying on the tile edge `side` faces,
+ *  derived from its filled cells rather than the strips that generated them:
+ *  junction corner fills count as paved edge just like the strip union. */
 function avenueEdgeSegments(
   silhouette: RoadSilhouette,
   x0: number,
@@ -423,9 +424,7 @@ function avenueEdgeSegments(
     const end = horizontal ? rect.right : rect.bottom;
     if (end > start) segments.push({ start, end });
   };
-  for (const strip of silhouette.strips) push(strip);
-  const box = silhouette.roundedBox;
-  if (box !== null && silhouette.strips.length === 0) push(box);
+  for (const cell of silhouetteCells(silhouette)) push(cell);
   return segments;
 }
 
@@ -1444,8 +1443,9 @@ export function drawRoadSilhouette(
   }
 }
 
-/** Axis-aligned cells covering a silhouette. Rounded corner disks are left
- *  out deliberately: subtraction only needs the straight bands. */
+/** Axis-aligned cells covering a silhouette's straight bands. Rounded corner
+ *  disks have no positive-length tile-edge span, so subtraction and edge
+ *  spans both need only these cells. */
 function silhouetteCells(silhouette: RoadSilhouette): Rect[] {
   const box = silhouette.roundedBox;
   if (box === null) return silhouette.rects;
