@@ -20,8 +20,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::heading::{canonical_headings, heading_between, offset, opposite};
-use crate::model::{GameMap, Heading, Point, Tile};
-use crate::road::{reverse_lane_points, same_axis};
+use crate::model::{GameMap, Heading, Point};
+use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
 /// What the tile on a lane's oncoming side turns out to be.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,6 +53,47 @@ struct LaneMark {
 /// roundabout tiles, non-road tiles and tiles with no derived side all end
 /// up with `None`.
 pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
+    let mut sides = derive_lane_sides(map);
+
+    // A stored turnaround or narrowing pair is an avenue's two-way end
+    // piece; junction-owned pairs never match, so junction tiles still
+    // carry no side.
+    for tile in &map.tiles {
+        if tile.kind != "road" || tile.one_way.is_some() || tile.road_structure_id.is_some() {
+            continue;
+        }
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        if crate::roundabouts::is_roundabout_owned(map, point) {
+            continue;
+        }
+        if let Some(turnaround) = crate::turnarounds::stored_turnaround_from(map, point) {
+            if let Some(side) = heading_between(point, turnaround.b) {
+                sides.insert(point, side);
+            }
+        } else if let Some(narrowing) = stored_narrowing_from(map, point) {
+            if let Some(side) = heading_between(point, narrowing.b) {
+                sides.insert(point, side);
+            }
+        }
+    }
+
+    for tile in &mut map.tiles {
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        tile.avenue_side = sides.get(&point).copied();
+    }
+}
+
+/// The avenue lanes of the map as D1 derives them, read-only: each paired
+/// or pair-reaching lane tile mapped to the heading of its oncoming side.
+/// End pieces are not lanes and are not represented here; the end-pair
+/// rules ask this map whether the tile behind an end is one side's lane.
+fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     let mut sides: HashMap<Point, Heading> = HashMap::new();
     let mut lanes: HashMap<Point, LaneMark> = HashMap::new();
 
@@ -64,47 +105,33 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
             x: tile.x,
             y: tile.y,
         };
-        match tile.one_way {
-            Some(direction) => {
-                let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
-                    continue;
-                };
-                let Some(side) = heading_between(point, partner) else {
-                    continue;
-                };
-                let oncoming = classify_oncoming(map, partner, direction);
-                if oncoming == OncomingSide::Lane {
-                    sides.insert(point, side);
-                }
-                // Only paired and structure-shadowed tiles form lane runs.
-                // An unpaired tile is a gap: it neither earns the field nor
-                // carries it to structure-shadowed tiles beyond it, so a
-                // one-way street beside an unrelated junction cannot reach a
-                // distant pair through the street's unpaired stretch.
-                if oncoming != OncomingSide::None {
-                    lanes.insert(
-                        point,
-                        LaneMark {
-                            direction,
-                            side,
-                            oncoming,
-                        },
-                    );
-                }
-            }
-            // A stored turnaround or narrowing pair is an avenue's
-            // two-way end piece.
-            None => {
-                if let Some(turnaround) = crate::turnarounds::stored_turnaround_from(map, point) {
-                    if let Some(side) = heading_between(point, turnaround.b) {
-                        sides.insert(point, side);
-                    }
-                } else if let Some(narrowing) = stored_narrowing_from(map, point) {
-                    if let Some(side) = heading_between(point, narrowing.b) {
-                        sides.insert(point, side);
-                    }
-                }
-            }
+        let Some(direction) = tile.one_way else {
+            continue;
+        };
+        let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
+            continue;
+        };
+        let Some(side) = heading_between(point, partner) else {
+            continue;
+        };
+        let oncoming = classify_oncoming(map, partner, direction);
+        if oncoming == OncomingSide::Lane {
+            sides.insert(point, side);
+        }
+        // Only paired and structure-shadowed tiles form lane runs.
+        // An unpaired tile is a gap: it neither earns the field nor
+        // carries it to structure-shadowed tiles beyond it, so a
+        // one-way street beside an unrelated junction cannot reach a
+        // distant pair through the street's unpaired stretch.
+        if oncoming != OncomingSide::None {
+            lanes.insert(
+                point,
+                LaneMark {
+                    direction,
+                    side,
+                    oncoming,
+                },
+            );
         }
     }
 
@@ -152,13 +179,7 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
         }
     }
 
-    for tile in &mut map.tiles {
-        let point = Point {
-            x: tile.x,
-            y: tile.y,
-        };
-        tile.avenue_side = sides.get(&point).copied();
-    }
+    sides
 }
 
 /// Classify the tile at a lane's oncoming-side position: the opposite-arrow
@@ -284,14 +305,18 @@ pub(crate) fn avenue_end_facts(
     // Per tile: which axis directions it connects along (bit 1 for
     // `axis_first`, bit 2 for `axis_second`), and whether a side street
     // leaves it past the join — `first`'s far side is `opposite(join)`,
-    // `second`'s is `join`.
+    // `second`'s is `join`. A structure tile keeps its internal edges:
+    // an end tile absorbed into the junction behind it still connects
+    // that way, and hiding the edge would hide its behind from the rule
+    // below. The behind check — own lane or junction, never shape — is
+    // what keeps junction plumbing from inventing end pairs.
     let mut masks = [0u8; 2];
     let mut side_streets = [false; 2];
-    for (index, (point, tile)) in [(first, map.tile(first)?), (second, map.tile(second)?)]
+    for (index, (_, tile)) in [(first, map.tile(first)?), (second, map.tile(second)?)]
         .into_iter()
         .enumerate()
     {
-        let connections = external_connections(map, point, tile);
+        let connections = &tile.road_connections;
         masks[index] = connections.iter().fold(0u8, |mask, edge| {
             if *edge == *axis_first {
                 mask | 1
@@ -352,52 +377,31 @@ pub(crate) fn avenue_end_facts(
         }
     }
     let (arrow_at_first, arrow_at_second) = arrows?;
-    // What lies behind each end decides, never the shape alone: walking
-    // back along the shared behind direction, each side must reach its own
-    // lane — a run of one-way tiles with this side's arrow, possibly
-    // shadowed by junctions — and the two runs must pair as oncoming lanes
-    // where they overlap. Parallel streets have no such arrows; a street
-    // or a gap ends the walk, which is what keeps joined street ends and
-    // one-way streets beside junctions from ever looking like an avenue
-    // end.
-    let mut runs = [HashSet::new(), HashSet::new()];
-    let mut lanes = [None, None];
-    for (index, (point, arrow)) in [(first, arrow_at_first), (second, arrow_at_second)]
-        .into_iter()
-        .enumerate()
-    {
-        let mut cursor = point;
-        loop {
-            cursor = offset(cursor, behind);
-            let Some(tile) = map.tile(cursor) else {
-                break;
-            };
-            if tile.kind != "road" {
-                break;
-            }
-            let own_lane = tile.road_structure_id.is_none()
-                && !crate::roundabouts::is_roundabout_owned(map, cursor)
-                && tile.one_way == Some(arrow);
-            let junction = tile.road_structure_id.is_some()
-                && !crate::roundabouts::is_roundabout_owned(map, cursor);
-            if !(own_lane || junction) {
-                break;
-            }
-            if own_lane && lanes[index].is_none() {
-                lanes[index] = Some(cursor);
-            }
-            runs[index].insert(cursor);
+    // What lies behind each end decides, never the shape alone: the tile
+    // immediately behind must be this side's own lane — an avenue lane
+    // carrying the side's arrow, so parallel streets and one-way streets
+    // that never paired stay streets — or a junction, which is what lets
+    // an end one tile past a side street count. Nothing is read through a
+    // junction: a player-drawn joined pair beside one is absorbed by the
+    // rebuild before narrowings are put back, so only genuine ends are
+    // recognised here. The lane check asks D1's derivation whether the
+    // tile behind is an avenue lane at all, not merely an arrowed tile.
+    let lane_sides = derive_lane_sides(map);
+    for (point, arrow) in [(first, arrow_at_first), (second, arrow_at_second)] {
+        let behind_point = offset(point, behind);
+        let tile = map.tile(behind_point)?;
+        if tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, behind_point) {
+            return None;
         }
-        lanes[index]?;
-    }
-    // The runs pair where each found lane's oncoming-side position is
-    // covered by the other side's run — as a lane or through a junction.
-    let pairs = |lane: Point, arrow: Heading, other: &HashSet<Point>| {
-        other.contains(&reverse_lane_points(&[lane], arrow)[0])
-    };
-    if !(pairs(lanes[0]?, arrow_at_first, &runs[1]) && pairs(lanes[1]?, arrow_at_second, &runs[0]))
-    {
-        return None;
+        let own_lane = tile.road_structure_id.is_none()
+            && tile.one_way == Some(arrow)
+            && lane_sides.contains_key(&behind_point);
+        let junction = tile.road_structure_id.is_some();
+        // The end's edge toward behind is already proven by the masks;
+        // the tile behind must link back for the end to have a behind.
+        if !(own_lane || junction) || !reciprocal_connection(map, point, behind) {
+            return None;
+        }
     }
     Some(AvenueEndFacts {
         continues_first,
@@ -407,22 +411,6 @@ pub(crate) fn avenue_end_facts(
         arrow_at_first,
         arrow_at_second,
     })
-}
-
-/// The tile's road connections as the end-piece rules see them: edges that
-/// stay inside one structure (a junction's footprint links) are dropped,
-/// so a junction tile presents only its boundary edges to recognition.
-fn external_connections(map: &GameMap, point: Point, tile: &Tile) -> Vec<Heading> {
-    tile.road_connections
-        .iter()
-        .copied()
-        .filter(|edge| match &tile.road_structure_id {
-            Some(id) => map
-                .tile(offset(point, *edge))
-                .is_none_or(|neighbor| neighbor.road_structure_id.as_ref() != Some(id)),
-            None => true,
-        })
-        .collect()
 }
 
 /// A stored narrowing with the lane arrows its tiles get back when it is
