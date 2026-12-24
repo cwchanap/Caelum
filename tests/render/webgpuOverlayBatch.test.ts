@@ -1121,12 +1121,19 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     }
     // Only the chamfer's kerb edge is painted, and it lives in the
     // pre-sprite patch range so it cannot erase art either.
-    expect(coversPoint(underSprites, colors.roadCurb, { x: 264, y: 264 })).toBe(
-      true,
-    );
-    expect(coversPoint(underRoutes, colors.roadCurb, { x: 264, y: 264 })).toBe(
-      false,
-    );
+    expect(
+      coversPoint(underSprites, colors.roadCurb, { x: 264.7, y: 264.7 }),
+    ).toBe(true);
+    // Neither endpoint projects past the paved contour into the grass.
+    for (const point of [
+      { x: 271.5, y: 256.5 },
+      { x: 256.5, y: 271.5 },
+    ]) {
+      expect(coversPoint(underSprites, colors.roadCurb, point)).toBe(false);
+    }
+    expect(
+      coversPoint(underRoutes, colors.roadCurb, { x: 264.7, y: 264.7 }),
+    ).toBe(false);
     // The turnaround-shaped pair keeps its square corner: its silhouette
     // covers the same region the cut would have removed, with no kerb.
     expect(
@@ -1222,7 +1229,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     ]) {
       expect(topmostCover(underSprites, point)).toEqual(grass);
     }
-    expect(topmostCover(underSprites, { x: 264, y: 264 })).toEqual(curb);
+    expect(topmostCover(underSprites, { x: 264.7, y: 264.7 })).toEqual(curb);
     for (const point of [
       { x: 278, y: 258 },
       { x: 258, y: 278 },
