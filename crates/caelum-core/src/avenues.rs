@@ -91,8 +91,7 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
 
 /// The avenue lanes of the map as D1 derives them, read-only: each paired
 /// or pair-reaching lane tile mapped to the heading of its oncoming side.
-/// End pieces are not lanes and are not represented here; the end-pair
-/// rules ask this map whether the tile behind an end is one side's lane.
+/// End pieces are not lanes and are not represented here.
 fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     let mut sides: HashMap<Point, Heading> = HashMap::new();
     let mut lanes: HashMap<Point, LaneMark> = HashMap::new();
@@ -269,9 +268,9 @@ pub(crate) struct AvenueEndFacts {
     pub(crate) side_street_second: bool,
     /// The lane arrow `first`'s side carried, derived from the end's
     /// direction and the oncoming side — never read through a junction.
-    arrow_at_first: Heading,
+    pub(crate) arrow_at_first: Heading,
     /// The lane arrow `second`'s side carried.
-    arrow_at_second: Heading,
+    pub(crate) arrow_at_second: Heading,
 }
 
 /// Recognise a candidate avenue end pair: two adjacent tiles `first` and
@@ -378,24 +377,22 @@ pub(crate) fn avenue_end_facts(
     }
     let (arrow_at_first, arrow_at_second) = arrows?;
     // What lies behind each end decides, never the shape alone: the tile
-    // immediately behind must be this side's own lane — an avenue lane
-    // carrying the side's arrow, so parallel streets and one-way streets
-    // that never paired stay streets — or a junction, which is what lets
-    // an end one tile past a side street count. Nothing is read through a
-    // junction: a player-drawn joined pair beside one is absorbed by the
-    // rebuild before narrowings are put back, so only genuine ends are
-    // recognised here. The lane check asks D1's derivation whether the
-    // tile behind is an avenue lane at all, not merely an arrowed tile.
-    let lane_sides = derive_lane_sides(map);
+    // immediately behind must be this side's own lane — the one-way tile
+    // carrying the side's arrow — or a junction, which is what lets an
+    // end one tile past a side street count while parallel streets whose
+    // ends are joined never do. D4's rule is literal here: the lane need
+    // not re-derive as a whole avenue (a side street on the far lane or
+    // a stored piece beside it breaks that derivation without breaking
+    // the end), and nothing is read through a junction — a player-drawn
+    // joined pair beside one is absorbed by the rebuild before narrowings
+    // are put back, so only genuine ends are recognised here.
     for (point, arrow) in [(first, arrow_at_first), (second, arrow_at_second)] {
         let behind_point = offset(point, behind);
         let tile = map.tile(behind_point)?;
         if tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, behind_point) {
             return None;
         }
-        let own_lane = tile.road_structure_id.is_none()
-            && tile.one_way == Some(arrow)
-            && lane_sides.contains_key(&behind_point);
+        let own_lane = tile.road_structure_id.is_none() && tile.one_way == Some(arrow);
         let junction = tile.road_structure_id.is_some();
         // The end's edge toward behind is already proven by the masks;
         // the tile behind must link back for the end to have a behind.
