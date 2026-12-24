@@ -19,14 +19,16 @@ use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
 use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
 /// What taking end pieces off leaves for the finish step: the unowned
-/// bends of the plain-lane map (for lane-direction restoration) and the
-/// paired-lane arrows the map carried once the pieces were stripped —
-/// the strongest provenance the junction row can ask for, captured
-/// before the change's authoring can clear arrows or rebuild ownership.
+/// bends of the plain-lane map (for lane-direction restoration), the
+/// paired-lane arrows the map carried once the pieces were stripped, and
+/// that plain-lane map itself for bounded piece-evidence walks. The map is
+/// not another whole-map derivation; it is the pre-change geometry those
+/// walks revalidate one piece at a time against the finished map.
 #[derive(Default)]
 pub(crate) struct PiecesTakenOff {
     pub(crate) bends: HashSet<Point>,
     pub(crate) lane_arrows: HashMap<Point, Heading>,
+    plain_map: Option<GameMap>,
 }
 
 /// Steps 3–8 of the shared road-change sequence (spec D1): rebuild automatic
@@ -48,9 +50,10 @@ pub(crate) fn finish_road_change(
     // to lanes, before authoring can clear their arrows) and a scan of
     // the authored map here, before junction rebuilding and the D5 arrow
     // rule strip arrows and ownership — the latter covers lanes the
-    // change itself just authored. The end-piece rules revalidate either
-    // source against the final geometry; evidence only proves the tile
-    // was an avenue lane, never that it still is one.
+    // change itself just authored. Direct end-tile captures are allowed
+    // to be pre-D5 (a side street may be what clears the arrow); evidence
+    // borrowed from farther along a piece is revalidated against the
+    // finished geometry instead of trusted from either cache.
     let mut lane_arrows = taken_off.lane_arrows.clone();
     lane_arrows.extend(crate::avenues::paired_lane_arrows(map));
     crate::road::refresh_all_automatic_junctions(map)?;
@@ -64,7 +67,7 @@ pub(crate) fn finish_road_change(
         }
     }
     crate::road::restore_unowned_lane_directions(map, &taken_off.bends);
-    put_turnarounds_back(map, &lane_arrows)?;
+    put_turnarounds_back(map, &lane_arrows, taken_off.plain_map.as_ref())?;
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
     Ok(())
@@ -99,10 +102,11 @@ fn clear_arrows_across_edges(map: &mut GameMap) {
 pub(crate) fn put_turnarounds_back(
     map: &mut GameMap,
     lane_arrows: &HashMap<Point, Heading>,
+    plain_map: Option<&GameMap>,
 ) -> GameplayResult<()> {
     // D4 row 3: end tiles with a side street join ahead of the last
     // junction rebuild, which then absorbs the pair.
-    let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows);
+    let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows, plain_map);
     let mut joined = false;
     for (a, b) in junction_pairs {
         if let Some(heading) = heading_between(a, b) {
@@ -135,7 +139,7 @@ pub(crate) fn put_turnarounds_back(
         };
         bend_tiles_two_way(map, a, b, heading);
     }
-    let (_, narrowing_pairs) = avenue_end_pairs(map, lane_arrows);
+    let (_, narrowing_pairs) = avenue_end_pairs(map, lane_arrows, plain_map);
     for (a, b) in narrowing_pairs {
         // A narrowing is stored unowned: a pair the rebuild just junctioned
         // is already connected and takes no piece.
@@ -166,10 +170,13 @@ type EndPair = (Point, Point);
 /// paired-lane evidence captured before this change cleared arrows: the
 /// junction row demands it, since a side street legitimately clears a
 /// genuine end's arrow before the row runs while street tiles merely
-/// sitting beside junctions never had one.
+/// sitting beside junctions never had one. `plain_map` is the pre-change
+/// plain-lane geometry used only for the bounded piece fallback after an
+/// edit itself cut the piece.
 fn avenue_end_pairs(
     map: &GameMap,
     lane_arrows: &HashMap<Point, Heading>,
+    plain_map: Option<&GameMap>,
 ) -> (Vec<EndPair>, Vec<EndPair>) {
     let mut junction = BTreeSet::new();
     let mut narrowing = BTreeSet::new();
@@ -205,23 +212,14 @@ fn avenue_end_pairs(
             };
             if facts.side_street_first || facts.side_street_second {
                 // Both end tiles must prove they are avenue ends: either
-                // the tile itself was a paired lane carrying the derived
+                // each tile itself was a paired lane carrying the derived
                 // arrow (a stored piece's arrows restored before the
                 // change, a lane the change authored, or a lane whose
-                // arrow a side street has since cleared), or — for an
-                // end the junction itself shadows, which never carries
-                // an arrow at any capture time — the run behind it must
-                // reach this side's paired lane. Street tiles beside
-                // junctions have neither and stay streets.
-                if end_lane_evidence(map, lane_arrows, point, facts.arrow_at_first, facts.behind)
-                    && end_lane_evidence(
-                        map,
-                        lane_arrows,
-                        second,
-                        facts.arrow_at_second,
-                        facts.behind,
-                    )
-                {
+                // arrow a side street has since cleared), or the pair's
+                // own contiguous piece must still contain a correctly
+                // paired cross-section. Street tiles beside junctions
+                // have neither and stay streets.
+                if junction_lane_evidence(map, lane_arrows, plain_map, point, second, &facts) {
                     junction.insert(pair);
                 }
             } else if facts.continues_first != facts.continues_second {
@@ -245,36 +243,233 @@ fn avenue_end_pairs(
     )
 }
 
-/// Whether an end tile proves it belongs to an avenue: the tile itself
-/// was captured as a paired lane carrying `arrow`, or — when it never
-/// carried one, as a junction-shadowed end does not — the run behind it
-/// reaches that side's paired lane. Only structure tiles are looked
-/// through: the first unowned tile on the run decides, so a two-way
-/// street or an unpaired one-way street behind the end is no lane and
-/// the walk ends there. Roundabout tiles and non-road always end it.
-fn end_lane_evidence(
+/// One row of a cross-section in a piece-evidence walk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PieceRow {
+    /// An unowned lane tile whose oncoming row is its direct pair.
+    PairedLane,
+    /// An unowned tile with the row's correct arrow but no direct pair —
+    /// passable only beside a junction tile, never evidence on its own.
+    CorrectLane,
+    /// A junction-owned road tile.
+    Junction,
+    /// Empty, non-road, roundabout, two-way, wrong-way or otherwise not
+    /// part of the pair run.
+    Other,
+}
+
+/// What a two-row cross-section tells the piece walk.
+enum PieceCrossSection {
+    /// Both rows were direct lane pairs with the correct arrows.
+    Evidence,
+    /// One row is junction-shadowed while the other keeps its correct
+    /// lane arrow; the walk may pass this cross-section.
+    OneRowJunction,
+    /// Anything else ends the piece. In particular, both rows owned at the
+    /// same cross-section sever it, and an unpaired unowned tile is a gap.
+    Stop,
+}
+
+fn piece_row(map: &GameMap, point: Point, arrow: Heading) -> PieceRow {
+    let Some(tile) = map.tile(point) else {
+        return PieceRow::Other;
+    };
+    if tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, point) {
+        return PieceRow::Other;
+    }
+    if tile.road_structure_id.is_some() {
+        return PieceRow::Junction;
+    }
+    if tile.one_way != Some(arrow) {
+        return PieceRow::Other;
+    }
+    if crate::avenues::is_paired_lane(map, point, arrow) {
+        PieceRow::PairedLane
+    } else {
+        PieceRow::CorrectLane
+    }
+}
+
+fn piece_cross_section(
     map: &GameMap,
-    lane_arrows: &HashMap<Point, Heading>,
-    end: Point,
-    arrow: Heading,
-    behind: Heading,
-) -> bool {
-    if lane_arrows.get(&end) == Some(&arrow) {
+    first: Point,
+    second: Point,
+    arrow_at_first: Heading,
+    arrow_at_second: Heading,
+) -> PieceCrossSection {
+    let first_row = piece_row(map, first, arrow_at_first);
+    let second_row = piece_row(map, second, arrow_at_second);
+    if first_row == PieceRow::PairedLane && second_row == PieceRow::PairedLane {
+        return PieceCrossSection::Evidence;
+    }
+    let first_lane = matches!(first_row, PieceRow::PairedLane | PieceRow::CorrectLane);
+    let second_lane = matches!(second_row, PieceRow::PairedLane | PieceRow::CorrectLane);
+    if (first_row == PieceRow::Junction && second_lane)
+        || (second_row == PieceRow::Junction && first_lane)
+    {
+        PieceCrossSection::OneRowJunction
+    } else {
+        PieceCrossSection::Stop
+    }
+}
+
+/// Whether the finished map severs this cross-section: a roundabout on
+/// either row is never pair-run plumbing, a cross-section with no road
+/// left on either row is the piece's end, and structure ownership of both
+/// rows is the hard junction boundary. Each outranks pre-change
+/// contiguity — evidence beyond it belongs to another piece.
+fn final_cross_section_severs(map: &GameMap, first: Point, second: Point) -> bool {
+    if [first, second]
+        .iter()
+        .any(|point| crate::roundabouts::is_roundabout_owned(map, *point))
+    {
         return true;
     }
-    let mut cursor = offset(end, behind);
-    loop {
-        let Some(tile) = map.tile(cursor) else {
-            return false;
-        };
-        if tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, cursor) {
-            return false;
-        }
-        if tile.road_structure_id.is_none() {
-            return lane_arrows.get(&cursor) == Some(&arrow);
-        }
-        cursor = offset(cursor, behind);
+    let road = |point: Point| map.tile(point).is_some_and(|tile| tile.kind == "road");
+    if !road(first) && !road(second) {
+        return true;
     }
+    [first, second].iter().all(|point| {
+        map.tile(*point)
+            .is_some_and(|tile| tile.kind == "road" && tile.road_structure_id.is_some())
+    })
+}
+
+/// Whether the finished cross-section can carry the piece walk. Ordinary
+/// evidence and one-row junctions pass. Otherwise exactly one row may be
+/// missing while the other keeps its correct lane arrow: that is the scar
+/// left when the edit being finished demolished one lane at the end it
+/// created. A surviving wrong-way, two-way or otherwise unpaired tile is
+/// not connective tissue and stops the walk here.
+fn final_cross_section_passes(
+    map: &GameMap,
+    first: Point,
+    second: Point,
+    arrow_at_first: Heading,
+    arrow_at_second: Heading,
+) -> bool {
+    match piece_cross_section(map, first, second, arrow_at_first, arrow_at_second) {
+        PieceCrossSection::Evidence | PieceCrossSection::OneRowJunction => true,
+        PieceCrossSection::Stop => {
+            let lane = |point, arrow| {
+                matches!(
+                    piece_row(map, point, arrow),
+                    PieceRow::PairedLane | PieceRow::CorrectLane
+                )
+            };
+            let missing = |point: Point| map.tile(point).is_none_or(|tile| tile.kind != "road");
+            (missing(first) && lane(second, arrow_at_second))
+                || (missing(second) && lane(first, arrow_at_first))
+        }
+    }
+}
+
+fn connected_along(map: &GameMap, point: Point, direction: Heading) -> bool {
+    map.tile(point)
+        .is_some_and(|tile| tile.kind == "road" && tile.road_connections.contains(&direction))
+        && reciprocal_connection(map, point, direction)
+}
+
+/// Walk one axis direction of a piece in `walk_map`. Both rows must be
+/// physically contiguous there; the walk may pass a junction only while it
+/// shadows one row, stops at a both-row cross-section or any unpaired
+/// unowned tile, and accepts a paired cross-section only when the same
+/// pair still exists in the finished map. When `walk_map` is the
+/// pre-change plain map, final destruction of one such cross-section does
+/// not end the walk — the demolition that destroyed it may be exactly
+/// what created the candidate end — but it contributes no evidence unless
+/// a farther pair survives. A roundabout, a both-row structure, or a
+/// cross-section with no road left at all in the finished map is always a
+/// hard boundary, even if the walk reached it.
+fn scan_piece_direction(
+    walk_map: &GameMap,
+    final_map: &GameMap,
+    first: Point,
+    second: Point,
+    facts: &crate::avenues::AvenueEndFacts,
+    direction: Heading,
+) -> bool {
+    let mut first_cursor = first;
+    let mut second_cursor = second;
+    loop {
+        if !connected_along(walk_map, first_cursor, direction)
+            || !connected_along(walk_map, second_cursor, direction)
+        {
+            return false;
+        }
+        let next_first = offset(first_cursor, direction);
+        let next_second = offset(second_cursor, direction);
+        if final_cross_section_severs(final_map, next_first, next_second)
+            || !final_cross_section_passes(
+                final_map,
+                next_first,
+                next_second,
+                facts.arrow_at_first,
+                facts.arrow_at_second,
+            )
+        {
+            return false;
+        }
+        match piece_cross_section(
+            walk_map,
+            next_first,
+            next_second,
+            facts.arrow_at_first,
+            facts.arrow_at_second,
+        ) {
+            PieceCrossSection::Evidence => {
+                if crate::avenues::is_paired_lane(final_map, next_first, facts.arrow_at_first)
+                    && crate::avenues::is_paired_lane(final_map, next_second, facts.arrow_at_second)
+                {
+                    return true;
+                }
+            }
+            PieceCrossSection::OneRowJunction => {}
+            PieceCrossSection::Stop => return false,
+        }
+        first_cursor = next_first;
+        second_cursor = next_second;
+    }
+}
+
+/// Evidence for D4's side-street row. Direct captures still prove the end
+/// tiles themselves (a side street may legitimately clear those arrows
+/// after capture). When either tile lacks that provenance — typically
+/// because a junction shadowed it at every capture time — the candidate
+/// must reach paired lanes inside its own contiguous piece, in either
+/// axis direction, without crossing a both-row junction or an unpaired
+/// stretch. The finished piece is walked first. When the edit being
+/// finished cut that piece at the end it created, the pre-change plain
+/// piece is the fallback that establishes membership, and the pair it
+/// reaches must still survive in the finished geometry. Evidence is
+/// therefore tied to the candidate's piece instead of to whatever happens
+/// to lie behind one end.
+fn junction_lane_evidence(
+    map: &GameMap,
+    lane_arrows: &HashMap<Point, Heading>,
+    plain_map: Option<&GameMap>,
+    first: Point,
+    second: Point,
+    facts: &crate::avenues::AvenueEndFacts,
+) -> bool {
+    let direct_first = lane_arrows.get(&first) == Some(&facts.arrow_at_first);
+    let direct_second = lane_arrows.get(&second) == Some(&facts.arrow_at_second);
+    if direct_first && direct_second {
+        return true;
+    }
+    let directions = [facts.behind, opposite(facts.behind)];
+    if directions
+        .into_iter()
+        .any(|direction| scan_piece_direction(map, map, first, second, facts, direction))
+    {
+        return true;
+    }
+    let Some(before) = plain_map else {
+        return false;
+    };
+    directions
+        .into_iter()
+        .any(|direction| scan_piece_direction(before, map, first, second, facts, direction))
 }
 
 /// D1 step 1: take every end piece off — turnarounds and narrowings — which
@@ -283,8 +478,9 @@ fn end_lane_evidence(
 /// lanes. Returns the unowned bends left in the plain-lane map — when the
 /// change removes such a bend's side edge, the finish step uses those
 /// points to restore the lane arrow it lost — together with the paired-lane
-/// arrows of that plain-lane map, the pre-change provenance the junction
-/// row revalidates against the finished geometry.
+/// arrows of that plain-lane map and the map itself. The arrows are direct
+/// provenance; the map is only the bounded-walk fallback for an edit that
+/// cuts a piece at the end it creates, never a per-candidate derivation.
 pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> PiecesTakenOff {
     let mut restored = Vec::new();
     let mut narrowed = Vec::new();
@@ -342,13 +538,17 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> PiecesTakenOff {
                 .retain(|edge| *edge != opposite(heading));
         }
     }
+    // Captured on the stripped plain-lane map: stored end pieces show
+    // up here as the paired lanes they are about to become again, so
+    // the junction row can prove they were avenue ends even after the
+    // change's authoring clears their arrows.
+    let lane_arrows = crate::avenues::paired_lane_arrows(map);
     PiecesTakenOff {
         bends: unowned_bends(map),
-        // Captured on the stripped plain-lane map: stored end pieces show
-        // up here as the paired lanes they are about to become again, so
-        // the junction row can prove they were avenue ends even after the
-        // change's authoring clears their arrows.
-        lane_arrows: crate::avenues::paired_lane_arrows(map),
+        // No pre-change pair means the fallback walk cannot reach evidence,
+        // so street-only edits do not pay for a second map clone.
+        plain_map: (!lane_arrows.is_empty()).then(|| map.clone()),
+        lane_arrows,
     }
 }
 
@@ -576,7 +776,7 @@ mod random_cities {
         // (2) Taking end pieces off and putting them back changes nothing.
         let mut roundtrip = map.clone();
         let taken = take_turnarounds_off(&mut roundtrip);
-        put_turnarounds_back(&mut roundtrip, &taken.lane_arrows)
+        put_turnarounds_back(&mut roundtrip, &taken.lane_arrows, taken.plain_map.as_ref())
             .expect("putting end pieces back must apply to a valid city");
         assert_eq!(
             roundtrip, map,
