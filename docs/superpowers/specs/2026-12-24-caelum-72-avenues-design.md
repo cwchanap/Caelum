@@ -26,6 +26,8 @@ Not in scope: cars choosing another road (CAELUM-71), waiting at junctions (CAEL
 
 An avenue lane is a one-way tile with the opposite arrow on the tile beside it, on the oncoming side. A one-way tile without that partner is a one-way street. A two-way tile is a street. The end pieces of an avenue (turnarounds and narrowings) are two-way, but count as avenue.
 
+A side street that joins only the near half turns that one tile into a junction. The lane beside it has no partner there, but it stays avenue, because it leads to a pair along its own lane. Otherwise the avenue would get a slow tile, a grass gap and an arrow at every such side street. Trial: works.
+
 Each avenue tile stores **which side its other half is on**, in one optional field, `avenue_side`. No value means the tile is not an avenue. One field answers every question that needs it:
 
 - driving time: is this tile an avenue?
@@ -67,6 +69,9 @@ An avenue stroke covers two rows. Before it is checked, each street or one-way t
 - **Either row may be the old street,** so the player picks the side by the row they drag along. A one-way street changes direction if its row needs it.
 - **Only one of the two rows may hold an old street.** With old streets in both rows, each one would lose a direction. Trial: allowing it cut trips where streets ran side by side.
 - **A corner of a street may be the end of the stroke.** The corner becomes a junction, and both directions stay connected.
+- **A road tile that is taken over may lose its new arrow to a junction.** Today a stroke is refused when a reused tile loses its arrow. That check stays for lanes that were an avenue before the stroke. It does not cover the arrows that the stroke itself just gave. Trial: with the check on all tiles, a stroke that ends where a side street meets the new row was refused as "blocked".
+- **A tile that is taken over must end up as avenue or junction.** If it does not, the stroke is refused with the message of D4. This happens when the new row touches the end of a street that runs right beside it.
+- **A single street tile without neighbours counts as lying along the stroke.**
 - **Side streets that cross or touch the old street stay joined.**
 - **A lane of another avenue is never taken.** The stroke is refused. Extending an avenue from its own end works.
 
@@ -95,7 +100,9 @@ Money comes last, so a stroke that can never be built does not ask for money. Th
 
 "A stop is in the way." needs the cause on the rejection. CAELUM-62 plans "one more field on the existing rejection, with a closed set of values" but gives no name, and it is not built yet. The name is fixed here: `blocked_reason` on `RejectionContext`, with the type `BlockedTileReason`. On the wire it is `blockedReason: "busStop"`. This ticket adds only that value, and CAELUM-62 adds its own.
 
-A bus terminal is both a building and a stop. It counts as a stop, so stops are checked before buildings. The narrowing message gets its own rejection code, because it is a different rule and not a blocked tile.
+A bus terminal covers 3 × 2 tiles, but its stop is stored at one of them. A blocked tile is therefore first resolved to the building on it with the existing `canonical_node_anchor`. If a stop is there, the cause is the stop, for all six tiles.
+
+The narrowing message gets its own rejection code, because it is a different rule and not a blocked tile.
 
 ## D4 — Narrowing
 
@@ -130,7 +137,15 @@ Trial, all on the baseline:
 - A street from x 3 to 24, widened from 10 to 18, costs 9 new tiles. A shuttle with two buses ran for a full game day, and Undo restored the exact map.
 - Stops keep their trips when the widened piece crosses side streets, ends one tile past one, ends right beside a crossing or on it, ends at a street corner, or runs up to a roundabout.
 - 400 cities of random strokes, roundabouts and demolitions always loaded. Taking the end pieces off and putting them back never changed a map.
-- 888 random widenings in crowded cities: 6 lost a trip between two stops. In 3 of them a stop was left touching only junction tiles, which cannot serve it. The other 3 were an avenue end one tile past a junction, or streets packed side by side. The player sees "This will break the saved route." before releasing. These cases are left as they are.
+- 882 random widenings in crowded cities: 6 lost a trip between two stops. In 3 of them a stop was left touching only junction tiles, which cannot serve it. In the other 3, another street ends at the avenue or runs right beside it. These strokes are still built.
+
+**When a line breaks.** The cursor chip shows "Bus 1 broken" while dragging, but only once the preview has answered. A quick release can build the stroke before that. So the preview is a help, not a guarantee, and there is a second message after the build:
+
+- When a road stroke is built and a line that was connected is now broken, a warning names it: "Bus 1 became broken after this road change."
+- This reuses the comparison that already runs after a direction click. It covers every road stroke, so it does not need to know whether the stroke widened something.
+- Undo last build puts the line back, within its usual time.
+
+Rejected: waiting for the preview before building. It would delay every quick drag for a rare case that Undo solves.
 
 ## D5 — Look
 
@@ -145,7 +160,7 @@ Both renderers paint the same tessellated map, so there is one drawing change.
 
 The renderer reads `avenue_side` and the tile's edges. It never works out pairs or the driving side. It looks at a neighbour in two cases only, because the tile itself does not have the answer:
 
-- **A junction tile looks at the tile outside each port.** If that tile is an avenue, the junction has no centre line on that arm, and the corner between the avenue's two halves is asphalt instead of a notch of grass.
+- **A junction tile looks at the tiles beside it.** If the tile outside a port is an avenue, the junction has no centre line on that arm, and the corner between the avenue's two halves is asphalt instead of a notch of grass. If a lane beside it has this junction tile as its other half, there is no gap between the two, and the yellow line goes on.
 - **The end tile of an avenue looks at its other half.** The end tiles of a turnaround and a narrowing carry the same fields. The other half has three edges at a narrowing and two at a turnaround. Only the narrowing's corner is cut.
 
 A side that faces the other half counts as open, corners included. One shared helper works out the open sides and corners for the map and for the preview.
@@ -158,7 +173,9 @@ The preview shows the shape of the road, not its markings:
 | --- | --- |
 | New | Green, as today. Open towards the other half, so there is no gap between the rows. |
 | Reused street | Neutral, as today. The gap on the inner side is filled with asphalt, and the outline has no bar down the middle. |
-| Any avenue tile | No arrow. |
+| Any tile that becomes avenue or junction | No arrow, neither the new one nor the one already on the map. |
+
+The arrows on the map are a separate layer above the preview's patch, so a one-way street would keep showing its old arrow while it is being widened. The host already leaves out arrows for a selected line. While an accepted preview is shown, it leaves out the arrows of these tiles in the same way. All other arrows stay, and cancelling the drag brings them back.
 
 The yellow line and the dashed lines appear on release. Until then a reused street keeps its grey centre line. The preview carries `avenue_side` for these shapes.
 
@@ -176,7 +193,11 @@ Accepted differences from the mockup:
 | 1-Lane One-Way | One-way street | "Two lanes in one direction. Traffic follows the drag." |
 | 2-Lane | Avenue | "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street." |
 
-The avenue also says "Drag along a street to widen it for $100/tile". In Creative it says the same without the price. The panel fills in only the item's own price, which is $200 here, so the $100 is part of the text. Both the text and the Street item take it from one constant in the catalog. The cursor chip uses the type name, such as "Avenue · $1,300", instead of "Road ⇄". The two messages about one-way roads say "streets". Item ids and icon file names stay, because CAELUM-63 replaces the files in place.
+The avenue also says "Drag along a street to widen it for $100/tile". In Creative it says the same without the price. The panel fills in only the item's own price, which is $200 here, so the $100 is part of the text. Both the text and the Street item take it from one constant in the catalog. The cursor chip uses the type name, such as "Avenue · $1,300", instead of "Road ⇄".
+
+**One tile is always a street.** A click, or a drag pulled back to its start, builds one street tile with every road tool, as today. The chip says what will be built, not which tool is selected: "Street · $100 · Drag for an avenue", or "Drag for a one-way street". From two tiles on it shows the selected type. Clicking an existing road with the One-way street tool still changes its direction and keeps that name.
+
+The two messages about one-way roads say "streets". Item ids and icon file names stay, because CAELUM-63 replaces the files in place.
 
 ## Saves
 
@@ -185,5 +206,5 @@ The tile gains a field and route steps carry new times, so the schema goes from 
 ## Known limits
 
 - Filling a gap in an avenue with the **Street** tool leaves a two-way tile in the lane, as it does today. That spot drives and looks like a street. Filling it with the Avenue tool restores the avenue.
-- A street drawn up to the near lane of an avenue joins that lane only, as today. Drawing it across both lanes joins both.
+- A street dragged onto the near lane of an avenue joins that lane only, as today. Dragging it across both lanes joins both.
 - An avenue end one tile past a junction gets no turnaround, as today.
