@@ -996,11 +996,16 @@ fn one_way_spacing_rejection_matches_preview_and_commit() {
 
 #[test]
 fn dual_reverse_lane_overlap_preview_and_commit_share_rejection_and_footprint() {
-    // CAELUM-72 D3: the one-way street in the reverse row is taken over, so
-    // the blocker moves to a bus stop in the forward row. Preview and commit
-    // must report the same rejection and leave the same footprint untouched.
-    let mut engine = one_way_engine((3..=6).map(|x| point(x, 5)).collect());
-    let stop = engine.dispatch(GameIntent::AddBusStop { point: point(4, 6) });
+    // CAELUM-72 D3: the street in the reverse row is taken over, so the
+    // blocker is a bus stop deeper in that same row. Preview and commit
+    // must report the same rejection and the same attempted footprint.
+    let mut engine = blank_engine();
+    let street = engine.dispatch(GameIntent::LayRoadLine {
+        points: (3..=4).map(|x| point(x, 5)).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(street.applied, "fixture street should apply: {street:?}");
+    let stop = engine.dispatch(GameIntent::AddBusStop { point: point(5, 5) });
     assert!(stop.applied, "fixture stop should apply: {stop:?}");
     let points: Vec<_> = (3..=6).map(|x| point(x, 6)).collect();
     let mutation = RoadMutation::LayRoadLine {
@@ -1021,7 +1026,15 @@ fn dual_reverse_lane_overlap_preview_and_commit_share_rejection_and_footprint() 
             .rejection
             .as_ref()
             .and_then(|rejection| rejection.context.point),
-        Some(point(4, 6)),
+        Some(point(5, 5)),
+        "the reverse row's stop is the reported block"
+    );
+    assert_eq!(
+        preview
+            .rejection
+            .as_ref()
+            .and_then(|rejection| rejection.context.blocked_reason),
+        Some(caelum_core::BlockedTileReason::BusStop),
     );
     // A rejected preview still reports the attempted footprint so the host
     // can render the invalid stroke.

@@ -227,43 +227,61 @@ fn widening_up_to_a_street_corner_applies() {
     let result = commit(&mut engine, widen_stroke(8..=12, 6));
     assert!(result.applied, "widening up to a corner: {result:?}");
     let after = engine.snapshot();
-    // The corner and the new-row tile it touches are junction tiles.
+    // The corner becomes a junction — never an avenue lane — and both
+    // directions stay connected through it.
     for point in [point(12, 5), point(12, 6)] {
+        let tile = tile(&after, point);
         assert!(
-            tile(&after, point).road_structure_id.is_some()
-                || tile(&after, point).avenue_side.is_some(),
-            "corner tile {point:?} must end avenue or junction: {:?}",
-            tile(&after, point)
+            tile.road_structure_id.is_some(),
+            "corner tile {point:?} must be a junction, got {tile:?}"
+        );
+        assert!(
+            tile.avenue_side.is_none(),
+            "a junction carries no avenue side: {tile:?}"
         );
     }
 }
 
-/// A side street that meets only the new row joins the widened piece.
+/// A side street that meets only the new row joins the widened piece: it
+/// ends below the dragged row and never touches the street row.
 #[test]
 fn widening_up_to_a_side_street_meeting_only_the_new_row_applies() {
     let mut engine = blank_engine();
     lay_street(&mut engine, 5);
-    // Vertical street ending at y=6 — it meets the new row but never the
-    // street row y=5.
+    // Vertical street x=15 running y=7..=10 — its north end stops one tile
+    // below the new row y=6 and it never reaches the street row y=5.
     lay(
         &mut engine,
-        (2..=6).map(|y| point(15, y)).collect(),
+        (7..=10).map(|y| point(15, y)).collect(),
         RoadPreset::TwoWay,
     );
 
-    let preview = preview(&engine, widen_stroke(8..=14, 6));
+    let stroke = widen_stroke(8..=16, 6);
+    let preview = preview(&engine, stroke.clone());
     assert_eq!(preview.rejection, None, "preview: {:?}", preview.rejection);
-    let result = commit(&mut engine, widen_stroke(8..=14, 6));
+    // The preview works out the junction the side street will form.
+    assert!(
+        preview.generated_structures.iter().any(|structure| {
+            structure.footprint().contains(&point(15, 6))
+                || structure.footprint().contains(&point(15, 7))
+        }),
+        "preview must plan a junction at the side street's join: {:?}",
+        preview.generated_structures
+    );
+
+    let result = commit(&mut engine, stroke);
     assert!(result.applied, "widening up to the side street: {result:?}");
     let after = engine.snapshot();
-    // The side street's end tile is in the footprint and joins as a crossing.
+    // The new row and the side street connect through a junction.
+    let meeting = tile(&after, point(15, 6));
     assert!(
-        tile(&after, point(15, 6))
-            .road_connections
-            .contains(&Heading::West)
-            || tile(&after, point(15, 6)).road_structure_id.is_some(),
-        "side street end must join the new row: {:?}",
-        tile(&after, point(15, 6))
+        meeting.road_structure_id.is_some() || meeting.road_connections.contains(&Heading::South),
+        "the new row must join the side street at (15,6): {meeting:?}"
+    );
+    let stub = tile(&after, point(15, 7));
+    assert!(
+        stub.road_connections.contains(&Heading::North),
+        "the side street's end must reach the new row: {stub:?}"
     );
 }
 
@@ -654,4 +672,140 @@ fn widening_a_shuttled_street_costs_only_new_tiles_and_undo_restores_the_map() {
             history
         );
     }
+}
+
+/// A lane whose pair position a junction shadows is still an avenue lane:
+/// the stroke must neither take it over nor flip its arrow (CAELUM-72 D3).
+#[test]
+fn a_lane_shadowed_by_a_junction_is_never_taken_over() {
+    let mut engine = blank_engine();
+    // Avenue rows y=5 (westbound) + y=6 (eastbound).
+    lay(
+        &mut engine,
+        (3..=24).map(|x| point(x, 6)).collect(),
+        RoadPreset::DualBidirectional,
+    );
+    // Side streets ending on the westbound row shadow the eastbound lanes'
+    // pair positions at x=10..=12.
+    for x in 10..=12 {
+        lay(
+            &mut engine,
+            (3..=5).map(|y| point(x, y)).collect(),
+            RoadPreset::TwoWay,
+        );
+    }
+    let fixture = engine.snapshot();
+    let shadowed = tile(&fixture, point(11, 6));
+    assert_eq!(
+        shadowed.one_way,
+        Some(Heading::East),
+        "fixture: the shadowed lane keeps its eastbound arrow"
+    );
+    assert!(
+        shadowed.avenue_side.is_some(),
+        "fixture: the shadowed lane is still avenue: {shadowed:?}"
+    );
+    let before = engine.snapshot();
+
+    // Dragging an avenue over x=10..=12 at y=7 puts the eastbound lanes in
+    // its reverse row, which needs westbound arrows they cannot give.
+    let stroke = widen_stroke(10..=12, 7);
+    let preview = preview(&engine, stroke.clone());
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedTile),
+        "preview rejection: {:?}",
+        preview.rejection
+    );
+
+    let result = commit(&mut engine, stroke);
+    assert!(!result.applied);
+    assert_eq!(result.rejection, preview.rejection);
+    assert_map_and_budget_unchanged(&engine, &before);
+    assert_eq!(
+        tile(&engine.snapshot(), point(11, 6)).one_way,
+        Some(Heading::East),
+        "the shadowed lane keeps its arrow"
+    );
+}
+
+/// A street corner in a row takes no arrow: it counts as a crossing and
+/// becomes a junction (CAELUM-72 D3).
+#[test]
+fn a_street_corner_in_a_row_becomes_a_crossing() {
+    let mut engine = blank_engine();
+    // Street along y=6 from x=3 to x=11.
+    lay_street(&mut engine, 6);
+    // An L-corner at (12,5): arms east to (14,5) and north to (12,4). The
+    // corner tile has connections [East, North] — one edge leaves the row.
+    lay(
+        &mut engine,
+        (12..=14).map(|x| point(x, 5)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (4..=5).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let fixture = engine.snapshot();
+    let corner = tile(&fixture, point(12, 5));
+    assert_eq!(
+        corner.road_connections.len(),
+        2,
+        "fixture corner: {corner:?}"
+    );
+    assert!(corner.road_connections.contains(&Heading::East));
+    assert!(corner.road_connections.contains(&Heading::North));
+
+    // Widening the y=6 street eastward: the reverse row y=5 meets the
+    // corner, which must become a junction — not an arrowed lane, and not
+    // a second street row.
+    let stroke = widen_stroke(8..=12, 6);
+    let preview = preview(&engine, stroke.clone());
+    assert_eq!(preview.rejection, None, "preview: {:?}", preview.rejection);
+    let result = commit(&mut engine, stroke);
+    assert!(result.applied, "corner stroke should apply: {result:?}");
+    let after = engine.snapshot();
+    let corner = tile(&after, point(12, 5));
+    assert!(
+        corner.road_structure_id.is_some(),
+        "the corner must become a junction: {corner:?}"
+    );
+    assert_eq!(corner.one_way, None, "a junction carries no arrow");
+    // Both street directions stay connected through the junction.
+    for heading in [Heading::West, Heading::East, Heading::North] {
+        assert!(
+            corner.road_connections.contains(&heading),
+            "junction must keep its {heading:?} edge: {corner:?}"
+        );
+    }
+}
+
+/// Host-sent coordinates near the i32 extremes must reject cleanly in both
+/// preview and commit — the direction helpers subtract consecutive points
+/// and would overflow before the stroke's own guard runs.
+#[test]
+fn extreme_stroke_coordinates_reject_without_panicking() {
+    let mut engine = blank_engine();
+    let points = vec![point(i32::MIN, 3), point(i32::MAX, 3)];
+    let mutation = RoadMutation::LayRoadLine {
+        points: points.clone(),
+        preset: RoadPreset::DualBidirectional,
+    };
+
+    let preview = preview(&engine, mutation.clone());
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::InvalidRoadStroke),
+        "preview rejection: {:?}",
+        preview.rejection
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(!result.applied);
+    assert_eq!(result.rejection, preview.rejection);
 }
