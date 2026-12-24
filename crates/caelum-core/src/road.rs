@@ -156,12 +156,14 @@ pub fn apply_road_mutation(
     crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles, &pieces_off)?;
     if let Some(plan) = &avenue {
         // D3/D4: every tile the stroke took over must finish as avenue or
-        // junction; anything else means there was no room to narrow.
+        // junction; anything else means there was no room to narrow. Lane
+        // and end-piece membership is derived from the finished geometry
+        // (D1), not read from the stored field.
+        let finished_sides = crate::avenues::derive_avenue_sides(&candidate.map);
         for point in &plan.taken_over {
-            let finished = candidate
-                .map
-                .tile(*point)
-                .is_some_and(|tile| tile.road_structure_id.is_some() || tile.avenue_side.is_some());
+            let finished = candidate.map.tile(*point).is_some_and(|tile| {
+                tile.road_structure_id.is_some() || finished_sides.contains_key(point)
+            });
             if !finished {
                 return Err(GameplayRejection::at(RejectionCode::NoRoomToNarrow, *point));
             }
@@ -1672,6 +1674,12 @@ fn avenue_stroke_plan(
     // taken: paired lanes keep their arrow and the contact check refuses a
     // mismatched one. Only one row may hold old streets — with streets in
     // both, each would lose a direction.
+    //
+    // D1: lane membership is derived from the pre-stroke geometry once per
+    // plan — the lane-component walk through junction shadows — never read
+    // from the stored `avenue_side` field, which the public snapshot API
+    // can hand this plan wrong.
+    let lane_sides = crate::avenues::derive_lane_sides(&state.map);
     let mut taken_over = Vec::new();
     let mut assignments = Vec::new();
     let mut row_has_street = [false, false];
@@ -1694,16 +1702,11 @@ fn avenue_stroke_plan(
             }
             // A lane of another avenue is never taken over — a direct pair
             // or a lane whose pair position a junction shadows alike, plus
-            // the avenue's stored end pieces. `avenue_side` is the derived
-            // pre-stroke evidence; `is_paired_lane` is the structural
-            // backstop for a stale field.
-            if tile.avenue_side.is_some() {
+            // the avenue's end-piece lanes (pieces are stripped to lanes in
+            // this baseline view). Membership comes from the derivation
+            // above, so an unpaired one-way street stays takeable.
+            if lane_sides.contains_key(point) {
                 continue;
-            }
-            if let Some(direction) = tile.one_way {
-                if crate::avenues::is_paired_lane(&state.map, *point, direction) {
-                    continue;
-                }
             }
             // A tile lies along the stroke only when every edge stays on the
             // stroke axis. A tile with a side edge — a street corner — takes

@@ -53,6 +53,22 @@ struct LaneMark {
 /// roundabout tiles, non-road tiles and tiles with no derived side all end
 /// up with `None`.
 pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
+    let sides = derive_avenue_sides(map);
+    for tile in &mut map.tiles {
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        tile.avenue_side = sides.get(&point).copied();
+    }
+}
+
+/// The avenue sides the map derives geometrically — paired and
+/// junction-shadowed lanes plus the stored end pieces — without writing
+/// the field. [`refresh_avenue_sides`] stores exactly this on
+/// `avenue_side`; lane rules read this form so a stale or hand-edited
+/// field cannot change them (D1).
+pub(crate) fn derive_avenue_sides(map: &GameMap) -> HashMap<Point, Heading> {
     let mut sides = derive_lane_sides(map);
 
     // A stored turnaround or narrowing pair is an avenue's two-way end
@@ -80,19 +96,15 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
         }
     }
 
-    for tile in &mut map.tiles {
-        let point = Point {
-            x: tile.x,
-            y: tile.y,
-        };
-        tile.avenue_side = sides.get(&point).copied();
-    }
+    sides
 }
 
 /// The avenue lanes of the map as D1 derives them, read-only: each paired
 /// or pair-reaching lane tile mapped to the heading of its oncoming side.
-/// End pieces are not lanes and are not represented here.
-fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
+/// End pieces are not lanes and are not represented here. This is the
+/// geometric lane-membership evidence lane rules use; the stored
+/// `avenue_side` field is its materialization for the renderer.
+pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     let mut sides: HashMap<Point, Heading> = HashMap::new();
     let mut lanes: HashMap<Point, LaneMark> = HashMap::new();
 
