@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{clock_minutes, day_index};
@@ -8,7 +10,7 @@ use crate::model::{
     MovementKind, Point, SandboxMapSize, SandboxSettings, SandboxTemplateId, StartingCapital, Tile,
     TransitNetwork, SNAPSHOT_SCHEMA_VERSION,
 };
-use crate::road::{author_scenario_road_line, junction_id, refresh_all_automatic_junctions};
+use crate::road::{author_scenario_road_line, junction_id};
 use crate::road_topology::{RoadState, RoadTopology};
 use crate::{areas, buildings};
 
@@ -221,13 +223,14 @@ pub(crate) fn create_sandbox_candidate(
                     .collect::<Vec<_>>(),
                 RoadPreset::OneWay,
             );
-            refresh_all_automatic_junctions(&mut map)
-                .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             // The paired one-way lanes form open 2-Lane ends at the four map
             // edges; the shared rule bends them, so a returning Loop needs no
             // separately built ring road. The caps are no longer authored by
-            // hand, and the resulting map is unchanged.
-            crate::turnarounds::put_turnarounds_back(&mut map);
+            // hand, and the resulting map is unchanged. The template calls
+            // the whole shared finish step like every other road change, so
+            // the derived avenue sides are worked out too (CAELUM-72 D1).
+            crate::turnarounds::finish_road_change(&mut map, &[], &HashSet::new())
+                .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             let topology = RoadTopology::compile(&map)
                 .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             validate_crossroads_candidate(&map, &topology)?;
@@ -263,7 +266,10 @@ fn create_small_town_candidate(
         &(2..=15).map(|y| at(14, y)).collect::<Vec<_>>(),
         RoadPreset::TwoWay,
     );
-    refresh_all_automatic_junctions(&mut map).map_err(|_| fail())?;
+    // Same shared finish step as the other templates: its streets are all
+    // two-way, so the turnaround, port and avenue passes change nothing but
+    // the derived field.
+    crate::turnarounds::finish_road_change(&mut map, &[], &HashSet::new()).map_err(|_| fail())?;
     let road_topology = RoadTopology::compile(&map).map_err(|_| fail())?;
 
     let mut snapshot = snapshot_shell(validated, map);
@@ -334,6 +340,7 @@ fn blank_map(size: SandboxMapSize) -> GameMap {
                 one_way: None,
                 road_connections: Vec::new(),
                 road_structure_id: None,
+                avenue_side: None,
             })
         })
         .collect();

@@ -113,6 +113,7 @@ pub struct AuthoredRoadTilePreview {
     pub one_way: Option<Heading>,
     pub road_connections: Vec<Heading>,
     pub road_structure_id: Option<String>,
+    pub avenue_side: Option<Heading>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -312,6 +313,7 @@ pub fn preview_road_mutation(
                         one_way: tile.one_way,
                         road_connections: tile.road_connections.clone(),
                         road_structure_id: tile.road_structure_id.clone(),
+                        avenue_side: tile.avenue_side,
                     })
             })
             .collect(),

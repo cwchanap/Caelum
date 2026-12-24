@@ -15,13 +15,15 @@ use crate::model::{GameMap, Heading, Point};
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
 use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
-/// Steps 3–7 of the shared road-change sequence (spec D1): rebuild automatic
+/// Steps 3–8 of the shared road-change sequence (spec D1): rebuild automatic
 /// junctions, clear arrows that no longer fit their tile (D5), keep the
 /// stroke's promise that reused tiles kept their arrows, restore the arrow of
 /// a bend the change returned to a single axis, put turnarounds back wherever
-/// an open 2-Lane end now exists, and record each roundabout's ports once from
-/// the finished map. Road changes that are not strokes (roundabout placement
-/// and removal) pass an empty `reused_one_way_tiles`, which skips step 5.
+/// an open 2-Lane end now exists, record each roundabout's ports once from
+/// the finished map, and work the avenue sides out last from the finished
+/// lanes (CAELUM-72 D1). Road changes that are not strokes (roundabout
+/// placement and removal) pass an empty `reused_one_way_tiles`, which skips
+/// step 5.
 pub(crate) fn finish_road_change(
     map: &mut GameMap,
     reused_one_way_tiles: &[(Point, Heading)],
@@ -40,6 +42,7 @@ pub(crate) fn finish_road_change(
     crate::road::restore_unowned_lane_directions(map, bends_before_change);
     put_turnarounds_back(map);
     crate::roundabouts::sync_roundabout_ports(map);
+    crate::avenues::refresh_avenue_sides(map);
     Ok(())
 }
 
@@ -157,67 +160,16 @@ fn unowned_bends(map: &GameMap) -> HashSet<Point> {
         .collect()
 }
 
-/// The two lane tiles of the 2-Lane road ending side by side at `end_tile`:
-/// D1's recognition conditions only — the tiles sit side by side pointing in
-/// opposite directions with the oncoming lane on the driver's left, both
-/// lane bodies extend the same way, and neither tile has any other
-/// connection or belongs to a structure. Unlike [`open_end_pair`] this does
-/// not require the tile behind each end to be an ordinary through tile, so a
-/// short road's bare end still counts as a pair for D4's
-/// both-lanes-or-neither attach — it is just not turnaround-eligible. The
-/// pair is sorted for determinism.
-pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
-    let tile = map.tile(end_tile)?;
-    if tile.kind != "road" || tile.road_structure_id.is_some() {
-        return None;
-    }
-    if crate::roundabouts::is_roundabout_owned(map, end_tile) {
-        return None;
-    }
-    let direction = tile.one_way?;
-    // The end tile's only connection points at the tile behind it.
-    let [behind_heading] = tile.road_connections.as_slice() else {
-        return None;
-    };
-    // Side by side, opposite directions, oncoming lane on the driver's left.
-    let partner = reverse_lane_points(&[end_tile], direction)[0];
-    let partner_tile = map.tile(partner)?;
-    if partner_tile.kind != "road"
-        || partner_tile.road_structure_id.is_some()
-        || crate::roundabouts::is_roundabout_owned(map, partner)
-    {
-        return None;
-    }
-    if partner_tile.one_way != Some(opposite(direction)) {
-        return None;
-    }
-    let [partner_behind_heading] = partner_tile.road_connections.as_slice() else {
-        return None;
-    };
-    // Both bodies must extend the same way: the pair is one 2-Lane road
-    // ending side by side, so an unrelated opposite-direction lane whose
-    // body extends the other way is not this end's partner — two opposing
-    // road ends whose bodies point away from each other are two separate
-    // ends, not the end of one paired road.
-    if *partner_behind_heading != *behind_heading {
-        return None;
-    }
-    Some(if end_tile <= partner {
-        (end_tile, partner)
-    } else {
-        (partner, end_tile)
-    })
-}
-
 /// The two tiles forming an open, turnaround-eligible 2-Lane end through
 /// `end_tile`, or `None` when `end_tile` is not one lane's end tile of such
-/// a pair. [`lane_pair`]'s recognition plus D1's eligibility rule: the tile
+/// a pair. [`crate::avenues::lane_pair`]'s recognition plus D1's eligibility
+/// rule: the tile
 /// behind each end must be an ordinary through tile of the same lane, which
 /// gives 1-tile arms no turnaround and a stand-alone road no turnaround
 /// under 3 tiles. The pair is sorted for determinism; later checkpoints
 /// reuse this lookup.
 pub(crate) fn open_end_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)> {
-    let (end_tile, partner) = lane_pair(map, end_tile)?;
+    let (end_tile, partner) = crate::avenues::lane_pair(map, end_tile)?;
     let direction = map.tile(end_tile)?.one_way?;
     let [behind_heading] = map.tile(end_tile)?.road_connections.as_slice() else {
         return None;
@@ -255,10 +207,11 @@ fn through_lane_tile(
 }
 
 /// A stored turnaround with the lane arrows its tiles get back when it is
-/// taken off.
-struct StoredTurnaround {
-    a: Point,
-    b: Point,
+/// taken off. `a`/`b` are the two end tiles; the avenue derivation reads the
+/// pair to mark them as an avenue's end pieces.
+pub(crate) struct StoredTurnaround {
+    pub(crate) a: Point,
+    pub(crate) b: Point,
     arrow_at_a: Heading,
     arrow_at_b: Heading,
 }
@@ -267,8 +220,10 @@ struct StoredTurnaround {
 /// tiles carry exactly the edge to each other and the edge to their through
 /// tiles, and restoring the through tiles' arrows yields opposite lane arrows
 /// side by side with the oncoming lane on the driver's left — the form
-/// [`put_turnarounds_back`] and the Crossroads template author.
-fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredTurnaround> {
+/// [`put_turnarounds_back`] and the Crossroads template author. Also read
+/// by the avenue derivation, which marks each recognised pair as an
+/// avenue's two-way end piece.
+pub(crate) fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredTurnaround> {
     let tile = map.tile(a)?;
     if tile.road_connections.len() != 2 {
         return None;

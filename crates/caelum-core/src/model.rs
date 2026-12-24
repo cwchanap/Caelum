@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 15;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -493,6 +493,11 @@ pub struct Tile {
     pub road_connections: Vec<Heading>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub road_structure_id: Option<String>,
+    /// Which side this tile's other half of the avenue is on (CAELUM-72 D1).
+    /// Worked out from the lanes after every road change and again on load;
+    /// never set by hand. `None` means the tile is not an avenue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avenue_side: Option<Heading>,
 }
 
 /// Track may cross an ordinary unowned road tile, but never a tile owned by a

@@ -115,8 +115,8 @@ pub fn apply_road_mutation(
             ));
         }
     }
-    // Steps 3–7: junctions, D5 arrow rule, reused-lane check, turnarounds,
-    // roundabout ports recorded last from the finished map.
+    // Steps 3–8: junctions, D5 arrow rule, reused-lane check, turnarounds,
+    // roundabout ports, avenue sides — all recorded last from the finished map.
     crate::turnarounds::finish_road_change(
         &mut candidate.map,
         &reused_one_way_tiles,

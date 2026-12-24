@@ -247,11 +247,11 @@ fn vehicle_wire_uses_tagged_path_cursor_without_legacy_progress() {
 #[test]
 fn snapshot_carries_the_authoritative_schema_version() {
     let snapshot = create_initial_snapshot();
-    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 15);
+    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 16);
     assert_eq!(snapshot.schema_version, SNAPSHOT_SCHEMA_VERSION);
     assert_eq!(
         serde_json::to_value(snapshot).unwrap()["schemaVersion"],
-        json!(15)
+        json!(16)
     );
 }
 
@@ -425,7 +425,7 @@ fn retire_service_vehicle_intent_is_line_id_only() {
 fn default_snapshot_serializes_standard_sandbox_rules() {
     let value = serde_json::to_value(create_initial_snapshot()).unwrap();
 
-    assert_eq!(value["schemaVersion"], json!(15));
+    assert_eq!(value["schemaVersion"], json!(16));
     assert_eq!(value["rules"]["economyPreset"], json!("standard"));
     assert_eq!(
         value["rules"]["sandbox"],
@@ -1301,6 +1301,7 @@ fn snapshot_round_trips_through_json() {
         one_way: None,
         road_connections: vec![Heading::East, Heading::West],
         road_structure_id: None,
+        avenue_side: None,
     };
     let value = serde_json::to_value(&tile).expect("tile should serialize");
     assert_eq!(value["kind"], json!("road"));

@@ -28,7 +28,9 @@ pub(super) fn validate_shell_rules_map_and_compile(
 /// Normalize direct scalar and ordering derivations before any validator reads
 /// them. Callers may pass unchecked `time` values, including invalid ones that
 /// `validate_scalar_state` rejects immediately after this returns; this only
-/// rewrites `paused`, the clock derivations, and connection ordering.
+/// rewrites `paused`, the clock derivations, connection ordering, and the
+/// derived `avenue_side` (CAELUM-72 D1: a wrong or missing value in a file is
+/// replaced by the one the lanes give, so it needs no validation error).
 pub(super) fn normalize_shell(snapshot: &mut GameSnapshot) {
     snapshot.paused = true;
     snapshot.day = clock::day_index(snapshot.time);
@@ -37,6 +39,7 @@ pub(super) fn normalize_shell(snapshot: &mut GameSnapshot) {
         tile.road_connections
             .sort_by_key(|heading| heading_rank(*heading));
     }
+    crate::avenues::refresh_avenue_sides(&mut snapshot.map);
 }
 
 fn validate_scalar_state(snapshot: &GameSnapshot) -> PersistenceResult<()> {

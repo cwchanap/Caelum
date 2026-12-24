@@ -381,6 +381,8 @@ export interface AuthoredRoadTilePreview {
   roadConnections: Heading[];
   /** serde_wasm_bindgen may omit Rust Option::None; Tauri JSON emits null. */
   roadStructureId?: string | null;
+  /** serde_wasm_bindgen may omit Rust Option::None; Tauri JSON emits null. */
+  avenueSide?: Heading | null;
 }
 
 export interface RoadMutationPreviewResponse {

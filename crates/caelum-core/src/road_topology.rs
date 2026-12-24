@@ -6,12 +6,13 @@ use crate::heading::{
 };
 use crate::model::{
     GameMap, Heading, LegFailureReason, MovementKind, PathGeometry, Point, RoadPathStep,
-    RoadStructure, TransitPath, TripPosition,
+    RoadStructure, Tile, TransitPath, TripPosition,
 };
 use crate::rejection::{GameplayRejection, RejectionCode, RejectionContext};
 use crate::roundabouts::compile_roundabout_transitions;
 
 pub const BUS_TILE_MILLIS: u32 = 1_250;
+pub const AVENUE_TILE_MILLIS: u32 = 800;
 pub const RIGHT_TURN_MILLIS: u32 = 500;
 pub const LEFT_TURN_MILLIS: u32 = 1_000;
 pub const U_TURN_MILLIS: u32 = 2_000;
@@ -253,6 +254,19 @@ pub fn movement_extra_millis(movement: MovementKind) -> u32 {
 
 type CompiledTransition = (RoadState, RoadTransition);
 
+/// Milliseconds one tile of travel costs when leaving `tile`: avenue tiles —
+/// end pieces included — are faster than streets and one-way streets
+/// (CAELUM-72 D2). Junction crossings take the rate of the road the vehicle
+/// comes from; roundabout transitions keep [`BUS_TILE_MILLIS`] in
+/// `roundabouts.rs`.
+fn tile_step_millis(tile: &Tile) -> u32 {
+    if tile.avenue_side.is_some() {
+        AVENUE_TILE_MILLIS
+    } else {
+        BUS_TILE_MILLIS
+    }
+}
+
 fn compile_reciprocal_lane_transitions(map: &GameMap) -> Vec<CompiledTransition> {
     let mut compiled = Vec::new();
     for tile in &map.tiles {
@@ -299,7 +313,7 @@ fn compile_reciprocal_lane_transitions(map: &GameMap) -> Vec<CompiledTransition>
                         },
                         movement,
                         geometry: transition_geometry(position, incoming, destination, outgoing),
-                        travel_millis: BUS_TILE_MILLIS + movement_extra_millis(movement),
+                        travel_millis: tile_step_millis(tile) + movement_extra_millis(movement),
                         stable_key: format!(
                             "ordinary:{},{}:{}>{}:{}",
                             position.x,
@@ -429,7 +443,10 @@ fn compile_automatic_junction_transitions(
             let movement = classify_movement(incoming, outgoing);
             let structure_tiles =
                 entry.point.x.abs_diff(exit.point.x) + entry.point.y.abs_diff(exit.point.y) + 1;
-            let base_millis = BUS_TILE_MILLIS.saturating_mul(structure_tiles);
+            // Crossing a junction takes the time of the road the vehicle
+            // comes from: `entry_tile` is the approach tile outside the
+            // structure on this arm.
+            let base_millis = tile_step_millis(entry_tile).saturating_mul(structure_tiles);
             compiled.push((
                 RoadState {
                     position: entry.point,
