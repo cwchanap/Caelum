@@ -181,6 +181,40 @@ fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     sides
 }
 
+/// The arrows of the tiles that are one half of a lane pair right now:
+/// each unowned one-way tile whose oncoming-side position holds the
+/// opposite arrow, mapped to its arrow. End-piece joining captures this
+/// before junction rebuilding and the D5 arrow rule strip arrows, so the
+/// junction row can demand evidence that its candidates were genuine
+/// avenue lanes — two-way street tiles and unrelated one-way streets
+/// carry none. Only direct pairs count: a tile whose partner position
+/// is shadowed by a structure is the rebuild's business, not evidence.
+pub(crate) fn paired_lane_arrows(map: &GameMap) -> HashMap<Point, Heading> {
+    let mut arrows = HashMap::new();
+    for tile in &map.tiles {
+        if tile.kind != "road" || tile.road_structure_id.is_some() {
+            continue;
+        }
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        if crate::roundabouts::is_roundabout_owned(map, point) {
+            continue;
+        }
+        let Some(direction) = tile.one_way else {
+            continue;
+        };
+        let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
+            continue;
+        };
+        if classify_oncoming(map, partner, direction) == OncomingSide::Lane {
+            arrows.insert(point, direction);
+        }
+    }
+    arrows
+}
+
 /// Classify the tile at a lane's oncoming-side position: the opposite-arrow
 /// lane makes a pair, a structure tile only shadows one, and everything else
 /// is no partner at all.

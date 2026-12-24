@@ -11,7 +11,7 @@
 //! only ever see plain lanes, and a tile with an edge across its arrow (D5)
 //! becomes a bend instead of an unloadable save.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::heading::{canonical_headings, heading_between, heading_rank, offset, opposite};
 use crate::model::{GameMap, Heading, Point};
@@ -32,6 +32,11 @@ pub(crate) fn finish_road_change(
     reused_one_way_tiles: &[(Point, Heading)],
     bends_before_change: &HashSet<Point>,
 ) -> GameplayResult<()> {
+    // Capture which tiles are paired lane tiles BEFORE junction rebuilding
+    // and the D5 arrow rule strip arrows and ownership: the end-piece rules
+    // ask this for evidence that a junction-row candidate was a genuine
+    // avenue end, not two street tiles that merely sit beside a junction.
+    let lane_arrows = crate::avenues::paired_lane_arrows(map);
     crate::road::refresh_all_automatic_junctions(map)?;
     clear_arrows_across_edges(map);
     for (point, direction) in reused_one_way_tiles {
@@ -43,7 +48,7 @@ pub(crate) fn finish_road_change(
         }
     }
     crate::road::restore_unowned_lane_directions(map, bends_before_change);
-    put_turnarounds_back(map)?;
+    put_turnarounds_back(map, &lane_arrows)?;
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
     Ok(())
@@ -75,10 +80,13 @@ fn clear_arrows_across_edges(map: &mut GameMap) {
 /// junction — a joined pair beside a junction never stays separate, so
 /// only the pieces joined after the rebuild can sit next to one — then
 /// turnarounds and narrowings join.
-pub(crate) fn put_turnarounds_back(map: &mut GameMap) -> GameplayResult<()> {
+pub(crate) fn put_turnarounds_back(
+    map: &mut GameMap,
+    lane_arrows: &HashMap<Point, Heading>,
+) -> GameplayResult<()> {
     // D4 row 3: end tiles with a side street join ahead of the last
     // junction rebuild, which then absorbs the pair.
-    let (junction_pairs, _) = avenue_end_pairs(map);
+    let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows);
     let mut joined = false;
     for (a, b) in junction_pairs {
         if let Some(heading) = heading_between(a, b) {
@@ -111,7 +119,7 @@ pub(crate) fn put_turnarounds_back(map: &mut GameMap) -> GameplayResult<()> {
         };
         bend_tiles_two_way(map, a, b, heading);
     }
-    let (_, narrowing_pairs) = avenue_end_pairs(map);
+    let (_, narrowing_pairs) = avenue_end_pairs(map, lane_arrows);
     for (a, b) in narrowing_pairs {
         // A narrowing is stored unowned: a pair the rebuild just junctioned
         // is already connected and takes no piece.
@@ -138,8 +146,15 @@ type EndPair = (Point, Point);
 /// before the last junction rebuild, `narrowing` pairs have exactly one
 /// side continuing and no side street and join after it. Pairs are sorted
 /// and deduplicated; neither-continuing pairs with no side street are the
-/// turnaround's case and are left to [`open_end_pair`].
-fn avenue_end_pairs(map: &GameMap) -> (Vec<EndPair>, Vec<EndPair>) {
+/// turnaround's case and are left to [`open_end_pair`]. `lane_arrows` is the
+/// paired-lane evidence captured before this change cleared arrows: the
+/// junction row demands it, since a side street legitimately clears a
+/// genuine end's arrow before the row runs while street tiles merely
+/// sitting beside junctions never had one.
+fn avenue_end_pairs(
+    map: &GameMap,
+    lane_arrows: &HashMap<Point, Heading>,
+) -> (Vec<EndPair>, Vec<EndPair>) {
     let mut junction = BTreeSet::new();
     let mut narrowing = BTreeSet::new();
     for tile in &map.tiles {
@@ -173,7 +188,16 @@ fn avenue_end_pairs(map: &GameMap) -> (Vec<EndPair>, Vec<EndPair>) {
                 (second, point)
             };
             if facts.side_street_first || facts.side_street_second {
-                junction.insert(pair);
+                // Both end tiles must be paired lane tiles carrying the
+                // derived arrows as captured before the change: genuine
+                // avenue ends were lanes (a stored piece's arrows were
+                // just restored, or the stroke assigned them), while two
+                // street tiles beside junctions have no such evidence.
+                if lane_arrows.get(&point) == Some(&facts.arrow_at_first)
+                    && lane_arrows.get(&second) == Some(&facts.arrow_at_second)
+                {
+                    junction.insert(pair);
+                }
             } else if facts.continues_first != facts.continues_second {
                 // A narrowing is created only from plain lane ends: both
                 // tiles must still carry the arrows the pair derives, so
@@ -485,7 +509,8 @@ mod random_cities {
         // (2) Taking end pieces off and putting them back changes nothing.
         let mut roundtrip = map.clone();
         take_turnarounds_off(&mut roundtrip);
-        put_turnarounds_back(&mut roundtrip)
+        let lane_arrows = crate::avenues::paired_lane_arrows(&roundtrip);
+        put_turnarounds_back(&mut roundtrip, &lane_arrows)
             .expect("putting end pieces back must apply to a valid city");
         assert_eq!(
             roundtrip, map,
