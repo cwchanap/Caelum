@@ -158,7 +158,11 @@ export type RejectionCode =
   | "vehiclesOccupied"
   | "nothingToUndo"
   | "undoExpired"
-  | "undoConflict";
+  | "undoConflict"
+  | "noRoomToNarrow";
+
+/** Why a tile blocks a road stroke; closed set, CAELUM-62 adds its own. */
+export type BlockedTileReason = "busStop";
 
 export interface RejectionContext {
   routeId?: string;
@@ -179,6 +183,7 @@ export interface RejectionContext {
   /** Present on every Rust rejection; optional so omitted serde payloads normalize cleanly. */
   affectedRouteIds?: string[];
   savedWithoutFleet?: boolean;
+  blockedReason?: BlockedTileReason;
 }
 
 export interface GameplayRejection {

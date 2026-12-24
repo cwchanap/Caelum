@@ -1168,13 +1168,18 @@ fn lay_road_line_one_way_sets_axis_direction_and_charges_new_tiles() {
 #[test]
 fn lay_road_line_dual_bidirectional_rejects_existing_reverse_lane_contact_atomically() {
     let mut engine = GameEngine::new();
-    engine.dispatch(GameIntent::LayRoad {
-        point: (1, 0).into(),
+    // CAELUM-72 D3: a lone road tile in the reverse row is taken over now,
+    // but a lane of another avenue is never taken — its eastbound arrow
+    // mismatches the westbound row and refuses the whole stroke.
+    let avenue = engine.dispatch(GameIntent::LayRoadLine {
+        points: vec![(1, 1).into(), (2, 1).into(), (3, 1).into()],
+        preset: RoadPreset::DualBidirectional,
     });
+    assert!(avenue.applied, "fixture avenue should apply: {avenue:?}");
     let before = engine.snapshot();
 
     let result = engine.dispatch(GameIntent::LayRoadLine {
-        points: vec![(1, 1).into(), (2, 1).into(), (3, 1).into()],
+        points: vec![(1, 2).into(), (2, 2).into(), (3, 2).into()],
         preset: RoadPreset::DualBidirectional,
     });
 
@@ -1186,11 +1191,11 @@ fn lay_road_line_dual_bidirectional_rejects_existing_reverse_lane_contact_atomic
     );
     assert_eq!(engine.snapshot().budget, before.budget);
     assert_eq!(
-        engine.snapshot().map.tile((1, 0).into()),
-        before.map.tile((1, 0).into())
+        engine.snapshot().map.tile((1, 1).into()),
+        before.map.tile((1, 1).into())
     );
     assert_eq!(
-        engine.snapshot().map.tile((1, 1).into()).unwrap().kind,
+        engine.snapshot().map.tile((1, 2).into()).unwrap().kind,
         "empty"
     );
 }
@@ -1829,13 +1834,17 @@ fn lay_road_line_one_way_idempotent_existing_road_is_a_no_op() {
 #[test]
 fn lay_road_line_dual_bidirectional_rejects_occupied_reverse_lane_atomically() {
     let mut engine = GameEngine::new();
-    engine.dispatch(GameIntent::LayRoad {
-        point: (2, 0).into(),
+    // Same D3 rule as the neighbouring test: the reverse row meets another
+    // avenue's eastbound lanes, which are never taken over.
+    let avenue = engine.dispatch(GameIntent::LayRoadLine {
+        points: (1..=5).map(|x| (x, 1).into()).collect(),
+        preset: RoadPreset::DualBidirectional,
     });
+    assert!(avenue.applied, "fixture avenue should apply: {avenue:?}");
     let before = engine.snapshot();
 
     let result = engine.dispatch(GameIntent::LayRoadLine {
-        points: vec![(1, 1).into(), (2, 1).into(), (3, 1).into()],
+        points: vec![(2, 2).into(), (3, 2).into(), (4, 2).into()],
         preset: RoadPreset::DualBidirectional,
     });
 
@@ -1847,11 +1856,11 @@ fn lay_road_line_dual_bidirectional_rejects_occupied_reverse_lane_atomically() {
     );
     assert_eq!(engine.snapshot().budget, before.budget);
     assert_eq!(
-        engine.snapshot().map.tile((2, 0).into()),
-        before.map.tile((2, 0).into())
+        engine.snapshot().map.tile((3, 1).into()),
+        before.map.tile((3, 1).into())
     );
     assert_eq!(
-        engine.snapshot().map.tile((1, 1).into()).unwrap().kind,
+        engine.snapshot().map.tile((2, 2).into()).unwrap().kind,
         "empty"
     );
 }
@@ -2436,10 +2445,9 @@ fn removal_stroke_applies_partial_result_and_breaks_affected_route() {
 }
 
 #[test]
-fn lay_road_line_dual_bidirectional_skips_building_occupied_reverse_tile() {
-    // lay_reverse_lane on an empty-kind tile that is building-occupied passes
-    // the "not empty kind" guard but fails is_valid_road_placement, returning
-    // false. The forward lane and other reverse-lane tiles still land.
+fn lay_road_line_dual_bidirectional_rejects_building_occupied_reverse_tile() {
+    // CAELUM-72 D3: avenue strokes are all-or-nothing, so a building on a
+    // reverse-lane tile refuses the whole stroke instead of skipping it.
     let mut state = create_initial_snapshot();
     // Building occupies only the reverse-lane tile (1,0) — empty kind, but
     // building-occupied so is_valid_road_placement is false.
@@ -2453,32 +2461,10 @@ fn lay_road_line_dual_bidirectional_skips_building_occupied_reverse_tile() {
         &state,
         &[(1, 1).into(), (2, 1).into(), (3, 1).into()],
         RoadPreset::DualBidirectional,
-    )
-    .expect("forward lane lands");
-    let tile = |x: i32, y: i32| {
-        result
-            .map
-            .tiles
-            .iter()
-            .find(|tile| tile.x == x && tile.y == y)
-            .expect("tile exists")
-    };
-    // Forward lane (y=1) is one-way east, except (2,1): the skipped
-    // reverse tile leaves a two-tile westbound stub whose west end meets
-    // the continuing eastbound lane, so D4 narrows them into the joined
-    // two-way pair (2,0)/(2,1).
-    assert_eq!(tile(1, 1).one_way.map(|h| h.as_str()), Some("east"));
-    assert_eq!(tile(2, 1).one_way, None);
-    assert!(tile(2, 1).road_connections.contains(&Heading::North));
-    assert_eq!(tile(3, 1).one_way.map(|h| h.as_str()), Some("east"));
-    // Reverse lane (y=0): (1,0) is skipped (building-occupied), (3,0)
-    // keeps the westbound arrow; (2,0) is the narrowing's other half.
-    assert_ne!(tile(1, 0).kind.as_str(), "road");
-    assert_eq!(tile(2, 0).one_way, None);
-    assert!(tile(2, 0).road_connections.contains(&Heading::South));
-    assert_eq!(tile(3, 0).one_way.map(|h| h.as_str()), Some("west"));
-    // Three forward tiles + two reverse tiles charged.
-    assert_eq!(result.budget, 120_000 - 5 * 100);
+    );
+    let rejection = result.expect_err("building-occupied tile refuses the stroke");
+    assert_eq!(rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(rejection.context.point, Some((1, 0).into()));
 }
 
 #[test]

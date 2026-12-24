@@ -9,9 +9,9 @@ use crate::model::{
     track_conflicts_with_structure, GameMap, GameSnapshot, Heading, Point, RoadPort, RoadStructure,
     RoundaboutSize, Tile,
 };
-use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
+use crate::rejection::{BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
-use crate::transit_nodes::is_present_node;
+use crate::transit_nodes::{canonical_node_anchor, is_present_node};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -81,12 +81,32 @@ pub fn apply_road_mutation(
     } else {
         crate::turnarounds::take_turnarounds_off(&mut baseline.map)
     };
+    // CAELUM-72 D3: an avenue stroke along one line takes over the street row
+    // it covers. The plan widens the map the contact check and the building
+    // step read, preflights the whole footprint in the spec's cause order,
+    // and lists the taken-over tiles the finished map must keep as avenue or
+    // junction. `None` for every other mutation, which keeps the legacy
+    // tile-by-tile behaviour.
+    let avenue = if track {
+        None
+    } else {
+        avenue_stroke_plan(&baseline, mutation)?
+    };
+    let contact_map: &GameMap = avenue
+        .as_ref()
+        .and_then(|plan| plan.contact_map.as_ref())
+        .unwrap_or(&baseline.map);
     let mut candidate = baseline.clone();
+    if let Some(plan) = &avenue {
+        if let Some(widened) = &plan.contact_map {
+            candidate.map = widened.clone();
+        }
+    }
     let mut changed_tiles = Vec::new();
     let mut skipped_tiles = Vec::new();
     let mut blocked_tiles = Vec::new();
     let mut unaffordable_tiles = Vec::new();
-    let (cost, reused_one_way_tiles) = apply_linear_tiles_in_order(
+    let (cost, mut reused_one_way_tiles) = apply_linear_tiles_in_order(
         &baseline,
         &mut candidate,
         mutation,
@@ -94,6 +114,8 @@ pub fn apply_road_mutation(
         &mut skipped_tiles,
         &mut blocked_tiles,
         &mut unaffordable_tiles,
+        contact_map,
+        avenue.is_some(),
     )?;
     if track {
         return Ok(RoadMutationResult {
@@ -103,6 +125,19 @@ pub fn apply_road_mutation(
             blocked_tiles,
             unaffordable_tiles,
             cost,
+        });
+    }
+    if avenue.is_some() {
+        // The preflight already refused every blocked tile, so a leftover
+        // here is a logic regression; keep the all-or-nothing promise anyway.
+        if let Some(point) = blocked_tiles.first() {
+            return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
+        }
+        // The reused-arrow promise covers only lanes that were an avenue
+        // before the stroke; arrows the widening itself just gave may be
+        // lost to a junction.
+        reused_one_way_tiles.retain(|(point, direction)| {
+            crate::avenues::is_paired_lane(&baseline.map, *point, *direction)
         });
     }
     // A stroke that leaves the plain lanes untouched authored nothing. Check
@@ -119,6 +154,25 @@ pub fn apply_road_mutation(
     // Steps 3–8: junctions, D5 arrow rule, reused-lane check, turnarounds,
     // roundabout ports, avenue sides — all recorded last from the finished map.
     crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles, &pieces_off)?;
+    if let Some(plan) = &avenue {
+        // D3/D4: every tile the stroke took over must finish as avenue or
+        // junction; anything else means there was no room to narrow.
+        for point in &plan.taken_over {
+            let finished = candidate
+                .map
+                .tile(*point)
+                .is_some_and(|tile| tile.road_structure_id.is_some() || tile.avenue_side.is_some());
+            if !finished {
+                return Err(GameplayRejection::at(RejectionCode::NoRoomToNarrow, *point));
+            }
+        }
+        // Money is the last cause: the whole worked-out stroke is priced
+        // once, after the map is known, not tile by tile while authoring.
+        let authorized = CostPolicy::from_snapshot(&baseline)
+            .quote(cost, candidate.budget)
+            .authorize()?;
+        authorized.apply_to(&mut candidate.budget)?;
+    }
     // Step 8: compare the final map with the player's map, turnarounds
     // included, so a change that finalization cancels out is still a no-op.
     if let RoadMutation::LayRoadLine { points, .. } = mutation {
@@ -139,6 +193,7 @@ pub fn apply_road_mutation(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_linear_tiles_in_order(
     original: &GameSnapshot,
     candidate: &mut GameSnapshot,
@@ -147,6 +202,8 @@ fn apply_linear_tiles_in_order(
     skipped_tiles: &mut Vec<Point>,
     blocked_tiles: &mut Vec<Point>,
     unaffordable_tiles: &mut Vec<Point>,
+    contact_map: &GameMap,
+    deferred_billing: bool,
 ) -> GameplayResult<(i32, Vec<(Point, Heading)>)> {
     let mut reused_one_way_tiles = Vec::new();
     let cost = match mutation {
@@ -163,6 +220,8 @@ fn apply_linear_tiles_in_order(
                 *preset,
                 changed_tiles,
                 skipped_tiles,
+                contact_map,
+                deferred_billing,
             )?;
             *blocked_tiles = outcome.blocked;
             *unaffordable_tiles = outcome.unaffordable;
@@ -296,6 +355,7 @@ struct LayRoadLineOutcome {
     reused_one_way_tiles: Vec<(Point, Heading)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lay_road_line(
     original: &GameSnapshot,
     candidate: &mut GameSnapshot,
@@ -303,6 +363,8 @@ fn lay_road_line(
     preset: RoadPreset,
     changed_tiles: &mut Vec<Point>,
     skipped_tiles: &mut Vec<Point>,
+    contact_map: &GameMap,
+    deferred_billing: bool,
 ) -> GameplayResult<LayRoadLineOutcome> {
     if points.is_empty() {
         return Err(GameplayRejection::new(RejectionCode::InvalidRoadStroke));
@@ -343,8 +405,10 @@ fn lay_road_line(
     let mut reused_one_way_tiles = Vec::new();
     if let Some(stroke_axis) = axis_direction {
         // Preflight every actual lane before authoring either: the reverse
-        // lane of a dual stroke has its own requested arrow.
-        validate_road_line_contacts(&original.map, points, stroke_axis, direction)?;
+        // lane of a dual stroke has its own requested arrow. The contact
+        // map is the widened one for avenue strokes (CAELUM-72 D3), the
+        // original map otherwise.
+        validate_road_line_contacts(contact_map, points, stroke_axis, direction)?;
         reused_one_way_tiles.extend(compatible_reuse_one_way_tiles(
             &original.map,
             points,
@@ -354,7 +418,7 @@ fn lay_road_line(
         if let Some(reverse_points) = &reverse_points {
             let reverse_direction = dual_direction.map(opposite);
             validate_road_line_contacts(
-                &original.map,
+                contact_map,
                 reverse_points,
                 stroke_axis,
                 reverse_direction,
@@ -380,6 +444,8 @@ fn lay_road_line(
         axis_direction,
         direction,
         false,
+        contact_map,
+        deferred_billing,
     )?;
     let mut cost = forward.cost;
     let mut blocked = forward.blocked;
@@ -414,6 +480,8 @@ fn lay_road_line(
             axis_direction,
             dual_direction.map(opposite),
             !axis_resolved,
+            contact_map,
+            deferred_billing,
         )?;
         cost += authored.cost;
         blocked.extend(authored.blocked.iter().copied());
@@ -464,6 +532,7 @@ struct AuthoredLane {
     unaffordable: Vec<Point>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn author_lane_tiles(
     candidate: &mut GameSnapshot,
     original: &GameSnapshot,
@@ -471,6 +540,8 @@ fn author_lane_tiles(
     stroke_axis: Option<Heading>,
     direction: Option<Heading>,
     reverse_lane: bool,
+    contact_map: &GameMap,
+    deferred_billing: bool,
 ) -> GameplayResult<AuthoredLane> {
     let mut lane = AuthoredLane {
         points: Vec::new(),
@@ -494,7 +565,7 @@ fn author_lane_tiles(
                 // endpoint links: a reused tile may already have gained a
                 // lateral edge whose perpendicular heading would otherwise
                 // turn it into a crossing merge and clear its arrow.
-                match classify_road_contact(&original.map, *point, axis, direction) {
+                match classify_road_contact(contact_map, *point, axis, direction) {
                     // Built road is kept as-is: no merge, no arrow rewrite, no
                     // charge, and not a newly authored sequence point.
                     RoadContact::CompatibleReuse => {
@@ -525,13 +596,18 @@ fn author_lane_tiles(
             lane.blocked.push(*point);
             continue;
         }
-        let quote = CostPolicy::from_snapshot(original).quote(ROAD_COST, candidate.budget);
-        if !quote.affordable() {
-            lane.unaffordable.push(*point);
-            continue;
-        }
-        let authorized = quote.authorize()?;
-        let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
+        // Avenue strokes bill the whole stroke once the map is worked out
+        // (CAELUM-72 D3): count the nominal price here, touch no budget.
+        let nominal_cost = if deferred_billing {
+            ROAD_COST
+        } else {
+            let quote = CostPolicy::from_snapshot(original).quote(ROAD_COST, candidate.budget);
+            if !quote.affordable() {
+                lane.unaffordable.push(*point);
+                continue;
+            }
+            quote.authorize()?.apply_to(&mut candidate.budget)?
+        };
         // `is_valid_road_placement` checked the point; skip defensively if a
         // future regression invalidates it between the check and this write.
         let Some(tile) = candidate.map.tile_mut(*point) else {
@@ -1510,6 +1586,163 @@ fn is_valid_road_placement(state: &GameSnapshot, point: Point) -> bool {
                 .iter()
                 .any(|station| is_present_node(station.status) && station.position == point)
     })
+}
+
+/// What an avenue stroke along one line planned before authoring
+/// (CAELUM-72 D3): the widened map the contact check and the building step
+/// read, and the taken-over tiles the finished map must keep as avenue or
+/// junction.
+struct AvenueStrokePlan {
+    /// The pre-authoring map with every taken-over street carrying its row's
+    /// arrow. `None` when no street was taken over, so the checks keep
+    /// reading the baseline map and no clone is paid for.
+    contact_map: Option<GameMap>,
+    /// Every tile that took a row arrow.
+    taken_over: Vec<Point>,
+}
+
+/// Plan an avenue stroke's widening and all-or-nothing preflight. Returns
+/// `None` for every mutation that is not an axis-locked dual-bidirectional
+/// road line, which keeps the legacy per-tile behaviour. Rejections come in
+/// the spec's cause order: outside the map, then something in the way —
+/// another avenue's lane, old streets in both rows, stops, buildings —
+/// while room-to-narrow and money are decided on the finished candidate.
+fn avenue_stroke_plan(
+    state: &GameSnapshot,
+    mutation: &RoadMutation,
+) -> GameplayResult<Option<AvenueStrokePlan>> {
+    let RoadMutation::LayRoadLine { points, preset } = mutation else {
+        return Ok(None);
+    };
+    if *preset != RoadPreset::DualBidirectional {
+        return Ok(None);
+    }
+    let Some(axis) = axis_resolved_stroke_direction(points) else {
+        return Ok(None);
+    };
+    let Some(canonical) = canonical_line_direction(points) else {
+        return Ok(None);
+    };
+    if reverse_lane_offset_overflows(points, canonical) {
+        // `lay_road_line` rejects this stroke as InvalidRoadStroke; leave the
+        // plan out so that rejection keeps its own code and point.
+        return Ok(None);
+    }
+    let reverse_points = reverse_lane_points(points, canonical);
+    let reverse_direction = opposite(canonical);
+
+    // Cause 1 — outside the map — ahead of every other refusal.
+    let mut footprint = points.clone();
+    footprint.extend(reverse_points.iter().copied());
+    deduplicate_points(&mut footprint);
+    for point in &footprint {
+        if state.map.tile(*point).is_none() {
+            return Err(GameplayRejection::at(RejectionCode::OutOfBounds, *point));
+        }
+    }
+
+    // Each street or one-way tile lying along the stroke takes the arrow of
+    // its row before the contact check. A lane of another avenue is never
+    // taken: paired lanes keep their arrow and the contact check refuses a
+    // mismatched one. Only one row may hold old streets — with streets in
+    // both, each would lose a direction.
+    let mut taken_over = Vec::new();
+    let mut assignments = Vec::new();
+    let mut row_has_street = [false, false];
+    for (row_index, (row_points, row_direction)) in [
+        (points.as_slice(), canonical),
+        (reverse_points.as_slice(), reverse_direction),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for point in row_points {
+            let Some(tile) = state.map.tile(*point) else {
+                continue;
+            };
+            if tile.kind != "road"
+                || tile.road_structure_id.is_some()
+                || crate::roundabouts::is_roundabout_owned(&state.map, *point)
+            {
+                continue;
+            }
+            if let Some(direction) = tile.one_way {
+                if crate::avenues::is_paired_lane(&state.map, *point, direction) {
+                    continue;
+                }
+            }
+            let lies_along = tile.road_connections.is_empty()
+                || tile
+                    .road_connections
+                    .iter()
+                    .any(|edge| same_axis(*edge, axis));
+            if !lies_along {
+                continue;
+            }
+            row_has_street[row_index] = true;
+            assignments.push((*point, row_direction));
+            taken_over.push(*point);
+        }
+    }
+    if row_has_street[0] && row_has_street[1] {
+        return Err(GameplayRejection::at(
+            RejectionCode::BlockedTile,
+            taken_over[0],
+        ));
+    }
+
+    // Cause 2 — something in the way — on the widened map, in authoring
+    // order: the forward row first, then the reverse row.
+    let mut contact_map = None;
+    if !assignments.is_empty() {
+        let mut widened = state.map.clone();
+        for (point, direction) in &assignments {
+            if let Some(tile) = widened.tile_mut(*point) {
+                tile.one_way = Some(*direction);
+            }
+        }
+        contact_map = Some(widened);
+    }
+    let contact_map_ref = contact_map.as_ref().unwrap_or(&state.map);
+    for (row_points, row_direction) in [
+        (points.as_slice(), canonical),
+        (reverse_points.as_slice(), reverse_direction),
+    ] {
+        for point in row_points {
+            let blocked = match contact_map_ref.tile(*point) {
+                Some(existing) if existing.kind == "road" => {
+                    classify_road_contact(contact_map_ref, *point, axis, Some(row_direction))
+                        == RoadContact::Blocked
+                }
+                Some(_) => !is_valid_road_placement(state, *point),
+                // Out-of-bounds was refused above.
+                None => false,
+            };
+            if blocked {
+                let mut rejection = GameplayRejection::at(RejectionCode::BlockedTile, *point);
+                rejection.context.blocked_reason = blocked_tile_reason(state, *point);
+                return Err(rejection);
+            }
+        }
+    }
+
+    Ok(Some(AvenueStrokePlan {
+        contact_map,
+        taken_over,
+    }))
+}
+
+/// The cause of a blocked tile when it is a transit stop: resolve the tile
+/// to its building's anchor first, because a bus terminal covers six tiles
+/// while its stop is stored at one of them (CAELUM-72 D3).
+fn blocked_tile_reason(state: &GameSnapshot, point: Point) -> Option<BlockedTileReason> {
+    let anchor = canonical_node_anchor(state, point);
+    state
+        .transit
+        .stops
+        .iter()
+        .any(|stop| is_present_node(stop.status) && stop.position == anchor)
+        .then_some(BlockedTileReason::BusStop)
 }
 
 pub(crate) fn deduplicate_points(points: &mut Vec<Point>) {

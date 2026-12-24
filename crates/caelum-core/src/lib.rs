@@ -76,7 +76,9 @@ pub use preview::{
     RoadMutationPreviewResponse, RouteImpact, RouteImpactKind, RoutePreviewRequest,
     RoutePreviewResponse, TurnSummary, WarningCode,
 };
-pub use rejection::{GameplayRejection, GameplayResult, RejectionCode, RejectionContext};
+pub use rejection::{
+    BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode, RejectionContext,
+};
 /// Hidden evidence type for the release scale-harness seam; not gameplay
 /// contract.
 #[doc(hidden)]

@@ -1656,6 +1656,7 @@ fn rejection_code_camel_case_spellings_are_exhaustive() {
             RejectionCode::NothingToUndo => "nothingToUndo",
             RejectionCode::UndoExpired => "undoExpired",
             RejectionCode::UndoConflict => "undoConflict",
+            RejectionCode::NoRoomToNarrow => "noRoomToNarrow",
         }
     }
 
@@ -1696,6 +1697,7 @@ fn rejection_code_camel_case_spellings_are_exhaustive() {
         RejectionCode::NothingToUndo,
         RejectionCode::UndoExpired,
         RejectionCode::UndoConflict,
+        RejectionCode::NoRoomToNarrow,
     ];
 
     let mut seen = std::collections::HashSet::new();
