@@ -173,6 +173,38 @@ describe("rejectionMessage", () => {
       "Newer construction blocks that build's site at (0, 3), so it can't be undone.",
     );
   });
+
+  it("maps a bus-stop block to the stop copy", () => {
+    const rejection = {
+      code: "blockedTile",
+      context: {
+        ...gameplayRejectionContext(),
+        blockedReason: "busStop",
+      },
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe("A stop is in the way.");
+  });
+
+  it("keeps the generic tile copy for other blocks", () => {
+    const rejection = {
+      code: "blockedTile",
+      context: gameplayRejectionContext(),
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe("That tile is blocked.");
+  });
+
+  it("maps noRoomToNarrow to the widening guidance", () => {
+    const rejection = {
+      code: "noRoomToNarrow",
+      context: gameplayRejectionContext(),
+    } satisfies GameplayRejection;
+
+    expect(rejectionMessage(rejection)).toBe(
+      "The avenue doesn't fit the road here. Widen at least 3 tiles in a row.",
+    );
+  });
 });
 
 describe("placementFailureReason", () => {

@@ -87,7 +87,11 @@ export function rejectionMessage(rejection: GameplayRejection): string {
     case "invalidSpeed":
       return "That simulation speed is not supported.";
     case "blockedTile":
-      return "That tile is blocked.";
+      return context.blockedReason === "busStop"
+        ? "A stop is in the way."
+        : "That tile is blocked.";
+    case "noRoomToNarrow":
+      return "The avenue doesn't fit the road here. Widen at least 3 tiles in a row.";
     case "outOfBounds":
       return "That location is outside the map.";
     case "roadRequired":

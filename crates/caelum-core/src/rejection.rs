@@ -43,6 +43,15 @@ pub enum RejectionCode {
     NothingToUndo,
     UndoExpired,
     UndoConflict,
+    NoRoomToNarrow,
+}
+
+/// Why a tile blocks a road stroke, when the cause is known (CAELUM-72 D3).
+/// Closed set: CAELUM-62 adds its own values later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlockedTileReason {
+    BusStop,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +87,8 @@ pub struct RejectionContext {
     pub found_area: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub affected_route_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_reason: Option<BlockedTileReason>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
