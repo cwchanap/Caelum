@@ -236,17 +236,17 @@ describe("buildGroupShortcuts", () => {
 });
 
 describe("itemDescription", () => {
-  it("substitutes the Standard quote into the priced dual-lane wording", () => {
-    // The caller passes the item's own formatQuote text; "$200" here mirrors
-    // that wiring so this pin stays about the catalog contract.
+  it("keeps the avenue widening quote fixed across caller prices", () => {
+    // The widening price is the shared per-new-tile street cost, not the
+    // item's nominal {price} slot, so the caller's quote never rewrites it.
     expect(itemDescription(item("road-dual"), "$200")).toBe(
-      "Divided road; up to $200 per stroke tile when both lanes need building.",
+      "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",
     );
   });
 
   it("falls back to the nonfinancial wording when the quote is null", () => {
     expect(itemDescription(item("road-dual"), null)).toBe(
-      "Divided road; builds one or both lanes as the stroke needs.",
+      "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
     );
     // Nonfinancial descriptions are mode-stable in both directions.
     expect(itemDescription(item("busStop"), null)).toBe(

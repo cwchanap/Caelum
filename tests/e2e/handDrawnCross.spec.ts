@@ -14,14 +14,14 @@ import {
 } from "./helpers";
 
 // HPA-862 acceptance 2: one real-WASM flow over a hand-drawn crossroads.
-// A T of 2-Lane (dual) strokes becomes a cross by dragging the fourth arm
+// A T of Avenue strokes becomes a cross by dragging the fourth arm
 // onto the automatic junction — the held badge quotes only the new tiles and
 // says "Joins junction" — a four-stop loop drives left turns through the
 // cross, cutting an arm beside the cross breaks the line (the same report the
 // road-repair specs assert) and dragging back up to the cross repairs the
 // same line, and the repaired city survives save + load still connected.
 //
-// A 2-Lane stroke lays its reverse lane beside the drag line (canonical East
+// An Avenue stroke lays its reverse lane beside the drag line (canonical East
 // offsets north, canonical South offsets east), so:
 //
 //   trunk drag (3,8)→(13,8) occupies rows 7,8;  arm drags occupy two columns.
@@ -159,7 +159,7 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
   await expect(canvas).toHaveAttribute("data-renderer", "webgpu");
 
-  // ── Draw a T with 2-Lane roads ─────────────────────────────────────────
+  // ── Draw a T with Avenue roads ─────────────────────────────────────────
   await selectBuildLeaf(page, "roads", "road-dual");
   await dragMapTiles(page, canvas, TRUNK_FROM, TRUNK_TO);
   await expect
@@ -249,7 +249,7 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
   // "Joins junctions" and "Not Joins junction" fail.
   await expect(badge).toHaveText(joinsJunctionSegment(" · "));
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
-    `Road ⇄, $${FOURTH_ARM_COST}, Joins junction`,
+    `Avenue, $${FOURTH_ARM_COST}, Joins junction`,
   );
 
   // The new tiles read as the green candidate fill against their grass
@@ -468,10 +468,11 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
           roadTiles: (await roadTiles(page)).length,
           pathBroken: cut?.pathBroken,
           reportedCut: cutLeg !== undefined,
-          disconnectedLegs:
-            cut?.legs.filter(
-              (leg) => leg.failureReason === "networkDisconnected",
-            ).length ?? 0,
+          brokenLegReasons:
+            cut?.legs
+              .filter((leg) => leg.status !== "connected")
+              .map((leg) => leg.failureReason)
+              .sort() ?? [],
         };
       },
       { timeout: 15_000 },
@@ -480,15 +481,15 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
       roadTiles: CROSS_TILES - 1,
       pathBroken: true,
       reportedCut: true,
-      disconnectedLegs: 1,
+      brokenLegReasons: ["oneWayNoReturn", "roadCut"],
     });
   await openCommandDestination(page, "lines");
   await expect(page.getByTestId(`route-status-${route.id}`)).toHaveText(
     "Broken",
   );
-  // Two legs fail: the northbound one loses its path entirely
-  // (networkDisconnected) and the roadCut leg carries the same cut guidance
-  // the road-repair specs assert.
+  // Two legs fail: the northbound one loses its return path to the cut lane
+  // (oneWayNoReturn — the surviving column can't legally turn back) and the
+  // roadCut leg carries the same cut guidance the road-repair specs assert.
   const cutFailure = page
     .locator(".route-failure")
     .filter({ hasText: CUT_GUIDANCE });
@@ -534,15 +535,28 @@ test("draws a cross from a T, runs a left-turn loop, repairs a cut arm, and surv
       accepted: true,
       type: "layRoadLine",
       cost: REPAIR_COST,
-      changed: ["8,4", "8,5", "8,6", "8,7", "8,8", "9,4", "9,7", "9,8"],
-      skipped: ["9,5", "9,6"],
+      // The cut broke the arm's lane-pair evidence, so re-stroking rewrites
+      // the surviving column tiles too — nothing on the stroke is a no-op.
+      changed: [
+        "8,4",
+        "8,5",
+        "8,6",
+        "8,7",
+        "8,8",
+        "9,4",
+        "9,5",
+        "9,6",
+        "9,7",
+        "9,8",
+      ],
+      skipped: [],
       warnings: ["routeWillReroute"],
       impacts: ["rerouted"],
     });
   await expect(badge).toHaveText(new RegExp(`\\$${REPAIR_COST}(?:\\s*·|$)`));
   await expect(badge).toHaveText(joinsJunctionSegment(" · "));
   await expect(page.getByTestId("map-text-cursor-readout")).toHaveText(
-    `Road ⇄, $${REPAIR_COST}, Bus 1 will reroute, Joins junction`,
+    `Avenue, $${REPAIR_COST}, Bus 1 will reroute, Joins junction`,
   );
   const budgetBeforeRepair = (await runtimeSnapshot(page)).state.budget;
   await page.mouse.up();

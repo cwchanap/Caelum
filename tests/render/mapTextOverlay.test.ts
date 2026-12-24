@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GameState, RouteLegPath } from "../../src/domain/types";
 import { selectMapTextOverlayItems } from "../../src/render/mapTextOverlay";
 import type { RoadMutationPreviewResponse } from "../../src/runtime/backend/types";
+import { roadMutationForUi } from "../../src/runtime/roadMutations";
 import { createUiState, type UiState } from "../../src/ui/uiState";
 import { createDraft } from "../../src/ui/routeDraft";
 import {
@@ -63,8 +64,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 7, y: 8 },
-        text: "⦿ Road → …",
-        a11yText: "Road →, preview pending",
+        text: "⦿ One-way street …",
+        a11yText: "One-way street, preview pending",
       },
     ]);
   });
@@ -118,8 +119,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 6, y: 4 },
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       },
     ]);
   });
@@ -255,8 +256,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 7, y: 8 },
-        text: "⦿ Road · $500 · route-z broken · route-a rerouted",
-        a11yText: "Road, $500, route-z will break, route-a will reroute",
+        text: "⦿ Street · $500 · route-z broken · route-a rerouted",
+        a11yText: "Street, $500, route-z will break, route-a will reroute",
       },
     ]);
   });
@@ -300,8 +301,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 5, y: 6 },
-        text: "⦿ Road · $100",
-        a11yText: "Road, $100",
+        text: "⦿ Street · $100",
+        a11yText: "Street, $100",
       },
     ]);
   });
@@ -354,8 +355,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 5, y: 6 },
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       },
     ]);
   });
@@ -392,8 +393,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 4, y: 6 },
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       },
     ]);
   });
@@ -423,8 +424,8 @@ describe("selectMapTextOverlayItems", () => {
       {
         kind: "cursorBadge",
         anchor: { x: 5, y: 6 },
-        text: "⦿ Road …",
-        a11yText: "Road, preview pending",
+        text: "⦿ Street …",
+        a11yText: "Street, preview pending",
       },
     ]);
   });
@@ -451,7 +452,7 @@ describe("selectMapTextOverlayItems", () => {
     };
 
     const items = itemsOfKind(state, ui, "cursorBadge");
-    expect(items[0]?.text).toBe("⦿ Road …");
+    expect(items[0]?.text).toBe("⦿ Street …");
     expect(items[0]?.tone).toBeUndefined();
   });
 
@@ -470,8 +471,8 @@ describe("selectMapTextOverlayItems", () => {
       roadMutationPreviewPending: true,
     };
     expect(itemsOfKind(occupied, roadDragUi, "cursorBadge")[0]).toMatchObject({
-      text: "⦿ Road …",
-      a11yText: "Road, preview pending",
+      text: "⦿ Street …",
+      a11yText: "Street, preview pending",
     });
 
     const tracked = withTracks(createTestGameState(), [{ x: 2, y: 2 }]);
@@ -512,8 +513,8 @@ describe("selectMapTextOverlayItems", () => {
       roadPreviewGeneration: 1,
     };
     expect(itemsOfKind(occupied, cancelledUi, "cursorBadge")[0]).toMatchObject({
-      text: "⦿ Road",
-      a11yText: "Road",
+      text: "⦿ Street",
+      a11yText: "Street",
     });
 
     const failedUi: UiState = {
@@ -521,8 +522,8 @@ describe("selectMapTextOverlayItems", () => {
       roadMutationPreviewError: "preview host unavailable",
     };
     expect(itemsOfKind(occupied, failedUi, "cursorBadge")[0]).toMatchObject({
-      text: "⦿ Road",
-      a11yText: "Road",
+      text: "⦿ Street",
+      a11yText: "Street",
     });
 
     const tracked = withTracks(createTestGameState(), [{ x: 2, y: 2 }]);
@@ -552,8 +553,8 @@ describe("selectMapTextOverlayItems", () => {
       },
     };
     expect(itemsOfKind(occupied, heldStaleUi, "cursorBadge")[0]).toMatchObject({
-      text: "⦿ Road",
-      a11yText: "Road",
+      text: "⦿ Street",
+      a11yText: "Street",
     });
 
     const roundaboutUi: UiState = {
@@ -700,14 +701,14 @@ describe("selectMapTextOverlayItems", () => {
         roadMutationPreviewPending: true,
       };
 
-      expect(itemsOfKind(state, ui, "cursorBadge")[0]?.text).toBe("⦿ Road …");
+      expect(itemsOfKind(state, ui, "cursorBadge")[0]?.text).toBe("⦿ Street …");
       expect(
         itemsOfKind(
           state,
           { ...ui, roadPreset: "dualBidirectional" },
           "cursorBadge",
         )[0]?.text,
-      ).toBe("⦿ Road ⇄ …");
+      ).toBe("⦿ Street · Drag for an avenue …");
       // Hovering an existing bare road stays valid (direction cycling).
       expect(
         itemsOfKind(withRoads(state, [{ x: 2, y: 2 }]), ui, "cursorBadge")[0]
@@ -719,7 +720,7 @@ describe("selectMapTextOverlayItems", () => {
           { ...ui, roadPreset: "oneWay" },
           "cursorBadge",
         )[0]?.text,
-      ).toBe("⦿ Road → …");
+      ).toBe("⦿ One-way street …");
       // Off-map tiles cannot accept a road.
       expect(
         itemsOfKind(
@@ -727,7 +728,67 @@ describe("selectMapTextOverlayItems", () => {
           { ...ui, hoverTile: { x: -1, y: 0 } },
           "cursorBadge",
         )[0]?.text,
-      ).toBe("⦿ Road …");
+      ).toBe("⦿ Street …");
+    });
+
+    it("names what a road stroke builds: Street for one tile, the preset beyond", () => {
+      const state = createTestGameState();
+      const avenueUi: UiState = {
+        ...createUiState(),
+        activeTool: "road",
+        roadPreset: "dualBidirectional",
+        hoverTile: { x: 2, y: 2 },
+        roadMutationPreviewPending: true,
+      };
+
+      // One tile — a click or a drag pulled back to its start — is always a
+      // street; the hint names what dragging on from here would lay.
+      expect(itemsOfKind(state, avenueUi, "cursorBadge")[0]?.text).toBe(
+        "⦿ Street · Drag for an avenue …",
+      );
+      const oneWayUi: UiState = { ...avenueUi, roadPreset: "oneWay" };
+      expect(itemsOfKind(state, oneWayUi, "cursorBadge")[0]?.text).toBe(
+        "⦿ Street · Drag for a one-way street …",
+      );
+
+      const retractedUi: UiState = {
+        ...avenueUi,
+        drag: {
+          tool: "road",
+          start: { x: 2, y: 2 },
+          current: { x: 2, y: 2 },
+        },
+      };
+      expect(itemsOfKind(state, retractedUi, "cursorBadge")[0]?.text).toBe(
+        "⦿ Street · Drag for an avenue …",
+      );
+      // What the release builds: the same single-tile layRoad a click sends.
+      expect(roadMutationForUi(state, retractedUi)).toEqual({
+        type: "layRoad",
+        point: { x: 2, y: 2 },
+      });
+
+      // From two tiles on the chip names the selected type.
+      const strokeUi: UiState = {
+        ...avenueUi,
+        drag: {
+          tool: "road",
+          start: { x: 2, y: 2 },
+          current: { x: 4, y: 2 },
+        },
+      };
+      expect(itemsOfKind(state, strokeUi, "cursorBadge")[0]?.text).toBe(
+        "⦿ Avenue …",
+      );
+      expect(roadMutationForUi(state, strokeUi)).toEqual({
+        type: "layRoadLine",
+        points: [
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        preset: "dualBidirectional",
+      });
     });
 
     it("labels idle track hover with the two-tile drag cue", () => {
@@ -1165,8 +1226,8 @@ describe("selectMapTextOverlayItems", () => {
       );
 
       // Unknown route ids fall back to their ids as display names.
-      expect(items[0]?.text).toBe("⦿ Road · Free · route-b broken");
-      expect(items[0]?.a11yText).toBe("Road, Free, route-b will break");
+      expect(items[0]?.text).toBe("⦿ Street · Free · route-b broken");
+      expect(items[0]?.a11yText).toBe("Street, Free, route-b will break");
     });
 
     it("caps an over-long single route name", () => {
@@ -1200,7 +1261,7 @@ describe("selectMapTextOverlayItems", () => {
       // Route names are unbounded player input; the badge trims past the cap
       // so the nowrap label cannot overflow the clipped overlay.
       expect(items[0]?.text).toBe(
-        "⦿ Road · Free · Crosstown Express via t… broken",
+        "⦿ Street · Free · Crosstown Express via t… broken",
       );
     });
 
@@ -1234,7 +1295,9 @@ describe("selectMapTextOverlayItems", () => {
 
       // A UTF-16 slice could split the surrogate pair; the grapheme cap keeps
       // 23 whole buses then the ellipsis.
-      expect(items[0]?.text).toBe(`⦿ Road · Free · ${"🚍".repeat(23)}… broken`);
+      expect(items[0]?.text).toBe(
+        `⦿ Street · Free · ${"🚍".repeat(23)}… broken`,
+      );
     });
 
     it("names the first impacts broken-first and counts the rest", () => {
@@ -1258,10 +1321,10 @@ describe("selectMapTextOverlayItems", () => {
       // broken routes first and counts the remainder — while the spoken
       // readout names every route.
       expect(items[0]?.text).toBe(
-        "⦿ Road · Free · route-b broken · route-a broken · +2 more",
+        "⦿ Street · Free · route-b broken · route-a broken · +2 more",
       );
       expect(items[0]?.a11yText).toBe(
-        "Road, Free, route-b will break, route-a will break, route-a will reroute, route-b will reroute",
+        "Street, Free, route-b will break, route-a will break, route-a will reroute, route-b will reroute",
       );
     });
 
@@ -1281,7 +1344,7 @@ describe("selectMapTextOverlayItems", () => {
       );
 
       expect(items[0]?.text).toBe(
-        "⦿ Road · Free · route-a rerouted · route-b rerouted",
+        "⦿ Street · Free · route-a rerouted · route-b rerouted",
       );
     });
 
@@ -1293,7 +1356,7 @@ describe("selectMapTextOverlayItems", () => {
         hoverTile: { x: 2, y: 2 },
         roadMutationPreviewPending: true,
       };
-      expect(itemsOfKind(state, ui, "cursorBadge")[0]?.text).toBe("⦿ Road …");
+      expect(itemsOfKind(state, ui, "cursorBadge")[0]?.text).toBe("⦿ Street …");
 
       const accepted = itemsOfKind(
         state,
@@ -1309,8 +1372,8 @@ describe("selectMapTextOverlayItems", () => {
         },
         "cursorBadge",
       )[0];
-      expect(accepted?.text).toBe("⦿ Road · $100");
-      expect(accepted?.a11yText).toBe("Road, $100");
+      expect(accepted?.text).toBe("⦿ Street · $100");
+      expect(accepted?.a11yText).toBe("Street, $100");
       expect(accepted?.tone).toBeUndefined();
     });
 
@@ -1329,10 +1392,10 @@ describe("selectMapTextOverlayItems", () => {
         "cursorBadge",
       );
 
-      expect(items[0]?.text).toBe("⦿ Road · That tile is blocked. ⊘");
+      expect(items[0]?.text).toBe("⦿ Street · That tile is blocked. ⊘");
       expect(items[0]?.text).not.toContain("$500");
       expect(items[0]?.a11yText).toBe(
-        "Road, That tile is blocked. Cannot place.",
+        "Street, That tile is blocked. Cannot place.",
       );
       expect(items[0]?.tone).toBe("warning");
     });
@@ -1403,9 +1466,9 @@ describe("selectMapTextOverlayItems", () => {
         "cursorBadge",
       );
 
-      expect(items[0]?.text).toBe("⦿ Road · Free");
+      expect(items[0]?.text).toBe("⦿ Street · Free");
       expect(items[0]?.text).not.toContain("$500");
-      expect(items[0]?.a11yText).toBe("Road, Free");
+      expect(items[0]?.a11yText).toBe("Street, Free");
     });
 
     it("tones the badge for genuinely blocked tiles only", () => {
@@ -1427,8 +1490,8 @@ describe("selectMapTextOverlayItems", () => {
         "cursorBadge",
       );
 
-      expect(items[0]?.text).toBe("⦿ Road · $100 · 1 tile blocked");
-      expect(items[0]?.a11yText).toBe("Road, $100, 1 tile blocked");
+      expect(items[0]?.text).toBe("⦿ Street · $100 · 1 tile blocked");
+      expect(items[0]?.a11yText).toBe("Street, $100, 1 tile blocked");
       expect(items[0]?.tone).toBe("warning");
     });
 
@@ -1465,7 +1528,7 @@ describe("selectMapTextOverlayItems", () => {
       );
 
       expect(items[0]?.text).toBe(
-        "⦿ Road · $100 · 1 tile blocked · Not enough money, 2 tiles skipped",
+        "⦿ Street · $100 · 1 tile blocked · Not enough money, 2 tiles skipped",
       );
       expect(items[0]?.tone).toBe("warning");
     });
@@ -1562,8 +1625,8 @@ describe("selectMapTextOverlayItems", () => {
       );
 
       expect(items[0]).toMatchObject({
-        text: "⦿ Road",
-        a11yText: "Road",
+        text: "⦿ Street",
+        a11yText: "Street",
       });
       expect(items[0]?.tone).toBeUndefined();
     });
@@ -1581,7 +1644,7 @@ describe("selectMapTextOverlayItems", () => {
         ),
         "cursorBadge",
       );
-      expect(silent[0]?.text).toBe("⦿ Road · Free");
+      expect(silent[0]?.text).toBe("⦿ Street · Free");
       expect(silent[0]?.tone).toBeUndefined();
 
       const blocked = itemsOfKind(
@@ -1599,8 +1662,8 @@ describe("selectMapTextOverlayItems", () => {
         ),
         "cursorBadge",
       );
-      expect(blocked[0]?.text).toBe("⦿ Road · Free · 1 tile blocked");
-      expect(blocked[0]?.a11yText).toBe("Road, Free, 1 tile blocked");
+      expect(blocked[0]?.text).toBe("⦿ Street · Free · 1 tile blocked");
+      expect(blocked[0]?.a11yText).toBe("Street, Free, 1 tile blocked");
       expect(blocked[0]?.tone).toBe("warning");
     });
 
@@ -1669,8 +1732,8 @@ describe("selectMapTextOverlayItems", () => {
           "cursorBadge",
         );
 
-        expect(items[0]?.text).toBe("⦿ Road · $500 · Joins junction");
-        expect(items[0]?.a11yText).toBe("Road, $500, Joins junction");
+        expect(items[0]?.text).toBe("⦿ Street · $500 · Joins junction");
+        expect(items[0]?.a11yText).toBe("Street, $500, Joins junction");
       });
 
       it("does not announce Joins junction while demolishing an arm", () => {
@@ -1704,8 +1767,8 @@ describe("selectMapTextOverlayItems", () => {
           "cursorBadge",
         );
 
-        expect(items[0]?.text).toBe("⦿ Road · $500");
-        expect(items[0]?.a11yText).toBe("Road, $500");
+        expect(items[0]?.text).toBe("⦿ Street · $500");
+        expect(items[0]?.a11yText).toBe("Street, $500");
       });
 
       it("does not announce Joins junction when the stroke only runs over the junction", () => {
@@ -1745,8 +1808,8 @@ describe("selectMapTextOverlayItems", () => {
           "cursorBadge",
         );
 
-        expect(items[0]?.text).toBe("⦿ Road · $1,000");
-        expect(items[0]?.a11yText).toBe("Road, $1,000");
+        expect(items[0]?.text).toBe("⦿ Street · $1,000");
+        expect(items[0]?.a11yText).toBe("Street, $1,000");
       });
     });
   });

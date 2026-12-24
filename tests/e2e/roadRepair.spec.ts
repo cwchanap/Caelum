@@ -15,7 +15,7 @@ import {
 } from "./helpers";
 
 // HPA-982 acceptance: a real WASM bus loop loses a non-stop road tile, the
-// lines card reports the cut, and a 1-Lane (directionless TwoWay) drag across
+// lines card reports the cut, and a Street (directionless TwoWay) drag across
 // both surviving ends repairs it. The preview must reuse the existing asphalt
 // neutrally (no green on surviving tiles), quote only the missing tile, and
 // the commit must reconnect the same line for that exact debit. Detailed
@@ -205,7 +205,7 @@ test("repairs a cut bus loop over both surviving ends at the missing-tile price"
   await settleLayout(page);
   const baseline = await sampleTilePixels(page, REPAIR_PROBES);
 
-  // Drag the 1-Lane tool across both surviving ends and hold the preview.
+  // Drag the Street tool across both surviving ends and hold the preview.
   const start = await mapTileViewportPoint(canvas, REPAIR_START);
   const end = await mapTileViewportPoint(canvas, REPAIR_END);
   await page.mouse.move(start.x, start.y);

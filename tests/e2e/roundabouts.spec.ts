@@ -448,7 +448,7 @@ test("a Roads group hotkey mid-drag abandons the stroke without placing the newl
   await createDefaultCity(page, "Mid-drag Hotkey", "blankGrid");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
 
-  // Arm 1-Lane through the open Roads leaf so digit 4 owns Compact
+  // Arm Street through the open Roads leaf so digit 4 owns Compact
   // Roundabout while the dock stays open for the group hotkey.
   await openCommandDestination(page, "build");
   await page.getByTestId("command-plate-roads").click();
@@ -537,7 +537,7 @@ test("a chorded mouse release of an abandoned drag does not place the armed roun
   await createDefaultCity(page, "Chorded Release", "blankGrid");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
 
-  // Same setup as the mid-drag hotkey test: 1-Lane armed through the open
+  // Same setup as the mid-drag hotkey test: Street armed through the open
   // Roads leaf so digit 4 owns Compact Roundabout.
   await openCommandDestination(page, "build");
   await page.getByTestId("command-plate-roads").click();

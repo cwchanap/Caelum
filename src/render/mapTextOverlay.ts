@@ -3,6 +3,7 @@ import {
   type GameState,
   type GameplayRejection,
   type Point,
+  type RoadPreset,
   type RouteLegPath,
   samePoint,
   type TransitPath,
@@ -10,6 +11,7 @@ import {
 } from "../domain/types";
 import { AREA_LABELS } from "../domain/catalog/areas";
 import { BUILDING_CATALOG } from "../domain/catalog/buildings";
+import { ROAD_TYPE_NAMES } from "../domain/catalog/buildGroups";
 import {
   METRO_TRAIN_COST,
   METRO_TRAIN_DAILY_COST,
@@ -130,20 +132,32 @@ function pricedPlacementBadge(
   };
 }
 
-/** Neutral badge while Rust's answer is still in flight: no verdict yet. */
-function pendingBadge(label: string): CursorBadge {
-  return {
-    text: `${label} …`,
-    a11yText: `${a11yLabel(label)}, preview pending`,
-  };
-}
+/** What dragging on from a one-tile street builds under each road tool; the
+ *  Street tool needs no hint because a drag lays the same street a click does. */
+const ROAD_DRAG_HINTS: Partial<Record<RoadPreset, string>> = {
+  oneWay: "Drag for a one-way street",
+  dualBidirectional: "Drag for an avenue",
+};
 
 /** The badge shown while a preview request is outstanding, or the plain tool
- *  label when none is coming (no mutation implies no request). */
-function pendingOrNeutralBadge(label: string, pending: boolean): CursorBadge {
+ *  label when none is coming (no mutation implies no request). `hint` is the
+ *  road drag cue, shown after the price lead-in when there is one. */
+function pendingOrNeutralBadge(
+  label: string,
+  pending: boolean,
+  hint?: string,
+): CursorBadge {
+  const hintText = hint === undefined ? "" : ` · ${hint}`;
+  const hintSpoken = hint === undefined ? "" : `, ${hint}`;
   return pending
-    ? pendingBadge(label)
-    : { text: label, a11yText: a11yLabel(label) };
+    ? {
+        text: `${label}${hintText} …`,
+        a11yText: `${a11yLabel(label)}${hintSpoken}, preview pending`,
+      }
+    : {
+        text: `${label}${hintText}`,
+        a11yText: `${a11yLabel(label)}${hintSpoken}`,
+      };
 }
 
 function trackDragCue(): CursorBadge {
@@ -185,18 +199,24 @@ function previewBadge(
   state: GameState,
   preview: RoadMutationPreviewView,
   joinsJunction = false,
+  hint?: string,
 ): CursorBadge {
   const name = a11yLabel(label);
+  const hintText = hint === undefined ? "" : ` · ${hint}`;
+  const hintSpoken = hint === undefined ? "" : `, ${hint}`;
   if (preview.rejection !== null) {
     const message = rejectionMessage(preview.rejection);
     return {
-      text: `${label} · ${message} ⊘`,
-      a11yText: `${name}, ${message} Cannot place.`,
+      text: `${label}${hintText} · ${message} ⊘`,
+      a11yText: `${name}${hintSpoken}, ${message} Cannot place.`,
       tone: "warning",
     };
   }
   if (!hasUsefulPreview(preview)) {
-    return { text: label, a11yText: name };
+    return {
+      text: `${label}${hintText}`,
+      a11yText: `${name}${hintSpoken}`,
+    };
   }
   const impacts = summarizeRouteImpacts(preview.routeImpacts);
   const spokenImpacts = describeRouteImpacts(preview.routeImpacts);
@@ -214,8 +234,8 @@ function previewBadge(
       ? "Free"
       : preview.costLabel;
   return {
-    text: `${label} · ${cost}${warningText.length === 0 ? "" : ` · ${warningText}`}${impacts.length === 0 ? "" : ` · ${impacts}`}${joinsJunction ? " · Joins junction" : ""}`,
-    a11yText: `${name}, ${cost}${warningText.length === 0 ? "" : `, ${warningText}`}${spokenImpacts.length === 0 ? "" : `, ${spokenImpacts}`}${joinsJunction ? ", Joins junction" : ""}`,
+    text: `${label} · ${cost}${hintText}${warningText.length === 0 ? "" : ` · ${warningText}`}${impacts.length === 0 ? "" : ` · ${impacts}`}${joinsJunction ? " · Joins junction" : ""}`,
+    a11yText: `${name}, ${cost}${hintSpoken}${warningText.length === 0 ? "" : `, ${warningText}`}${spokenImpacts.length === 0 ? "" : `, ${spokenImpacts}`}${joinsJunction ? ", Joins junction" : ""}`,
     tone: warnings.length > 0 ? "warning" : undefined,
   };
 }
@@ -317,15 +337,27 @@ function cursorBadgeText(
       );
     }
     case "road": {
-      const glyph =
-        ui.roadPreset === "oneWay"
-          ? " →"
-          : ui.roadPreset === "dualBidirectional"
-            ? " ⇄"
-            : "";
-      const label = `⦿ Road${glyph}`;
+      const mutation = roadMutationForUi(state, ui);
+      // The chip names what the stroke builds, not the armed preset: one
+      // tile — a click or a drag retracted to its start — is always a
+      // street, while a longer stroke or a direction cycle shows the
+      // selected type.
+      const label = `⦿ ${
+        mutation?.type === "layRoadLine" ||
+        mutation?.type === "cycleRoadDirection"
+          ? ROAD_TYPE_NAMES[ui.roadPreset]
+          : "Street"
+      }`;
+      const hint =
+        mutation?.type === "layRoad"
+          ? ROAD_DRAG_HINTS[ui.roadPreset]
+          : undefined;
       if (staleHeldPreview) {
-        return pendingOrNeutralBadge(label, ui.roadMutationPreviewPending);
+        return pendingOrNeutralBadge(
+          label,
+          ui.roadMutationPreviewPending,
+          hint,
+        );
       }
       if (preview !== null) {
         return previewBadge(
@@ -333,14 +365,14 @@ function cursorBadgeText(
           state,
           preview,
           strokeJoinsJunction(state, ui, preview),
+          hint,
         );
       }
       const tile = getTile(state.map, cursor);
-      const mutation = roadMutationForUi(state, ui);
       if (tile?.kind === "road" && mutation === null) {
         return { text: "Already road", a11yText: "Already road" };
       }
-      return pendingOrNeutralBadge(label, ui.roadMutationPreviewPending);
+      return pendingOrNeutralBadge(label, ui.roadMutationPreviewPending, hint);
     }
     case "track": {
       const label = "⦿ Track";

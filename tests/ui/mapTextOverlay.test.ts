@@ -69,7 +69,7 @@ describe("MapTextOverlay", () => {
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
     expect(badge).not.toBeNull();
-    expect(badge.textContent).toContain("Road");
+    expect(badge.textContent).toContain("Street");
     // Tile center horizontally, tile top vertically (translate lifts it up).
     expect(badge.style.left).toBe(
       `${BOARD_FRAME_OUTSET_PX + 2 * tileSize + tileSize / 2}px`,
@@ -326,7 +326,7 @@ describe("MapTextOverlay", () => {
     expect(
       screen.getByTestId("map-text-overlay").querySelectorAll(".map-text-item"),
     ).toHaveLength(1);
-    expect(feedback.textContent).toBe("⦿ Road · $96");
+    expect(feedback.textContent).toBe("⦿ Street · $96");
     expect(feedback.style.left).toBe(
       `${BOARD_FRAME_OUTSET_PX + 4 * tileSize + tileSize / 2}px`,
     );
@@ -353,12 +353,12 @@ describe("MapTextOverlay", () => {
     const feedback = document.querySelector(
       '.map-text-item[data-kind="cursorBadge"]',
     ) as HTMLElement;
-    expect(feedback.textContent).toBe("⦿ Road · That tile is blocked. ⊘");
+    expect(feedback.textContent).toBe("⦿ Street · That tile is blocked. ⊘");
     expect(feedback.textContent).not.toContain("$96");
     expect(feedback.classList.contains("map-text-warning")).toBe(true);
     // The readout speaks the same preview in words, not glyphs.
     expect(screen.getByTestId("map-text-cursor-readout").textContent).toBe(
-      "Road, That tile is blocked. Cannot place.",
+      "Street, That tile is blocked. Cannot place.",
     );
   });
 
@@ -509,7 +509,7 @@ describe("MapTextOverlay", () => {
     expect(readout.closest('[aria-hidden="true"]')).toBeNull();
     expect(readout).not.toHaveAttribute("aria-live");
     expect(readout).not.toHaveAttribute("role", "status");
-    expect(readout.textContent).toBe("Road, $96");
+    expect(readout.textContent).toBe("Street, $96");
   });
 
   it("renders numbered route waypoints centered on their nodes", async () => {

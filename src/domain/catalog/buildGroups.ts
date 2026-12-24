@@ -74,6 +74,19 @@ const buildingCost = (building: BuildingType): BuildItemCost => ({
   unit: "each",
 });
 
+/** Per-tile price of a street. The Street item's cost and the Avenue copy's
+ *  widening quote ("Drag along a street to widen it for $100/tile") both read
+ *  this one constant so the two can never drift apart. */
+export const STREET_TILE_COST = 100;
+
+/** Road type names shared by the Build items and the cursor chip, which says
+ *  what a stroke will build rather than which preset is armed. */
+export const ROAD_TYPE_NAMES: Record<RoadPreset, string> = {
+  twoWay: "Street",
+  oneWay: "One-way street",
+  dualBidirectional: "Avenue",
+};
+
 const buildingItem = (building: BuildingType): BuildMenuItem => ({
   id: building,
   label: BUILDING_CATALOG[building].label,
@@ -136,25 +149,25 @@ export const BUILD_GROUPS: BuildMenuGroup[] = [
         items: [
           {
             id: "road-twoWay",
-            label: "1-Lane",
+            label: ROAD_TYPE_NAMES.twoWay,
             description: "Two-way street with one lane each way.",
-            cost: { amount: 100, unit: "perTile" },
+            cost: { amount: STREET_TILE_COST, unit: "perTile" },
             action: { kind: "road", roadPreset: "twoWay" },
           },
           {
             id: "road-oneWay",
-            label: "1-Lane One-Way",
-            description: "One-way street; traffic follows the drag direction.",
-            cost: { amount: 100, unit: "perTile" },
+            label: ROAD_TYPE_NAMES.oneWay,
+            description:
+              "Two lanes in one direction. Traffic follows the drag.",
+            cost: { amount: STREET_TILE_COST, unit: "perTile" },
             action: { kind: "road", roadPreset: "oneWay" },
           },
           {
             id: "road-dual",
-            label: "2-Lane",
-            description:
-              "Divided road; up to {price} per stroke tile when both lanes need building.",
+            label: ROAD_TYPE_NAMES.dualBidirectional,
+            description: `Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $${STREET_TILE_COST}/tile.`,
             creativeDescription:
-              "Divided road; builds one or both lanes as the stroke needs.",
+              "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
             cost: { amount: 200, unit: "perTile" },
             action: { kind: "road", roadPreset: "dualBidirectional" },
           },

@@ -18,7 +18,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v15 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v16 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -85,15 +85,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 15`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 16`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v15 content,
+supplying any other malformed schema-v16 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-15—including every older schema; development saves are disposable and are
+16—including every older schema; development saves are disposable and are
 cleared rather than migrated.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
@@ -323,7 +323,7 @@ promise remains a fatal `backendError`.
 
 Road occupancy is not connectivity. Rust serializes reciprocal tile-edge connections plus stable automatic-junction/roundabout structures. `GameEngine` compiles those authored facts into a non-serialized heading-state `RoadTopology` and commits a candidate snapshot/topology together.
 
-Open 2-Lane ends get turnarounds that are derived from the lanes, not authored: after every road change one shared sequence takes every turnaround off, applies the change, rebuilds automatic junctions, and puts turnarounds back wherever an open end now exists, and the Crossroads template runs the same step instead of stamping its own bends. Automatic junctions accept road strokes — their tiles count as existing road, reused uncharged, with only the stroke's edges added; this reverses HPA-982's refusal on purpose, while roundabout tiles still refuse strokes.
+Road types follow from the lanes, not a stored kind: a two-way tile is a street, an unpaired one-way tile is a one-way street, and paired one-way lanes are an avenue whose `avenue_side` Rust derives from the finished map after every road change. Avenue ends get turnarounds and narrowings derived from the lanes the same way — after every road change one shared sequence takes every end piece off, applies the change, rebuilds automatic junctions, and puts them back wherever an open end now exists, and the Crossroads template runs the same step instead of stamping its own bends. An avenue stroke is all or nothing: dragging the Avenue tool along a street takes that row over for free and charges only the new lane row, but the whole stroke is refused — map and budget untouched — when any tile of either row cannot be built (a stop in the way, too little money, outside the map, or no room to narrow). Automatic junctions accept road strokes — their tiles count as existing road, reused uncharged, with only the stroke's edges added; this reverses HPA-982's refusal on purpose, while roundabout tiles still refuse strokes.
 
 Bus routes use deterministic weighted movement steps (straight, right, left, U-turn, roundabout entry/circulation/exit); metro routes continue to use deterministic track paths. The same Rust-provided step durations drive previews, trip estimates, and vehicle movement.
 
@@ -346,7 +346,7 @@ Routes store Loop/Shuttle directional service legs with current and last-valid t
 
 ### Road structures
 
-Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — a 2-Lane end attaches only when both lanes meet a port position, both lanes or neither.
+Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — an avenue end attaches only when both lanes meet a port position, both lanes or neither.
 
 ## Area zoning layer
 

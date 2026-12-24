@@ -283,6 +283,6 @@ describe("road direction feedback with the real core", () => {
       selectMapTextOverlayItems(settled.state, settled.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe("⦿ Road → · Only straight roads can be one-way. ⊘");
+    ).toBe("⦿ One-way street · Only straight roads can be one-way. ⊘");
   });
 });
