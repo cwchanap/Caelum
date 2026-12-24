@@ -1,16 +1,19 @@
-//! Turnarounds derived from the lanes (HPA-862).
+//! Turnarounds and narrowings derived from the lanes (HPA-862, CAELUM-72).
 //!
 //! A turnaround is the bend at every open 2-Lane road end: the two end tiles
-//! become two-way and gain an edge between them. It is stored in the map like
-//! any other road, so routing, stop access, rendering, saves and undo need no
-//! new concept. The shared road-change sequence (spec D1) takes turnarounds
-//! off before a change and puts them back after it, so strokes and their
-//! validations only ever see plain lanes, and a tile with an edge across its
-//! arrow (D5) becomes a bend instead of an unloadable save.
+//! become two-way and gain an edge between them. A narrowing is the same
+//! stored form where one lane goes on past the end — a street, a one-way
+//! street or a crossing — and end tiles carrying a side street join into a
+//! junction instead. All are stored in the map like any other road, so
+//! routing, stop access, rendering, saves and undo need no new concept. The
+//! shared road-change sequence (spec D1) takes end pieces off before a
+//! change and puts them back after it, so strokes and their validations
+//! only ever see plain lanes, and a tile with an edge across its arrow (D5)
+//! becomes a bend instead of an unloadable save.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
-use crate::heading::{heading_between, heading_rank, offset, opposite};
+use crate::heading::{canonical_headings, heading_between, heading_rank, offset, opposite};
 use crate::model::{GameMap, Heading, Point};
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode};
 use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
@@ -40,7 +43,7 @@ pub(crate) fn finish_road_change(
         }
     }
     crate::road::restore_unowned_lane_directions(map, bends_before_change);
-    put_turnarounds_back(map);
+    put_turnarounds_back(map)?;
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
     Ok(())
@@ -66,8 +69,26 @@ fn clear_arrows_across_edges(map: &mut GameMap) {
     }
 }
 
-/// D1 step 6: put turnarounds back wherever an open 2-Lane end exists.
-pub(crate) fn put_turnarounds_back(map: &mut GameMap) {
+/// D1 step 6: put end pieces back wherever an open 2-Lane end exists.
+/// CAELUM-72 D4 splits the work around the last junction rebuild: end tiles
+/// carrying a side street join first so the rebuild absorbs them into a
+/// junction — a joined pair beside a junction never stays separate, so
+/// only the pieces joined after the rebuild can sit next to one — then
+/// turnarounds and narrowings join.
+pub(crate) fn put_turnarounds_back(map: &mut GameMap) -> GameplayResult<()> {
+    // D4 row 3: end tiles with a side street join ahead of the last
+    // junction rebuild, which then absorbs the pair.
+    let (junction_pairs, _) = avenue_end_pairs(map);
+    let mut joined = false;
+    for (a, b) in junction_pairs {
+        if let Some(heading) = heading_between(a, b) {
+            joined |= bend_tiles_two_way(map, a, b, heading);
+        }
+    }
+    if joined {
+        crate::road::refresh_all_automatic_junctions(map)?;
+    }
+    // After the last rebuild: turnarounds, then narrowings.
     let mut pairs = Vec::new();
     for tile in &map.tiles {
         if tile.kind != "road" {
@@ -90,15 +111,89 @@ pub(crate) fn put_turnarounds_back(map: &mut GameMap) {
         };
         bend_tiles_two_way(map, a, b, heading);
     }
+    let (_, narrowing_pairs) = avenue_end_pairs(map);
+    for (a, b) in narrowing_pairs {
+        // A narrowing is stored unowned: a pair the rebuild just junctioned
+        // is already connected and takes no piece.
+        let unowned = [a, b].iter().all(|point| {
+            map.tile(*point)
+                .is_some_and(|tile| tile.road_structure_id.is_none())
+        });
+        if !unowned {
+            continue;
+        }
+        let Some(heading) = heading_between(a, b) else {
+            continue;
+        };
+        bend_tiles_two_way(map, a, b, heading);
+    }
+    Ok(())
 }
 
-/// D1 step 1: take every turnaround off, which gives the end tiles their
-/// arrows back from the tile behind them and removes the edge between the
-/// pair, so the road change applies to plain lanes. Returns the unowned bends
-/// left in the plain-lane map; when the change removes such a bend's side
-/// edge, the finish step uses those points to restore the lane arrow it lost.
+/// An end-piece pair: the two tiles joined side by side, sorted.
+type EndPair = (Point, Point);
+
+/// D4 end-piece pairs found by [`crate::avenues::avenue_end_facts`], split
+/// by the row they belong to: `junction` pairs carry a side street and join
+/// before the last junction rebuild, `narrowing` pairs have exactly one
+/// side continuing and no side street and join after it. Pairs are sorted
+/// and deduplicated; neither-continuing pairs with no side street are the
+/// turnaround's case and are left to [`open_end_pair`].
+fn avenue_end_pairs(map: &GameMap) -> (Vec<EndPair>, Vec<EndPair>) {
+    let mut junction = BTreeSet::new();
+    let mut narrowing = BTreeSet::new();
+    for tile in &map.tiles {
+        if tile.kind != "road" {
+            continue;
+        }
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        if crate::roundabouts::is_roundabout_owned(map, point) {
+            continue;
+        }
+        for join in canonical_headings() {
+            let second = offset(point, join);
+            let Some(second_tile) = map.tile(second) else {
+                continue;
+            };
+            if second_tile.kind != "road" || crate::roundabouts::is_roundabout_owned(map, second) {
+                continue;
+            }
+            let Some(facts) = crate::avenues::avenue_end_facts(map, point, second, join) else {
+                continue;
+            };
+            if facts.continues_first && facts.continues_second {
+                continue;
+            }
+            let pair = if point <= second {
+                (point, second)
+            } else {
+                (second, point)
+            };
+            if facts.side_street_first || facts.side_street_second {
+                junction.insert(pair);
+            } else if facts.continues_first != facts.continues_second {
+                narrowing.insert(pair);
+            }
+        }
+    }
+    (
+        junction.into_iter().collect(),
+        narrowing.into_iter().collect(),
+    )
+}
+
+/// D1 step 1: take every end piece off — turnarounds and narrowings — which
+/// gives the end tiles their arrows back from the lanes behind them and
+/// removes the edge between the pair, so the road change applies to plain
+/// lanes. Returns the unowned bends left in the plain-lane map; when the
+/// change removes such a bend's side edge, the finish step uses those
+/// points to restore the lane arrow it lost.
 pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
     let mut restored = Vec::new();
+    let mut narrowed = Vec::new();
     for tile in &map.tiles {
         if tile.kind != "road" || tile.one_way.is_some() || tile.road_structure_id.is_some() {
             continue;
@@ -117,6 +212,12 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
             if point <= turnaround.b {
                 restored.push(turnaround);
             }
+        } else if let Some(narrowing) = crate::avenues::stored_narrowing_from(map, point) {
+            // Same once-only rule: the pair is recognised from either end
+            // tile, so keep the anchor at the smaller point.
+            if point <= narrowing.b {
+                narrowed.push(narrowing);
+            }
         }
     }
     for turnaround in restored {
@@ -129,6 +230,20 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> HashSet<Point> {
         }
         if let Some(tile) = map.tile_mut(turnaround.b) {
             tile.one_way = Some(turnaround.arrow_at_b);
+            tile.road_connections
+                .retain(|edge| *edge != opposite(heading));
+        }
+    }
+    for narrowing in narrowed {
+        let Some(heading) = heading_between(narrowing.a, narrowing.b) else {
+            continue;
+        };
+        if let Some(tile) = map.tile_mut(narrowing.a) {
+            tile.one_way = Some(narrowing.arrow_at_a);
+            tile.road_connections.retain(|edge| *edge != heading);
+        }
+        if let Some(tile) = map.tile_mut(narrowing.b) {
+            tile.one_way = Some(narrowing.arrow_at_b);
             tile.road_connections
                 .retain(|edge| *edge != opposite(heading));
         }
@@ -299,15 +414,18 @@ pub(crate) fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredTu
     None
 }
 
-/// Turn the turnaround pair two-way, join them with an edge, and keep each
-/// tile's connections in canonical (N, E, S, W) order so saves stay valid.
-fn bend_tiles_two_way(map: &mut GameMap, a: Point, b: Point, heading: Heading) {
+/// Turn the pair two-way, join them with an edge, and keep each tile's
+/// connections in canonical (N, E, S, W) order so saves stay valid.
+/// Returns whether the join edge was actually added.
+fn bend_tiles_two_way(map: &mut GameMap, a: Point, b: Point, heading: Heading) -> bool {
+    let mut joined = false;
     if let Some(tile) = map.tile_mut(a) {
         tile.one_way = None;
         if !tile.road_connections.contains(&heading) {
             tile.road_connections.push(heading);
             tile.road_connections
                 .sort_by_key(|edge| heading_rank(*edge));
+            joined = true;
         }
     }
     let reciprocal = opposite(heading);
@@ -317,8 +435,10 @@ fn bend_tiles_two_way(map: &mut GameMap, a: Point, b: Point, heading: Heading) {
             tile.road_connections.push(reciprocal);
             tile.road_connections
                 .sort_by_key(|edge| heading_rank(*edge));
+            joined = true;
         }
     }
+    joined
 }
 
 #[cfg(test)]
@@ -352,19 +472,26 @@ mod random_cities {
         let saved = engine.snapshot_for_save();
         GameEngine::from_snapshot(saved).expect("the city must load from its own snapshot");
         let map = engine.snapshot().map.clone();
-        // (2) Taking turnarounds off and putting them back changes nothing.
+        // (2) Taking end pieces off and putting them back changes nothing.
         let mut roundtrip = map.clone();
         take_turnarounds_off(&mut roundtrip);
-        put_turnarounds_back(&mut roundtrip);
+        put_turnarounds_back(&mut roundtrip)
+            .expect("putting end pieces back must apply to a valid city");
         assert_eq!(
             roundtrip, map,
             "take-off + put-back must not change the map"
         );
-        // (3) Recording the roundabout ports again changes nothing: the ports
-        // were recorded once, from the finished map.
-        let mut ports = map.clone();
-        crate::roundabouts::sync_roundabout_ports(&mut ports);
-        assert_eq!(ports, map, "recording the ports again must change nothing");
+        // (3) Recording the roundabout ports and re-deriving the avenue
+        // sides again changes nothing: both were recorded once, from the
+        // finished map — narrowings included, since the stored side is
+        // derived, never authored.
+        let mut derived = map.clone();
+        crate::roundabouts::sync_roundabout_ports(&mut derived);
+        crate::avenues::refresh_avenue_sides(&mut derived);
+        assert_eq!(
+            derived, map,
+            "re-deriving ports and avenue sides must change nothing"
+        );
     }
 
     /// Seeded random building (brief Risks table / ruling R3): ten cities,
@@ -437,21 +564,30 @@ mod random_cities {
                         .map(|_| targets[rng.below(targets.len() as u64) as usize])
                         .collect();
                     GameIntent::RemoveAtTiles { points }
-                } else if rng.below(2) == 0 {
-                    let x0 = 2 + rng.below(19) as i32;
-                    let y = 2 + rng.below(14) as i32;
-                    let end = x0 + 3 + rng.below(5) as i32;
-                    GameIntent::LayRoadLine {
-                        points: (x0..end).map(|x| Point { x, y }).collect(),
-                        preset: RoadPreset::DualBidirectional,
-                    }
                 } else {
-                    let x = 2 + rng.below(24) as i32;
-                    let y0 = 2 + rng.below(9) as i32;
-                    let end = y0 + 3 + rng.below(5) as i32;
-                    GameIntent::LayRoadLine {
-                        points: (y0..end).map(|y| Point { x, y }).collect(),
-                        preset: RoadPreset::DualBidirectional,
+                    // CAELUM-72: streets and one-way streets join dual
+                    // strokes in the mix so avenue ends narrow onto them.
+                    let preset = match rng.below(4) {
+                        0 => RoadPreset::TwoWay,
+                        1 => RoadPreset::OneWay,
+                        _ => RoadPreset::DualBidirectional,
+                    };
+                    if rng.below(2) == 0 {
+                        let x0 = 2 + rng.below(19) as i32;
+                        let y = 2 + rng.below(14) as i32;
+                        let end = x0 + 3 + rng.below(5) as i32;
+                        GameIntent::LayRoadLine {
+                            points: (x0..end).map(|x| Point { x, y }).collect(),
+                            preset,
+                        }
+                    } else {
+                        let x = 2 + rng.below(24) as i32;
+                        let y0 = 2 + rng.below(9) as i32;
+                        let end = y0 + 3 + rng.below(5) as i32;
+                        GameIntent::LayRoadLine {
+                            points: (y0..end).map(|y| Point { x, y }).collect(),
+                            preset,
+                        }
                     }
                 };
                 let result = engine.dispatch(change);
@@ -460,6 +596,83 @@ mod random_cities {
                 }
                 applied += 1;
                 assert_road_change_invariants(&mut engine);
+            }
+        }
+    }
+
+    /// CAELUM-72: cities built only from streets (two-way strokes and
+    /// removals — no dual lanes, no one-way arrows, no roundabouts) must
+    /// never grow avenue tiles or arrows, even where street ends join
+    /// into the narrowing shape: the end-piece rules recognise avenues by
+    /// what lies behind each tile, and streets have no lane arrows behind.
+    #[test]
+    fn street_only_cities_have_no_avenue_tiles_and_no_arrows() {
+        let mut rng = Lcg(0x51_29);
+        for _city in 0..6 {
+            let mut engine = blank_engine();
+            let mut applied = 0;
+            let mut attempts = 0;
+            while applied < 4 {
+                attempts += 1;
+                assert!(
+                    attempts <= 60,
+                    "fixture could not reach four applied changes"
+                );
+                let change = if rng.below(4) == 0 {
+                    // A demolition drag keeps removals in the mix.
+                    let roads: Vec<Point> = engine
+                        .snapshot()
+                        .map
+                        .tiles
+                        .iter()
+                        .filter(|tile| tile.kind == "road" && tile.road_structure_id.is_none())
+                        .map(|tile| Point {
+                            x: tile.x,
+                            y: tile.y,
+                        })
+                        .collect();
+                    if roads.is_empty() {
+                        continue;
+                    }
+                    GameIntent::RemoveAtTiles {
+                        points: (0..1 + rng.below(3))
+                            .map(|_| roads[rng.below(roads.len() as u64) as usize])
+                            .collect(),
+                    }
+                } else if rng.below(2) == 0 {
+                    let x0 = 2 + rng.below(19) as i32;
+                    let y = 2 + rng.below(14) as i32;
+                    let end = x0 + 3 + rng.below(5) as i32;
+                    GameIntent::LayRoadLine {
+                        points: (x0..end).map(|x| Point { x, y }).collect(),
+                        preset: RoadPreset::TwoWay,
+                    }
+                } else {
+                    let x = 2 + rng.below(24) as i32;
+                    let y0 = 2 + rng.below(9) as i32;
+                    let end = y0 + 3 + rng.below(5) as i32;
+                    GameIntent::LayRoadLine {
+                        points: (y0..end).map(|y| Point { x, y }).collect(),
+                        preset: RoadPreset::TwoWay,
+                    }
+                };
+                let result = engine.dispatch(change);
+                if !result.applied {
+                    continue;
+                }
+                applied += 1;
+                for tile in &engine.snapshot().map.tiles {
+                    if tile.kind == "road" {
+                        assert_eq!(
+                            tile.avenue_side, None,
+                            "a street-only city must have no avenue tiles: {tile:?}"
+                        );
+                        assert_eq!(
+                            tile.one_way, None,
+                            "a street-only city must have no arrows: {tile:?}"
+                        );
+                    }
+                }
             }
         }
     }

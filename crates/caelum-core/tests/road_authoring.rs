@@ -300,15 +300,24 @@ fn two_way_drag_repairs_a_gap_in_a_dual_carriageway() {
     assert_eq!(preview.rejection, None);
     assert_eq!(preview.cost, ROAD_COST);
     // The missing tile and its changed reciprocal neighbors are reported;
-    // surviving tiles are reused skips.
-    for changed in [point(9, 8), point(10, 8), point(11, 8)] {
+    // surviving tiles are reused skips. The gap also left narrowings where
+    // each broken carriageway end meets the continuing lane (D4); repairing
+    // the gap takes those pieces off, so their partner tiles on y=9 change
+    // too and are reported like any other tile the mutation touched.
+    for changed in [
+        point(9, 8),
+        point(10, 8),
+        point(11, 8),
+        point(9, 9),
+        point(11, 9),
+    ] {
         assert!(
             preview.changed_tiles.contains(&changed),
             "changed tile {changed:?} missing from {:?}",
             preview.changed_tiles
         );
     }
-    assert_eq!(preview.changed_tiles.len(), 3);
+    assert_eq!(preview.changed_tiles.len(), 5);
     assert!(preview.skipped_tiles.contains(&point(8, 8)));
     assert!(!preview.skipped_tiles.contains(&point(10, 8)));
     assert!(preview.warnings.is_empty());

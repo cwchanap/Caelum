@@ -2463,14 +2463,19 @@ fn lay_road_line_dual_bidirectional_skips_building_occupied_reverse_tile() {
             .find(|tile| tile.x == x && tile.y == y)
             .expect("tile exists")
     };
-    // Forward lane (y=1) is one-way east.
+    // Forward lane (y=1) is one-way east, except (2,1): the skipped
+    // reverse tile leaves a two-tile westbound stub whose west end meets
+    // the continuing eastbound lane, so D4 narrows them into the joined
+    // two-way pair (2,0)/(2,1).
     assert_eq!(tile(1, 1).one_way.map(|h| h.as_str()), Some("east"));
-    assert_eq!(tile(2, 1).one_way.map(|h| h.as_str()), Some("east"));
+    assert_eq!(tile(2, 1).one_way, None);
+    assert!(tile(2, 1).road_connections.contains(&Heading::North));
     assert_eq!(tile(3, 1).one_way.map(|h| h.as_str()), Some("east"));
-    // Reverse lane (y=0): (1,0) is skipped (building-occupied), (2,0)/(3,0)
-    // get the westbound reverse carriageway.
+    // Reverse lane (y=0): (1,0) is skipped (building-occupied), (3,0)
+    // keeps the westbound arrow; (2,0) is the narrowing's other half.
     assert_ne!(tile(1, 0).kind.as_str(), "road");
-    assert_eq!(tile(2, 0).one_way.map(|h| h.as_str()), Some("west"));
+    assert_eq!(tile(2, 0).one_way, None);
+    assert!(tile(2, 0).road_connections.contains(&Heading::South));
     assert_eq!(tile(3, 0).one_way.map(|h| h.as_str()), Some("west"));
     // Three forward tiles + two reverse tiles charged.
     assert_eq!(result.budget, 120_000 - 5 * 100);
