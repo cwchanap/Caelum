@@ -50,6 +50,7 @@ fn blank_map(width: u8, height: u8) -> GameMap {
                 one_way: None,
                 road_connections: Vec::new(),
                 road_structure_id: None,
+                avenue_side: None,
             })
         })
         .collect();

@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road";
-export const SNAPSHOT_SCHEMA_VERSION = 15 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 16 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId = "blankGrid" | "crossroads" | "smallTown";
 export type SandboxMapSize = "small" | "medium" | "large";
@@ -211,6 +211,9 @@ export interface Tile extends Point {
   roadConnections: Heading[];
   /** Structure ownership is independent of the road tile's visual kind. */
   roadStructureId?: string;
+  /** Derived by Rust from the lanes (CAELUM-72 D1): which side this tile's
+   *  other half of the avenue is on. Absent = not an avenue. */
+  avenueSide?: RoadDirection;
 }
 
 export interface GameMap {

@@ -480,7 +480,7 @@ fn attach_end_at_port_slot(
     if !is_plain_road {
         return;
     }
-    if let Some((a, b)) = crate::turnarounds::lane_pair(map, approach) {
+    if let Some((a, b)) = crate::avenues::lane_pair(map, approach) {
         // Decide before touching the map: attaching one lane of the pair
         // removes its open end and breaks the loop on that road.
         if faces_port_slot(template, a, toward) && faces_port_slot(template, b, toward) {

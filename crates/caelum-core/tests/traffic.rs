@@ -198,6 +198,7 @@ fn blank_snapshot(width: u8, height: u8) -> caelum_core::GameSnapshot {
                 one_way: None,
                 road_connections: Vec::new(),
                 road_structure_id: None,
+                avenue_side: None,
             })
         })
         .collect();

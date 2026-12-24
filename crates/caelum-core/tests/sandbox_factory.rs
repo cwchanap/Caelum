@@ -619,6 +619,7 @@ fn template_review(template_id: &str) -> Value {
                 || tile.one_way.is_some()
                 || !tile.road_connections.is_empty()
                 || tile.road_structure_id.is_some()
+                || tile.avenue_side.is_some()
         })
         .map(|tile| serde_json::to_value(tile).unwrap())
         .collect::<Vec<_>>();
