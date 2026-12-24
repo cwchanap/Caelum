@@ -256,7 +256,9 @@ fn widening_up_to_a_side_street_meeting_only_the_new_row_applies() {
         RoadPreset::TwoWay,
     );
 
-    let stroke = widen_stroke(8..=16, 6);
+    // The stroke ends at x=15 — exactly where the side street meets the
+    // new row — so the junction lands on the stroke's endpoint.
+    let stroke = widen_stroke(8..=15, 6);
     let preview = preview(&engine, stroke.clone());
     assert_eq!(preview.rejection, None, "preview: {:?}", preview.rejection);
     // The preview works out the junction the side street will form.
@@ -734,7 +736,8 @@ fn a_lane_shadowed_by_a_junction_is_never_taken_over() {
 #[test]
 fn a_street_corner_in_a_row_becomes_a_crossing() {
     let mut engine = blank_engine();
-    // Street along y=6 from x=3 to x=11.
+    // Street along y=6 from x=3 to x=24; the widening covers only its
+    // x=8..=12 segment, which ends at the corner column.
     lay_street(&mut engine, 6);
     // An L-corner at (12,5): arms east to (14,5) and north to (12,4). The
     // corner tile has connections [East, North] — one edge leaves the row.
@@ -808,4 +811,76 @@ fn extreme_stroke_coordinates_reject_without_panicking() {
     });
     assert!(!result.applied);
     assert_eq!(result.rejection, preview.rejection);
+}
+
+/// D1: widening derives lane membership from the pre-stroke geometry, never
+/// from the stored `avenue_side` field. The public snapshot API can hand
+/// `apply_road_mutation` / `preview_road_mutation` a snapshot whose field is
+/// wrong — load-time refresh does not run on that path — and the stroke
+/// must decide identically either way (CAELUM-72 D3).
+#[test]
+fn avenue_takeover_reads_lane_geometry_not_the_stored_field() {
+    // A lane whose pair a junction shadows is refused even when the
+    // snapshot clears the field that marks it.
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=24).map(|x| point(x, 6)).collect(),
+        RoadPreset::DualBidirectional,
+    );
+    for x in 10..=12 {
+        lay(
+            &mut engine,
+            (3..=5).map(|y| point(x, y)).collect(),
+            RoadPreset::TwoWay,
+        );
+    }
+    let mut cleared = engine.snapshot();
+    for tile in &mut cleared.map.tiles {
+        tile.avenue_side = None;
+    }
+    let stroke = widen_stroke(10..=12, 7);
+    let preview = caelum_core::preview::preview_road_mutation(
+        &cleared,
+        RoadMutationPreviewRequest {
+            mutation: stroke.clone(),
+            generation: 7,
+        },
+    );
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::BlockedTile),
+        "preview must still refuse the shadowed lane: {:?}",
+        preview.rejection
+    );
+    let Err(rejection) = caelum_core::road::apply_road_mutation(&cleared, &stroke) else {
+        panic!("the shadowed lane must still refuse the stroke");
+    };
+    assert_eq!(rejection.code, RejectionCode::BlockedTile);
+
+    // An unpaired one-way street stays takeable even when the snapshot
+    // sets the field on it.
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=24).map(|x| point(x, 5)).collect(),
+        RoadPreset::OneWay,
+    );
+    let mut marked = engine.snapshot();
+    for tile in &mut marked.map.tiles {
+        if tile.y == 5 && (8..=14).contains(&tile.x) {
+            tile.avenue_side = Some(Heading::North);
+        }
+    }
+    let result = caelum_core::road::apply_road_mutation(&marked, &widen_stroke(8..=14, 6));
+    let result = result.expect("an unpaired street must stay takeable");
+    assert_eq!(
+        result
+            .snapshot
+            .map
+            .tile(point(10, 5))
+            .and_then(|tile| tile.one_way),
+        Some(Heading::West),
+        "the taken-over street takes the reverse row's arrow"
+    );
 }
