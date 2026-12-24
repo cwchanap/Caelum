@@ -596,6 +596,354 @@ fn mixed_street_ends_beside_junctions_never_join_into_a_piece() {
     assert_plain(&engine);
 }
 
+/// Round-5 mixed-street fixture: a crafted one-tile lane pair at x=10 sits
+/// west of the x=11 crossing, while the candidate end at x=12 is east of it.
+fn mixed_streets_with_crafted_pair(engine: &mut GameEngine) {
+    lay(
+        engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        engine,
+        (4..=12).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    for _ in 0..2 {
+        let cycled = engine.dispatch(GameIntent::CycleRoadDirection {
+            point: point(10, 6),
+        });
+        assert!(cycled.applied, "fixture cycle should apply: {cycled:?}");
+    }
+    lay(
+        engine,
+        (1..=8).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+}
+
+/// The x=12 mixed-street end must stay unjoined: the crafted pair west of
+/// the both-row junction is evidence for a different piece, not this one.
+fn assert_mixed_street_end_unjoined(engine: &GameEngine) {
+    let map = engine.snapshot().map;
+    let street = map.tile(point(12, 6)).expect("street end");
+    assert_eq!(street.one_way, None, "the two-way street end stays two-way");
+    assert_eq!(
+        street.avenue_side, None,
+        "the two-way street end is no avenue"
+    );
+    let lane = map.tile(point(12, 7)).expect("one-way street end");
+    assert_eq!(
+        lane.one_way,
+        Some(Heading::East),
+        "the unrelated one-way street keeps its arrow"
+    );
+    assert_eq!(lane.avenue_side, None, "the one-way street is no avenue");
+    assert!(
+        lane.road_structure_id.is_none(),
+        "the one-way street must not be absorbed into a junction: {lane:?}"
+    );
+    assert!(
+        !street.road_connections.contains(&Heading::South)
+            && !lane.road_connections.contains(&Heading::North),
+        "the mixed street ends must not be joined"
+    );
+}
+
+/// Reviewer round-5 finding 1: the both-row junction at x=11 severs the
+/// piece. The correctly paired fragment at x=10 is behind that junction and
+/// cannot prove that the x=12 street ends were an avenue.
+#[test]
+fn a_paired_fragment_behind_a_both_row_junction_does_not_join_mixed_streets() {
+    let mut engine = blank_engine();
+    mixed_streets_with_crafted_pair(&mut engine);
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert_mixed_street_end_unjoined(&engine);
+    lay(
+        &mut engine,
+        vec![point(2, 12), point(3, 12)],
+        RoadPreset::TwoWay,
+    );
+    assert_mixed_street_end_unjoined(&engine);
+}
+
+/// Reviewer round-5 finding 2: the final stroke authors through (10,6) and
+/// clears the crafted pair's arrow. Its stale pre-change capture must not
+/// prove the x=12 end after the evidence itself has been destroyed.
+#[test]
+fn destroyed_pair_evidence_does_not_join_mixed_streets() {
+    let mut engine = blank_engine();
+    mixed_streets_with_crafted_pair(&mut engine);
+    let mut stroke: Vec<Point> = (2..=6).map(|y| point(12, y)).collect();
+    stroke.extend([point(11, 6), point(10, 6)]);
+    lay(&mut engine, stroke, RoadPreset::TwoWay);
+
+    assert_eq!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(10, 6))
+            .expect("authored tile")
+            .one_way,
+        None,
+        "fixture must destroy the crafted pair's westbound arrow"
+    );
+    assert_mixed_street_end_unjoined(&engine);
+}
+
+/// Adversarial mirror of finding 1: the candidate is the western end and
+/// the crafted pair lies forward/east beyond the both-row junction. Piece
+/// evidence is directional only in that it may look either way inside the
+/// piece — never through the junction that severs it.
+#[test]
+fn a_paired_fragment_forward_of_a_both_row_junction_does_not_join_mixed_streets() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        &mut engine,
+        (12..=20).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    for _ in 0..2 {
+        let cycled = engine.dispatch(GameIntent::CycleRoadDirection {
+            point: point(14, 6),
+        });
+        assert!(cycled.applied, "fixture cycle should apply: {cycled:?}");
+    }
+    lay(
+        &mut engine,
+        (1..=8).map(|y| point(13, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert_mixed_street_end_unjoined(&engine);
+}
+
+/// Vertical rotation of the boundary spoof: the crafted South/North pair
+/// at y=10 is north of the both-row crossing at y=11, while the candidate
+/// mixed end is south of it at y=12. The piece walk is axis-independent —
+/// it must stop at the crossing rather than borrowing that pair.
+#[test]
+fn a_vertical_paired_fragment_behind_a_both_row_junction_does_not_join_mixed_streets() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (4..=18).map(|y| point(7, y)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        &mut engine,
+        (4..=12).map(|y| point(8, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Vertical cycling starts at North, so one click makes (8,10) the
+    // northbound half of the crafted pair with the southbound x=7 row.
+    let cycled = engine.dispatch(GameIntent::CycleRoadDirection {
+        point: point(8, 10),
+    });
+    assert!(cycled.applied, "fixture cycle should apply: {cycled:?}");
+    lay(
+        &mut engine,
+        (1..=8).map(|x| point(x, 11)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Approach the terminating x=8 row from its outer/eastern side. This
+    // mirrors the horizontal repro; approaching from x=7 would make the
+    // side-street edge itself the pair join and test nothing about D4.
+    lay(
+        &mut engine,
+        (8..=15).map(|x| point(x, 12)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let map = engine.snapshot().map;
+    let street = map.tile(point(8, 12)).expect("street end");
+    assert_eq!(street.one_way, None, "the two-way street end stays two-way");
+    assert_eq!(
+        street.avenue_side, None,
+        "the two-way street end is no avenue"
+    );
+    let lane = map.tile(point(7, 12)).expect("one-way street end");
+    assert_eq!(
+        lane.one_way,
+        Some(Heading::South),
+        "the unrelated one-way street keeps its arrow"
+    );
+    assert_eq!(lane.avenue_side, None, "the one-way street is no avenue");
+    assert!(
+        lane.road_structure_id.is_none(),
+        "the one-way street must not be absorbed into a junction: {lane:?}"
+    );
+    assert!(
+        !street.road_connections.contains(&Heading::West)
+            && !lane.road_connections.contains(&Heading::East),
+        "the mixed street ends must not be joined"
+    );
+}
+
+/// Positive evidence probe: a pair created by the edit itself is valid
+/// piece evidence. The pre-change scan for the second direction cycle
+/// still sees x=13 unpaired; only the finished piece contains the new
+/// pair. The side-street end must therefore join — evidence is not only
+/// what the city used to be.
+#[test]
+fn a_pair_created_by_the_edit_joins_a_side_street_end() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        &mut engine,
+        (12..=18).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // End one tile short, as a player-drawn side street does: it touches
+    // (12,6) without authoring the end tile or joining it to (12,7).
+    lay(
+        &mut engine,
+        (2..=5).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let before = engine.snapshot().map;
+    assert!(
+        !before
+            .tile(point(12, 6))
+            .expect("end tile")
+            .road_connections
+            .contains(&Heading::South),
+        "fixture must begin with the end pair unjoined"
+    );
+
+    for _ in 0..2 {
+        let cycled = engine.dispatch(GameIntent::CycleRoadDirection {
+            point: point(13, 6),
+        });
+        assert!(cycled.applied, "fixture cycle should apply: {cycled:?}");
+    }
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must join into the junction: {tile:?}"
+        );
+    }
+    assert!(
+        map.tile(point(12, 6))
+            .expect("end tile")
+            .road_connections
+            .contains(&Heading::South)
+            && map
+                .tile(point(12, 7))
+                .expect("end tile")
+                .road_connections
+                .contains(&Heading::North),
+        "the end tiles must carry their join edge"
+    );
+}
+
+/// Adversarial probe: even without a both-row junction in the way, an
+/// unpaired stretch of street inside the walk ends the piece. The crafted
+/// pair farther west must not be borrowed through it.
+#[test]
+fn unpaired_street_tiles_block_borrowed_pair_evidence() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (4..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::OneWay,
+    );
+    lay(
+        &mut engine,
+        (4..=12).map(|x| point(x, 6)).collect(),
+        RoadPreset::TwoWay,
+    );
+    // Craft a correct-looking pair at x=9, then make x=10 a correct-arrow
+    // but unpaired westbound tile beside a two-way tile.
+    for p in [point(9, 6), point(10, 6), point(10, 7)] {
+        for _ in 0..2 {
+            let cycled = engine.dispatch(GameIntent::CycleRoadDirection { point: p });
+            assert!(cycled.applied, "fixture cycle should apply: {cycled:?}");
+        }
+    }
+    // The x=11 side street touches only y=6, so x=11 is the kind of
+    // one-row junction a piece walk may pass. x=10 is the unpaired break.
+    lay(
+        &mut engine,
+        (1..=6).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert_mixed_street_end_unjoined(&engine);
+}
+
+/// Reviewer round-5 finding 3: the both-row junction at x=11 is the
+/// piece's western boundary. Evidence inside the piece eastward — the
+/// paired lanes beyond the demolished westbound tile — still proves the
+/// junction-shadowed end, so the side-street row joins it.
+#[test]
+fn a_junction_at_the_avenue_boundary_keeps_piece_evidence_eastward() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (11..=18).map(|x| point(x, 7)).collect());
+    lay(
+        &mut engine,
+        (2..=8).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (2..=6).map(|y| point(12, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let removed = engine.dispatch(GameIntent::RemoveAtTiles {
+        points: vec![point(13, 6)],
+    });
+    assert!(removed.applied, "fixture removal should apply: {removed:?}");
+
+    let map = engine.snapshot().map;
+    for end in [point(12, 6), point(12, 7)] {
+        let tile = map.tile(end).expect("end tile");
+        assert!(
+            tile.road_structure_id.is_some(),
+            "end tile {end:?} must join into the junction: {tile:?}"
+        );
+    }
+    assert!(
+        map.tile(point(12, 6))
+            .expect("end tile")
+            .road_connections
+            .contains(&Heading::South)
+            && map
+                .tile(point(12, 7))
+                .expect("end tile")
+                .road_connections
+                .contains(&Heading::North),
+        "the end tiles must carry their join edge"
+    );
+}
+
 /// D4 row 3 one tile past a junction: a narrow end whose tiles sit beside
 /// a junction one row back still joins into a junction when a side street
 /// is drawn onto it — and both directions keep working, including the

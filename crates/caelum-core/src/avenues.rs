@@ -181,6 +181,27 @@ fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     sides
 }
 
+/// Whether `point` is one half of a direct lane pair right now: an unowned,
+/// non-roundabout one-way tile carrying `direction`, with the opposite
+/// arrow at its oncoming-side position. This is the O(1) revalidation form
+/// of [`paired_lane_arrows`]; structure-shadowed lanes are not direct pairs.
+pub(crate) fn is_paired_lane(map: &GameMap, point: Point, direction: Heading) -> bool {
+    let Some(tile) = map.tile(point) else {
+        return false;
+    };
+    if tile.kind != "road"
+        || tile.road_structure_id.is_some()
+        || crate::roundabouts::is_roundabout_owned(map, point)
+        || tile.one_way != Some(direction)
+    {
+        return false;
+    }
+    let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
+        return false;
+    };
+    classify_oncoming(map, partner, direction) == OncomingSide::Lane
+}
+
 /// The arrows of the tiles that are one half of a lane pair right now:
 /// each unowned one-way tile whose oncoming-side position holds the
 /// opposite arrow, mapped to its arrow. End-piece joining captures this
@@ -192,24 +213,14 @@ fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
 pub(crate) fn paired_lane_arrows(map: &GameMap) -> HashMap<Point, Heading> {
     let mut arrows = HashMap::new();
     for tile in &map.tiles {
-        if tile.kind != "road" || tile.road_structure_id.is_some() {
-            continue;
-        }
         let point = Point {
             x: tile.x,
             y: tile.y,
         };
-        if crate::roundabouts::is_roundabout_owned(map, point) {
-            continue;
-        }
-        let Some(direction) = tile.one_way else {
-            continue;
-        };
-        let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
-            continue;
-        };
-        if classify_oncoming(map, partner, direction) == OncomingSide::Lane {
-            arrows.insert(point, direction);
+        if let Some(direction) = tile.one_way {
+            if is_paired_lane(map, point, direction) {
+                arrows.insert(point, direction);
+            }
         }
     }
     arrows
