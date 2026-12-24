@@ -934,23 +934,123 @@ where
     Option::<T>::deserialize(deserializer)
 }
 
-/// Lenient reader for derived `Option<Heading>` fields: a missing, null, or
-/// non-heading value deserializes as `None` so the authoritative value can
-/// be re-derived after load. Serialization stays canonical.
+/// Lenient reader for derived `Option<Heading>` fields: a valid heading
+/// string keeps its value; every other shape — wrong strings, numbers,
+/// booleans, null, arrays, objects — is consumed without materializing and
+/// reads as `None`, so the authoritative value is re-derived after load.
+/// Serialization stays canonical.
+///
+/// This is a streaming visitor, not an untagged enum: untagged buffers the
+/// value as content and recurses per nesting level, which overflows the
+/// WASM stack on deeply nested stored values. Composite values are consumed
+/// element-wise as [`IgnoredAny`], which every supported deserializer skips
+/// in constant stack (serde_json iterates its scratch stack; the WASM
+/// binding visits unit without touching the JS value).
 fn deserialize_derived_heading<'de, D>(deserializer: D) -> Result<Option<Heading>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Raw {
-        Heading(Heading),
-        Other(serde::de::IgnoredAny),
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+    use std::fmt;
+
+    struct LenientHeading;
+
+    /// Every non-string scalar shape reads as `None` — the stored value is
+    /// derived data, so its exact type carries no meaning.
+    macro_rules! ignore_scalar {
+        ($($visit:ident($ty:ty);)*) => {$(
+            fn $visit<E>(self, _value: $ty) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(None)
+            }
+        )*};
     }
-    Ok(match Option::<Raw>::deserialize(deserializer)? {
-        Some(Raw::Heading(heading)) => Some(heading),
-        _ => None,
-    })
+
+    impl<'de> Visitor<'de> for LenientHeading {
+        type Value = Option<Heading>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a heading or any ignorable value")
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(match value {
+                "north" => Some(Heading::North),
+                "east" => Some(Heading::East),
+                "south" => Some(Heading::South),
+                "west" => Some(Heading::West),
+                _ => None,
+            })
+        }
+
+        fn visit_string<E>(self, value: String) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            self.visit_str(&value)
+        }
+
+        fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            self.visit_str(value)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+
+        ignore_scalar! {
+            visit_bool(bool);
+            visit_i8(i8); visit_i16(i16); visit_i32(i32); visit_i64(i64);
+            visit_u8(u8); visit_u16(u16); visit_u32(u32); visit_u64(u64);
+            visit_f32(f32); visit_f64(f64);
+            visit_char(char);
+            visit_bytes(&[u8]); visit_borrowed_bytes(&'de [u8]); visit_byte_buf(Vec<u8>);
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(None)
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(None)
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            IgnoredAny::deserialize(deserializer)?;
+            Ok(None)
+        }
+    }
+
+    deserializer.deserialize_any(LenientHeading)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

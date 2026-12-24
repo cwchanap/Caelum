@@ -531,7 +531,9 @@ fn a_wrong_or_missing_avenue_side_is_corrected_on_load() {
 
 /// A stored `avenueSide` that is not a valid heading is not a load error:
 /// the field is derived, so the bad value is ignored and re-derived like a
-/// missing one.
+/// missing one. Covers wrong strings, scalars, and composite values —
+/// including a deeply nested array, which must be consumed without
+/// materializing (the WASM stack cannot take recursive buffering).
 #[test]
 fn an_invalid_avenue_side_value_is_re_derived_on_load() {
     let mut engine = blank_engine();
@@ -549,20 +551,35 @@ fn an_invalid_avenue_side_value_is_re_derived_on_load() {
         .map(|tile| (point(tile.x, tile.y), tile.avenue_side))
         .collect();
 
-    let mut json = serde_json::to_value(&saved).expect("save must serialize");
-    for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
-        tile.as_object_mut()
-            .expect("tile object")
-            .insert("avenueSide".to_string(), json!("incorrect"));
+    let mut deep = serde_json::Value::Null;
+    for _ in 0..1_000 {
+        deep = serde_json::Value::Array(vec![deep]);
     }
-    let snapshot: GameSnapshot =
-        serde_json::from_value(json).expect("invalid avenueSide must deserialize");
-    let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
-    for (point, side) in &expected {
-        assert_eq!(
-            avenue_side(&reloaded, *point),
-            *side,
-            "tile {point:?} must reload with its derived side"
-        );
+    let invalid_values: [(&str, serde_json::Value); 7] = [
+        ("wrong string", json!("incorrect")),
+        ("number", json!(42)),
+        ("boolean", json!(true)),
+        ("null", json!(null)),
+        ("empty array", json!([])),
+        ("object", json!({"side": "north"})),
+        ("1,000-deep array", deep),
+    ];
+    for (label, invalid) in invalid_values {
+        let mut json = serde_json::to_value(&saved).expect("save must serialize");
+        for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
+            tile.as_object_mut()
+                .expect("tile object")
+                .insert("avenueSide".to_string(), invalid.clone());
+        }
+        let snapshot: GameSnapshot = serde_json::from_value(json)
+            .expect("invalid avenueSide must deserialize regardless of shape");
+        let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
+        for (point, side) in &expected {
+            assert_eq!(
+                avenue_side(&reloaded, *point),
+                *side,
+                "tile {point:?} must reload with its derived side for {label}"
+            );
+        }
     }
 }
