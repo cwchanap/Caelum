@@ -219,10 +219,13 @@ describe("BuildPanel item cards", () => {
     );
     // Staged for HPA-951 (CAELUM-63) before the catalog entry lands.
     const stagedArtIds = ["road-dualBus"];
-    const artIds = Object.keys(art)
-      .map((path) => path.slice(path.lastIndexOf("/") + 1, -".webp".length))
-      .filter((id) => !stagedArtIds.includes(id))
-      .sort();
+    const allArtIds = Object.keys(art).map((path) =>
+      path.slice(path.lastIndexOf("/") + 1, -".webp".length),
+    );
+    for (const stagedId of stagedArtIds) {
+      expect(allArtIds).toContain(stagedId);
+    }
+    const artIds = allArtIds.filter((id) => !stagedArtIds.includes(id)).sort();
     const itemIds = BUILD_GROUPS.flatMap((group) => groupItems(group))
       .map((item) => item.id)
       .sort();
