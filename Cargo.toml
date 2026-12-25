@@ -5,3 +5,7 @@ members = [
   "crates/caelum-wasm",
 ]
 resolver = "2"
+
+# Keep file:line panic backtraces without full variable/type debug info.
+[profile.dev]
+debug = "line-tables-only"
