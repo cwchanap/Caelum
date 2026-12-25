@@ -18,7 +18,11 @@ import {
 import { normalizeRoutePreviewResponse } from "../../src/runtime/backend/shared";
 import { routeFailureGuidance } from "../../src/runtime/rejectionMessages";
 import type { RoadMutationPreviewResponse } from "../../src/runtime/backend/types";
-import { createUiState } from "../../src/ui/uiState";
+import {
+  createUiState,
+  type DragGesture,
+  type UiState,
+} from "../../src/ui/uiState";
 import {
   canSaveRouteDraft,
   createDraft,
@@ -3287,33 +3291,37 @@ describe("selectShellState route list", () => {
 });
 
 describe("heldRoadPreviewVisible", () => {
-  const drag = (tool: "road" | "track" | "remove" | "area") => ({
-    tool,
-    start: { x: 1, y: 1 },
-    current: { x: 3, y: 1 },
-  });
+  const drag = (tool: "road" | "track" | "remove" | "area"): DragGesture =>
+    tool === "area"
+      ? {
+          tool,
+          area: "residential",
+          start: { x: 1, y: 1 },
+          current: { x: 3, y: 1 },
+        }
+      : { tool, start: { x: 1, y: 1 }, current: { x: 3, y: 1 } };
 
   it("is visible mid-drag for every non-area tool", () => {
     for (const tool of ["road", "track", "remove"] as const) {
-      const ui = { ...createUiState(), drag: drag(tool) };
+      const ui: UiState = { ...createUiState(), drag: drag(tool) };
       expect(heldRoadPreviewVisible(ui)).toBe(true);
     }
   });
 
   it("is hidden mid-drag for area paints, which return before the held preview", () => {
-    const ui = { ...createUiState(), drag: drag("area") };
+    const ui: UiState = { ...createUiState(), drag: drag("area") };
     expect(heldRoadPreviewVisible(ui)).toBe(false);
   });
 
   it("is visible idle only while a road-family tool is armed", () => {
     for (const tool of ["road", "track", "roundabout", "remove"] as const) {
-      const ui = { ...createUiState(), activeTool: tool };
+      const ui: UiState = { ...createUiState(), activeTool: tool };
       expect(heldRoadPreviewVisible(ui)).toBe(true);
     }
   });
 
   it("is hidden idle in inspect mode, so a retained preview cannot shadow arrows", () => {
-    const ui = { ...createUiState(), activeTool: "inspect" };
+    const ui: UiState = { ...createUiState(), activeTool: "inspect" };
     expect(heldRoadPreviewVisible(ui)).toBe(false);
   });
 });
