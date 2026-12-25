@@ -794,13 +794,15 @@ fn a_lane_shadowed_by_a_junction_is_never_taken_over() {
 }
 
 /// A street corner in a row takes no arrow: it counts as a crossing and
-/// becomes a junction (CAELUM-72 D3).
-#[test]
-fn a_street_corner_in_a_row_becomes_a_crossing() {
+/// becomes a junction (CAELUM-72 D3). Runs the scenario with the dragged
+/// street continuing past the corner column and with it ending at x=11 —
+/// the original review repro — since the stroke-end tile (12,6) is a reuse
+/// in one variant and a fresh build in the other.
+fn assert_corner_in_row_becomes_crossing(build_street: impl Fn(&mut GameEngine)) {
     let mut engine = blank_engine();
-    // Street along y=6 from x=3 to x=24; the widening covers only its
-    // x=8..=12 segment, which ends at the corner column.
-    lay_street(&mut engine, 6);
+    // Street along y=6; the widening covers only its x=8..=12 segment,
+    // which ends at the corner column.
+    build_street(&mut engine);
     // An L-corner at (12,5): arms east to (14,5) and north to (12,4). The
     // corner tile has connections [East, North] — one edge leaves the row.
     lay(
@@ -845,6 +847,25 @@ fn a_street_corner_in_a_row_becomes_a_crossing() {
             "junction must keep its {heading:?} edge: {corner:?}"
         );
     }
+}
+
+#[test]
+fn a_street_corner_in_a_row_becomes_a_crossing() {
+    // Street along y=6 from x=3 to x=24, continuing past the corner column.
+    assert_corner_in_row_becomes_crossing(|engine| lay_street(engine, 6));
+}
+
+#[test]
+fn a_street_corner_in_a_row_becomes_a_crossing_when_the_street_ends_before_it() {
+    // The x=3..=11 variant of the original review repro: the stroke-end
+    // tile (12,6) is empty land the widening builds fresh.
+    assert_corner_in_row_becomes_crossing(|engine| {
+        lay(
+            engine,
+            (3..=11).map(|x| point(x, 6)).collect(),
+            RoadPreset::TwoWay,
+        );
+    });
 }
 
 /// Host-sent coordinates near the i32 extremes must reject cleanly in both

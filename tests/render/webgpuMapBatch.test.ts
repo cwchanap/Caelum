@@ -1641,8 +1641,9 @@ describe("buildMapBatch avenues", () => {
       { point: { x: 9, y: 8 }, connections: ["west", "north", "south"] },
     ]);
     const cut = buildMapBatch(narrowing, "hidden").vertices;
-    // The tile centre stays asphalt ...
-    expect(coversPoint(cut, colors.road, { x: 272, y: 272 })).toBe(true);
+    // The tile centre stays asphalt in the final paint — topmost, not just
+    // some asphalt triangle underneath a marking.
+    expectTopmostColor(cut, { x: 272, y: 272 }, colors.road);
     // ... and the outer corner is chamfered edge-mid to edge-mid: a kerb
     // runs just inside the new diagonal.
     expect(coversPoint(cut, colors.roadCurb, { x: 264.7, y: 264.7 })).toBe(
@@ -1660,7 +1661,7 @@ describe("buildMapBatch avenues", () => {
       { point: { x: 9, y: 8 }, connections: ["west", "south"] },
     ]);
     const square = buildMapBatch(turnaround, "hidden").vertices;
-    expect(coversPoint(square, colors.road, { x: 272, y: 272 })).toBe(true);
+    expectTopmostColor(square, { x: 272, y: 272 }, colors.road);
     expect(coversPoint(square, colors.roadCurb, { x: 264, y: 264 })).toBe(
       false,
     );
