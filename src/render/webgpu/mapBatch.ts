@@ -198,6 +198,11 @@ function tileEdgeEndpoints(
   }
 }
 
+/** Dead-end glyph half-length: stops 1 world px clear of the closed-end
+ *  kerb's inner edge (the kerb spans the last 2 px of asphalt) instead of
+ *  overlapping it. */
+const CLOSED_END_ARROW_HALF = tileSize / 2 - ROAD_CLOSED_TIP_INSET - 3;
+
 /** Shaft + chevron head, matching the canvas drawDirectionArrow glyph. */
 export function directionArrow(
   g: SolidGeometry,
@@ -205,11 +210,11 @@ export function directionArrow(
   direction: Heading,
   color: ReturnType<typeof parseColor>,
   width: number = ONE_WAY_ARROW_WIDTH,
+  half: number = tileSize / 4,
 ): void {
   const offset = ROAD_DIRECTION_OFFSET[direction];
   const cx = point.x * tileSize + tileSize / 2;
   const cy = point.y * tileSize + tileSize / 2;
-  const half = tileSize / 4;
   const tip = { x: cx + offset.x * half, y: cy + offset.y * half };
   const tail = { x: cx - offset.x * half, y: cy - offset.y * half };
   const head = tileSize / 6;
@@ -379,11 +384,16 @@ function drawLaneMarkings(
     if (paired.has(heading)) continue;
     const endpoint = connectionEndpoint(tile, heading);
     // End pieces enter from their one remaining edge and stop at the centre.
-    // Starting the dash at that edge keeps its phase continuous with the
-    // straight run instead of jumping to the taper/turnaround centre.
+    // Draw the half-line in the straight run's own direction — west to east
+    // or north to south — so its dashes keep the run's phase: the run starts
+    // a dash at its west/north edge, so the piece must end on a gap where
+    // they meet. Drawing east- or south-connected pieces back from the edge
+    // instead would paint a dash against the run's dash, doubling it into
+    // one merged strip.
+    const forward = heading === "west" || heading === "north";
     g.dashedLine(
-      terminatesAtCenter ? endpoint : center(tile),
-      terminatesAtCenter ? center(tile) : endpoint,
+      terminatesAtCenter && forward ? endpoint : center(tile),
+      terminatesAtCenter && forward ? center(tile) : endpoint,
       LANE_LINE_WIDTH,
       LANE_DASH_LENGTH,
       LANE_GAP_LENGTH,
@@ -2548,7 +2558,21 @@ export function buildDirectionArrows(
       tile.avenueSide == null &&
       !excludeTileKeys?.has(keyOf(tile))
     ) {
-      directionArrow(arrows, tile, tile.oneWay, ONE_WAY_ARROW);
+      // On a dead-end tile the full-length glyph reaches the closed-end
+      // kerb exactly and paints over it: whichever of the tip or tail faces
+      // the closed edge. Shrink the glyph symmetrically there; open tiles
+      // keep the full span.
+      const deadEnd =
+        !tile.roadConnections.includes(tile.oneWay) ||
+        !tile.roadConnections.includes(OPPOSITE_HEADING[tile.oneWay]);
+      directionArrow(
+        arrows,
+        tile,
+        tile.oneWay,
+        ONE_WAY_ARROW,
+        ONE_WAY_ARROW_WIDTH,
+        deadEnd ? CLOSED_END_ARROW_HALF : tileSize / 4,
+      );
     }
   }
   return arrows.toFloat32Array();
@@ -2706,6 +2730,12 @@ export function buildMapBatch(
   // the double yellow on their shared edge plus the dashed lane line; one-way
   // streets draw the dashed lane line under their arrow; a narrowing's ending
   // tile has its outer corner cut back to grass.
+  // Two passes so same-colour shapes emit consecutively: all yellow avenue
+  // centrelines first, then all white lane dashes. Canvas2D merges
+  // consecutive same-RGBA opaque shapes into one fill run, and the per-tile
+  // yellow/white alternation otherwise defeats that merge. The reorder is
+  // pixel-identical because centrelines and lane dashes are geometrically
+  // disjoint; each tile keeps its cut-then-centreline order within the pass.
   for (const {
     tile,
     open,
@@ -2731,6 +2761,11 @@ export function buildMapBatch(
         partner,
         narrowingTransitionEnd(tile, partner?.tile),
       );
+    }
+  }
+  for (const { tile, mode, avenueSide } of roadTiles) {
+    if (mode !== "ordinary") continue;
+    if (avenueSide !== undefined) {
       drawLaneMarkings(g, tile, avenueSide);
     } else if (tile.oneWay !== undefined) {
       drawLaneMarkings(g, tile);
