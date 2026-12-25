@@ -45,9 +45,9 @@ impl PiecesTakenOff {
 }
 
 /// What finalization does when narrowing candidates validate only by
-/// borrowing one another's lane arrows. Construction rejects its candidate
-/// atomically; demolition may instead leave that end as plain lanes, since
-/// the player's removal is already destroying the avenue they belonged to.
+/// borrowing one another's lane arrows. Avenue strokes and fixed template
+/// construction reject their candidate atomically; ordinary player edits may
+/// instead leave that end as plain lanes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnstableNarrowingPolicy {
     Reject,
@@ -142,15 +142,20 @@ pub(crate) fn put_turnarounds_back(
     preexisting_narrowings: &HashSet<(Point, Point)>,
 ) -> GameplayResult<Vec<EndPair>> {
     // D4 row 3: end tiles with a side street join ahead of the last
-    // junction rebuild, which then absorbs the pair.
-    let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows, plain_map);
-    let mut joined = false;
-    for (a, b) in junction_pairs {
-        if let Some(heading) = heading_between(a, b) {
-            joined |= bend_tiles_two_way(map, a, b, heading);
+    // junction rebuild, which then absorbs the pair. That rebuild can expose
+    // another pair beside the new junction, so join and rebuild to a fixpoint;
+    // otherwise the next unrelated road change would finish the avenue here.
+    loop {
+        let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows, plain_map);
+        let mut joined = false;
+        for (a, b) in junction_pairs {
+            if let Some(heading) = heading_between(a, b) {
+                joined |= bend_tiles_two_way(map, a, b, heading);
+            }
         }
-    }
-    if joined {
+        if !joined {
+            break;
+        }
         crate::road::refresh_all_automatic_junctions(map)?;
     }
     // After the last rebuild: turnarounds, then narrowings.

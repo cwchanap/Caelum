@@ -128,7 +128,7 @@ pub fn place_roundabout(
         &mut candidate.map,
         &[],
         &pieces_off,
-        crate::turnarounds::UnstableNarrowingPolicy::Reject,
+        crate::turnarounds::UnstableNarrowingPolicy::Downgrade,
     )?;
     let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
     Ok(RoadMutationResult {
