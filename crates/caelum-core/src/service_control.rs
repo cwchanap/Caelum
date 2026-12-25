@@ -527,8 +527,11 @@ fn metrics(
         estimated_daily_operating_cost,
         next_vehicle_cost,
         // Zero fleet means no passenger service: nominal headway is unavailable.
-        nominal_headway_seconds: (assigned_fleet > 0)
-            .then_some(round_trip_seconds / assigned_fleet as f64),
+        nominal_headway_seconds: if assigned_fleet > 0 {
+            Some(round_trip_seconds / assigned_fleet as f64)
+        } else {
+            None
+        },
         waiting_at_risk_count: waiting_health.waiting_at_risk_count,
         longest_wait_seconds: waiting_health.longest_wait_seconds,
         can_retire_vehicle,
