@@ -1873,9 +1873,9 @@ describe("buildMapBatch avenues", () => {
       );
     }
     // Mid-street tile (centre x=208) keeps the full-length arrow to x=216.
-    expect(
-      coversPoint(arrows, colors.oneWayArrow, { x: 215.5, y: 272 }),
-    ).toBe(true);
+    expect(coversPoint(arrows, colors.oneWayArrow, { x: 215.5, y: 272 })).toBe(
+      true,
+    );
   });
 
   it("keeps the straight-run dash phase where west and north terminations meet their lanes", () => {
