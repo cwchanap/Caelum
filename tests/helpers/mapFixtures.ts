@@ -124,24 +124,22 @@ export function withAreas(
 
 export function withOneWayRoads(
   state: GameState,
-  entries: Array<Point & { oneWay: RoadDirection }>,
+  entries: Array<Point & { oneWay: RoadDirection; connections?: Heading[] }>,
 ): GameState {
-  const oneWayByKey = new Map(
-    entries.map((entry) => [pointKey(entry), entry.oneWay]),
-  );
+  const entryByKey = new Map(entries.map((entry) => [pointKey(entry), entry]));
   return {
     ...state,
     map: {
       ...state.map,
       tiles: state.map.tiles.map((tile) => {
-        const oneWay = oneWayByKey.get(pointKey(tile));
-        return oneWay === undefined
+        const entry = entryByKey.get(pointKey(tile));
+        return entry === undefined
           ? tile
           : {
               ...tile,
               kind: "road" as const,
-              oneWay,
-              roadConnections: tile.roadConnections ?? [],
+              oneWay: entry.oneWay,
+              roadConnections: entry.connections ?? tile.roadConnections ?? [],
             };
       }),
     },

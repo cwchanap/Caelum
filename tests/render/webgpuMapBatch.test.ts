@@ -40,6 +40,7 @@ import {
   SOLID_VERTEX_FLOATS,
   SolidGeometry,
   parseColor,
+  shapeTriangleCountsOf,
   withAlpha,
   type Rgba,
 } from "../../src/render/webgpu/primitives";
@@ -1418,7 +1419,7 @@ describe("buildMapBatch track layer", () => {
 describe("buildMapBatch one-way layer", () => {
   it("emits one-way arrows as a separate shaft and chevron range", () => {
     const state = withOneWayRoads(createTestGameState(), [
-      { x: 8, y: 8, oneWay: "east" },
+      { x: 8, y: 8, oneWay: "east", connections: ["west", "east"] },
     ]);
     const batch = buildMapBatch(state);
 
@@ -1477,8 +1478,8 @@ describe("buildMapBatch one-way layer", () => {
       serviceMetrics: null,
     };
     const base = withOneWayRoads(createTestGameState(), [
-      { x: 8, y: 8, oneWay: "east" },
-      { x: 3, y: 3, oneWay: "west" },
+      { x: 8, y: 8, oneWay: "east", connections: ["west", "east"] },
+      { x: 3, y: 3, oneWay: "west", connections: ["west", "east"] },
     ]);
     const state: GameState = {
       ...base,
@@ -1642,8 +1643,10 @@ describe("buildMapBatch avenues", () => {
     ]);
     const cut = buildMapBatch(narrowing, "hidden").vertices;
     // The tile centre stays asphalt in the final paint — topmost, not just
-    // some asphalt triangle underneath a marking.
-    expectTopmostColor(cut, { x: 272, y: 272 }, colors.road);
+    // some asphalt triangle underneath a marking. Sampled off the centre
+    // column: the terminating lane line's first dash legitimately starts at
+    // the exact centre, the same phase it has all along the straight run.
+    expectTopmostColor(cut, { x: 276, y: 272 }, colors.road);
     // ... and the outer corner is chamfered edge-mid to edge-mid: a kerb
     // runs just inside the new diagonal.
     expect(coversPoint(cut, colors.roadCurb, { x: 264.7, y: 264.7 })).toBe(
@@ -1661,7 +1664,7 @@ describe("buildMapBatch avenues", () => {
       { point: { x: 9, y: 8 }, connections: ["west", "south"] },
     ]);
     const square = buildMapBatch(turnaround, "hidden").vertices;
-    expectTopmostColor(square, { x: 272, y: 272 }, colors.road);
+    expectTopmostColor(square, { x: 276, y: 272 }, colors.road);
     expect(coversPoint(square, colors.roadCurb, { x: 264, y: 264 })).toBe(
       false,
     );
@@ -1799,6 +1802,137 @@ describe("buildMapBatch avenues", () => {
         to: { x: 240, y: 352 },
       }),
     ).toBeGreaterThan(0.3);
+  });
+
+  it("emits avenue markings as few consecutive same-colour runs for Canvas2D merging", () => {
+    // Canvas2D merges consecutive same-RGBA opaque shapes into one fill run.
+    // Per-tile yellow/white alternation once defeated that merge (96 marking
+    // runs for 48 tiles); the two-pass emission keeps it at the minimum.
+    const specs: RoadSpec[] = [];
+    for (const { y, side } of [
+      { y: 8, side: "south" as Heading },
+      { y: 9, side: "north" as Heading },
+    ]) {
+      for (let x = 2; x <= 25; x += 1) {
+        specs.push({
+          point: { x, y },
+          connections:
+            x === 2 ? ["east"] : x === 25 ? ["west"] : ["west", "east"],
+          avenueSide: side,
+        });
+      }
+    }
+    const state = withRoadSpecs(createTestGameState(), specs);
+    const batch = buildMapBatch(state);
+    const vertices = batch.vertices;
+    const counts = Array.from(shapeTriangleCountsOf(batch.vertices) ?? []);
+    const totalTriangles = vertices.length / 18;
+    const yellowKey = (o: number) =>
+      `${vertices[o + 2]},${vertices[o + 3]},${vertices[o + 4]},${vertices[o + 5]}`;
+    let triIndex = 0;
+    let shapeIndex = 0;
+    let activeKey = "";
+    let markingRuns = 0;
+    while (triIndex < totalTriangles) {
+      const shapeTris =
+        shapeIndex < counts.length ? Math.max(1, counts[shapeIndex++]!) : 1;
+      const shapeEnd = Math.min(totalTriangles, triIndex + shapeTris);
+      const key = yellowKey(triIndex * 18);
+      if (key !== activeKey) {
+        activeKey = key;
+        if (key.startsWith("0.9450980") || key.startsWith("0.9098039")) {
+          markingRuns += 1;
+        }
+      }
+      triIndex = shapeEnd;
+    }
+    // The alternation defect produced 96; anything near that is a regression.
+    expect(markingRuns).toBeLessThanOrEqual(8);
+  });
+
+  it("pulls one-way arrows clear of closed-end kerbs", () => {
+    // Dead-end one-way street pointing east into its closed end at (7,8).
+    // The full-length glyph's tip reaches x=248 — exactly the asphalt end,
+    // overlapping the kerb spanning x 246..248. The dead-end glyph stops
+    // clear of it; open tiles keep the full span.
+    const state = withRoadSpecs(createTestGameState(), [
+      { point: { x: 5, y: 8 }, connections: ["east"], oneWay: "east" },
+      { point: { x: 6, y: 8 }, connections: ["west", "east"], oneWay: "east" },
+      { point: { x: 7, y: 8 }, connections: ["west"], oneWay: "east" },
+    ]);
+    const arrows = buildDirectionArrows(state);
+
+    // End tile (centre x=240): the shaft still ends near the asphalt end...
+    expect(coversPoint(arrows, colors.oneWayArrow, { x: 244.5, y: 272 })).toBe(
+      true,
+    );
+    // ... but nothing reaches the kerb zone at x >= 246.
+    for (const x of [246, 247, 248]) {
+      expect(coversPoint(arrows, colors.oneWayArrow, { x, y: 272 })).toBe(
+        false,
+      );
+    }
+    // Mid-street tile (centre x=208) keeps the full-length arrow to x=216.
+    expect(
+      coversPoint(arrows, colors.oneWayArrow, { x: 215.5, y: 272 }),
+    ).toBe(true);
+  });
+
+  it("keeps the straight-run dash phase where west and north terminations meet their lanes", () => {
+    // The end piece's half-line must read as the clipped continuation of the
+    // straight run: the run starts a dash at its west/north edge, so the
+    // piece must end on a gap at the shared boundary. Drawing east- or
+    // south-connected pieces back from the edge instead painted a dash
+    // against the run's dash — one merged strip across the boundary.
+    const west = buildMapBatch(westNarrowingState(), "hidden").vertices;
+    // South end tile (4,8) connects east into the lane run: gap at
+    // x in (152,160) beside the boundary at x=160, dash at the centre half.
+    expectTopmostColor(west, { x: 158, y: 272 }, colors.road);
+    expectTopmostColor(west, { x: 149, y: 272 }, colors.roadLaneLine);
+    // Positive control: the lane tile's own dash starts right at the
+    // boundary, continuous with the gap before it.
+    expectTopmostColor(west, { x: 162, y: 272 }, colors.roadLaneLine);
+
+    // North-ending mirror: end pair at y=6, lanes running south from it.
+    const northMirror = withRoadSpecs(createTestGameState(), [
+      {
+        point: { x: 7, y: 6 },
+        connections: ["south", "north", "east"],
+        avenueSide: "east",
+      },
+      {
+        point: { x: 8, y: 6 },
+        connections: ["south", "west"],
+        avenueSide: "west",
+      },
+      { point: { x: 7, y: 5 }, connections: ["north", "south"] },
+      { point: { x: 7, y: 4 }, connections: ["south"] },
+      ...[7, 8].flatMap((y) =>
+        ([7, 8] as const).map((x) => ({
+          point: { x, y },
+          connections: ["north", "south"] as Heading[],
+          avenueSide: (x === 7 ? "east" : "west") as Heading,
+          oneWay: (x === 7 ? "south" : "north") as Heading,
+        })),
+      ),
+      {
+        point: { x: 7, y: 9 },
+        connections: ["north"],
+        avenueSide: "east",
+        oneWay: "south",
+      },
+      {
+        point: { x: 8, y: 9 },
+        connections: ["north"],
+        avenueSide: "west",
+        oneWay: "north",
+      },
+    ]);
+    const north = buildMapBatch(northMirror, "hidden").vertices;
+    // Terminating half (8,6) connects south into the lane run: its dashes
+    // start at the centre and end on a gap before the boundary at y=224.
+    expectTopmostColor(north, { x: 272, y: 222 }, colors.road);
+    expectTopmostColor(north, { x: 272, y: 226 }, colors.roadLaneLine);
   });
 
   it("clips the narrowing cut out of the shared silhouette itself", () => {
