@@ -1334,6 +1334,9 @@ export function buildOverlayRanges(
     drawDragPreview(g, patch, state, ui, ui.drag);
     previewsRendered = true;
   } else if (
+    // Mirrors heldRoadPreviewVisible (runtimeSelectors): the arrow exclusion
+    // in createGameHost keys off that shared predicate, so keep the branches
+    // here in sync with it.
     ui.activeTool === "road" ||
     ui.activeTool === "track" ||
     ui.activeTool === "roundabout" ||

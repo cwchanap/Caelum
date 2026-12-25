@@ -11,6 +11,7 @@ import {
   budgetShortfall,
   buildRoadMutationPreview,
   formatSignedMoney,
+  heldRoadPreviewVisible,
   selectRouteFailures,
   selectShellState,
 } from "../../src/runtime/runtimeSelectors";
@@ -3282,5 +3283,37 @@ describe("selectShellState route list", () => {
     expect(shell.routes.find((route) => route.mode === "metro")?.pattern).toBe(
       "shuttle",
     );
+  });
+});
+
+describe("heldRoadPreviewVisible", () => {
+  const drag = (tool: "road" | "track" | "remove" | "area") => ({
+    tool,
+    start: { x: 1, y: 1 },
+    current: { x: 3, y: 1 },
+  });
+
+  it("is visible mid-drag for every non-area tool", () => {
+    for (const tool of ["road", "track", "remove"] as const) {
+      const ui = { ...createUiState(), drag: drag(tool) };
+      expect(heldRoadPreviewVisible(ui)).toBe(true);
+    }
+  });
+
+  it("is hidden mid-drag for area paints, which return before the held preview", () => {
+    const ui = { ...createUiState(), drag: drag("area") };
+    expect(heldRoadPreviewVisible(ui)).toBe(false);
+  });
+
+  it("is visible idle only while a road-family tool is armed", () => {
+    for (const tool of ["road", "track", "roundabout", "remove"] as const) {
+      const ui = { ...createUiState(), activeTool: tool };
+      expect(heldRoadPreviewVisible(ui)).toBe(true);
+    }
+  });
+
+  it("is hidden idle in inspect mode, so a retained preview cannot shadow arrows", () => {
+    const ui = { ...createUiState(), activeTool: "inspect" };
+    expect(heldRoadPreviewVisible(ui)).toBe(false);
   });
 });
