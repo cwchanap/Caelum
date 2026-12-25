@@ -280,6 +280,53 @@ fn a_one_way_street_beside_an_unrelated_junction_stays_a_one_way_street() {
     }
 }
 
+/// Final-review regression for D1's shadowed-lane rule at its narrowest:
+/// a three-tile widened piece narrows at both ends, and a side street then
+/// junctions only the reverse row in the middle. The middle lane has no
+/// direct opposite-arrow pair anywhere in the piece, but it reaches the two
+/// geometrically recognised narrowing pieces along its own lane. It must
+/// stay an avenue lane — with avenue driving time and no one-way-street
+/// arrow treatment — instead of degrading to a one-way street.
+#[test]
+fn a_middle_lane_shadowed_between_two_narrowings_stays_an_avenue() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=24).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay_dual(&mut engine, (10..=12).map(|x| point(x, 7)).collect());
+    lay(
+        &mut engine,
+        (1..=6).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(point(11, 6))
+            .expect("junction tile")
+            .road_structure_id
+            .is_some(),
+        "the side street must junction only the reverse row"
+    );
+    for end in [point(10, 6), point(10, 7), point(12, 6), point(12, 7)] {
+        assert!(
+            avenue_side(&engine, end).is_some(),
+            "fixture end piece {end:?} must be recognised as avenue"
+        );
+    }
+    assert_avenue(&engine, point(11, 7), Heading::North);
+    let topology = topology(&engine);
+    assert_eq!(
+        step_travel_millis(&topology, point(11, 7), Heading::East, Heading::East),
+        800,
+        "the shadowed middle lane keeps avenue driving time"
+    );
+}
+
 fn topology(engine: &GameEngine) -> RoadTopology {
     RoadTopology::compile(&engine.snapshot().map).expect("fixture map must compile")
 }

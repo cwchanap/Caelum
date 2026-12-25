@@ -810,6 +810,7 @@ function liveOpenHeadings(
   corners: ReadonlySet<RoadCorner>;
   mode: RoadSilhouetteMode;
   avenueSide?: Heading;
+  cutCorner?: RoadCorner;
 } {
   const openings = tileOpenHeadings(liveTile, liveStructures, liveTiles);
   return {
@@ -817,6 +818,7 @@ function liveOpenHeadings(
     corners: openings.corners,
     mode: openings.mode,
     avenueSide: openings.avenueSide,
+    cutCorner: openings.cutCorner,
   };
 }
 
@@ -965,6 +967,8 @@ function drawRoadMutationPreview(
             candidateCornerFills: candidate.corners,
             liveAvenueSide: live.avenueSide,
             candidateAvenueSide: candidate.avenueSide,
+            liveCutCorner: live.cutCorner,
+            candidateCutCorner: candidate.cutCorner,
             groundFill: terrainFillAt(state.map, point),
           });
           // A reused tile becoming a narrowing's end piece loses its outer
@@ -1099,6 +1103,7 @@ function drawRoadMutationPreview(
             liveCornerFills: live.corners,
             candidateCornerFills: candidate.corners,
             liveAvenueSide: live.avenueSide,
+            liveCutCorner: live.cutCorner,
             groundFill: terrainFillAt(state.map, point),
           });
         }
@@ -1126,6 +1131,9 @@ function drawRoadMutationPreview(
   }
   for (const tile of preview.authoredTiles) {
     if (neutralKeys.has(`${tile.point.x},${tile.point.y}`)) continue;
+    // An avenue half already reads as one continuous carriageway in the
+    // silhouette; a connection stub through its centre would be a false bar.
+    if (tile.avenueSide != null) continue;
     drawAuthoredRoadConnections(g, tile);
   }
   for (const tile of preview.authoredTiles) {

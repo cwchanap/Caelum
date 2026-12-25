@@ -65,7 +65,9 @@ import {
   withAreas,
   withOneWayRoads,
   withRoads,
+  withRoadSpecs,
   withTracks,
+  type RoadSpec,
 } from "../helpers/mapFixtures";
 
 const EPSILON = 1e-4;
@@ -189,38 +191,6 @@ function withJunction(state: GameState, structure: RoadStructure): GameState {
           : tile,
       ),
       roadStructures: [...state.map.roadStructures, structure],
-    },
-  };
-}
-
-interface RoadSpec {
-  point: Point;
-  connections: Heading[];
-  avenueSide?: Heading;
-  oneWay?: Heading;
-}
-
-/** Direct tile specs for avenue fixtures: `withRoads` derives connections
- *  from neighbours but cannot express `avenue_side` or narrowing end pieces. */
-function withRoadSpecs(state: GameState, specs: RoadSpec[]): GameState {
-  const byKey = new Map(
-    specs.map((spec) => [`${spec.point.x},${spec.point.y}`, spec]),
-  );
-  return {
-    ...state,
-    map: {
-      ...state.map,
-      tiles: state.map.tiles.map((tile) => {
-        const spec = byKey.get(`${tile.x},${tile.y}`);
-        if (spec === undefined) return tile;
-        return {
-          ...tile,
-          kind: "road" as const,
-          roadConnections: spec.connections,
-          avenueSide: spec.avenueSide,
-          oneWay: spec.oneWay,
-        };
-      }),
     },
   };
 }

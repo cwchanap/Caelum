@@ -23,7 +23,13 @@ import { getBuildingFootprint } from "../../src/domain/catalog/buildings";
 import { createUiState } from "../../src/ui/uiState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createTestGameState } from "../helpers/gameState";
-import { withAreas, withRoads, withTracks } from "../helpers/mapFixtures";
+import {
+  withAreas,
+  withRoads,
+  withRoadSpecs,
+  withTracks,
+  type RoadSpec,
+} from "../helpers/mapFixtures";
 import {
   coveredStripFraction,
   coversPoint,
@@ -1001,6 +1007,14 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     expect(hasVertexNear(underRoutes, colors.oneWayArrow, 328, 271, 2)).toBe(
       true,
     );
+    // Avenue preview halves draw no authored connection stub through their
+    // centre; the ordinary one-way control keeps its own.
+    expect(
+      hasVertexNear(underRoutes, colors.previewValidStroke, 272, 302, 2),
+    ).toBe(false);
+    expect(
+      hasVertexNear(underRoutes, colors.previewValidStroke, 336, 270, 2),
+    ).toBe(true);
   });
 
   it("clips a narrowing end's corner out of the preview silhouette", () => {
@@ -1236,6 +1250,105 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     ]) {
       expect(topmostCover(underSprites, point)).toEqual(curb);
     }
+  });
+
+  it("covers a removed narrowing cut when an extension reuses the tile as a through lane", () => {
+    // The live shape is the committed result of street x=3..22 widened at
+    // x=6..10: both end columns are narrowings. At x=10 the north row ends
+    // while the street row continues east, so the north row's north-east
+    // corner is cut away. Extending the avenue east makes that same tile a
+    // through westbound lane; the preview patch must fill the former cut
+    // with candidate asphalt instead of leaving a grass hole.
+    const specs: RoadSpec[] = [];
+    for (const x of [...Array(3).keys()].map((index) => index + 3)) {
+      specs.push({
+        point: { x, y: 7 },
+        connections: x === 3 ? ["east"] : ["west", "east"],
+      });
+    }
+    for (const x of [...Array(12).keys()].map((index) => index + 11)) {
+      specs.push({
+        point: { x, y: 7 },
+        connections: x === 22 ? ["west"] : ["west", "east"],
+      });
+    }
+    for (let x = 6; x <= 10; x += 1) {
+      const end = x === 6 || x === 10;
+      specs.push(
+        {
+          point: { x, y: 6 },
+          connections: end
+            ? x === 6
+              ? ["east", "south"]
+              : ["west", "south"]
+            : ["west", "east"],
+          avenueSide: "south",
+          ...(end ? {} : { oneWay: "west" as const }),
+        },
+        {
+          point: { x, y: 7 },
+          connections: end ? ["west", "east", "north"] : ["west", "east"],
+          avenueSide: "north",
+          ...(end ? {} : { oneWay: "east" as const }),
+        },
+      );
+    }
+    const state = withRoadSpecs(createTestGameState(), specs);
+    const authoredTiles = [
+      ...Array.from({ length: 6 }, (_, index) => {
+        const x = 10 + index;
+        return {
+          point: { x, y: 6 },
+          oneWay: "west" as const,
+          roadConnections: ["west" as const, "east" as const],
+          avenueSide: "south" as const,
+        };
+      }),
+      ...Array.from({ length: 6 }, (_, index) => {
+        const x = 10 + index;
+        return {
+          point: { x, y: 7 },
+          oneWay: "east" as const,
+          roadConnections: ["west" as const, "east" as const],
+          avenueSide: "north" as const,
+        };
+      }),
+    ];
+    const ui = {
+      ...createUiState(),
+      activeTool: "road" as const,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layRoadLine" as const,
+          points: Array.from({ length: 7 }, (_, index) => ({
+            x: 10 + index,
+            y: 7,
+          })),
+          preset: "dualBidirectional" as const,
+        },
+        changedTiles: authoredTiles.map((tile) => tile.point),
+        skippedTiles: [],
+        authoredTiles,
+        generatedStructures: [],
+        cost: 600,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+
+    const formerCut = { x: 345, y: 200 };
+    // Fixture sanity: the committed narrowing really leaves the cut empty.
+    expect(
+      topmostCover(buildMapBatch(state, "hidden").vertices, formerCut),
+    ).toEqual(
+      Array.from(new Float32Array(terrainFillAt(state.map, { x: 10, y: 6 }))),
+    );
+    const { underSprites } = buildOverlayRanges(state, ui);
+    // The reused through-lane preview must cover the former cut.
+    expect(coversPoint(underSprites, colors.road, formerCut)).toBe(true);
   });
 
   it("keeps direction-cycle and track-on-road highlights valid", () => {

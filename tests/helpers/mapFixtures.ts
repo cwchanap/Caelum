@@ -60,6 +60,38 @@ export function withRoads(state: GameState, points: Point[]): GameState {
   };
 }
 
+export interface RoadSpec {
+  point: Point;
+  connections: Heading[];
+  avenueSide?: Heading;
+  oneWay?: Heading;
+}
+
+/** Direct tile specs for avenue fixtures: `withRoads` derives connections
+ *  from neighbours but cannot express `avenue_side` or narrowing end pieces. */
+export function withRoadSpecs(state: GameState, specs: RoadSpec[]): GameState {
+  const byKey = new Map(
+    specs.map((spec) => [`${spec.point.x},${spec.point.y}`, spec]),
+  );
+  return {
+    ...state,
+    map: {
+      ...state.map,
+      tiles: state.map.tiles.map((tile) => {
+        const spec = byKey.get(`${tile.x},${tile.y}`);
+        if (spec === undefined) return tile;
+        return {
+          ...tile,
+          kind: "road" as const,
+          roadConnections: spec.connections,
+          avenueSide: spec.avenueSide,
+          oneWay: spec.oneWay,
+        };
+      }),
+    },
+  };
+}
+
 export function withTracks(state: GameState, points: Point[]): GameState {
   const keys = new Set(points.map(pointKey));
   return {

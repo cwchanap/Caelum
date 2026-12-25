@@ -405,6 +405,42 @@ fn a_row_outside_the_map_refuses_the_whole_stroke() {
     assert_map_and_budget_unchanged(&engine, &before);
 }
 
+/// The reverse construction order of the shadowed-middle-lane regression:
+/// the side street already ends where the new reverse row will run. D4
+/// explicitly allows this three-tile middle-side-street shape, so widening
+/// must apply and the junction-shadowed middle lane must finish as avenue.
+#[test]
+fn widening_three_tiles_across_an_existing_middle_side_street_applies() {
+    let mut engine = blank_engine();
+    lay_street(&mut engine, 7);
+    lay(
+        &mut engine,
+        (1..=6).map(|y| point(11, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let stroke = widen_stroke(10..=12, 7);
+    let preview = preview(&engine, stroke.clone());
+    assert_eq!(
+        preview.rejection, None,
+        "preview must accept the three-tile widening"
+    );
+    let result = commit(&mut engine, stroke);
+    assert!(result.applied, "widening should apply: {result:?}");
+
+    assert!(
+        tile(&engine.snapshot(), point(11, 6))
+            .road_structure_id
+            .is_some(),
+        "the side street must junction only the reverse row"
+    );
+    assert_eq!(
+        tile(&engine.snapshot(), point(11, 7)).avenue_side,
+        Some(Heading::North),
+        "the shadowed middle lane keeps its avenue side"
+    );
+}
+
 /// Two tiles between two street continuations leave no room to narrow:
 /// both ends need at least one tile of avenue lane behind them.
 #[test]

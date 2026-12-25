@@ -153,7 +153,23 @@ pub fn apply_road_mutation(
     }
     // Steps 3–8: junctions, D5 arrow rule, reused-lane check, turnarounds,
     // roundabout ports, avenue sides — all recorded last from the finished map.
-    crate::turnarounds::finish_road_change(&mut candidate.map, &reused_one_way_tiles, &pieces_off)?;
+    // Construction must not commit an end piece it cannot recognise again;
+    // demolition may unpick that piece instead, since it is already cutting
+    // the avenue it belonged to.
+    let unstable_narrowings = if matches!(
+        mutation,
+        RoadMutation::RemoveAtTile { .. } | RoadMutation::RemoveAtTiles { .. }
+    ) {
+        crate::turnarounds::UnstableNarrowingPolicy::Downgrade
+    } else {
+        crate::turnarounds::UnstableNarrowingPolicy::Reject
+    };
+    crate::turnarounds::finish_road_change(
+        &mut candidate.map,
+        &reused_one_way_tiles,
+        &pieces_off,
+        unstable_narrowings,
+    )?;
     if let Some(plan) = &avenue {
         // D3/D4: every tile the stroke took over must finish as avenue or
         // junction; anything else means there was no room to narrow. Lane

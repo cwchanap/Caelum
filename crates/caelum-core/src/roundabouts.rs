@@ -124,7 +124,12 @@ pub fn place_roundabout(
     // boundary connectivity outside its footprint too, so the same topology
     // rebuild, D5 arrow rule, turnaround put-back, and port recording from
     // the finished map run here as on every other road mutation.
-    crate::turnarounds::finish_road_change(&mut candidate.map, &[], &pieces_off)?;
+    crate::turnarounds::finish_road_change(
+        &mut candidate.map,
+        &[],
+        &pieces_off,
+        crate::turnarounds::UnstableNarrowingPolicy::Reject,
+    )?;
     let nominal_cost = authorized.apply_to(&mut candidate.budget)?;
     Ok(RoadMutationResult {
         snapshot: candidate,
@@ -456,9 +461,9 @@ pub fn is_roundabout_owned(map: &GameMap, point: Point) -> bool {
 /// runs straight at that edge (perpendicular to the boundary); the lane
 /// direction does not matter, and through tiles that only pass alongside are
 /// left alone. A 2-Lane end is attached only when both of its lanes meet a
-/// port position — the lane pair comes from the turnaround module, so a
-/// short road's bare end pairs too — otherwise neither lane attaches and no
-/// single lane ever joins alone.
+/// port position — the lane pair is the shared geometric end recognition,
+/// so a short road's bare end pairs too — otherwise neither lane attaches
+/// and no single lane ever joins alone.
 fn attach_roads_ending_at_ports(map: &mut GameMap, template: &RoundaboutTemplate) {
     for slot in &template.port_slots {
         let approach = offset(slot.point, slot.edge);
