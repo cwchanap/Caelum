@@ -239,7 +239,12 @@ pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult
         // finish starts from plain lanes; keep the drag's original
         // `pieces_off` for lane-direction restoration and lane evidence.
         crate::turnarounds::take_turnarounds_off(&mut next.map);
-        crate::turnarounds::finish_road_change(&mut next.map, &[], &pieces_off)?;
+        crate::turnarounds::finish_road_change(
+            &mut next.map,
+            &[],
+            &pieces_off,
+            crate::turnarounds::UnstableNarrowingPolicy::Downgrade,
+        )?;
     }
 
     if !changed {
@@ -265,7 +270,12 @@ pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<Gam
         std::slice::from_ref(point),
     );
     if !removed.ids.is_empty() {
-        crate::turnarounds::finish_road_change(&mut roundabout_candidate.map, &[], &pieces_off)?;
+        crate::turnarounds::finish_road_change(
+            &mut roundabout_candidate.map,
+            &[],
+            &pieces_off,
+            crate::turnarounds::UnstableNarrowingPolicy::Downgrade,
+        )?;
         return Ok(roundabout_candidate);
     }
     let anchor = canonical_node_anchor(state, *point);

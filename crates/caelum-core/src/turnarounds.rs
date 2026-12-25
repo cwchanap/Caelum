@@ -20,15 +20,38 @@ use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
 
 /// What taking end pieces off leaves for the finish step: the unowned
 /// bends of the plain-lane map (for lane-direction restoration), the
-/// paired-lane arrows the map carried once the pieces were stripped, and
-/// that plain-lane map itself for bounded piece-evidence walks. The map is
-/// not another whole-map derivation; it is the pre-change geometry those
-/// walks revalidate one piece at a time against the finished map.
+/// paired-lane arrows the map carried once the pieces were stripped, the
+/// narrowing pairs those lanes came from, and that plain-lane map itself
+/// for bounded piece-evidence walks. The map is not another whole-map
+/// derivation; it is the pre-change geometry those walks revalidate one
+/// piece at a time against the finished map.
 #[derive(Default)]
 pub(crate) struct PiecesTakenOff {
     pub(crate) bends: HashSet<Point>,
     pub(crate) lane_arrows: HashMap<Point, Heading>,
+    pub(crate) narrowing_pairs: HashSet<(Point, Point)>,
     plain_map: Option<GameMap>,
+}
+
+impl PiecesTakenOff {
+    /// Whether this exact pair was already a strict narrowing candidate in
+    /// the pre-change plain-lane map. Such a candidate is lifecycle noise
+    /// finalization may suppress again; one the edit itself creates is not.
+    pub(crate) fn had_strict_narrowing_candidate(&self, a: Point, b: Point) -> bool {
+        self.plain_map
+            .as_ref()
+            .is_some_and(|map| strict_narrowing_candidate(map, a, b))
+    }
+}
+
+/// What finalization does when narrowing candidates validate only by
+/// borrowing one another's lane arrows. Construction rejects its candidate
+/// atomically; demolition may instead leave that end as plain lanes, since
+/// the player's removal is already destroying the avenue they belonged to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnstableNarrowingPolicy {
+    Reject,
+    Downgrade,
 }
 
 /// Steps 3–8 of the shared road-change sequence (spec D1): rebuild automatic
@@ -44,6 +67,7 @@ pub(crate) fn finish_road_change(
     map: &mut GameMap,
     reused_one_way_tiles: &[(Point, Heading)],
     taken_off: &PiecesTakenOff,
+    unstable_narrowings: UnstableNarrowingPolicy,
 ) -> GameplayResult<()> {
     // Lane-pair evidence comes from two captures, unioned: the pre-change
     // scan inside `take_turnarounds_off` (stored pieces already stripped
@@ -67,7 +91,19 @@ pub(crate) fn finish_road_change(
         }
     }
     crate::road::restore_unowned_lane_directions(map, &taken_off.bends);
-    put_turnarounds_back(map, &lane_arrows, taken_off.plain_map.as_ref())?;
+    let downgraded = put_turnarounds_back(
+        map,
+        &lane_arrows,
+        taken_off.plain_map.as_ref(),
+        &taken_off.narrowing_pairs,
+    )?;
+    if unstable_narrowings == UnstableNarrowingPolicy::Reject {
+        for (a, b) in downgraded {
+            if !taken_off.had_strict_narrowing_candidate(a, b) {
+                return Err(GameplayRejection::at(RejectionCode::NoRoomToNarrow, a));
+            }
+        }
+    }
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
     Ok(())
@@ -103,7 +139,8 @@ pub(crate) fn put_turnarounds_back(
     map: &mut GameMap,
     lane_arrows: &HashMap<Point, Heading>,
     plain_map: Option<&GameMap>,
-) -> GameplayResult<()> {
+    preexisting_narrowings: &HashSet<(Point, Point)>,
+) -> GameplayResult<Vec<EndPair>> {
     // D4 row 3: end tiles with a side street join ahead of the last
     // junction rebuild, which then absorbs the pair.
     let (junction_pairs, _) = avenue_end_pairs(map, lane_arrows, plain_map);
@@ -140,6 +177,7 @@ pub(crate) fn put_turnarounds_back(
         bend_tiles_two_way(map, a, b, heading);
     }
     let (_, narrowing_pairs) = avenue_end_pairs(map, lane_arrows, plain_map);
+    let mut applied = Vec::new();
     for (a, b) in narrowing_pairs {
         // A narrowing is stored unowned: a pair the rebuild just junctioned
         // is already connected and takes no piece.
@@ -153,9 +191,47 @@ pub(crate) fn put_turnarounds_back(
         let Some(heading) = heading_between(a, b) else {
             continue;
         };
+        let (Some(arrow_at_a), Some(arrow_at_b)) = (
+            map.tile(a).and_then(|tile| tile.one_way),
+            map.tile(b).and_then(|tile| tile.one_way),
+        ) else {
+            continue;
+        };
         bend_tiles_two_way(map, a, b, heading);
+        applied.push((a, b, heading, arrow_at_a, arrow_at_b));
     }
-    Ok(())
+    // Narrowing candidates are discovered together, so two ends of one short
+    // piece can borrow each other's arrows as behind-lane evidence. Validate
+    // the finished set as a set: every accepted piece must still be
+    // recognisable after the others have become two-way. Unstable candidates
+    // that were not narrowings before the edit are unpicked first, preserving
+    // the established end wherever the geometry still allows it; restoring
+    // lanes can only add evidence, so the remaining pieces are stable after
+    // one ordered pass. The caller decides whether a freshly created
+    // downgrade refuses the edit or is demolition's plain-lane outcome.
+    let mut validation_order: Vec<usize> = (0..applied.len()).collect();
+    validation_order.sort_by_key(|index| {
+        let (a, b, ..) = applied[*index];
+        preexisting_narrowings.contains(&(a, b))
+    });
+    let mut downgraded = Vec::new();
+    for index in validation_order {
+        let (a, b, heading, arrow_at_a, arrow_at_b) = applied[index];
+        if crate::avenues::stored_narrowing_pair(map, a, b).is_some() {
+            continue;
+        }
+        if let Some(tile) = map.tile_mut(a) {
+            tile.one_way = Some(arrow_at_a);
+            tile.road_connections.retain(|edge| *edge != heading);
+        }
+        let reciprocal = opposite(heading);
+        if let Some(tile) = map.tile_mut(b) {
+            tile.one_way = Some(arrow_at_b);
+            tile.road_connections.retain(|edge| *edge != reciprocal);
+        }
+        downgraded.push((a, b));
+    }
+    Ok(downgraded)
 }
 
 /// An end-piece pair: the two tiles joined side by side, sorted.
@@ -222,18 +298,8 @@ fn avenue_end_pairs(
                 if junction_lane_evidence(map, lane_arrows, plain_map, point, second, &facts) {
                     junction.insert(pair);
                 }
-            } else if facts.continues_first != facts.continues_second {
-                // A narrowing is created only from plain lane ends: both
-                // tiles must still carry the arrows the pair derives, so
-                // two unjoined street ends beside a junction — which the
-                // lenient recognition accepts for stored pieces — never
-                // qualify. A side street clears an end's arrow, which is
-                // why only this row demands them.
-                if tile.one_way == Some(facts.arrow_at_first)
-                    && second_tile.one_way == Some(facts.arrow_at_second)
-                {
-                    narrowing.insert(pair);
-                }
+            } else if strict_narrowing_end(map, point, second, &facts) {
+                narrowing.insert(pair);
             }
         }
     }
@@ -241,6 +307,41 @@ fn avenue_end_pairs(
         junction.into_iter().collect(),
         narrowing.into_iter().collect(),
     )
+}
+
+/// A narrowing is created only from plain lane ends: both tiles must still
+/// carry the arrows the pair derives, so two unjoined street ends beside a
+/// junction — which the lenient stored-piece recognition accepts — never
+/// qualify. A side street clears an end's arrow, which is why only this row
+/// demands them.
+fn strict_narrowing_end(
+    map: &GameMap,
+    first: Point,
+    second: Point,
+    facts: &crate::avenues::AvenueEndFacts,
+) -> bool {
+    facts.continues_first != facts.continues_second
+        && !facts.side_street_first
+        && !facts.side_street_second
+        && map
+            .tile(first)
+            .is_some_and(|tile| tile.one_way == Some(facts.arrow_at_first))
+        && map
+            .tile(second)
+            .is_some_and(|tile| tile.one_way == Some(facts.arrow_at_second))
+}
+
+/// Whether the exact adjacent pair is a strict narrowing candidate on a
+/// plain-lane map. Used to tell an instability the edit created apart from
+/// one that already appeared whenever the pre-change pieces came off.
+fn strict_narrowing_candidate(map: &GameMap, a: Point, b: Point) -> bool {
+    let Some(join) = heading_between(a, b) else {
+        return false;
+    };
+    let Some(facts) = crate::avenues::avenue_end_facts(map, a, b, join) else {
+        return false;
+    };
+    strict_narrowing_end(map, a, b, &facts)
 }
 
 /// One row of a cross-section in a piece-evidence walk.
@@ -524,6 +625,10 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> PiecesTakenOff {
                 .retain(|edge| *edge != opposite(heading));
         }
     }
+    let narrowing_pairs = narrowed
+        .iter()
+        .map(|narrowing| (narrowing.a, narrowing.b))
+        .collect();
     for narrowing in narrowed {
         let Some(heading) = heading_between(narrowing.a, narrowing.b) else {
             continue;
@@ -543,12 +648,14 @@ pub(crate) fn take_turnarounds_off(map: &mut GameMap) -> PiecesTakenOff {
     // the junction row can prove they were avenue ends even after the
     // change's authoring clears their arrows.
     let lane_arrows = crate::avenues::paired_lane_arrows(map);
+    let has_lane_evidence = !lane_arrows.is_empty();
     PiecesTakenOff {
         bends: unowned_bends(map),
+        lane_arrows,
+        narrowing_pairs,
         // No pre-change pair means the fallback walk cannot reach evidence,
         // so street-only edits do not pay for a second map clone.
-        plain_map: (!lane_arrows.is_empty()).then(|| map.clone()),
-        lane_arrows,
+        plain_map: has_lane_evidence.then(|| map.clone()),
     }
 }
 
@@ -628,8 +735,8 @@ fn through_lane_tile(
 pub(crate) struct StoredTurnaround {
     pub(crate) a: Point,
     pub(crate) b: Point,
-    arrow_at_a: Heading,
-    arrow_at_b: Heading,
+    pub(crate) arrow_at_a: Heading,
+    pub(crate) arrow_at_b: Heading,
 }
 
 /// Recognize the stored turnaround form anchored at two-way tile `a`: both
@@ -773,11 +880,21 @@ mod random_cities {
         let saved = engine.snapshot_for_save();
         GameEngine::from_snapshot(saved).expect("the city must load from its own snapshot");
         let map = engine.snapshot().map.clone();
-        // (2) Taking end pieces off and putting them back changes nothing.
+        // (2) Taking end pieces off, running the same junction rebuild a
+        // road change runs, and putting them back changes nothing. The
+        // rebuild is part of the invariant: an unrecognised stored piece is
+        // exactly the shape it would otherwise absorb into a junction.
         let mut roundtrip = map.clone();
         let taken = take_turnarounds_off(&mut roundtrip);
-        put_turnarounds_back(&mut roundtrip, &taken.lane_arrows, taken.plain_map.as_ref())
-            .expect("putting end pieces back must apply to a valid city");
+        crate::road::refresh_all_automatic_junctions(&mut roundtrip)
+            .expect("a valid city must rebuild its junctions");
+        put_turnarounds_back(
+            &mut roundtrip,
+            &taken.lane_arrows,
+            taken.plain_map.as_ref(),
+            &taken.narrowing_pairs,
+        )
+        .expect("putting end pieces back must apply to a valid city");
         assert_eq!(
             roundtrip, map,
             "take-off + put-back must not change the map"

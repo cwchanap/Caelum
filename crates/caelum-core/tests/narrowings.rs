@@ -12,8 +12,11 @@
 mod common;
 
 use caelum_core::model::{GameMap, Heading, Point};
+use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::RoadTopology;
-use caelum_core::{GameEngine, GameIntent, GameSnapshot, RoadPreset};
+use caelum_core::{
+    GameEngine, GameIntent, GameSnapshot, RejectionCode, RoadMutationPreviewRequest, RoadPreset,
+};
 
 fn point(x: i32, y: i32) -> Point {
     Point { x, y }
@@ -1273,4 +1276,169 @@ fn a_narrowing_round_trips_through_a_road_change() {
             "narrowing tile {p:?} must round-trip exactly"
         );
     }
+}
+
+/// Final-review regression: a two-tile avenue filling the gap between two
+/// streets would narrow at both ends, and each end's only lane evidence is
+/// the other end. D4's three-tile rule refuses the stroke atomically rather
+/// than charging for four plain street tiles.
+#[test]
+fn a_two_tile_avenue_between_two_streets_refuses_atomically() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=9).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay(
+        &mut engine,
+        (12..=18).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    let before = engine.snapshot();
+    let points: Vec<Point> = (10..=11).map(|x| point(x, 7)).collect();
+
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::DualBidirectional,
+        },
+        generation: 9,
+    });
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::NoRoomToNarrow),
+        "preview rejection: {:?}",
+        preview.rejection
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points,
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(!result.applied, "the unstable narrowing pair must refuse");
+    assert_eq!(
+        result.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::NoRoomToNarrow),
+        "commit rejection: {:?}",
+        result.rejection
+    );
+    assert_eq!(engine.snapshot().map, before.map);
+    assert_eq!(engine.snapshot().budget, before.budget);
+}
+
+/// The vertical two-tile piece from the final-review reproduction: its lower
+/// end is a valid narrowing onto the street, while its upper end is still a
+/// plain open lane end because a two-tile arm has no room for a turnaround.
+fn vertical_two_tile_piece_fixture() -> GameEngine {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (11..=13).map(|y| point(6, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay_dual(&mut engine, (9..=10).map(|y| point(5, y)).collect());
+    assert_two_tile_vertical_piece(&engine);
+    engine
+}
+
+fn horizontal_dependence_stroke() -> GameIntent {
+    GameIntent::LayRoadLine {
+        points: (6..=11).map(|x| point(x, 8)).collect(),
+        preset: RoadPreset::DualBidirectional,
+    }
+}
+
+fn assert_two_tile_vertical_piece(engine: &GameEngine) {
+    assert_narrowing(engine, point(5, 10), point(6, 10));
+    let map = engine.snapshot().map;
+    let southbound = map.tile(point(5, 9)).expect("southbound end");
+    let northbound = map.tile(point(6, 9)).expect("northbound end");
+    assert_eq!(southbound.one_way, Some(Heading::South));
+    assert_eq!(southbound.avenue_side, Some(Heading::East));
+    assert_eq!(northbound.one_way, Some(Heading::North));
+    assert_eq!(northbound.avenue_side, Some(Heading::West));
+    for p in [point(5, 9), point(6, 9), point(5, 10), point(6, 10)] {
+        assert!(
+            map.tile(p).expect("piece tile").road_structure_id.is_none(),
+            "piece tile {p:?} must never be absorbed into a junction"
+        );
+    }
+}
+
+/// Final-review reproduction without track: the horizontal avenue would make
+/// the vertical piece narrow at its second end too. Both narrowings would use
+/// the other as their only evidence, so the stroke must refuse atomically;
+/// a later unrelated edit and a save/load round trip then leave the original
+/// piece exactly stable.
+#[test]
+fn mutually_dependent_narrowings_refuse_and_survive_an_unrelated_edit_and_load() {
+    let mut engine = vertical_two_tile_piece_fixture();
+    let before = engine.snapshot();
+
+    let result = engine.dispatch(horizontal_dependence_stroke());
+    assert!(!result.applied, "the dependent narrowing must refuse");
+    assert_eq!(
+        result.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::NoRoomToNarrow),
+        "commit rejection: {:?}",
+        result.rejection
+    );
+    assert_eq!(engine.snapshot().map, before.map);
+    assert_eq!(engine.snapshot().budget, before.budget);
+
+    let saved = engine.snapshot_for_save();
+    let mut restored = GameEngine::from_snapshot(saved).expect("city must load");
+    let unrelated = restored.dispatch(GameIntent::LayRoad {
+        point: point(26, 16),
+    });
+    assert!(
+        unrelated.applied,
+        "unrelated street click must apply: {unrelated:?}"
+    );
+    assert_two_tile_vertical_piece(&restored);
+}
+
+/// The same reproduction with the track present. Track itself is not a road
+/// change, so it must neither hide nor trigger the lifecycle failure: after
+/// the atomic refusal, unrelated street and avenue strokes anywhere else on
+/// the map still apply before and after a save/load round trip.
+#[test]
+fn mutually_dependent_narrowings_with_track_never_fail_a_later_unrelated_edit() {
+    let mut engine = vertical_two_tile_piece_fixture();
+    let result = engine.dispatch(horizontal_dependence_stroke());
+    assert!(!result.applied, "the dependent narrowing must refuse");
+
+    let track = engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![point(4, 9), point(5, 9)],
+    });
+    assert!(track.applied, "fixture track should apply: {track:?}");
+    let saved = engine.snapshot_for_save();
+    let mut restored = GameEngine::from_snapshot(saved).expect("city must load");
+
+    let street = restored.dispatch(GameIntent::LayRoad {
+        point: point(26, 16),
+    });
+    assert!(
+        street.applied,
+        "unrelated street click must apply: {street:?}"
+    );
+    let avenue = restored.dispatch(GameIntent::LayRoadLine {
+        points: (20..=24).map(|x| point(x, 12)).collect(),
+        preset: RoadPreset::DualBidirectional,
+    });
+    assert!(
+        avenue.applied,
+        "unrelated avenue stroke must apply: {avenue:?}"
+    );
+    let saved = restored.snapshot_for_save();
+    let reloaded = GameEngine::from_snapshot(saved).expect("city must load again");
+    assert_two_tile_vertical_piece(&reloaded);
+    let reloaded_snapshot = reloaded.snapshot();
+    let tracked = reloaded_snapshot
+        .map
+        .tile(point(5, 9))
+        .expect("tracked road tile");
+    assert!(tracked.has_track, "the track survives the round trip");
+    assert!(tracked.road_structure_id.is_none());
 }

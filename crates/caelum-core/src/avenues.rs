@@ -3,7 +3,7 @@
 //! An avenue lane is a one-way tile with the opposite arrow on the tile
 //! beside it, on the oncoming side; a one-way tile without that partner is a
 //! one-way street and a two-way tile is a street. The two-way end pieces of
-//! an avenue — turnarounds today, narrowings later — count as avenue too,
+//! an avenue — turnarounds and narrowings alike — count as avenue too,
 //! and junction or roundabout tiles never carry the field. Each avenue tile
 //! stores which side its other half is on in `avenue_side`, so the renderer
 //! never works the pairs out again: two avenues can lie side by side with
@@ -29,8 +29,9 @@ enum OncomingSide {
     /// The opposite arrow sits there: a proper pair.
     Lane,
     /// A structure tile (junction or roundabout) shadows the pair position.
-    /// The lane stays avenue only when it leads to a pair along its own
-    /// lane — a side street joining only the near half must not slow the
+    /// The lane stays avenue only when it leads to a pair or a recognised
+    /// end piece along its own lane — a side street joining only the near
+    /// half must not slow the
     /// far lane or open a grass gap in it.
     Structure,
     /// Anything else — empty land, a street, a same-way lane — is no
@@ -100,13 +101,15 @@ pub(crate) fn derive_avenue_sides(map: &GameMap) -> HashMap<Point, Heading> {
 }
 
 /// The avenue lanes of the map as D1 derives them, read-only: each paired
-/// or pair-reaching lane tile mapped to the heading of its oncoming side.
+/// or pair/end-piece-reaching lane tile mapped to the heading of its
+/// oncoming side.
 /// End pieces are not lanes and are not represented here. This is the
 /// geometric lane-membership evidence lane rules use; the stored
 /// `avenue_side` field is its materialization for the renderer.
 pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     let mut sides: HashMap<Point, Heading> = HashMap::new();
     let mut lanes: HashMap<Point, LaneMark> = HashMap::new();
+    let mut end_piece_lane_arrows: HashMap<Point, Heading> = HashMap::new();
 
     for tile in &map.tiles {
         if tile.kind != "road" || tile.road_structure_id.is_some() {
@@ -117,6 +120,23 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
             y: tile.y,
         };
         let Some(direction) = tile.one_way else {
+            if crate::roundabouts::is_roundabout_owned(map, point) {
+                continue;
+            }
+            // A geometrically recognised end piece is lane-pair evidence
+            // even though its stored tiles are two-way: its arrows are the
+            // lanes it will have again whenever the piece comes off.
+            if let Some(turnaround) = crate::turnarounds::stored_turnaround_from(map, point) {
+                if point <= turnaround.b {
+                    end_piece_lane_arrows.insert(turnaround.a, turnaround.arrow_at_a);
+                    end_piece_lane_arrows.insert(turnaround.b, turnaround.arrow_at_b);
+                }
+            } else if let Some(narrowing) = stored_narrowing_from(map, point) {
+                if point <= narrowing.b {
+                    end_piece_lane_arrows.insert(narrowing.a, narrowing.arrow_at_a);
+                    end_piece_lane_arrows.insert(narrowing.b, narrowing.arrow_at_b);
+                }
+            }
             continue;
         };
         let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
@@ -147,8 +167,9 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
     }
 
     // A lane tile beside a structure tile keeps its avenue side when its own
-    // lane leads to a pair: flood each connected run of same-direction lane
-    // tiles and share the pair with the shadowed members. Runs contain only
+    // lane leads to a pair or a recognised end piece: flood each connected
+    // run of same-direction lane tiles and share that evidence with the
+    // shadowed members. Runs contain only
     // paired and structure-shadowed tiles — unpaired tiles are gaps, so a
     // shadowed tile separated from every pair by street stays a street.
     let mut visited = HashSet::new();
@@ -158,6 +179,7 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
         }
         let mut component = Vec::new();
         let mut has_lane_pair = false;
+        let mut touches_end_piece = false;
         let mut queue = VecDeque::from([start]);
         while let Some(point) = queue.pop_front() {
             component.push(point);
@@ -171,6 +193,11 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
                     continue;
                 }
                 let next = offset(point, edge);
+                if end_piece_lane_arrows.get(&next) == Some(&mark.direction)
+                    && reciprocal_connection(map, point, edge)
+                {
+                    touches_end_piece = true;
+                }
                 let Some(next_mark) = lanes.get(&next) else {
                     continue;
                 };
@@ -180,7 +207,7 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
                 queue.push_back(next);
             }
         }
-        if has_lane_pair {
+        if has_lane_pair || touches_end_piece {
             for point in component {
                 let mark = &lanes[&point];
                 if mark.oncoming == OncomingSide::Structure {
@@ -481,13 +508,11 @@ pub(crate) struct StoredNarrowing {
     pub(crate) arrow_at_b: Heading,
 }
 
-/// Recognise the stored narrowing form anchored at two-way tile `a`: the
+/// Whether the exact adjacent pair `a`/`b` is a stored narrowing: the
 /// pair [`avenue_end_facts`] accepts with exactly one side continuing and
-/// no side street — the two-way joined end piece an avenue leaves where
-/// one lane goes on as a street, a one-way street or into a crossing.
-/// Also read by the avenue derivation, which marks each recognised pair
-/// as an avenue's two-way end piece.
-pub(crate) fn stored_narrowing_from(map: &GameMap, a: Point) -> Option<StoredNarrowing> {
+/// no side street. End-piece finalization uses the exact-pair form so a
+/// tile beside several roads cannot validate one narrowing through another.
+pub(crate) fn stored_narrowing_pair(map: &GameMap, a: Point, b: Point) -> Option<StoredNarrowing> {
     let tile = map.tile(a)?;
     if tile.kind != "road"
         || tile.road_structure_id.is_some()
@@ -496,37 +521,49 @@ pub(crate) fn stored_narrowing_from(map: &GameMap, a: Point) -> Option<StoredNar
     {
         return None;
     }
+    let join = heading_between(a, b)?;
+    if !tile.road_connections.contains(&join) {
+        return None;
+    }
+    let partner_tile = map.tile(b)?;
+    if partner_tile.kind != "road"
+        || partner_tile.road_structure_id.is_some()
+        || partner_tile.one_way.is_some()
+        || crate::roundabouts::is_roundabout_owned(map, b)
+        || !partner_tile.road_connections.contains(&opposite(join))
+    {
+        return None;
+    }
+    let facts = avenue_end_facts(map, a, b, join)?;
+    // A narrowing continues on exactly one side and carries no side
+    // street; neither-continuing is the turnaround's shape and
+    // both-continuing is mid-block.
+    if facts.continues_first == facts.continues_second
+        || facts.side_street_first
+        || facts.side_street_second
+    {
+        return None;
+    }
+    Some(StoredNarrowing {
+        a,
+        b,
+        arrow_at_a: facts.arrow_at_first,
+        arrow_at_b: facts.arrow_at_second,
+    })
+}
+
+/// Recognise the stored narrowing form anchored at two-way tile `a`: the
+/// two-way joined end piece an avenue leaves where one lane goes on as a
+/// street, a one-way street or into a crossing. Also read by the avenue
+/// derivation, which marks each recognised pair as an avenue's two-way end
+/// piece.
+pub(crate) fn stored_narrowing_from(map: &GameMap, a: Point) -> Option<StoredNarrowing> {
+    let tile = map.tile(a)?;
     for &join in &tile.road_connections {
         let b = offset(a, join);
-        let Some(partner_tile) = map.tile(b) else {
-            continue;
-        };
-        if partner_tile.kind != "road"
-            || partner_tile.road_structure_id.is_some()
-            || partner_tile.one_way.is_some()
-            || crate::roundabouts::is_roundabout_owned(map, b)
-            || !partner_tile.road_connections.contains(&opposite(join))
-        {
-            continue;
+        if let Some(narrowing) = stored_narrowing_pair(map, a, b) {
+            return Some(narrowing);
         }
-        let Some(facts) = avenue_end_facts(map, a, b, join) else {
-            continue;
-        };
-        // A narrowing continues on exactly one side and carries no side
-        // street; neither-continuing is the turnaround's shape and
-        // both-continuing is mid-block.
-        if facts.continues_first == facts.continues_second
-            || facts.side_street_first
-            || facts.side_street_second
-        {
-            continue;
-        }
-        return Some(StoredNarrowing {
-            a,
-            b,
-            arrow_at_a: facts.arrow_at_first,
-            arrow_at_b: facts.arrow_at_second,
-        });
     }
     None
 }

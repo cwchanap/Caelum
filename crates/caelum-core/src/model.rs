@@ -941,11 +941,10 @@ where
 /// Serialization stays canonical.
 ///
 /// This is a streaming visitor, not an untagged enum: untagged buffers the
-/// value as content and recurses per nesting level, which overflows the
-/// WASM stack on deeply nested stored values. Composite values are consumed
-/// element-wise as [`IgnoredAny`], which every supported deserializer skips
-/// in constant stack (serde_json iterates its scratch stack; the WASM
-/// binding visits unit without touching the JS value).
+/// value as content and recurses per nesting level. Composite values are
+/// consumed element-wise as [`IgnoredAny`], which avoids that extra content
+/// buffer in the formats here; it is not a general constant-stack guarantee
+/// for arbitrarily deep composites.
 fn deserialize_derived_heading<'de, D>(deserializer: D) -> Result<Option<Heading>, D::Error>
 where
     D: Deserializer<'de>,

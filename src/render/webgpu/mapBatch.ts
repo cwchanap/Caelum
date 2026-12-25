@@ -1635,6 +1635,25 @@ function subtractCutTriangle(
   return pieces;
 }
 
+/** Convex intersection of a convex `cell` polygon with the narrowing cut
+ *  triangle, or an empty polygon when they do not overlap. */
+function intersectCutTriangle(
+  cell: readonly Point[],
+  cut: { a: Point; b: Point; tip: Point },
+): Point[] {
+  const edges = [
+    { from: cut.a, to: cut.b, opposite: cut.tip },
+    { from: cut.b, to: cut.tip, opposite: cut.a },
+    { from: cut.tip, to: cut.a, opposite: cut.b },
+  ];
+  let piece = [...cell];
+  for (const { from, to, opposite } of edges) {
+    const innerSign = edgeCross(from, to, opposite) >= 0 ? 1 : -1;
+    piece = clipPolygonHalfPlane(piece, from, to, innerSign);
+  }
+  return piece.length >= 3 && polygonArea(piece) > 1e-9 ? piece : [];
+}
+
 /** Paints an existing reused road tile's candidate silhouette so a repaired
  *  join reads open on both sides instead of exposing the live closed cap.
  *  Only the area outside the live asphalt is filled, leaving live centreline,
@@ -1651,6 +1670,8 @@ export function drawRoadReusePatch(
     candidateCornerFills?: Iterable<RoadCorner>;
     liveAvenueSide?: Heading;
     candidateAvenueSide?: Heading;
+    liveCutCorner?: RoadCorner;
+    candidateCutCorner?: RoadCorner;
     groundFill?: Rgba;
   } = {},
 ): void {
@@ -1730,6 +1751,38 @@ export function drawRoadReusePatch(
     );
     if (candidateInner.roundedBox !== null) {
       drawRoundedCornerDisks(g, candidateInner.roundedBox, ROAD_FILL);
+    }
+  }
+  // The committed renderer repaints a narrowing's cut in grass after the
+  // asphalt pass, so the rectangular live-asphalt subtraction above cannot
+  // know that corner is empty. When the candidate keeps any of that corner,
+  // repaint exactly the candidate silhouette inside the live triangle; a
+  // candidate cut of its own still wins.
+  if (options.liveCutCorner !== undefined) {
+    const liveCut = narrowingCutPoints(point, options.liveCutCorner);
+    const candidateCells =
+      candidate.roundedBox !== null
+        ? [roundedBoxOutline(candidate.roundedBox)]
+        : candidate.rects.map((rect) => [
+            { x: rect.left, y: rect.top },
+            { x: rect.right, y: rect.top },
+            { x: rect.right, y: rect.bottom },
+            { x: rect.left, y: rect.bottom },
+          ]);
+    const candidateCut =
+      options.candidateCutCorner === undefined
+        ? null
+        : narrowingCutPoints(point, options.candidateCutCorner);
+    for (const cell of candidateCells) {
+      const insideLiveCut = intersectCutTriangle(cell, liveCut);
+      if (insideLiveCut.length === 0) continue;
+      const pieces =
+        candidateCut === null
+          ? [insideLiveCut]
+          : subtractCutTriangle(insideLiveCut, candidateCut);
+      for (const piece of pieces) {
+        g.polygon(piece, ROAD_FILL);
+      }
     }
   }
   drawRoadKerbs(

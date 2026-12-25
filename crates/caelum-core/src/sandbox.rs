@@ -231,6 +231,7 @@ pub(crate) fn create_sandbox_candidate(
                 &mut map,
                 &[],
                 &crate::turnarounds::PiecesTakenOff::default(),
+                crate::turnarounds::UnstableNarrowingPolicy::Reject,
             )
             .map_err(|_| template_invariant_error(SandboxTemplateId::Crossroads))?;
             let topology = RoadTopology::compile(&map)
@@ -275,6 +276,7 @@ fn create_small_town_candidate(
         &mut map,
         &[],
         &crate::turnarounds::PiecesTakenOff::default(),
+        crate::turnarounds::UnstableNarrowingPolicy::Reject,
     )
     .map_err(|_| fail())?;
     let road_topology = RoadTopology::compile(&map).map_err(|_| fail())?;
