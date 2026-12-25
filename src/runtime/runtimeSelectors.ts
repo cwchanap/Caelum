@@ -1065,6 +1065,24 @@ function selectRouteRow(
  *  keeps the earlier tiles' verdict, but retraction, an axis switch, or a
  *  preset swap invalidates it. Consumers present a stale held answer as
  *  pending instead. */
+/** Whether the overlay's branch structure currently reaches the held
+ *  road-mutation preview at all: mid-drag with any non-area tool (area
+ *  drags return before it), or idle with a road-family tool armed. This
+ *  mirrors the gates in overlayBatch's drawDragPreview/buildOverlayBatch —
+ *  keep them in sync. Consumers that shadow the preview's effect, like the
+ *  direction-arrow exclusion in createGameHost, must match this gate so
+ *  nothing stays hidden while no preview is visible. Staleness is separate:
+ *  full visibility is this gate AND NOT staleHeldRoadPreview. */
+export function heldRoadPreviewVisible(ui: UiState): boolean {
+  if (ui.drag !== null) return ui.drag.tool !== "area";
+  return (
+    ui.activeTool === "road" ||
+    ui.activeTool === "track" ||
+    ui.activeTool === "roundabout" ||
+    ui.activeTool === "remove"
+  );
+}
+
 export function staleHeldRoadPreview(state: GameState, ui: UiState): boolean {
   const held = ui.roadMutationPreview;
   if (held === null || held.generation === ui.roadPreviewGeneration) {

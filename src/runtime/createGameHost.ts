@@ -38,7 +38,10 @@ import {
   routeStyleKeyFor,
 } from "../render/webgpu/transitBatch";
 import { buildOverlayRanges } from "../render/webgpu/overlayBatch";
-import { staleHeldRoadPreview } from "./runtimeSelectors";
+import {
+  heldRoadPreviewVisible,
+  staleHeldRoadPreview,
+} from "./runtimeSelectors";
 import {
   encodeVehicleInstances,
   interpolationAlpha,
@@ -374,7 +377,8 @@ export function createGameHostWithRenderer(
     // arrow exclusion must lift too. Both ride along in the cache key.
     const preview = ui.roadMutationPreview;
     const previewStale = staleHeldRoadPreview(state, ui);
-    const key = `${routeStyleKeyFor(ui, revision)}:${isSelectMode(ui) ? "s" : "o"}:${previewStale ? "t" : "f"}`;
+    const previewVisible = heldRoadPreviewVisible(ui);
+    const key = `${routeStyleKeyFor(ui, revision)}:${isSelectMode(ui) ? "s" : "o"}:${previewStale ? "t" : "f"}:${previewVisible ? "v" : "h"}`;
     if (
       filteredArrowsCache !== null &&
       filteredArrowsCache.key === key &&
@@ -398,7 +402,15 @@ export function createGameHostWithRenderer(
     // junctions own footprint tiles that never appear in authoredTiles, so
     // their points exclude too — committing clears one_way on them
     // (road.rs).
-    if (preview !== null && preview.rejection === null && !previewStale) {
+    // The exclusion shadows the drawn preview, so its gate must match the
+    // overlay's: a retained answer in inspect mode draws no overlay, and the
+    // arrows must stay visible with nothing justifying their absence.
+    if (
+      preview !== null &&
+      preview.rejection === null &&
+      !previewStale &&
+      previewVisible
+    ) {
       for (const tile of preview.authoredTiles) {
         if (tile.avenueSide != null || tile.roadStructureId != null) {
           exclude.add(`${tile.point.x},${tile.point.y}`);
