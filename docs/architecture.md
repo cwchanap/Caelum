@@ -169,7 +169,7 @@ no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v10` IndexedDB database (version `10`), one `cities` object
+`caelum-city-saves-v11` IndexedDB database (version `11`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -183,7 +183,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v10/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v11/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -214,7 +214,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v10/city-<hex-id>.json
+       -> <app_data_dir>/cities-v11/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 

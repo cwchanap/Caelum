@@ -17,7 +17,7 @@ Each checkpoint updates the tests it changes and ends with the tests of the area
 - [ ] `engine.rs`: add the field to `tile_layer_changed` and to the check that a tick changes no road fields.
 - [ ] Preview tiles carry the field: `AuthoredRoadTilePreview` in `preview.rs` and `src/runtime/backend/types.ts`.
 - [ ] `road_topology.rs`: driving time from the tile the vehicle leaves, and for junctions from the road it comes from. Roundabouts keep the street time.
-- [ ] Schema 16 in the core, TypeScript types and fixtures. Regenerate the reviewed sandbox fixture and check that only the new field and the version differ. `non_default_tiles` in `sandbox_factory.rs` lists road fields by hand, so add it there.
+- [ ] Schema 16 in the core, TypeScript types and fixtures, with the browser store at `caelum-city-saves-v11` (version 11) and the native store at `cities-v11`. Regenerate the reviewed sandbox fixture and check that only the new field and the version differ. `non_default_tiles` in `sandbox_factory.rs` lists road fields by hand, so add it there.
 - [ ] Tests: the four rows of "The lanes decide the type" in the mockup; two avenues side by side pair correctly; a side street on the near half leaves the far lane an avenue; a one-way street beside a two-way street with a side street stays a one-way street; one side demolished leaves a one-way street; the same trip is faster on an avenue; a roundabout takes the same time as before; a preview that turns a one-way street into half of an avenue includes that street's tiles; a city saved with a wrong or missing `avenue_side` loads with the right one.
 
 ### CP2 — Narrowing (D4)
@@ -62,7 +62,7 @@ Each checkpoint updates the tests it changes and ends with the tests of the area
 - [ ] The chip names what will be built: "Street" with a drag hint for one tile, the selected type from two tiles on. One test covers hovering, a drag pulled back to its start, and what the release builds.
 - [ ] `createGameRuntime.ts`: after a built road stroke, warn about lines that it broke, with the comparison that direction clicks use. Test: hold a preview that breaks nothing, release on an end that breaks a line before the new preview answers, and expect the warning with the line's name.
 - [ ] Tests that contain the old names: `tests/e2e/handDrawnCross.spec.ts`, `tests/ui/buildPanel.test.ts`, `tests/ui/appShell.test.ts`, `tests/render/mapTextOverlay.test.ts`, `tests/runtime/roadDirectionFeedback.test.ts` and `tests/runtime/gameRuntime.test.ts`.
-- [ ] `docs/architecture.md` and `CLAUDE.md`: road types follow from the lanes, narrowings are derived like turnarounds, avenue strokes are all or nothing, schema 16.
+- [ ] `docs/architecture.md` and `CLAUDE.md`: road types follow from the lanes, narrowings are derived like turnarounds, avenue strokes are all or nothing, schema 16 and the v11 save stores.
 - [ ] One new Playwright flow (acceptance 2). Then run the full local gate once: check, lint, format, unit tests, build, Playwright, and the Rust workspace tests, clippy and format.
 
 ## Risks

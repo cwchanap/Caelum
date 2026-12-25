@@ -9,8 +9,8 @@ import {
   type CitySaveStoreResult,
 } from "./citySaveStore";
 
-export const DEFAULT_DATABASE_NAME = "caelum-city-saves-v10";
-export const DATABASE_VERSION = 10;
+export const DEFAULT_DATABASE_NAME = "caelum-city-saves-v11";
+export const DATABASE_VERSION = 11;
 const CITY_STORE_NAME = "cities";
 
 export interface IndexedDbCitySaveStoreOptions {

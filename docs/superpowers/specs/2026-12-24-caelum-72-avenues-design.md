@@ -201,7 +201,7 @@ The two messages about one-way roads say "streets". Item ids and icon file names
 
 ## Saves
 
-The tile gains a field and route steps carry new times, so the schema goes from 15 to 16. Older cities no longer load, as the project rules allow. No migration.
+The tile gains a field and route steps carry new times, so the schema goes from 15 to 16. Older cities no longer load, as the project rules allow. The browser store moves to `caelum-city-saves-v11` (version 11), and the native store to `cities-v11`. Old records stay in their v10 stores, unread and untouched. No migration.
 
 ## Known limits
 

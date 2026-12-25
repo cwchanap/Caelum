@@ -34,19 +34,19 @@ const summary = {
 defineCitySaveStoreContract("IndexedDbCitySaveStore", () => createStore());
 
 describe("IndexedDbCitySaveStore persistence", () => {
-  it("uses a fresh v10 namespace instead of reading the prior v9 database", async () => {
-    // A v9-era record (schema v14) has no day ledger; it must stay unread and
-    // untouched.
+  it("uses a fresh v11 namespace instead of reading the prior v10 database", async () => {
+    // A v10-era record (schema v15) must stay unread and untouched.
     const legacyRecord = {
       city: {
         id: summary.id,
         name: summary.name,
         createdAt: summary.createdAt,
+        templateId: summary.templateId,
       },
       savedAt: summary.savedAt,
-      snapshot: { schemaVersion: 14 },
+      snapshot: { schemaVersion: 15 },
     };
-    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v9", 9);
+    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v10", 10);
     const legacyDatabase = await new Promise<IDBDatabase>((resolve, reject) => {
       legacyRequest.onupgradeneeded = () => {
         legacyRequest.result.createObjectStore("cities");
@@ -67,16 +67,16 @@ describe("IndexedDbCitySaveStore persistence", () => {
     const store = createIndexedDbCitySaveStore({ indexedDB: fakeIndexedDB });
     expect(await expectCitySaveStoreOk(store.listCities())).toEqual([]);
 
-    // The default adapter opened the v10 database at version 10 (literal
+    // The default adapter opened the v11 database at version 11 (literal
     // values, so a constant regression on either side fails here).
     expect(await fakeIndexedDB.databases()).toContainEqual({
-      name: "caelum-city-saves-v10",
-      version: 10,
+      name: "caelum-city-saves-v11",
+      version: 11,
     });
 
-    // The legacy v9 record is still present in its own database.
+    // The legacy v10 record is still present in its own database.
     const legacyReopened = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = fakeIndexedDB.open("caelum-city-saves-v9", 9);
+      const request = fakeIndexedDB.open("caelum-city-saves-v10", 10);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
