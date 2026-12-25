@@ -630,3 +630,41 @@ fn an_invalid_avenue_side_value_is_re_derived_on_load() {
         }
     }
 }
+
+/// Ordering regression for the load path: the derived-side pass runs before
+/// topology compilation because compilation reads `avenue_side` for driving
+/// time (`persistence::map::validate_shell_rules_map_and_compile`). The typed
+/// tile errors cover rejection of malformed grids; this covers the other
+/// half of the ordering — a save whose stored fields are all wrong must
+/// still compile avenue driving times. Read from the engine's own load-time
+/// topology: recompiling in the test would hide the bug, since a fresh
+/// compile reads the already-corrected tile fields.
+#[test]
+fn a_load_compiles_driving_time_from_re_derived_sides() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (4..=12).map(|x| point(x, 7)).collect());
+    assert_avenue(&engine, point(8, 7), Heading::North);
+    let saved = engine.snapshot_for_save();
+
+    let mut json = serde_json::to_value(&saved).expect("save must serialize");
+    for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
+        tile.as_object_mut()
+            .expect("tile object")
+            .insert("avenueSide".to_string(), json!("incorrect"));
+    }
+    let snapshot: GameSnapshot =
+        serde_json::from_value(json).expect("invalid avenueSide must deserialize");
+    let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
+
+    assert_eq!(
+        step_travel_millis(
+            reloaded.road_topology_for_test(),
+            point(8, 7),
+            Heading::East,
+            Heading::East
+        ),
+        800,
+        "the load-time topology must price the re-derived avenue lane, not \
+         the garbage stored field — compile runs after derivation"
+    );
+}
