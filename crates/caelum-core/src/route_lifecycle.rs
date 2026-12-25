@@ -461,10 +461,10 @@ fn break_service(
             &vehicle_world,
             preferred_direction,
         );
-        let (itinerary_index, parked_world) = target.map_or_else(
-            || (None, vehicle_world),
-            |(index, _, world)| (Some(index), world),
-        );
+        let (itinerary_index, parked_world) = target
+            .map_or((None, vehicle_world), |(index, _, world)| {
+                (Some(index), world)
+            });
         let vehicle = &mut candidate.transit.vehicles[vehicle_index];
         for passenger_id in &vehicle.passenger_ids {
             parked_position_by_trip_id.insert(passenger_id.clone(), parked_world.clone());
