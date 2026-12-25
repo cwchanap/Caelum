@@ -1,6 +1,7 @@
 use caelum_core::clock::GAME_DAY_SECONDS;
 use caelum_core::model::{
-    GameSnapshot, Heading, Point, RouteLegStatus, ServicePattern, TransitMode,
+    GameSnapshot, Heading, MovementKind, PathGeometry, Point, RouteLegKind, RouteLegStatus,
+    ServicePattern, TransitMode, TripPosition,
 };
 use caelum_core::road::RoadMutation;
 use caelum_core::transit::ROAD_COST;
@@ -965,5 +966,96 @@ fn avenue_takeover_reads_lane_geometry_not_the_stored_field() {
             .and_then(|tile| tile.one_way),
         Some(Heading::West),
         "the taken-over street takes the reverse row's arrow"
+    );
+}
+
+/// Review reproduction: widening exactly the road tiles serving both shuttle
+/// stops turns those tiles into narrowings. The shuttle must still reverse at
+/// them and keep every leg connected.
+#[test]
+fn widening_exactly_between_two_shuttle_stops_keeps_the_shuttle_connected() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=20).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    dispatch(&mut engine, GameIntent::AddBusStop { point: point(8, 6) });
+    dispatch(
+        &mut engine,
+        GameIntent::AddBusStop {
+            point: point(16, 6),
+        },
+    );
+    dispatch(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Shuttle,
+            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        },
+    );
+
+    let result = commit(&mut engine, widen_stroke(8..=16, 8));
+    assert!(result.applied, "widening should apply: {result:?}");
+
+    let snapshot = engine.snapshot();
+    let route = snapshot
+        .transit
+        .routes
+        .iter()
+        .find(|route| route.id == "route-001")
+        .expect("fixture route");
+    assert!(
+        !route.path_broken
+            && route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+        "the shuttle must stay connected after widening its stop tiles: {:?}",
+        route.legs
+    );
+    let terminal_turns: Vec<_> = route
+        .legs
+        .iter()
+        .filter(|leg| leg.kind == RouteLegKind::TerminalReversal)
+        .map(|leg| {
+            let [step] = leg
+                .current_path
+                .as_ref()
+                .expect("terminal reversal path")
+                .road_steps()
+            else {
+                panic!("narrowing terminal turn must be one in-place step: {leg:?}");
+            };
+            let PathGeometry::QuadraticBezier { from, to, .. } = &step.geometry else {
+                panic!("narrowing terminal turn must use an in-place curve: {step:?}");
+            };
+            assert_eq!(from, &TripPosition::from(step.position));
+            assert_eq!(to, &TripPosition::from(step.position));
+            (
+                step.position,
+                step.entering_heading,
+                step.leaving_heading,
+                step.movement,
+            )
+        })
+        .collect();
+    assert_eq!(
+        terminal_turns,
+        vec![
+            (
+                point(16, 7),
+                Heading::North,
+                Heading::West,
+                MovementKind::LeftTurn
+            ),
+            (
+                point(8, 7),
+                Heading::West,
+                Heading::South,
+                MovementKind::LeftTurn
+            ),
+        ]
     );
 }

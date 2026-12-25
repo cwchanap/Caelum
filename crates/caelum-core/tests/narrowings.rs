@@ -1442,3 +1442,64 @@ fn mutually_dependent_narrowings_with_track_never_fail_a_later_unrelated_edit() 
     assert!(tracked.has_track, "the track survives the round trip");
     assert!(tracked.road_structure_id.is_none());
 }
+
+/// Review reproduction: ordinary street strokes continuing a two-tile avenue
+/// are not avenue widenings. An unstable end piece must downgrade to plain
+/// lanes rather than refuse the unrelated street with `NoRoomToNarrow`.
+#[test]
+fn ordinary_streets_continue_a_two_tile_avenue_without_widening_rejection() {
+    let mut engine = blank_engine();
+    lay_dual(&mut engine, (9..=10).map(|y| point(4, y)).collect());
+    lay(
+        &mut engine,
+        (6..=8).map(|y| point(4, y)).collect(),
+        RoadPreset::TwoWay,
+    );
+
+    let result = engine.dispatch(GameIntent::LayRoadLine {
+        points: (11..=13).map(|y| point(4, y)).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+
+    assert!(
+        result.applied,
+        "the ordinary street continuation must apply: {result:?}"
+    );
+}
+
+/// Review reproduction: joining end pairs beside side streets must reach a
+/// fixpoint in the same road change. Otherwise the next unrelated stroke
+/// anywhere on the map finishes the join and rewrites the avenue.
+#[test]
+fn side_street_end_pairs_join_before_an_unrelated_edit() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (13..=14).map(|x| point(x, 10)).collect(),
+        RoadPreset::TwoWay,
+    );
+    lay_dual(&mut engine, (11..=14).map(|x| point(x, 9)).collect());
+    lay_dual(&mut engine, (10..=11).map(|y| point(11, y)).collect());
+
+    let before = engine.snapshot().map;
+    let end_tile = before.tile(point(14, 8)).expect("avenue end tile");
+    assert_eq!(
+        end_tile.one_way, None,
+        "the side-street end pair must join immediately: {end_tile:?}"
+    );
+    assert!(
+        end_tile.road_structure_id.is_some(),
+        "the joined end pair must be absorbed into a junction: {end_tile:?}"
+    );
+
+    lay(
+        &mut engine,
+        (24..=26).map(|x| point(x, 16)).collect(),
+        RoadPreset::TwoWay,
+    );
+    assert_eq!(
+        engine.snapshot().map.tile(point(14, 8)),
+        before.tile(point(14, 8)),
+        "an unrelated street must not rewrite the avenue end"
+    );
+}

@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use crate::heading::{
     canonical_headings, heading_key, heading_rank, offset, offset_components, opposite,
@@ -36,6 +36,7 @@ pub struct RoadTransition {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoadTopology {
     transitions: BTreeMap<RoadState, Vec<RoadTransition>>,
+    narrowing_tiles: BTreeSet<Point>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +75,7 @@ impl RoadTopology {
     pub fn empty() -> Self {
         Self {
             transitions: BTreeMap::new(),
+            narrowing_tiles: BTreeSet::new(),
         }
     }
 
@@ -82,6 +84,16 @@ impl RoadTopology {
         let structures = compile_structure_transitions(map)?;
         Ok(Self {
             transitions: merge_and_canonicalize(ordinary, structures),
+            narrowing_tiles: map
+                .tiles
+                .iter()
+                .filter(|tile| {
+                    tile.kind == "road"
+                        && crate::avenues::stored_narrowing_from(map, Point::from((tile.x, tile.y)))
+                            .is_some()
+                })
+                .map(|tile| Point::from((tile.x, tile.y)))
+                .collect(),
         })
     }
 
@@ -140,22 +152,37 @@ impl RoadTopology {
             return Err(LegFailureReason::NoLegalExitHeading);
         }
 
-        // Direct U-turn at the terminal: ordinary lane U-turns end on the
-        // neighbor tile (`transition.to.position`), so reuse the transition's
-        // cost/headings but keep `RoadPathStep.position` as the service anchor
-        // (the terminal), not the transition's to.position — avoids a backward
-        // jump when the next service leg resumes. Dead-end terminals have no
-        // multi-step path that returns with the reversed heading.
+        // Direct terminal turns reuse the transition's cost/headings but keep
+        // `RoadPathStep.position` as the service anchor (the terminal), not
+        // the transition's to.position — avoids a backward jump when the next
+        // service leg resumes. U-turns are valid at ordinary terminals. At a
+        // narrowing, the joined end piece is also where one avenue lane turns
+        // into the other, so accept a direct quarter turn there as well.
         if let Some(transition) = self.transition_for(start, next_required_entry_heading) {
-            if transition.movement == MovementKind::UTurn {
+            let direct_terminal_turn = transition.movement == MovementKind::UTurn
+                || (self.narrowing_tiles.contains(&terminal)
+                    && matches!(
+                        transition.movement,
+                        MovementKind::RightTurn | MovementKind::LeftTurn
+                    ));
+            if direct_terminal_turn {
                 let travel_seconds = f64::from(transition.travel_millis) / 1_000.0;
+                let geometry = if transition.movement == MovementKind::UTurn {
+                    in_place_uturn_geometry(terminal, previous_exit_heading)
+                } else {
+                    in_place_quarter_turn_geometry(
+                        terminal,
+                        previous_exit_heading,
+                        next_required_entry_heading,
+                    )
+                };
                 return Ok(TransitPath::Road {
                     steps: vec![RoadPathStep {
                         position: terminal,
                         entering_heading: previous_exit_heading,
                         leaving_heading: next_required_entry_heading,
-                        movement: MovementKind::UTurn,
-                        geometry: in_place_uturn_geometry(terminal, previous_exit_heading),
+                        movement: transition.movement,
+                        geometry,
                         travel_seconds,
                     }],
                     total_travel_seconds: travel_seconds,
@@ -884,6 +911,27 @@ fn in_place_uturn_geometry(terminal: Point, incoming: Heading) -> PathGeometry {
             y: f64::from(terminal.y - dx) + f64::from(dy) * 0.5,
         },
         to: at,
+    }
+}
+
+/// Terminal-reversal quarter turn that stays on the terminal tile. The control
+/// point bows into the corner between the incoming and outgoing headings while
+/// both endpoints remain the service anchor.
+fn in_place_quarter_turn_geometry(
+    terminal: Point,
+    incoming: Heading,
+    outgoing: Heading,
+) -> PathGeometry {
+    let center = TripPosition::from(terminal);
+    let (ix, iy) = offset_components(incoming);
+    let (ox, oy) = offset_components(outgoing);
+    PathGeometry::QuadraticBezier {
+        from: center.clone(),
+        control: TripPosition {
+            x: center.x + f64::from(ix + ox) * 0.25,
+            y: center.y + f64::from(iy + oy) * 0.25,
+        },
+        to: center,
     }
 }
 
