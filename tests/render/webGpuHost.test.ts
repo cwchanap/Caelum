@@ -152,6 +152,22 @@ let rafCallbacks: Array<(timestamp: number) => void>;
 // prevents other tests' Space events).
 const mountedFixtureCleanups: Array<() => void> = [];
 
+/** Wraps a host so the afterEach cleanup detaches its CURRENT mount.
+ *  Remounting makes earlier detach closures stale no-ops by design (the
+ *  surfaceHost guard), so a cleanup that captures the first detach leaks the
+ *  final mount's window-level keyboard listeners into later tests — which
+ *  then see their Space events consumed by the stale handlers. Idempotent
+ *  detach makes this safe when a test already unmounted itself. */
+function trackHostMountDetaches(host: GameHost): void {
+  let latestDetach: (() => void) | null = null;
+  const originalMount = host.mount.bind(host);
+  host.mount = (element: HTMLElement) => {
+    latestDetach = originalMount(element);
+    return latestDetach;
+  };
+  mountedFixtureCleanups.push(() => latestDetach?.());
+}
+
 beforeEach(() => {
   stubs = {
     getBoundingClientRect: Element.prototype.getBoundingClientRect,
@@ -358,8 +374,8 @@ function createFixture(options?: {
   container.style.height = `${boardHeight}px`;
   document.body.appendChild(container);
 
+  trackHostMountDetaches(host);
   const cleanup = host.mount(container);
-  mountedFixtureCleanups.push(cleanup);
   const canvas = container.querySelector("canvas") as HTMLCanvasElement;
 
   return {
@@ -4945,6 +4961,7 @@ describe("createGameHost startup capability selection", () => {
     detach: () => void;
   }> {
     const host = await createGameHost(noopContext);
+    trackHostMountDetaches(host);
     const container = document.createElement("div");
     document.body.appendChild(container);
     const detach = host.mount(container);
