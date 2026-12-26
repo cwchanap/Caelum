@@ -16,9 +16,9 @@ In scope:
 
 1. Each car picks its road when it sets off, by the traffic at that moment.
 2. One place that says how long a piece of road takes in the current traffic.
-3. A cheaper road search, because the ticket makes the game search more often and the search is already too slow on large maps (D3).
+3. A cheaper road search for cars, because the ticket makes the game search more often and the search is already too slow on large maps (D3).
 
-Not in scope: cars changing road on the way, drivers preferring roads for any reason other than time, junction waits, bus lanes, a different congestion scale. No change to the hosts, the UI, saves or the schema.
+Not in scope: cars changing road on the way, drivers preferring roads for any reason other than time, junction waits, bus lanes, a different congestion scale. Bus lines keep the paths they get today. No change to the hosts, the UI, saves or the schema.
 
 ## D1 — One place for road time
 
@@ -26,8 +26,10 @@ Today the time of a road step in traffic is worked out twice in `traffic.rs`: in
 
 All three will use one congestion rule in `traffic.rs`. It turns the cars on a tile into the number that slows it down, between 4 (room) and 12 (the cap). A car that is choosing adds itself to the count first. Two results come from that number:
 
-- **For vehicles, estimates and choices:** the time in seconds, as today.
-- **For the search:** the step's empty-road milliseconds times that number. This is the time in quarter milliseconds, as a whole number, so the search has no rounding. Rounding to milliseconds would lose half a millisecond with 5, 7, 9 or 11 cars. Decimal seconds would make equal roads differ in the last digit.
+- **For vehicles and estimates:** the time in seconds, as today.
+- **For a car's road:** the step's empty-road milliseconds times that number. This is the time in quarter milliseconds, as a whole number. The search uses it, and so does the comparison of the usual road with the other one. Rounding to milliseconds would lose half a millisecond with 5, 7, 9 or 11 cars. Adding up decimal seconds can make two equal roads differ in the last digit, and a car would then leave its usual road on a tie.
+
+A stored path keeps seconds, so its steps are turned back into whole milliseconds before the comparison. The winning total is turned into seconds for the car's travel time.
 
 CAELUM-73 and CAELUM-75 will still change what this rule is given, such as a junction's wait or whether the vehicle is a bus. They then change it in one place instead of three. Nothing is prepared for them here.
 
@@ -48,7 +50,7 @@ For each trip the planner keeps the last other road it found, and how many cars 
 - **Only people who really take the car count.** Someone who takes the bus or walks doesn't change the traffic.
 - **Nothing is kept after the batch** of people who leave at the same moment.
 
-Choosing between car, bus and walking stays as it is, with the time of the road the car would really take. A car keeps its road and its arrival time once it has set off.
+Choosing between car, bus and walking stays as it is, with the time of the road the car would really take. The search therefore comes before that choice, also for someone who then walks. The other road can be the reason to drive at all. A car keeps its road and its arrival time once it has set off.
 
 The path of a car keeps storing empty-road times, as every stored path does. The search must therefore add up the empty-road times for the path it returns, and not its own traffic times.
 
@@ -70,11 +72,15 @@ Rejected:
 - **Searching for every car.** Trial: 3,000 commuters needed 2,782 searches instead of 864, for the same average trip time.
 - **Sharing cars out between roads by a fixed rule or at random.** It needs its own tuning, and time already decides.
 
-## D3 — A cheaper road search
+## D3 — A cheaper road search for cars
 
 The road search copies a growing list of names and directions at every step, only to break ties between equally fast paths. On a large map one search takes about 7 ms. That already makes the rush hour stutter today, and the ticket would double it.
 
-The search will rank paths by time, number of steps and the preferred headings only. It also stops copying a road step, with its name, each time it finds a better way to a tile, and refers to the stored one instead. Both are in the times below. Among paths that are still equal it keeps the first one it finds. The order it works in is fixed, so the result is the same every time and does not depend on the order of the tiles in memory.
+**Cars** skip those lists, for the usual road and for the search in traffic. Their paths rank by time, number of steps and the preferred headings. Among paths that are still equal the search keeps the first one it finds. The order it works in is fixed, so the result is the same every time and does not depend on the order of the tiles in memory.
+
+**Bus lines** keep the lists and so their exact order. It decides more than looks: two equally fast paths can reach a stop from different sides, and from one of them the bus can't turn around. Trial: without the lists, a shuttle on plain two-way streets that connects today was refused with "no legal entry heading".
+
+For both, the search stops copying a road step, with its name, each time it finds a better way to a tile, and refers to the stored one instead.
 
 Trial, a large map with a street grid, 4× speed, during the hour when everyone leaves. Times are per 100 ms tick in a native release build. The browser build was not measured. The worst tick varies by 20 to 30 ms between runs.
 
@@ -82,19 +88,19 @@ Trial, a large map with a street grid, 4× speed, during the hour when everyone 
 | --- | --- | --- |
 | Main | 46 / 142 ms | 143 / 379 ms |
 | D2 with today's search | 89 / 260 ms | 276 / 702 ms |
-| D2 with the cheaper search | 19 / 47 ms | 62 / 148 ms |
+| D2 with the cheaper search | 24 / 70 ms | 71 / 169 ms |
 
-The existing search function keeps its signature for lines and all tests. The search in traffic is a second, crate-private function, and both share one implementation.
+The existing search function keeps its signature and its results for lines and all tests. The search for cars is a second, crate-private function, and both share one implementation.
 
-What it changes: where two roads are exactly equal, the game may prefer a different one than before. This applies to bus lines too, when their path is worked out again. In the trial one existing core test noticed, the one that expects "north first" on a tie. All other core tests passed.
+What it changes: where two roads are exactly equal, a car may prefer a different one than before. In the trial all existing core tests passed unedited.
 
 Rejected:
 
-- **Keeping "north first" by comparing whole paths on every tie.** More code for a rule that no player sees.
+- **The cheaper order for bus lines too.** It breaks lines, as above. Lines search only when the player edits a line or a road, not at every departure.
 - **Keeping found paths between batches.** It would need clearing after every road change. The cheaper search is enough for now.
 
 ## Known limits
 
 - **Very full roads look the same.** A tile gets no slower above 12 cars, which is today's limit. When both roads are past that point, cars go back to the usual one. Trial: 40 cars on two equal roads split 29 and 11.
 - **A shared last street stays full.** If everyone ends on the same street, a second road elsewhere helps little. In the trial grid with 1,000 commuters the average car trip only fell from 322 to 320 s.
-- **2,000 commuters leaving in one hour still exceed 100 ms in some ticks,** with 148 ms as the worst instead of 379 ms.
+- **2,000 commuters leaving in one hour still exceed 100 ms in some ticks,** with 169 ms as the worst instead of 379 ms.
