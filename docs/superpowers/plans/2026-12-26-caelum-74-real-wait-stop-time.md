@@ -10,23 +10,31 @@ One PR: `crates/caelum-core`, one line in the Lines panel with its data, and the
 ### CP1 — Vehicles stand at stops (D1, D2)
 
 - [ ] `transit.rs`: the two stop times in one place, and one helper that says how long a leg starts with a stand.
-- [ ] `model.rs`: the time a vehicle has stood, on `Vehicle`. Schema 17 in Rust and TypeScript, no migration. The save check accepts only a finite value between zero and the vehicle's stop time.
-- [ ] `transit.rs`: the vehicle stands before a service leg, people get off on arrival and on at departure. The function that tells the tick where to split reports the end of a stand as well as an arrival. Give it a name that is still true.
+- [ ] `model.rs`: the time a vehicle has stood, on `Vehicle`. Schema 17 in Rust and TypeScript, no migration. In TypeScript only the saved vehicle, `RustVehicle` in `src/runtime/backend/types.ts`, gets the field.
+- [ ] `persistence/entities.rs`: the save check accepts a value from zero to the stand of the vehicle's own leg, and only the full stand when the vehicle is past the start of the leg. It reuses the existing "progress out of range" error.
+- [ ] `transit.rs`: the vehicle stands before a service leg. People get off on arrival, and they get on only at the moment the stand ends, and the boarding check at the start of `tick_vehicles` is deleted. The stand is handled before the shortcut for legs without steps. The function that tells the tick where to split reports the end of a stand as well as an arrival. Give it a name that is still true.
 - [ ] `route_lifecycle.rs`: the places that put a vehicle back at the start of a leg share one reset, which also clears the time it has stood.
-- [ ] `trips.rs`: the substep budget still covers two events per stop, because a stand is longer than the shortest leg. Update its comment.
+- [ ] `route_lifecycle.rs`: a vehicle at the start of its leg stays at the start when a road edit changes the path.
+- [ ] `trips.rs`: the substep budget gets two extra events per vehicle, and its comment says why. The rate alone is too small for a short tick in which many vehicles end their stand and also arrive.
 - [ ] Tests:
   - a bus stands 2 s and a train 3 s, then leaves;
   - a loop with 4 stops and a shuttle with 3 stops both stand 4 times per round;
   - a rider who arrives while the bus stands gets on, and one who arrives after it left waits for the next;
+  - on a stop shared by two lines, with more people than its platform holds, a bus takes riders once per departure, also when the tick is split there. Riders of the second line must fill the platform: it holds 50, more than one bus, so a single line would not show the fault;
+  - 20 trains that end their stand and arrive within one tick of 0.8 s stay inside the substep budget (on main, 20 trains that arrive within such a tick already stop a debug build);
+  - two stops on one road tile each get their stand;
+  - a road edit leaves a standing bus at its stop with the time it has stood, also on a loop that passes the stop again;
+  - the save check refuses a stand on a turn, and a moving vehicle with an unfinished stand;
   - one long tick equals many short ones, with commuters, for a bus loop and a metro shuttle;
   - a save made while a bus stands continues the same way after loading.
 
 ### CP2 — The stand counts in every line number (D1)
 
-- [ ] `service_control.rs`: round trip, the position of a vehicle within its round, and the placement of new vehicles all include the stands. "Every", the recommended fleet and the fleet quote in the route editor follow from the round trip.
+- [ ] `service_control.rs`: round trip, the position of a vehicle within its round, and the placement of new vehicles all include the stands, also on a leg without steps. "Every", the recommended fleet and the fleet quote in the route editor follow from the round trip.
 - [ ] Tests:
   - the same road with more stops has a longer round trip;
   - a new fleet is evenly spaced when one of its places falls inside a stand;
+  - the round trip, and the position of a vehicle in it, are right when two stops share one road tile;
   - on a road without traffic, vehicles pass a stop at the "Every" interval on day 5 as on day 1.
 
 ### CP3 — Riders count the real wait (D3)
@@ -39,17 +47,24 @@ One PR: `crates/caelum-core`, one line in the Lines panel with its data, and the
   - traffic on a bus line makes its wait longer;
   - a person who drives with two buses on the line takes the bus with four.
 
-### CP4 — Existing tests
+### Existing tests (part of CP1 to CP3)
 
-In the trial, 47 existing core tests fail. All of them state the old behaviour: boarding on arrival, times without stands, the fixed wait, or schema 16. They are in `golden_sequences`, `model_wire_format`, `persistence_snapshot`, `road_cut_diagnosis`, `router_planning`, `sandbox_factory`, `service_control`, `shuttle_service`, `transit_build`, `transit_router`, `trip_lifecycle`, and the unit tests of `service_control`, `route_choice` and `trips`.
+In the trial, 47 existing core tests fail. The ones I looked at state the old behaviour: boarding on arrival, times without stands, the fixed wait, or schema 16. Each checkpoint corrects its own. The exception is a test that compares moving vehicles with the line numbers or with a trip estimate: it turns green only when CP2 or CP3 adds the stands there.
 
-- [ ] Correct each one to the new rule in the checkpoint that changes it. Where a test only needs a vehicle that is about to leave, start it with its stand finished instead of changing all its times.
-- [ ] Two fixtures need another map or fleet, because the car no longer wins there: the route choice test for unchanged traffic, and the batch test that looks for the traffic level at which people switch.
-- [ ] Don't loosen a check to make it pass.
+| Checkpoint | Test files |
+| --- | --- |
+| CP1 | `golden_sequences`, `model_wire_format`, `persistence_snapshot`, `road_cut_diagnosis`, `sandbox_factory` with `tests/fixtures/sandbox_templates.json`, `shuttle_service`, `transit_build`, `transit_router`, `trip_lifecycle` |
+| CP2 | `service_control`, and the unit tests in `service_control.rs` |
+| CP3 | `router_planning`, the trip estimate in `shuttle_service`, and the unit tests in `route_choice.rs` and `trips.rs` |
 
-### CP5 — Line card and docs (D4)
+- A test about movement may start its vehicle with the stand finished. That vehicle has already taken its riders, so a test about boarding starts at zero and lets the stand run.
+- Two fixtures need another map or fleet, because the car no longer wins there: the route choice test for unchanged traffic, and the batch test that looks for the traffic level at which people switch.
+- Don't loosen a check to make it pass. A failure in a file outside this list is a bug until explained.
 
-- [ ] `domain/types.ts`, `runtimeSelectors.ts` and `LinesPanel.svelte`: "Riders wait about …" under "Every", only while the line is running.
+### CP4 — Line card and docs (D4)
+
+- [ ] The wait in `ServiceMetrics` (`src/domain/types.ts`), `ShellServiceState` (`src/runtime/types.ts`), `runtimeSelectors.ts` and the test helper `createTestServiceMetrics`.
+- [ ] `src/components/hud/panels/LinesPanel.svelte` and `src/styles.css`: "Riders wait about …" under "Every", in `--accent-deep`, only while the line is running.
 - [ ] UI test: a running line shows the wait in game time, and a paused line and one without vehicles show none.
 - [ ] `docs/architecture.md` and `CLAUDE.md`: the stand, the moment of boarding, the wait rule and the new schema number.
 - [ ] Run the full local gate once: check, lint, format, unit tests, build, Playwright, and the Rust workspace tests, clippy and format.
@@ -60,7 +75,7 @@ In the trial, 47 existing core tests fail. All of them state the old behaviour: 
 | --- | --- |
 | Long and short ticks give different results. | Boarding has one fixed moment, and the tick is split there. CP1 tests it with commuters. |
 | One place forgets the stand, so "Every" is wrong or new vehicles bunch up. | CP2 measures real passing times against the card. |
-| A real mistake hides among the many changed tests. | CP4 says why each one changes. A failure outside that list is a bug until explained. |
+| A real mistake hides among the many changed tests. | Each checkpoint corrects only its own files from the list, and a failure outside the list is a bug until explained. |
 
 ## E2E acceptance criteria (MCP)
 

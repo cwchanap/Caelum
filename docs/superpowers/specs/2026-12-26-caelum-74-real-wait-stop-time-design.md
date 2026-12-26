@@ -27,6 +27,9 @@ A line is a chain of legs. **Every leg from one stop to the next starts with a s
 
 - The two times are constants, kept together in `transit.rs`.
 - The vehicle remembers how long it has stood at its current stop. The value starts at zero on every new leg, and wherever an edit or repair puts a vehicle back at the start of a leg.
+- The value stays within the leg's own stand: zero on a turn, and always the full stand once the vehicle has moved off. The save check rejects anything else.
+- A leg with no road of its own still has its stand. That happens when two stops share one road tile.
+- A vehicle at the very start of its leg stays there when a road edit gives the leg a new path. Today the edit looks for the nearest point on the new path. On a loop that passes its first stop again, this can move the vehicle to the end of the leg. It already happens on main to a bus deployed while paused, and stands would make it common.
 - This value is part of a save, so the schema goes from 16 to 17. It is not sent to the UI, which has no use for it. The renderers already draw a vehicle that doesn't move.
 - A standing vehicle counts as a change in the city. Otherwise the tick would throw the elapsed time away and the vehicle would never leave.
 - A standing bus doesn't hold up cars, because buses are not part of the road traffic today either.
@@ -38,14 +41,14 @@ Rejected: a pretend first step in the path for the stand. Paths are also used fo
 Today both happen at the moment a vehicle arrives. With a stand they separate:
 
 - **Off:** when the vehicle arrives, as today.
-- **On:** once, at the end of the stand, in the order of the queue. Whoever reaches the stop while the bus stands there still gets on.
+- **On:** once, at the moment the stand ends, in the order of the queue. Whoever reaches the stop while the bus stands there still gets on. This is the only place where people get on, so the check for a vehicle about to leave at the start of a tick goes away. With both, a bus could board twice at one departure, because the tick is split exactly there. A vehicle whose stand is already complete has taken its riders.
 
 Boarding at one fixed moment has two benefits:
 
 - **Long and short ticks agree by design.** The end of the stand becomes one of the moments at which a tick is split, next to the arrival. Boarding during the whole stand would depend on how often the game looks. For example, when a stop is over its room, people move up only at the next look.
 - **The estimate adds up.** The wait runs until the bus leaves, and the ride starts there. So a ride counts the stands at the stops in between, and not the one where the rider gets on.
 
-Trial: one game day run in ticks of 0.1, 0.7, 1, 3.3, 30 and 150 s ended with the same trips, vehicle positions and passengers, and the same average wait up to rounding. This was checked for 60 and 300 commuters on a bus loop and 60 on a metro loop. Shuttle positions agreed too, including two stops that share one road tile. In a bus loop and a metro loop without traffic, vehicles passed a stop at the interval the card shows, over 5 game days.
+Trial: one game day run in ticks of 0.1, 0.7, 1, 3.3, 30 and 150 s ended with the same trips, vehicle positions and passengers, and the same average wait up to rounding. This was checked for 60 and 300 commuters on a bus loop and on a metro loop. Shuttle positions agreed too, including two stops that share one road tile. In a bus loop and a metro loop without traffic, vehicles passed a stop at the interval the card shows, over 5 game days.
 
 ## D3 — The wait is half the real interval
 
@@ -67,7 +70,7 @@ The round trip on that line grew from 132 to 148 s. A tick in rush hour took no 
 
 ## D4 — The line card
 
-The line sits under "Every" and above "Fleet", in the green of the mockup: "Riders wait about 41 min". It uses the game clock, like "Every".
+The line sits under "Every" and above "Fleet", in green: "Riders wait about 41 min". The green is `--accent-deep`, because the lighter `--accent` has too little contrast for small text on the card (3.97 to 1, against 4.88). It uses the game clock, like "Every".
 
 It shows only while the line is running, because only then does "Every" show a time. Rust sends the wait with the other line numbers. The UI does not halve the interval itself, so the rule stays in one place.
 
