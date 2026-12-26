@@ -1,5 +1,6 @@
 //! CAELUM-71: a car takes another road when its usual one is full.
 
+use caelum_core::clock::GAME_DAY_SECONDS;
 use caelum_core::commute::{is_day_off, shift_template_for_id};
 use caelum_core::ids::entity_id;
 use caelum_core::model::{
@@ -289,4 +290,85 @@ fn the_same_city_gives_the_same_choices_in_long_and_short_ticks() {
     }
     let (usual, other) = split(&long);
     assert!(usual > 0 && other > 0, "both roads carry cars");
+}
+
+/// The played city: 14 small houses and 12 supermarkets on two streets, joined
+/// by two equal roads, without transit. Before CAELUM-71 one road carried every
+/// car.
+#[test]
+fn both_roads_of_a_played_city_carry_the_morning_rush() {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "medium".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(1_000_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("fixture city must construct");
+    for (from, to) in [
+        (point(1, 12), point(16, 12)),
+        (point(16, 8), point(16, 16)),
+        (point(36, 8), point(36, 16)),
+        (point(16, 8), point(36, 8)),
+        (point(16, 16), point(36, 16)),
+        (point(36, 12), point(52, 12)),
+    ] {
+        lay(&mut engine, from, to);
+    }
+    let houses = (1..14).step_by(2).map(|x| (x, "smallHouse", "residential"));
+    let shops = (38..50)
+        .step_by(2)
+        .map(|x| (x, "supermarket", "commercial"));
+    for (x, building_type, area) in houses.chain(shops) {
+        for y in [10, 13] {
+            apply(
+                &mut engine,
+                GameIntent::PaintAreaRectangle {
+                    area: area.to_string(),
+                    start: point(x, y),
+                    end: point(x + 1, y + 1),
+                },
+            );
+            apply(
+                &mut engine,
+                GameIntent::PlaceBuilding {
+                    building_type: building_type.to_string(),
+                    origin: point(x, y),
+                    rotation: 0,
+                },
+            );
+        }
+    }
+    apply(&mut engine, GameIntent::SetPaused { paused: false });
+    apply(&mut engine, GameIntent::SetSpeed { speed: 4 });
+
+    // The most cars the Traffic overlay shows on the (upper, lower) road at
+    // once, each morning.
+    let mut mornings = [(0u16, 0u16); 2];
+    loop {
+        let frame = engine.tick(1.0).update.frame;
+        let day = (frame.time / GAME_DAY_SECONDS) as usize;
+        if day >= mornings.len() {
+            break;
+        }
+        if frame.time % GAME_DAY_SECONDS >= GAME_DAY_SECONDS / 2.0 {
+            continue;
+        }
+        let cars = |y| {
+            let middle = point(26, y);
+            let row = frame.traffic_flow.iter().find(|row| row.point == middle);
+            row.map_or(0, |row| row.flow)
+        };
+        let (upper, lower) = (cars(8), cars(16));
+        if upper + lower > mornings[day].0 + mornings[day].1 {
+            mornings[day] = (upper, lower);
+        }
+    }
+
+    for (upper, lower) in mornings {
+        assert!(
+            upper.min(lower) > 0 && upper.max(lower) <= 2 * upper.min(lower),
+            "both roads must share the rush: {mornings:?}"
+        );
+    }
 }
