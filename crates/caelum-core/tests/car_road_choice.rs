@@ -207,9 +207,9 @@ fn one_trip_searches_at_most_once_for_every_four_cars() {
         let (_, stats) = set_off_together(city(lower_y), 4);
         assert_eq!(stats.car_traffic_searches, 0, "there is room: {lower_y:?}");
 
-        // Cars 5, 9, 13 and 17 search.
-        let (_, stats) = set_off_together(city(lower_y), 20);
-        assert_eq!(stats.car_traffic_searches, 4, "{lower_y:?}");
+        // Cars 5, 9, 13, 17 and 21 search.
+        let (_, stats) = set_off_together(city(lower_y), 21);
+        assert_eq!(stats.car_traffic_searches, 5, "{lower_y:?}");
     }
 }
 

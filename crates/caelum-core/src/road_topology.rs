@@ -99,7 +99,7 @@ impl RoadTopology {
     }
 
     /// Route between two specific road access tiles without expanding either
-    /// endpoint to adjacent roads. Bus lines and their estimates use this.
+    /// endpoint to adjacent roads. Bus lines use this.
     pub fn find_path_between_access_tiles(
         &self,
         map: &GameMap,
