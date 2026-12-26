@@ -19,8 +19,22 @@ pub struct PrivateCarCandidate {
     pub estimated_seconds: f64,
 }
 
+/// The one congestion rule: the number by which `cars` on a tile slow it down,
+/// from [`ROAD_FLOW_CAPACITY`] (there is room) up to the cap. A tile takes its
+/// empty-road time times this number over the capacity.
+fn road_load(cars: u16) -> u16 {
+    cars.clamp(
+        ROAD_FLOW_CAPACITY,
+        ROAD_FLOW_CAPACITY * MAX_CONGESTION_MULTIPLIER as u16,
+    )
+}
+
+fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
+    flow.get(&position).copied().unwrap_or(0)
+}
+
 pub fn congestion_multiplier(flow: u16) -> f64 {
-    (f64::from(flow) / f64::from(ROAD_FLOW_CAPACITY)).clamp(1.0, MAX_CONGESTION_MULTIPLIER)
+    f64::from(road_load(flow)) / f64::from(ROAD_FLOW_CAPACITY)
 }
 
 pub fn derive_road_flow(state: &GameSnapshot) -> RoadFlow {
@@ -118,11 +132,7 @@ impl PrivateCarPlanner {
         let road_seconds = steps
             .iter()
             .map(|step| {
-                let flow_with_candidate = flow
-                    .get(&step.position)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(1);
+                let flow_with_candidate = cars_on(flow, step.position).saturating_add(1);
                 step.travel_seconds * congestion_multiplier(flow_with_candidate)
             })
             .sum::<f64>();
@@ -159,7 +169,7 @@ pub fn private_car_candidate(
 }
 
 pub fn effective_road_step_seconds(flow: &RoadFlow, step: &RoadPathStep) -> f64 {
-    step.travel_seconds * congestion_multiplier(flow.get(&step.position).copied().unwrap_or(0))
+    step.travel_seconds * congestion_multiplier(cars_on(flow, step.position))
 }
 
 pub fn effective_road_path_seconds(flow: &RoadFlow, path: &TransitPath) -> f64 {
