@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::heading::{canonical_headings, heading_between, offset, opposite};
 use crate::model::{GameMap, Heading, Point};
-use crate::road::{reciprocal_connection, reverse_lane_points, same_axis};
+use crate::road::{oncoming_side, reciprocal_connection, same_axis};
 
 /// What the tile on a lane's oncoming side turns out to be.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,36 +64,30 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
     }
 }
 
+/// The lane derivation together with the stored end pieces its single
+/// recognition scan found. End pieces are evidence for shadowed lanes and
+/// avenue tiles in their own right, so both consumers share one scan.
+struct LaneDerivation {
+    lane_sides: HashMap<Point, Heading>,
+    end_pieces: Vec<StoredEndPiece>,
+}
+
 /// The avenue sides the map derives geometrically — paired and
 /// junction-shadowed lanes plus the stored end pieces — without writing
 /// the field. [`refresh_avenue_sides`] stores exactly this on
 /// `avenue_side`; lane rules read this form so a stale or hand-edited
 /// field cannot change them (D1).
 pub(crate) fn derive_avenue_sides(map: &GameMap) -> HashMap<Point, Heading> {
-    let mut sides = derive_lane_sides(map);
+    let derivation = derive_lane_derivation(map);
+    let mut sides = derivation.lane_sides;
 
     // A stored turnaround or narrowing pair is an avenue's two-way end
     // piece; junction-owned pairs never match, so junction tiles still
     // carry no side.
-    for tile in &map.tiles {
-        if tile.kind != "road" || tile.one_way.is_some() || tile.road_structure_id.is_some() {
-            continue;
-        }
-        let point = Point {
-            x: tile.x,
-            y: tile.y,
-        };
-        if crate::roundabouts::is_roundabout_owned(map, point) {
-            continue;
-        }
-        if let Some(turnaround) = crate::turnarounds::stored_turnaround_from(map, point) {
-            if let Some(side) = heading_between(point, turnaround.b) {
-                sides.insert(point, side);
-            }
-        } else if let Some(narrowing) = stored_narrowing_from(map, point) {
-            if let Some(side) = heading_between(point, narrowing.b) {
-                sides.insert(point, side);
-            }
+    for piece in derivation.end_pieces {
+        if let Some(side) = heading_between(piece.a, piece.b) {
+            sides.insert(piece.a, side);
+            sides.insert(piece.b, opposite(side));
         }
     }
 
@@ -107,9 +101,18 @@ pub(crate) fn derive_avenue_sides(map: &GameMap) -> HashMap<Point, Heading> {
 /// geometric lane-membership evidence lane rules use; the stored
 /// `avenue_side` field is its materialization for the renderer.
 pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
+    derive_lane_derivation(map).lane_sides
+}
+
+fn derive_lane_derivation(map: &GameMap) -> LaneDerivation {
     let mut sides: HashMap<Point, Heading> = HashMap::new();
     let mut lanes: HashMap<Point, LaneMark> = HashMap::new();
+    let end_pieces = stored_end_pieces(map);
     let mut end_piece_lane_arrows: HashMap<Point, Heading> = HashMap::new();
+    for piece in &end_pieces {
+        end_piece_lane_arrows.insert(piece.a, piece.arrow_at_a);
+        end_piece_lane_arrows.insert(piece.b, piece.arrow_at_b);
+    }
 
     for tile in &map.tiles {
         if tile.kind != "road" || tile.road_structure_id.is_some() {
@@ -120,31 +123,10 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
             y: tile.y,
         };
         let Some(direction) = tile.one_way else {
-            if crate::roundabouts::is_roundabout_owned(map, point) {
-                continue;
-            }
-            // A geometrically recognised end piece is lane-pair evidence
-            // even though its stored tiles are two-way: its arrows are the
-            // lanes it will have again whenever the piece comes off.
-            if let Some(turnaround) = crate::turnarounds::stored_turnaround_from(map, point) {
-                if point <= turnaround.b {
-                    end_piece_lane_arrows.insert(turnaround.a, turnaround.arrow_at_a);
-                    end_piece_lane_arrows.insert(turnaround.b, turnaround.arrow_at_b);
-                }
-            } else if let Some(narrowing) = stored_narrowing_from(map, point) {
-                if point <= narrowing.b {
-                    end_piece_lane_arrows.insert(narrowing.a, narrowing.arrow_at_a);
-                    end_piece_lane_arrows.insert(narrowing.b, narrowing.arrow_at_b);
-                }
-            }
             continue;
         };
-        let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
-            continue;
-        };
-        let Some(side) = heading_between(point, partner) else {
-            continue;
-        };
+        let side = oncoming_side(direction);
+        let partner = offset(point, side);
         let oncoming = classify_oncoming(map, partner, direction);
         if oncoming == OncomingSide::Lane {
             sides.insert(point, side);
@@ -217,7 +199,10 @@ pub(crate) fn derive_lane_sides(map: &GameMap) -> HashMap<Point, Heading> {
         }
     }
 
-    sides
+    LaneDerivation {
+        lane_sides: sides,
+        end_pieces,
+    }
 }
 
 /// Whether `point` is one half of a direct lane pair right now: an unowned,
@@ -235,9 +220,7 @@ pub(crate) fn is_paired_lane(map: &GameMap, point: Point, direction: Heading) ->
     {
         return false;
     }
-    let Some(&partner) = reverse_lane_points(&[point], direction).first() else {
-        return false;
-    };
+    let partner = offset(point, oncoming_side(direction));
     classify_oncoming(map, partner, direction) == OncomingSide::Lane
 }
 
@@ -309,7 +292,7 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
         return None;
     };
     // Side by side, opposite directions, oncoming lane on the driver's left.
-    let partner = reverse_lane_points(&[end_tile], direction)[0];
+    let partner = offset(end_tile, oncoming_side(direction));
     // The same opposite-arrow recognition the avenue refresh uses: the
     // oncoming-side position must classify as a paired lane.
     if classify_oncoming(map, partner, direction) != OncomingSide::Lane {
@@ -446,8 +429,8 @@ pub(crate) fn avenue_end_facts(
     let mut arrows = None;
     for arrow_first in [behind, forward] {
         let arrow_second = opposite(arrow_first);
-        if reverse_lane_points(&[first], arrow_first)[0] != second
-            || reverse_lane_points(&[second], arrow_second)[0] != first
+        if offset(first, oncoming_side(arrow_first)) != second
+            || offset(second, oncoming_side(arrow_second)) != first
         {
             continue;
         }
@@ -498,21 +481,170 @@ pub(crate) fn avenue_end_facts(
     })
 }
 
-/// A stored narrowing with the lane arrows its tiles get back when it is
+/// Which stored form an avenue end piece takes. The geometry and data are
+/// the same; the kind only preserves the take-off order and provenance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EndPieceKind {
+    Turnaround,
+    Narrowing,
+}
+
+/// A stored end piece with the lane arrows its tiles get back when it is
 /// taken off. `a`/`b` are the two end tiles; the avenue derivation reads
 /// the pair to mark them as an avenue's two-way end pieces.
-pub(crate) struct StoredNarrowing {
+#[derive(Clone, Copy)]
+pub(crate) struct StoredEndPiece {
     pub(crate) a: Point,
     pub(crate) b: Point,
     pub(crate) arrow_at_a: Heading,
     pub(crate) arrow_at_b: Heading,
+    pub(crate) kind: EndPieceKind,
+}
+
+/// Recognise either stored end-piece form anchored at `a`, turnaround first
+/// just as the take-off scan does.
+fn stored_end_piece_from(map: &GameMap, a: Point) -> Option<StoredEndPiece> {
+    stored_turnaround_from(map, a).or_else(|| stored_narrowing_from(map, a))
+}
+
+/// Every stored end piece on the map, recorded once at its smaller end tile.
+/// Recognition succeeds from either end, so scanning callers use this rather
+/// than repeating the full-map recognizer pass for turnarounds and narrowings.
+pub(crate) fn stored_end_pieces(map: &GameMap) -> Vec<StoredEndPiece> {
+    let mut pieces = Vec::new();
+    for tile in &map.tiles {
+        if tile.kind != "road" || tile.one_way.is_some() || tile.road_structure_id.is_some() {
+            continue;
+        }
+        let point = Point {
+            x: tile.x,
+            y: tile.y,
+        };
+        if crate::roundabouts::is_roundabout_owned(map, point) {
+            continue;
+        }
+        if let Some(piece) = stored_end_piece_from(map, point) {
+            if point <= piece.b {
+                pieces.push(piece);
+            }
+        }
+    }
+    pieces
+}
+
+/// The ordinary through tile of the same lane behind an open end: `heading`
+/// is the end tile's edge toward it; the tile must be unowned road pointing
+/// the same way, joined reciprocally, with the lane continuing through it
+/// (so an arm only one tile long gets no turnaround).
+pub(crate) fn through_lane_tile(
+    map: &GameMap,
+    end: Point,
+    heading: Heading,
+    direction: Heading,
+) -> Option<Point> {
+    let behind = offset(end, heading);
+    let tile = map.tile(behind)?;
+    if tile.kind != "road"
+        || tile.road_structure_id.is_some()
+        || crate::roundabouts::is_roundabout_owned(map, behind)
+        || tile.one_way != Some(direction)
+        || !reciprocal_connection(map, end, heading)
+        || !tile.road_connections.contains(&heading)
+    {
+        return None;
+    }
+    Some(behind)
+}
+
+/// Recognize the stored turnaround form anchored at two-way tile `a`: both
+/// tiles carry exactly the edge to each other and the edge to their through
+/// tiles, and restoring the through tiles' arrows yields opposite lane arrows
+/// side by side with the oncoming lane on the driver's left — the form
+/// `put_turnarounds_back` and the Crossroads template author. Also read
+/// by the avenue derivation, which marks each recognised pair as an
+/// avenue's two-way end piece.
+pub(crate) fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredEndPiece> {
+    let tile = map.tile(a)?;
+    if tile.road_connections.len() != 2 {
+        return None;
+    }
+    for &partner_heading in &tile.road_connections {
+        let Some(&behind_heading) = tile
+            .road_connections
+            .iter()
+            .find(|edge| **edge != partner_heading)
+        else {
+            continue;
+        };
+        let b = offset(a, partner_heading);
+        let Some(partner_tile) = map.tile(b) else {
+            continue;
+        };
+        if partner_tile.kind != "road"
+            || partner_tile.road_structure_id.is_some()
+            || partner_tile.one_way.is_some()
+            || crate::roundabouts::is_roundabout_owned(map, b)
+        {
+            continue;
+        }
+        if partner_tile.road_connections.len() != 2
+            || !partner_tile
+                .road_connections
+                .contains(&opposite(partner_heading))
+        {
+            continue;
+        }
+        // Restoring each end tile's arrow from the through tile behind it;
+        // the arrow runs along the lane axis in both end roles (exit ends
+        // point into the end tile, entry ends point into the road).
+        let behind_a = offset(a, behind_heading);
+        let Some(arrow_at_a) = map.tile(behind_a).and_then(|tile| tile.one_way) else {
+            continue;
+        };
+        if !same_axis(arrow_at_a, behind_heading) {
+            continue;
+        }
+        let Some(&partner_behind_heading) = partner_tile
+            .road_connections
+            .iter()
+            .find(|edge| **edge != opposite(partner_heading))
+        else {
+            continue;
+        };
+        let partner_behind = offset(b, partner_behind_heading);
+        let Some(arrow_at_b) = map.tile(partner_behind).and_then(|tile| tile.one_way) else {
+            continue;
+        };
+        if !same_axis(arrow_at_b, partner_behind_heading) {
+            continue;
+        }
+        // The same-side rule as `lane_pair`: both through tiles sit on
+        // the same side, so a pair of opposing road ends is never taken off
+        // or re-bent.
+        if arrow_at_a != opposite(arrow_at_b)
+            || partner_behind_heading != behind_heading
+            || through_lane_tile(map, a, behind_heading, arrow_at_a).is_none()
+            || through_lane_tile(map, b, partner_behind_heading, arrow_at_b).is_none()
+            || offset(a, oncoming_side(arrow_at_a)) != b
+        {
+            continue;
+        }
+        return Some(StoredEndPiece {
+            a,
+            b,
+            arrow_at_a,
+            arrow_at_b,
+            kind: EndPieceKind::Turnaround,
+        });
+    }
+    None
 }
 
 /// Whether the exact adjacent pair `a`/`b` is a stored narrowing: the
 /// pair [`avenue_end_facts`] accepts with exactly one side continuing and
 /// no side street. End-piece finalization uses the exact-pair form so a
 /// tile beside several roads cannot validate one narrowing through another.
-pub(crate) fn stored_narrowing_pair(map: &GameMap, a: Point, b: Point) -> Option<StoredNarrowing> {
+pub(crate) fn stored_narrowing_pair(map: &GameMap, a: Point, b: Point) -> Option<StoredEndPiece> {
     let tile = map.tile(a)?;
     if tile.kind != "road"
         || tile.road_structure_id.is_some()
@@ -544,11 +676,12 @@ pub(crate) fn stored_narrowing_pair(map: &GameMap, a: Point, b: Point) -> Option
     {
         return None;
     }
-    Some(StoredNarrowing {
+    Some(StoredEndPiece {
         a,
         b,
         arrow_at_a: facts.arrow_at_first,
         arrow_at_b: facts.arrow_at_second,
+        kind: EndPieceKind::Narrowing,
     })
 }
 
@@ -557,7 +690,7 @@ pub(crate) fn stored_narrowing_pair(map: &GameMap, a: Point, b: Point) -> Option
 /// street, a one-way street or into a crossing. Also read by the avenue
 /// derivation, which marks each recognised pair as an avenue's two-way end
 /// piece.
-pub(crate) fn stored_narrowing_from(map: &GameMap, a: Point) -> Option<StoredNarrowing> {
+pub(crate) fn stored_narrowing_from(map: &GameMap, a: Point) -> Option<StoredEndPiece> {
     let tile = map.tile(a)?;
     for &join in &tile.road_connections {
         let b = offset(a, join);

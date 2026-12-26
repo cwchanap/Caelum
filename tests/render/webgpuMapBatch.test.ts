@@ -1594,6 +1594,22 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(batch, colors.road, { x: 272, y: 320 })).toBe(false);
   });
 
+  it("emits each paired avenue centerline once", () => {
+    const state = withRoadSpecs(
+      createTestGameState(),
+      avenueRows([
+        { y: 8, side: "south" },
+        { y: 9, side: "north" },
+      ]),
+    );
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    // Four cross-sections × two yellow bands × two triangles × three
+    // vertices. Drawing the shared edge from both halves doubled this to 96
+    // with no visible difference.
+    expect(verticesOfColor(batch, colors.roadAvenueLine)).toHaveLength(48);
+  });
+
   it("shows arrows on one-way streets only, never on avenue lanes", () => {
     const avenue = avenueRows([
       { y: 8, side: "south" },
@@ -1876,6 +1892,20 @@ describe("buildMapBatch avenues", () => {
     expect(coversPoint(arrows, colors.oneWayArrow, { x: 215.5, y: 272 })).toBe(
       true,
     );
+  });
+
+  it("keeps the straight-run dash phase on dead-end half-lines", () => {
+    // Tile (7,8) is a dead-end half-line from its west edge to its centre.
+    // It must start a dash at the boundary just like the through run does;
+    // drawing centre-to-edge leaves x=224..232 as a second gap.
+    const state = withRoadSpecs(createTestGameState(), [
+      { point: { x: 6, y: 8 }, connections: ["west", "east"] },
+      { point: { x: 7, y: 8 }, connections: ["west"], oneWay: "east" },
+    ]);
+    const batch = buildMapBatch(state, "hidden").vertices;
+
+    expectTopmostColor(batch, { x: 226, y: 272 }, colors.roadLaneLine);
+    expectTopmostColor(batch, { x: 234, y: 272 }, colors.road);
   });
 
   it("keeps the straight-run dash phase where west and north terminations meet their lanes", () => {

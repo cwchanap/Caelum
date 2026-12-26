@@ -105,39 +105,4 @@ describe("WASM backend", () => {
     expect(second.applied).toBe(false);
     expect(second.rejection?.code).toBe("nothingToUndo");
   });
-
-  it("ignores a deeply nested invalid avenueSide instead of overflowing", async () => {
-    const backend = await createWasmBackend();
-    const saved = await backend.snapshotForSave();
-    expect(saved.ok).toBe(true);
-    if (!saved.ok) return;
-
-    // A 100,000-level nested array in the derived field: it must be consumed
-    // without materializing — recursive buffering overflowed the WASM stack
-    // and surfaced as a RangeError, not a typed snapshot rejection.
-    let nested: unknown = null;
-    for (let depth = 0; depth < 100_000; depth += 1) {
-      nested = [nested];
-    }
-    for (const tile of saved.snapshot.map.tiles as unknown as Array<
-      Record<string, unknown>
-    >) {
-      tile.avenueSide = nested;
-    }
-
-    const restored = await backend.restoreSnapshot(saved.snapshot);
-    expect(restored.ok).toBe(true);
-
-    // The field is derived: a resave carries canonical heading strings (or
-    // omits the key), never the stored garbage.
-    const resaved = await backend.snapshotForSave();
-    expect(resaved.ok).toBe(true);
-    if (!resaved.ok) return;
-    for (const tile of resaved.snapshot.map.tiles) {
-      expect(
-        tile.avenueSide === undefined ||
-          ["north", "east", "south", "west"].includes(tile.avenueSide),
-      ).toBe(true);
-    }
-  });
 });

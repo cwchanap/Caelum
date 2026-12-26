@@ -142,6 +142,20 @@ export function isSelectMode(ui: UiState): boolean {
   );
 }
 
+/** Whether the overlay's branch structure currently reaches the held
+ *  road-mutation preview at all: mid-drag with any non-area tool (area
+ *  drags return before it), or idle with a road-family tool armed. Staleness
+ *  is separate: full visibility is this gate AND NOT staleHeldRoadPreview. */
+export function heldRoadPreviewVisible(ui: UiState): boolean {
+  if (ui.drag !== null) return ui.drag.tool !== "area";
+  return (
+    ui.activeTool === "road" ||
+    ui.activeTool === "track" ||
+    ui.activeTool === "roundabout" ||
+    ui.activeTool === "remove"
+  );
+}
+
 /** Clears the held road-mutation preview together with its pending and error
  *  markers — the three fields describe one request's lifecycle, so they move
  *  as a unit. Returns the same object when nothing is armed, so callers can

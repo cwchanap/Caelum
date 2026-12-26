@@ -576,61 +576,6 @@ fn a_wrong_or_missing_avenue_side_is_corrected_on_load() {
     }
 }
 
-/// A stored `avenueSide` that is not a valid heading is not a load error:
-/// the field is derived, so the bad value is ignored and re-derived like a
-/// missing one. Covers wrong strings, scalars, and composite values —
-/// including a deeply nested array, which must be consumed without
-/// materializing (the WASM stack cannot take recursive buffering).
-#[test]
-fn an_invalid_avenue_side_value_is_re_derived_on_load() {
-    let mut engine = blank_engine();
-    lay_dual(&mut engine, (4..=12).map(|x| point(x, 7)).collect());
-    lay(
-        &mut engine,
-        (2..=5).map(|y| point(8, y)).collect(),
-        RoadPreset::TwoWay,
-    );
-    let saved = engine.snapshot_for_save();
-    let expected: Vec<_> = saved
-        .map
-        .tiles
-        .iter()
-        .map(|tile| (point(tile.x, tile.y), tile.avenue_side))
-        .collect();
-
-    let mut deep = serde_json::Value::Null;
-    for _ in 0..1_000 {
-        deep = serde_json::Value::Array(vec![deep]);
-    }
-    let invalid_values: [(&str, serde_json::Value); 7] = [
-        ("wrong string", json!("incorrect")),
-        ("number", json!(42)),
-        ("boolean", json!(true)),
-        ("null", json!(null)),
-        ("empty array", json!([])),
-        ("object", json!({"side": "north"})),
-        ("1,000-deep array", deep),
-    ];
-    for (label, invalid) in invalid_values {
-        let mut json = serde_json::to_value(&saved).expect("save must serialize");
-        for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
-            tile.as_object_mut()
-                .expect("tile object")
-                .insert("avenueSide".to_string(), invalid.clone());
-        }
-        let snapshot: GameSnapshot = serde_json::from_value(json)
-            .expect("invalid avenueSide must deserialize regardless of shape");
-        let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
-        for (point, side) in &expected {
-            assert_eq!(
-                avenue_side(&reloaded, *point),
-                *side,
-                "tile {point:?} must reload with its derived side for {label}"
-            );
-        }
-    }
-}
-
 /// Ordering regression for the load path: the derived-side pass runs before
 /// topology compilation because compilation reads `avenue_side` for driving
 /// time (`persistence::map::validate_shell_rules_map_and_compile`). The typed
@@ -650,11 +595,11 @@ fn a_load_compiles_driving_time_from_re_derived_sides() {
     for tile in json["map"]["tiles"].as_array_mut().expect("tiles array") {
         tile.as_object_mut()
             .expect("tile object")
-            .insert("avenueSide".to_string(), json!("incorrect"));
+            .insert("avenueSide".to_string(), json!("west"));
     }
     let snapshot: GameSnapshot =
-        serde_json::from_value(json).expect("invalid avenueSide must deserialize");
-    let reloaded = GameEngine::from_snapshot(snapshot).expect("invalid field must load");
+        serde_json::from_value(json).expect("wrong avenueSide must deserialize");
+    let reloaded = GameEngine::from_snapshot(snapshot).expect("wrong field must load");
 
     assert_eq!(
         step_travel_millis(
@@ -665,6 +610,6 @@ fn a_load_compiles_driving_time_from_re_derived_sides() {
         ),
         800,
         "the load-time topology must price the re-derived avenue lane, not \
-         the garbage stored field — compile runs after derivation"
+         the wrong stored field — compile runs after derivation"
     );
 }

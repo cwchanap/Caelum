@@ -1,6 +1,10 @@
 import type { GameMap, GameState, Point, Tool } from "../domain/types";
 import { activeBuildItem } from "../ui/activeBuildItem";
-import { isSelectMode, type UiState } from "../ui/uiState";
+import {
+  heldRoadPreviewVisible,
+  isSelectMode,
+  type UiState,
+} from "../ui/uiState";
 import {
   applyCameraAction,
   applyCanvasPixelSize,
@@ -38,10 +42,7 @@ import {
   routeStyleKeyFor,
 } from "../render/webgpu/transitBatch";
 import { buildOverlayRanges } from "../render/webgpu/overlayBatch";
-import {
-  heldRoadPreviewVisible,
-  staleHeldRoadPreview,
-} from "./runtimeSelectors";
+import { staleHeldRoadPreview } from "./runtimeSelectors";
 import {
   encodeVehicleInstances,
   interpolationAlpha,

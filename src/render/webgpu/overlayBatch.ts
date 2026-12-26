@@ -28,7 +28,11 @@ import {
   canPlaceBuilding,
 } from "../placementValidation";
 import { rectanglePoints } from "../../ui/roadDrag";
-import type { DragGesture, UiState } from "../../ui/uiState";
+import {
+  heldRoadPreviewVisible,
+  type DragGesture,
+  type UiState,
+} from "../../ui/uiState";
 import { tileSize } from "../boardTransform";
 import { colors } from "../colors";
 import { failedLegMarkerPoint } from "../mapTextOverlay";
@@ -1333,15 +1337,7 @@ export function buildOverlayRanges(
   if (ui.drag !== null) {
     drawDragPreview(g, patch, state, ui, ui.drag);
     previewsRendered = true;
-  } else if (
-    // Mirrors heldRoadPreviewVisible (runtimeSelectors): the arrow exclusion
-    // in createGameHost keys off that shared predicate, so keep the branches
-    // here in sync with it.
-    ui.activeTool === "road" ||
-    ui.activeTool === "track" ||
-    ui.activeTool === "roundabout" ||
-    ui.activeTool === "remove"
-  ) {
+  } else if (heldRoadPreviewVisible(ui)) {
     // An idle held response belongs to a different tile: the badge reports
     // pending, so draw nothing of the old verdict and let the current tile's
     // hover highlight through instead of suppressing it.
