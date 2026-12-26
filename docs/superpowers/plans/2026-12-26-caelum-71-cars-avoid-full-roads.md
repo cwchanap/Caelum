@@ -45,7 +45,7 @@ Each checkpoint ends with the core tests passing.
 ### CP4 — Evidence and docs
 
 - [ ] Run both scenes of the scale test again. Put the times before and after in the PR.
-- [ ] `docs/architecture.md`: how cars pick their road, and the one place for road time.
+- [x] `docs/architecture.md`: how cars pick their road, and the one place for road time.
 - [ ] Run the full local gate once: check, lint, format, unit tests, build, Playwright, and the Rust workspace tests, clippy and format.
 
 ## Risks

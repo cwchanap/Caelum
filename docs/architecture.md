@@ -335,8 +335,30 @@ Every `RoadFlow` change is a car departure or arrival boundary. Private-car
 arrival timestamps are frozen at departure.
 Bus runtime road-step time consumes one borrowed `RoadFlow` while preserving
 fractional `step_progress`.
-Stored route paths remain structural/free-flow. TypeScript derives only the
-current-road Traffic overlay from snapshot trip state.
+Stored route and car paths keep empty-road step times. TypeScript derives only
+the current-road Traffic overlay from snapshot trip state.
+
+**One place for road time (CAELUM-71).** `traffic.rs` turns the cars on a tile
+into the number that slows it down, from 4 (room) to 12 (the cap). Vehicles and
+estimates get seconds from it (`effective_road_step_seconds`). A car choosing its
+road counts itself and gets the empty-road milliseconds times that number — the
+time in quarter milliseconds, a whole number, so equally quick roads tie exactly.
+
+**How cars pick their road (CAELUM-71).** A trip is the access tile and preferred
+heading at both ends. Its usual road is the fastest one when empty, and a car
+takes it while it has room everywhere. Once a tile on it is full, the car planner
+searches for the fastest road in current traffic and takes the quicker of the
+two, keeping the usual road on a tie. The choice against walking or transit uses
+the time of the road the car would really take, and a car that has set off keeps
+its road and arrival time. The planner lives for one batch of same-time
+departures: per trip it keeps the last other road found (a search that only
+returns the usual road leaves it in place) and searches again only after four
+more cars have set off.
+
+Cars and bus lines share one access-tile search. Lines break ties between equal
+paths by heading and step-name lists, which decide the side a bus reaches a stop
+from and so whether it can turn around. Cars skip those lists, which are most of
+the search cost on a large map, and keep the first of two equal paths.
 
 **Plan deviation — arc vs. bezier geometry.** The route-direction-editing plan called for a `PathGeometry::Arc` variant in the Rust wire format for roundabout curves. The implementation replaced it with `PathGeometry::QuadraticBezier` in the Rust model (`crates/caelum-core/src/model.rs`) to avoid transcendental functions in the deterministic step-progress pipeline. The TypeScript `PathGeometry` type (`src/domain/types.ts`) retains an `arc` variant that is **render-only** — the WebGPU map batch generates arc geometry locally for roundabout circulation curves, and `routeGeometry.ts` handles it for offset/projection/keying. The Rust wire format never produces `arc`; route and road path steps from Rust only use `line` and `quadraticBezier`.
 
