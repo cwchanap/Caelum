@@ -2,12 +2,16 @@
 //!
 //! One [`DemandBatchPlanner`] serves one spawn batch: batch-invariant transit
 //! shapes and car access lookups are hoisted out of the per-demand path, while
-//! [`DemandBatchPlanner::choose`] preserves the exact sequential-congestion
-//! semantics of per-demand one-shot planning — it scores against the caller's
-//! current [`traffic::RoadFlow`] without mutating it. After the caller
-//! registers a chosen car into the flow it must call
+//! [`DemandBatchPlanner::choose`] scores against the caller's current
+//! [`traffic::RoadFlow`] without mutating it. After the caller registers a
+//! chosen car into the flow it must call
 //! [`DemandBatchPlanner::note_road_flow_changed`] so the next `choose`
 //! re-scores Bus ride durations against the changed flow.
+//!
+//! A batch chooses exactly like one demand after another planned on its own,
+//! as long as a car trip has no road besides its usual one. With another road,
+//! the batch searches the traffic once for every few cars of a trip and reuses
+//! what it found, which one demand planned on its own cannot.
 
 use crate::model::{GameSnapshot, Point, PrivateCarTrip, RoutePlan};
 use crate::road_topology::RoadTopology;
@@ -22,6 +26,7 @@ pub struct RouteChoiceBatchStats {
     pub transit_shape_count: usize,
     pub transit_flow_refreshes: usize,
     pub car_prepared_access_paths: usize,
+    pub car_traffic_searches: usize,
 }
 
 /// One demand's mode decision. `Unserved` means neither mode could serve the
@@ -68,7 +73,10 @@ impl DemandBatchPlanner {
             .private_car
             .candidate(state, road_topology, road_flow, origin, destination);
         match private_car_trip_if_faster(non_car_plan.as_ref(), car, state.time) {
-            Some(trip) => RouteChoice::PrivateCar(trip),
+            Some(trip) => {
+                self.private_car.count_car(origin, destination);
+                RouteChoice::PrivateCar(trip)
+            }
             None => match non_car_plan {
                 Some(plan) => RouteChoice::NonCar(plan),
                 None => RouteChoice::Unserved,
@@ -91,6 +99,7 @@ impl DemandBatchPlanner {
             transit_shape_count: self.non_car.shape_count(),
             transit_flow_refreshes: self.non_car.flow_refresh_count(),
             car_prepared_access_paths: self.private_car.prepared_access_path_count(),
+            car_traffic_searches: self.private_car.traffic_search_count(),
         }
     }
 }

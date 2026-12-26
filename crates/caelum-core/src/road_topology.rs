@@ -119,9 +119,11 @@ impl RoadTopology {
         )
     }
 
-    /// [`Self::find_path_between_access_tiles`] for a car. It skips the lists
-    /// that settle ties between equal paths for bus lines, which are most of
-    /// the cost of a search on a large map.
+    /// [`Self::find_path_between_access_tiles`] for a car. The fastest path is
+    /// the one with the lowest total `step_cost`, given the tile a step leaves.
+    /// The returned path still stores empty-road times. It skips the lists that
+    /// settle ties between equal paths for bus lines, which are most of the
+    /// cost of a search on a large map.
     pub(crate) fn find_car_path(
         &self,
         map: &GameMap,
@@ -129,6 +131,7 @@ impl RoadTopology {
         to_tile: Point,
         from_preferred: Option<Heading>,
         to_preferred: Option<Heading>,
+        step_cost: impl Fn(Point, &RoadTransition) -> u64,
     ) -> Option<TransitPath> {
         deterministic_access_tile_dijkstra(
             self,
@@ -137,7 +140,7 @@ impl RoadTopology {
             to_tile,
             from_preferred,
             to_preferred,
-            Ranking::Car,
+            Ranking::Car(&step_cost),
         )
         .ok()
     }
@@ -262,7 +265,7 @@ impl RoadTopology {
             }
 
             for transition in self.transitions.get(&state).into_iter().flatten() {
-                let next_rank = rank.with_transition(transition, Ranking::Line);
+                let next_rank = rank.with_transition(state.position, transition, Ranking::Line);
                 let should_update = best
                     .get(&transition.to)
                     .is_none_or(|existing| next_rank < *existing);
@@ -553,22 +556,24 @@ fn merge_and_canonicalize(
     transitions
 }
 
-/// How a search settles paths that take equally long, in equally many steps and
-/// with the same preferred headings.
-#[derive(Clone, Copy, PartialEq)]
-enum Ranking {
-    /// Bus lines: by the headings, then the step names. Two equal paths can
-    /// reach a stop from different sides, and from one of them the bus may not
-    /// be able to turn around, so this order must not change.
+/// What a search adds up, and how it settles paths that are equal in that, in
+/// their number of steps and in the preferred headings.
+#[derive(Clone, Copy)]
+enum Ranking<'a> {
+    /// Bus lines: empty-road time, then the headings, then the step names. Two
+    /// equal paths can reach a stop from different sides, and from one of them
+    /// the bus may not be able to turn around, so this order must not change.
     Line,
-    /// Cars: the first path found. The search works in a fixed order, so the
-    /// path does not depend on the order of the tiles in memory.
-    Car,
+    /// Cars: the caller's cost of each step, given the tile it leaves, and then
+    /// the first path found. The search works in a fixed order, so the path
+    /// does not depend on the order of the tiles in memory.
+    Car(&'a dyn Fn(Point, &RoadTransition) -> u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PathRank {
-    total_millis: u64,
+    /// Milliseconds for a line; what the caller counts for a car.
+    total_cost: u64,
     movement_count: u32,
     start_preference: u8,
     goal_preference: u8,
@@ -579,7 +584,7 @@ struct PathRank {
 impl PathRank {
     fn zero() -> Self {
         Self {
-            total_millis: 0,
+            total_cost: 0,
             movement_count: 0,
             start_preference: 0,
             goal_preference: 0,
@@ -594,27 +599,32 @@ impl PathRank {
         self
     }
 
-    fn with_transition(&self, transition: &RoadTransition, ranking: Ranking) -> Self {
+    fn with_transition(&self, from: Point, transition: &RoadTransition, ranking: Ranking) -> Self {
         let mut next = self.clone();
-        next.total_millis += u64::from(transition.travel_millis);
         next.movement_count += 1;
-        // A car's lists stay empty, so copying and comparing them costs nothing.
-        if ranking == Ranking::Line {
-            next.direction_key
-                .push(heading_rank(transition.to.incoming_heading));
-            next.stable_keys.push(transition.stable_key.clone());
+        match ranking {
+            Ranking::Line => {
+                next.total_cost += u64::from(transition.travel_millis);
+                next.direction_key
+                    .push(heading_rank(transition.to.incoming_heading));
+                next.stable_keys.push(transition.stable_key.clone());
+            }
+            // A car's lists stay empty, so copying and comparing them costs
+            // nothing.
+            Ranking::Car(step_cost) => next.total_cost += step_cost(from, transition),
         }
         next
     }
 
     fn with_transition_to(
         &self,
+        from: Point,
         transition: &RoadTransition,
         to_tile: Point,
         to_preferred: Option<Heading>,
         ranking: Ranking,
     ) -> Self {
-        let mut next = self.with_transition(transition, ranking);
+        let mut next = self.with_transition(from, transition, ranking);
         next.goal_preference = to_preferred.is_some_and(|heading| {
             transition.to.position == to_tile && transition.to.incoming_heading != heading
         }) as u8;
@@ -680,7 +690,7 @@ fn deterministic_dijkstra(
         }
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
-            let next_rank = rank.with_transition(transition, Ranking::Line);
+            let next_rank = rank.with_transition(state.position, transition, Ranking::Line);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);
@@ -745,7 +755,8 @@ fn deterministic_access_tile_dijkstra(
         }
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
-            let next_rank = rank.with_transition_to(transition, to_tile, to_preferred, ranking);
+            let next_rank =
+                rank.with_transition_to(state.position, transition, to_tile, to_preferred, ranking);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);
@@ -1049,7 +1060,9 @@ mod tests {
         let find = |map: &GameMap| {
             RoadTopology::compile(map)
                 .expect("fixture topology compiles")
-                .find_car_path(map, (1, 4).into(), (6, 4).into(), None, None)
+                .find_car_path(map, (1, 4).into(), (6, 4).into(), None, None, |_, step| {
+                    u64::from(step.travel_millis)
+                })
                 .expect("the roads connect")
         };
 

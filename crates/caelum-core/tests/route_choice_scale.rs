@@ -169,11 +169,11 @@ fn measure_row(row: ScaleRow) -> RowEvidence {
     let post_spawn_tick_us = tick_start.elapsed().as_micros();
 
     println!(
-        "{} count={} services={} distinct_od={} route_spawn_us={} post_spawn_tick_us={} walk={} car={} bus={} metro={} planless={} transit_service_count={} transit_shape_count={} transit_flow_refreshes={} car_prepared_access_paths={}",
+        "{} count={} services={} distinct_od={} route_spawn_us={} post_spawn_tick_us={} walk={} car={} bus={} metro={} planless={} transit_service_count={} transit_shape_count={} transit_flow_refreshes={} car_prepared_access_paths={} car_traffic_searches={}",
         row.label, row.count, services, distinct_od, route_spawn_us, post_spawn_tick_us,
         walk, car, bus, metro, planless,
         stats.transit_service_count, stats.transit_shape_count, stats.transit_flow_refreshes,
-        stats.car_prepared_access_paths,
+        stats.car_prepared_access_paths, stats.car_traffic_searches,
     );
     RowEvidence { stats, distinct_od }
 }
