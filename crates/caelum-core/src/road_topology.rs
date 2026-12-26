@@ -99,7 +99,7 @@ impl RoadTopology {
     }
 
     /// Route between two specific road access tiles without expanding either
-    /// endpoint to adjacent roads.
+    /// endpoint to adjacent roads. Bus lines and their estimates use this.
     pub fn find_path_between_access_tiles(
         &self,
         map: &GameMap,
@@ -115,7 +115,31 @@ impl RoadTopology {
             to_tile,
             from_preferred,
             to_preferred,
+            Ranking::Line,
         )
+    }
+
+    /// [`Self::find_path_between_access_tiles`] for a car. It skips the lists
+    /// that settle ties between equal paths for bus lines, which are most of
+    /// the cost of a search on a large map.
+    pub(crate) fn find_car_path(
+        &self,
+        map: &GameMap,
+        from_tile: Point,
+        to_tile: Point,
+        from_preferred: Option<Heading>,
+        to_preferred: Option<Heading>,
+    ) -> Option<TransitPath> {
+        deterministic_access_tile_dijkstra(
+            self,
+            map,
+            from_tile,
+            to_tile,
+            from_preferred,
+            to_preferred,
+            Ranking::Car,
+        )
+        .ok()
     }
 
     pub fn find_terminal_reversal(
@@ -220,7 +244,7 @@ impl RoadTopology {
     /// without an artificial step cap that would false-negative long loops.
     fn find_reversal_path(&self, start: RoadState, goal: RoadState) -> Option<TransitPath> {
         let mut best: BTreeMap<RoadState, PathRank> = BTreeMap::new();
-        let mut parents: BTreeMap<RoadState, (RoadState, RoadTransition)> = BTreeMap::new();
+        let mut parents: BTreeMap<RoadState, (RoadState, &RoadTransition)> = BTreeMap::new();
         let mut heap = BinaryHeap::new();
 
         let start_rank = PathRank::zero();
@@ -234,11 +258,11 @@ impl RoadTopology {
 
             // Goal: reached the goal state with at least one transition.
             if state == goal && rank.movement_count > 0 {
-                return Some(build_road_path(state, rank.total_millis, &parents));
+                return Some(build_road_path(state, &parents));
             }
 
             for transition in self.transitions.get(&state).into_iter().flatten() {
-                let next_rank = rank.with_transition(transition);
+                let next_rank = rank.with_transition(transition, Ranking::Line);
                 let should_update = best
                     .get(&transition.to)
                     .is_none_or(|existing| next_rank < *existing);
@@ -246,7 +270,7 @@ impl RoadTopology {
                     continue;
                 }
                 best.insert(transition.to, next_rank.clone());
-                parents.insert(transition.to, (state, transition.clone()));
+                parents.insert(transition.to, (state, transition));
                 heap.push(Reverse((next_rank, transition.to)));
             }
         }
@@ -529,6 +553,19 @@ fn merge_and_canonicalize(
     transitions
 }
 
+/// How a search settles paths that take equally long, in equally many steps and
+/// with the same preferred headings.
+#[derive(Clone, Copy, PartialEq)]
+enum Ranking {
+    /// Bus lines: by the headings, then the step names. Two equal paths can
+    /// reach a stop from different sides, and from one of them the bus may not
+    /// be able to turn around, so this order must not change.
+    Line,
+    /// Cars: the first path found. The search works in a fixed order, so the
+    /// path does not depend on the order of the tiles in memory.
+    Car,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PathRank {
     total_millis: u64,
@@ -557,13 +594,16 @@ impl PathRank {
         self
     }
 
-    fn with_transition(&self, transition: &RoadTransition) -> Self {
+    fn with_transition(&self, transition: &RoadTransition, ranking: Ranking) -> Self {
         let mut next = self.clone();
         next.total_millis += u64::from(transition.travel_millis);
         next.movement_count += 1;
-        next.direction_key
-            .push(heading_rank(transition.to.incoming_heading));
-        next.stable_keys.push(transition.stable_key.clone());
+        // A car's lists stay empty, so copying and comparing them costs nothing.
+        if ranking == Ranking::Line {
+            next.direction_key
+                .push(heading_rank(transition.to.incoming_heading));
+            next.stable_keys.push(transition.stable_key.clone());
+        }
         next
     }
 
@@ -572,8 +612,9 @@ impl PathRank {
         transition: &RoadTransition,
         to_tile: Point,
         to_preferred: Option<Heading>,
+        ranking: Ranking,
     ) -> Self {
-        let mut next = self.with_transition(transition);
+        let mut next = self.with_transition(transition, ranking);
         next.goal_preference = to_preferred.is_some_and(|heading| {
             transition.to.position == to_tile && transition.to.incoming_heading != heading
         }) as u8;
@@ -602,7 +643,7 @@ fn deterministic_dijkstra(
     }
     let target_is_road = is_road(map, *to);
     let mut best = BTreeMap::new();
-    let mut parents: BTreeMap<RoadState, (RoadState, RoadTransition)> = BTreeMap::new();
+    let mut parents: BTreeMap<RoadState, (RoadState, &RoadTransition)> = BTreeMap::new();
     let mut heap = BinaryHeap::new();
 
     for state in starts {
@@ -631,15 +672,15 @@ fn deterministic_dijkstra(
         // `movement_count > 0` guard in `find_reversal_path`.
         if rank.movement_count > 0 {
             if target_is_road && state.position == *to {
-                return Some(build_road_path(state, rank.total_millis, &parents));
+                return Some(build_road_path(state, &parents));
             }
             if !target_is_road && manhattan(state.position, *to) == 1 {
-                return Some(build_road_path(state, rank.total_millis, &parents));
+                return Some(build_road_path(state, &parents));
             }
         }
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
-            let next_rank = rank.with_transition(transition);
+            let next_rank = rank.with_transition(transition, Ranking::Line);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);
@@ -647,7 +688,7 @@ fn deterministic_dijkstra(
                 continue;
             }
             best.insert(transition.to, next_rank.clone());
-            parents.insert(transition.to, (state, transition.clone()));
+            parents.insert(transition.to, (state, transition));
             heap.push(Reverse((next_rank, transition.to)));
         }
     }
@@ -661,6 +702,7 @@ fn deterministic_access_tile_dijkstra(
     to_tile: Point,
     from_preferred: Option<Heading>,
     to_preferred: Option<Heading>,
+    ranking: Ranking,
 ) -> Result<TransitPath, LegFailureReason> {
     if map.tile(from_tile).is_none() {
         return Err(LegFailureReason::NoLegalEntryHeading);
@@ -680,7 +722,7 @@ fn deterministic_access_tile_dijkstra(
         return Err(LegFailureReason::NoLegalEntryHeading);
     }
     let mut best = BTreeMap::new();
-    let mut parents: BTreeMap<RoadState, (RoadState, RoadTransition)> = BTreeMap::new();
+    let mut parents: BTreeMap<RoadState, (RoadState, &RoadTransition)> = BTreeMap::new();
     let mut heap = BinaryHeap::new();
 
     for state in starts {
@@ -699,11 +741,11 @@ fn deterministic_access_tile_dijkstra(
             continue;
         }
         if rank.movement_count > 0 && state.position == to_tile {
-            return Ok(build_road_path(state, rank.total_millis, &parents));
+            return Ok(build_road_path(state, &parents));
         }
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
-            let next_rank = rank.with_transition_to(transition, to_tile, to_preferred);
+            let next_rank = rank.with_transition_to(transition, to_tile, to_preferred, ranking);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);
@@ -711,7 +753,7 @@ fn deterministic_access_tile_dijkstra(
                 continue;
             }
             best.insert(transition.to, next_rank.clone());
-            parents.insert(transition.to, (state, transition.clone()));
+            parents.insert(transition.to, (state, transition));
             heap.push(Reverse((next_rank, transition.to)));
         }
     }
@@ -764,18 +806,23 @@ fn road_start_states(topology: &RoadTopology, position: Point) -> Vec<RoadState>
     states
 }
 
+/// The path to `goal`. It stores empty-road times, whatever the search ranked
+/// the steps by.
 fn build_road_path(
     goal: RoadState,
-    total_millis: u64,
-    parents: &BTreeMap<RoadState, (RoadState, RoadTransition)>,
+    parents: &BTreeMap<RoadState, (RoadState, &RoadTransition)>,
 ) -> TransitPath {
     let mut cursor = goal;
     let mut reversed = Vec::new();
     while let Some((parent, transition)) = parents.get(&cursor) {
-        reversed.push((*parent, transition.clone()));
+        reversed.push((*parent, *transition));
         cursor = *parent;
     }
     reversed.reverse();
+    let total_millis: u64 = reversed
+        .iter()
+        .map(|(_, transition)| u64::from(transition.travel_millis))
+        .sum();
 
     let steps = reversed
         .into_iter()
@@ -784,7 +831,7 @@ fn build_road_path(
             entering_heading: from.incoming_heading,
             leaving_heading: transition.to.incoming_heading,
             movement: transition.movement,
-            geometry: transition.geometry,
+            geometry: transition.geometry.clone(),
             travel_seconds: f64::from(transition.travel_millis) / 1_000.0,
         })
         .collect();
@@ -952,4 +999,62 @@ pub(crate) fn is_road(map: &GameMap, point: Point) -> bool {
 
 fn manhattan(first: Point, second: Point) -> u32 {
     first.x.abs_diff(second.x) + first.y.abs_diff(second.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intent::RoadPreset;
+    use crate::road::{apply_road_mutation, RoadMutation};
+    use crate::state::create_initial_snapshot;
+
+    /// Two roads from (1,4) to (6,4) that take equally long, so the search
+    /// meets a tie. Each is nine tiles, and the two right turns and one left
+    /// turn of the northern one cost as much as the two left turns of the
+    /// southern one.
+    fn two_equal_roads() -> GameMap {
+        let mut state = create_initial_snapshot();
+        for corners in [
+            &[(1, 4), (1, 2), (4, 2), (4, 4), (6, 4)][..],
+            &[(1, 4), (1, 6), (6, 6), (6, 4)],
+        ] {
+            for ends in corners.windows(2) {
+                let (from, to) = (Point::from(ends[0]), Point::from(ends[1]));
+                let length = from.x.abs_diff(to.x) + from.y.abs_diff(to.y);
+                let points = (0..=length as i32)
+                    .map(|step| Point {
+                        x: from.x + step * (to.x - from.x).signum(),
+                        y: from.y + step * (to.y - from.y).signum(),
+                    })
+                    .collect();
+                state = apply_road_mutation(
+                    &state,
+                    &RoadMutation::LayRoadLine {
+                        points,
+                        preset: RoadPreset::TwoWay,
+                    },
+                )
+                .expect("fixture road should apply")
+                .snapshot;
+            }
+        }
+        state.map
+    }
+
+    #[test]
+    fn car_search_gives_the_same_path_with_tiles_in_another_order() {
+        let map = two_equal_roads();
+        let mut reordered = map.clone();
+        reordered.tiles.reverse();
+        let find = |map: &GameMap| {
+            RoadTopology::compile(map)
+                .expect("fixture topology compiles")
+                .find_car_path(map, (1, 4).into(), (6, 4).into(), None, None)
+                .expect("the roads connect")
+        };
+
+        assert_eq!(find(&map).road_steps().len(), 9);
+        assert_eq!(find(&map).total_travel_seconds(), 13.25);
+        assert_eq!(find(&map), find(&reordered));
+    }
 }

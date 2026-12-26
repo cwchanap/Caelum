@@ -99,15 +99,13 @@ impl PrivateCarPlanner {
                 destination_access.preferred_heading,
             ))
             .or_insert_with(|| {
-                road_topology
-                    .find_path_between_access_tiles(
-                        &state.map,
-                        origin_access.road_point,
-                        destination_access.road_point,
-                        origin_access.preferred_heading,
-                        destination_access.preferred_heading,
-                    )
-                    .ok()
+                road_topology.find_car_path(
+                    &state.map,
+                    origin_access.road_point,
+                    destination_access.road_point,
+                    origin_access.preferred_heading,
+                    destination_access.preferred_heading,
+                )
             })
             .clone()?;
         let TransitPath::Road { steps, .. } = &path else {
