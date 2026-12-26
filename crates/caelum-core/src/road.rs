@@ -177,11 +177,19 @@ pub fn apply_road_mutation(
         // `finish_road_change` has just re-derived the stored sides from this
         // exact finished geometry, so reading them here does not trust input.
         for point in &plan.taken_over {
-            let finished = candidate
+            let finished_tile = candidate.map.tile(*point);
+            let finished = finished_tile
+                .is_some_and(|tile| tile.road_structure_id.is_some() || tile.avenue_side.is_some());
+            // A taken-over street dead end may survive as a dangling one-way
+            // lane when the piece is too short for a turnaround. Direct pair
+            // derivation still marks it as avenue, so check the end shape too.
+            let stranded_dead_end = baseline
                 .map
                 .tile(*point)
-                .is_some_and(|tile| tile.road_structure_id.is_some() || tile.avenue_side.is_some());
-            if !finished {
+                .is_some_and(|tile| tile.one_way.is_none() && tile.road_connections.len() == 1)
+                && finished_tile
+                    .is_some_and(|tile| tile.one_way.is_some() && tile.road_connections.len() < 2);
+            if !finished || stranded_dead_end {
                 return Err(GameplayRejection::at(RejectionCode::NoRoomToNarrow, *point));
             }
         }
