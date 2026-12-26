@@ -246,6 +246,74 @@ fn assert_exact_leg_shape(
     }
 }
 
+/// CAELUM-71: between these stops two paths take equally long, and only the one
+/// bus lines pick by their headings and step names lets the bus turn around.
+#[test]
+fn shuttle_on_equally_fast_streets_keeps_the_path_that_can_turn_around() {
+    let mut engine = blank_engine();
+    for [from, to] in [
+        [point(8, 9), point(8, 5)],
+        [point(8, 5), point(6, 5)],
+        [point(6, 5), point(6, 6)],
+        [point(8, 8), point(5, 8)],
+        [point(5, 8), point(5, 6)],
+    ] {
+        dispatch(
+            &mut engine,
+            GameIntent::LayRoadLine {
+                points: (0..=(to.x - from.x).abs() + (to.y - from.y).abs())
+                    .map(|step| {
+                        point(
+                            from.x + step * (to.x - from.x).signum(),
+                            from.y + step * (to.y - from.y).signum(),
+                        )
+                    })
+                    .collect(),
+                preset: RoadPreset::TwoWay,
+            },
+        );
+    }
+    for stop in [point(8, 10), point(6, 7)] {
+        dispatch(&mut engine, GameIntent::AddBusStop { point: stop });
+    }
+    let waypoint_ids: Vec<String> = engine
+        .snapshot()
+        .transit
+        .stops
+        .iter()
+        .map(|stop| stop.id.clone())
+        .collect();
+
+    let preview = engine.preview_route(RoutePreviewRequest {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Shuttle,
+        waypoint_ids: waypoint_ids.clone(),
+        route_id: None,
+        expected_revision: None,
+        generation: 1,
+    });
+    assert_eq!(preview.legs.len(), 4);
+    for leg in &preview.legs {
+        assert_eq!(leg.status, RouteLegStatus::Connected, "preview: {leg:?}");
+    }
+
+    dispatch(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Shuttle,
+            waypoint_ids,
+        },
+    );
+    let snapshot = engine.snapshot();
+    let route = newest_route(&snapshot);
+    assert_eq!(route.legs.len(), 4);
+    for (committed, previewed) in route.legs.iter().zip(&preview.legs) {
+        assert_eq!(committed.status, RouteLegStatus::Connected);
+        assert_eq!(committed.current_path, previewed.current_path);
+    }
+}
+
 #[test]
 fn preview_and_committed_route_use_identical_leg_paths() {
     let mut engine = editable_network_engine();

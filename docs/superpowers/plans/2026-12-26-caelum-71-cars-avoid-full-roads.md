@@ -11,12 +11,12 @@ Each checkpoint ends with the core tests passing.
 
 ### CP1 — Cheaper road search for cars (D3)
 
-- [ ] Add a second scene to `tests/route_choice_scale.rs`: a large map with a street grid and many different trips. The current scene has one road, so it can't show the cost of searching or a second road. The new scene steps ordinary 100 ms ticks at 4× speed through the hour in which 2,000 commuters leave, as in D3, and prints the average and the worst tick. The current rows keep timing one batch.
-- [ ] The new scene checks its own load, outside the timing. It takes workers the way the current fixture does (with a job, not on a day off), starts without trips, and spreads their departures evenly over the 50 s of that hour. At the end 2,000 people have left and at least 1,500 of them drive. Print both numbers and the number of different trips next to the times.
-- [ ] Run both on the unchanged core first and note the times for the PR.
-- [ ] `road_topology.rs`: a crate-private access-tile search for cars that ranks paths without the lists of names and directions. The car planner uses it for the usual road. `find_path_between_access_tiles` keeps its signature and order for lines. Both share one implementation, which refers to road steps instead of copying them.
-- [ ] Test in `tests/route_preview.rs`, in preview and commit: two-way streets (8,9) → (8,5) → (6,5) → (6,6), then (8,8) → (5,8) → (5,6), with a shuttle between stops at (8,10) and (6,7). All four legs connect. Without the old order for lines, this shuttle is refused.
-- [ ] Test: the car search gives the same path when the tiles are stored in another order.
+- [x] Add a second scene to `tests/route_choice_scale.rs`: a large map with a street grid and many different trips. The current scene has one road, so it can't show the cost of searching or a second road. The new scene steps ordinary 100 ms ticks at 4× speed through the hour in which 2,000 commuters leave, as in D3, and prints the average and the worst tick. The current rows keep timing one batch.
+- [x] The new scene checks its own load, outside the timing. It takes workers the way the current fixture does (with a job, not on a day off), starts without trips, and spreads their departures evenly over the 50 s of that hour. At the end 2,000 people have left and at least 1,500 of them drive. Print both numbers and the number of different trips next to the times.
+- [x] Run both on the unchanged core first and note the times for the PR.
+- [x] `road_topology.rs`: a crate-private access-tile search for cars that ranks paths without the lists of names and directions. The car planner uses it for the usual road. `find_path_between_access_tiles` keeps its signature and order for lines. Both share one implementation, which refers to road steps instead of copying them.
+- [x] Test in `tests/route_preview.rs`, in preview and commit: two-way streets (8,9) → (8,5) → (6,5) → (6,6), then (8,8) → (5,8) → (5,6), with a shuttle between stops at (8,10) and (6,7). All four legs connect. Without the old order for lines, this shuttle is refused.
+- [x] Test: the car search gives the same path when the tiles are stored in another order.
 
 ### CP2 — One place for road time (D1)
 
