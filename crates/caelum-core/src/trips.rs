@@ -1641,6 +1641,19 @@ mod tests {
         assert!((second.arrival_time - state.time - second_seconds).abs() < 1e-9);
     }
 
+    /// Only the junction where the two roads part is full. Both roads leave it,
+    /// but the north one with a slower left turn, so the south one is quicker.
+    /// Fails if the search charges the tile a step enters.
+    #[test]
+    fn a_search_charges_the_tile_a_car_leaves() {
+        let (state, topology, home, workplace) = two_road_fixture();
+        let flow = traffic::RoadFlow::from([(Point { x: 6, y: 8 }, 4)]);
+        let car = traffic::private_car_candidate(&state, &topology, &flow, home, workplace)
+            .expect("fixture OD has a car candidate");
+        assert!(!goes_north(&car.path));
+        assert!((car.estimated_seconds - 183.4375).abs() < 1e-9);
+    }
+
     #[test]
     fn people_who_walk_neither_count_as_cars_nor_search_again() {
         let (state, topology, home, workplace) = two_road_fixture();

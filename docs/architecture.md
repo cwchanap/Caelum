@@ -335,8 +335,9 @@ Every `RoadFlow` change is a car departure or arrival boundary. Private-car
 arrival timestamps are frozen at departure.
 Bus runtime road-step time consumes one borrowed `RoadFlow` while preserving
 fractional `step_progress`.
-Stored route and car paths keep empty-road step times. TypeScript derives only
-the current-road Traffic overlay from snapshot trip state.
+Stored route and car paths keep empty-road step times. Rust projects the cars on
+each road tile into `frame.trafficFlow`, and TypeScript renders those counts as
+the Traffic overlay.
 
 **One place for road time (CAELUM-71).** `traffic.rs` turns the cars on a tile
 into the number that slows it down, from 4 (room) to 12 (the cap). Vehicles and
