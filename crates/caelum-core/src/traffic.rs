@@ -11,7 +11,8 @@ pub type RoadFlow = BTreeMap<Point, u16>;
 
 pub const CAR_ACCESS_SECONDS: f64 = 120.0;
 pub const ROAD_FLOW_CAPACITY: u16 = 4;
-pub const MAX_CONGESTION_MULTIPLIER: f64 = 3.0;
+/// Cars on a tile past which it gets no slower: three times its empty-road time.
+pub const MAX_ROAD_LOAD: u16 = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrivateCarCandidate {
@@ -20,13 +21,10 @@ pub struct PrivateCarCandidate {
 }
 
 /// The one congestion rule: the number by which `cars` on a tile slow it down,
-/// from [`ROAD_FLOW_CAPACITY`] (there is room) up to the cap. A tile takes its
-/// empty-road time times this number over the capacity.
+/// from [`ROAD_FLOW_CAPACITY`] (there is room) up to [`MAX_ROAD_LOAD`]. A tile takes
+/// its empty-road time times this number over the capacity.
 fn road_load(cars: u16) -> u16 {
-    cars.clamp(
-        ROAD_FLOW_CAPACITY,
-        ROAD_FLOW_CAPACITY * MAX_CONGESTION_MULTIPLIER as u16,
-    )
+    cars.clamp(ROAD_FLOW_CAPACITY, MAX_ROAD_LOAD)
 }
 
 fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
