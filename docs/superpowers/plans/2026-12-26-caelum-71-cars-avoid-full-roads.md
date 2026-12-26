@@ -20,7 +20,7 @@ Each checkpoint ends with the core tests passing.
 
 ### CP2 — One place for road time (D1)
 
-- [ ] `traffic.rs`: one congestion rule behind `effective_road_step_seconds` and the car planner. No behaviour changes in this step, so the traffic, trip and router tests pass unedited.
+- [x] `traffic.rs`: one congestion rule behind `effective_road_step_seconds` and the car planner. No behaviour changes in this step, so the traffic, trip and router tests pass unedited.
 
 ### CP3 — Cars pick their road (D2)
 
