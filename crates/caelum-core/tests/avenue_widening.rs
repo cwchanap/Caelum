@@ -5,7 +5,9 @@ use caelum_core::model::{
 };
 use caelum_core::road::RoadMutation;
 use caelum_core::transit::ROAD_COST;
-use caelum_core::{GameEngine, GameIntent, RejectionCode, RoadMutationPreviewRequest, RoadPreset};
+use caelum_core::{
+    GameEngine, GameIntent, RejectionCode, RoadMutationPreviewRequest, RoadPreset, RouteImpactKind,
+};
 
 fn point(x: i32, y: i32) -> Point {
     Point { x, y }
@@ -463,6 +465,65 @@ fn two_tiles_between_streets_refuses_with_no_room_to_narrow() {
     assert!(!result.applied);
     assert_eq!(result.rejection, preview.rejection);
     assert_map_and_budget_unchanged(&engine, &before);
+}
+
+/// Review reproduction: a two-tile widening at a street's dead end leaves the
+/// taken-over end as a one-way lane with no turnaround behind it. Refuse the
+/// stroke before charging so the shuttle and its road access survive.
+#[test]
+fn short_widening_at_a_street_dead_end_refuses_with_no_room_to_narrow() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=20).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    dispatch(&mut engine, GameIntent::AddBusStop { point: point(3, 6) });
+    dispatch(
+        &mut engine,
+        GameIntent::AddBusStop {
+            point: point(16, 6),
+        },
+    );
+    dispatch(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Shuttle,
+            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        },
+    );
+    let before = engine.snapshot();
+
+    let stroke = widen_stroke(3..=4, 8);
+    let preview = preview(&engine, stroke.clone());
+    assert_eq!(
+        preview.rejection.as_ref().map(|rejection| &rejection.code),
+        Some(&RejectionCode::NoRoomToNarrow),
+        "preview rejection: {:?}",
+        preview.rejection
+    );
+
+    let result = commit(&mut engine, stroke);
+    assert!(!result.applied);
+    assert_eq!(result.rejection, preview.rejection);
+    assert_map_and_budget_unchanged(&engine, &before);
+    let after = engine.snapshot();
+    let route = after
+        .transit
+        .routes
+        .iter()
+        .find(|route| route.id == "route-001")
+        .expect("fixture route");
+    assert!(
+        !route.path_broken
+            && route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+        "the refused stroke must preserve the shuttle: {:?}",
+        route.legs
+    );
 }
 
 /// Old streets in both rows would each lose a direction: refused.
@@ -1058,4 +1119,96 @@ fn widening_exactly_between_two_shuttle_stops_keeps_the_shuttle_connected() {
             ),
         ]
     );
+}
+
+/// Review reproduction: widening a whole dead-end street serving both shuttle
+/// stops turns its ends into turnarounds. Those end pieces must offer the same
+/// in-place quarter turn a narrowing does, in preview and after commit.
+#[test]
+fn widening_the_full_street_between_two_shuttle_stops_keeps_turnaround_reversals_connected() {
+    let mut engine = blank_engine();
+    lay(
+        &mut engine,
+        (3..=20).map(|x| point(x, 7)).collect(),
+        RoadPreset::TwoWay,
+    );
+    dispatch(&mut engine, GameIntent::AddBusStop { point: point(3, 6) });
+    dispatch(
+        &mut engine,
+        GameIntent::AddBusStop {
+            point: point(20, 6),
+        },
+    );
+    dispatch(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Shuttle,
+            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        },
+    );
+
+    let stroke = widen_stroke(3..=20, 8);
+    let preview = preview(&engine, stroke.clone());
+    assert_eq!(preview.rejection, None, "preview: {:?}", preview.rejection);
+    assert!(
+        !preview
+            .route_impacts
+            .iter()
+            .any(|impact| impact.kind == RouteImpactKind::Broken),
+        "turnarounds must keep the shuttle out of the broken-route preview: {:?}",
+        preview.route_impacts
+    );
+
+    let result = commit(&mut engine, stroke);
+    assert!(result.applied, "widening should apply: {result:?}");
+    let snapshot = engine.snapshot();
+    let route = snapshot
+        .transit
+        .routes
+        .iter()
+        .find(|route| route.id == "route-001")
+        .expect("fixture route");
+    assert!(
+        !route.path_broken
+            && route
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+        "the shuttle must stay connected after widening the whole street: {:?}",
+        route.legs
+    );
+    let reversals: Vec<_> = route
+        .legs
+        .iter()
+        .filter(|leg| leg.kind == RouteLegKind::TerminalReversal)
+        .collect();
+    assert_eq!(
+        reversals.len(),
+        2,
+        "shuttle reversal legs: {:?}",
+        route.legs
+    );
+    for leg in reversals {
+        let [step] = leg
+            .current_path
+            .as_ref()
+            .expect("terminal reversal path")
+            .road_steps()
+        else {
+            panic!("turnaround terminal turn must be one in-place step: {leg:?}");
+        };
+        assert!(
+            matches!(
+                step.movement,
+                MovementKind::RightTurn | MovementKind::LeftTurn
+            ),
+            "turnaround terminal turn must be a quarter turn: {step:?}"
+        );
+        let PathGeometry::QuadraticBezier { from, to, .. } = &step.geometry else {
+            panic!("turnaround terminal turn must use an in-place curve: {step:?}");
+        };
+        assert_eq!(from, &TripPosition::from(step.position));
+        assert_eq!(to, &TripPosition::from(step.position));
+    }
 }

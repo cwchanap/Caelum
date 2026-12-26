@@ -36,7 +36,7 @@ pub struct RoadTransition {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoadTopology {
     transitions: BTreeMap<RoadState, Vec<RoadTransition>>,
-    narrowing_tiles: BTreeSet<Point>,
+    end_piece_tiles: BTreeSet<Point>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +75,7 @@ impl RoadTopology {
     pub fn empty() -> Self {
         Self {
             transitions: BTreeMap::new(),
-            narrowing_tiles: BTreeSet::new(),
+            end_piece_tiles: BTreeSet::new(),
         }
     }
 
@@ -84,15 +84,9 @@ impl RoadTopology {
         let structures = compile_structure_transitions(map)?;
         Ok(Self {
             transitions: merge_and_canonicalize(ordinary, structures),
-            narrowing_tiles: map
-                .tiles
-                .iter()
-                .filter(|tile| {
-                    tile.kind == "road"
-                        && crate::avenues::stored_narrowing_from(map, Point::from((tile.x, tile.y)))
-                            .is_some()
-                })
-                .map(|tile| Point::from((tile.x, tile.y)))
+            end_piece_tiles: crate::avenues::stored_end_pieces(map)
+                .into_iter()
+                .flat_map(|piece| [piece.a, piece.b])
                 .collect(),
         })
     }
@@ -155,12 +149,12 @@ impl RoadTopology {
         // Direct terminal turns reuse the transition's cost/headings but keep
         // `RoadPathStep.position` as the service anchor (the terminal), not
         // the transition's to.position — avoids a backward jump when the next
-        // service leg resumes. U-turns are valid at ordinary terminals. At a
-        // narrowing, the joined end piece is also where one avenue lane turns
-        // into the other, so accept a direct quarter turn there as well.
+        // service leg resumes. U-turns are valid at ordinary terminals. At an
+        // avenue end piece, the joined tile is also where one lane turns into
+        // the other, so accept a direct quarter turn there as well.
         if let Some(transition) = self.transition_for(start, next_required_entry_heading) {
             let direct_terminal_turn = transition.movement == MovementKind::UTurn
-                || (self.narrowing_tiles.contains(&terminal)
+                || (self.end_piece_tiles.contains(&terminal)
                     && matches!(
                         transition.movement,
                         MovementKind::RightTurn | MovementKind::LeftTurn
