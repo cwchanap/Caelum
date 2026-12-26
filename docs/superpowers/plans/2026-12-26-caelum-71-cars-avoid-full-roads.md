@@ -24,10 +24,10 @@ Each checkpoint ends with the core tests passing.
 
 ### CP3 — Cars pick their road (D2)
 
-- [ ] `road_topology.rs`: the search for cars takes the cost of a step from its caller. The returned path always stores empty-road times.
-- [ ] `traffic.rs`: the whole-number cost, from the rule of CP2, for the search and for comparing the two roads. The car planner searches in traffic only when the usual path has a full tile, keeps the other road and the count of cars as in D2, and returns the faster of the two.
-- [ ] `route_choice.rs`: count a car for its trip only when the car is really chosen, and add the number of searches in traffic to the batch counts.
-- [ ] Tests:
+- [x] `road_topology.rs`: the search for cars takes the cost of a step from its caller. The returned path always stores empty-road times.
+- [x] `traffic.rs`: the whole-number cost, from the rule of CP2, for the search and for comparing the two roads. The car planner searches in traffic only when the usual path has a full tile, keeps the other road and the count of cars as in D2, and returns the faster of the two.
+- [x] `route_choice.rs`: count a car for its trip only when the car is really chosen, and add the number of searches in traffic to the batch counts.
+- [x] Tests:
   - two equal roads: the first 4 cars share one, the next ones use the other, and 20 cars split 10 and 10;
   - another road 4 tiles longer: 12 cars split 6 and 6, which fails if a search that finds the usual road forgets the other one;
   - a much longer road stays empty while the full one is still quicker;
@@ -39,8 +39,8 @@ Each checkpoint ends with the core tests passing.
   - two roads that take exactly the same time in traffic, with their street and avenue tiles in a different order: the car keeps the usual one. Use 8 cars counting the one that chooses, because with 5 the avenue times are round numbers and hide the error;
   - the path of a car on the other road stores empty-road times;
   - the same city gives the same choices twice, and one long tick gives the same result as many short ones.
-- [ ] The planner test that says "without another dijkstra" gets a name that is still true.
-- [ ] Comments in `route_choice.rs` and `trips.rs` say that a batch chooses exactly like one car after another planned on its own. With the reuse for 4 cars that holds only where there is no other road, as in the test that checks it. Say so there.
+- [x] The planner test that says "without another dijkstra" gets a name that is still true.
+- [x] Comments in `route_choice.rs` and `trips.rs` say that a batch chooses exactly like one car after another planned on its own. With the reuse for 4 cars that holds only where there is no other road, as in the test that checks it. Say so there.
 
 ### CP4 — Evidence and docs
 

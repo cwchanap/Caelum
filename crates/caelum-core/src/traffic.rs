@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::commute::WALK_SECONDS_PER_TILE;
 use crate::model::{
-    GameSnapshot, Heading, Point, RoadPathStep, StopRoadAccess, TransitPath, TripStatus,
+    GameMap, GameSnapshot, Heading, Point, RoadPathStep, StopRoadAccess, TransitPath, TripStatus,
 };
 use crate::road_topology::RoadTopology;
 use crate::stop_access::derive_stop_access_for_footprint;
@@ -31,6 +31,25 @@ fn road_load(cars: u16) -> u16 {
 
 fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
     flow.get(&position).copied().unwrap_or(0)
+}
+
+/// A choosing car's time over one step, counting itself: the empty-road
+/// milliseconds times the [`road_load`], which is the time in quarter
+/// milliseconds. Whole numbers keep two equally quick roads exactly equal.
+fn car_step_cost(flow: &RoadFlow, position: Point, empty_millis: u32) -> u64 {
+    let load = road_load(cars_on(flow, position).saturating_add(1));
+    u64::from(empty_millis) * u64::from(load)
+}
+
+/// [`car_step_cost`] over a stored path, which keeps empty-road seconds.
+fn car_road_cost(flow: &RoadFlow, path: &TransitPath) -> u64 {
+    path.road_steps()
+        .iter()
+        .map(|step| {
+            let empty_millis = (step.travel_seconds * 1_000.0).round() as u32;
+            car_step_cost(flow, step.position, empty_millis)
+        })
+        .sum()
 }
 
 pub fn congestion_multiplier(flow: u16) -> f64 {
@@ -65,16 +84,31 @@ fn road_path_points(path: &TransitPath) -> BTreeSet<Point> {
     }
 }
 
-/// Cached (origin access, destination access) Dijkstra key: the road points
-/// and preferred headings fully identify one private-car road search.
+/// One trip on the road: the access tile and preferred heading at its start and
+/// at its end.
 type CarPathKey = (Point, Option<Heading>, Point, Option<Heading>);
+
+/// A trip searches the traffic again after this many cars have set off on it.
+const CARS_PER_SEARCH: u16 = ROAD_FLOW_CAPACITY;
+
+/// Another road for a trip whose usual road has a full tile.
+struct OtherRoad {
+    /// The last road a search in traffic found that was not the usual one.
+    path: Option<TransitPath>,
+    /// Cars that set off on the trip since that search.
+    cars_since_search: u16,
+}
 
 /// Batch-oriented private-car planner: hoists per-building road-access
 /// derivation and access-pair Dijkstra out of the per-candidate path, while
-/// exact-tile walks and current-flow scoring stay per-call.
+/// exact-tile walks and current-flow scoring stay per-call. It lives for one
+/// batch, so nothing it learns about traffic outlives the batch.
 pub(crate) struct PrivateCarPlanner {
     pub(crate) access_by_tile: HashMap<Point, Option<StopRoadAccess>>,
+    /// The usual road of each trip: the fastest one when empty.
     pub(crate) prepared_paths: HashMap<CarPathKey, Option<TransitPath>>,
+    other_roads: HashMap<CarPathKey, OtherRoad>,
+    traffic_searches: usize,
 }
 
 impl PrivateCarPlanner {
@@ -91,6 +125,8 @@ impl PrivateCarPlanner {
         Self {
             access_by_tile,
             prepared_paths: HashMap::new(),
+            other_roads: HashMap::new(),
+            traffic_searches: 0,
         }
     }
 
@@ -102,48 +138,33 @@ impl PrivateCarPlanner {
         origin: Point,
         destination: Point,
     ) -> Option<PrivateCarCandidate> {
-        let origin_access = self.access_by_tile.get(&origin).copied()??;
-        let destination_access = self.access_by_tile.get(&destination).copied()??;
-        let path = self
+        let trip = self.trip(origin, destination)?;
+        let (from_tile, from_preferred, to_tile, to_preferred) = trip;
+        let usual = self
             .prepared_paths
-            .entry((
-                origin_access.road_point,
-                origin_access.preferred_heading,
-                destination_access.road_point,
-                destination_access.preferred_heading,
-            ))
+            .entry(trip)
             .or_insert_with(|| {
                 road_topology.find_car_path(
                     &state.map,
-                    origin_access.road_point,
-                    destination_access.road_point,
-                    origin_access.preferred_heading,
-                    destination_access.preferred_heading,
+                    from_tile,
+                    to_tile,
+                    from_preferred,
+                    to_preferred,
+                    |_, transition| u64::from(transition.travel_millis),
                 )
             })
             .clone()?;
-        let TransitPath::Road { steps, .. } = &path else {
-            return None;
-        };
-        if steps.is_empty() {
+        if usual.road_steps().is_empty() {
             return None;
         }
+        let (path, road_cost) = self.quicker_road(&state.map, road_topology, flow, trip, usual);
 
-        let road_seconds = steps
-            .iter()
-            .map(|step| {
-                let flow_with_candidate = cars_on(flow, step.position).saturating_add(1);
-                step.travel_seconds * congestion_multiplier(flow_with_candidate)
-            })
-            .sum::<f64>();
-        let estimated_seconds = f64::from(manhattan_distance(&origin, &origin_access.road_point))
+        let road_seconds = road_cost as f64 / (1_000.0 * f64::from(ROAD_FLOW_CAPACITY));
+        let estimated_seconds = f64::from(manhattan_distance(&origin, &from_tile))
             * WALK_SECONDS_PER_TILE
             + CAR_ACCESS_SECONDS
             + road_seconds
-            + f64::from(manhattan_distance(
-                &destination_access.road_point,
-                &destination,
-            )) * WALK_SECONDS_PER_TILE;
+            + f64::from(manhattan_distance(&to_tile, &destination)) * WALK_SECONDS_PER_TILE;
 
         Some(PrivateCarCandidate {
             path,
@@ -151,10 +172,89 @@ impl PrivateCarPlanner {
         })
     }
 
+    fn trip(&self, origin: Point, destination: Point) -> Option<CarPathKey> {
+        let origin_access = self.access_by_tile.get(&origin).copied()??;
+        let destination_access = self.access_by_tile.get(&destination).copied()??;
+        Some((
+            origin_access.road_point,
+            origin_access.preferred_heading,
+            destination_access.road_point,
+            destination_access.preferred_heading,
+        ))
+    }
+
+    /// The road a car takes now, with its [`car_road_cost`]. That is the usual
+    /// road while it has room everywhere, because nothing can beat it then.
+    /// Otherwise it is the quicker of the usual road and the trip's other road,
+    /// and the usual road on a tie.
+    fn quicker_road(
+        &mut self,
+        map: &GameMap,
+        road_topology: &RoadTopology,
+        flow: &RoadFlow,
+        trip: CarPathKey,
+        usual: TransitPath,
+    ) -> (TransitPath, u64) {
+        let usual_cost = car_road_cost(flow, &usual);
+        let has_room = usual
+            .road_steps()
+            .iter()
+            .all(|step| cars_on(flow, step.position) < ROAD_FLOW_CAPACITY);
+        if has_room {
+            return (usual, usual_cost);
+        }
+
+        let other = self.other_roads.entry(trip).or_insert(OtherRoad {
+            path: None,
+            cars_since_search: CARS_PER_SEARCH,
+        });
+        if other.cars_since_search >= CARS_PER_SEARCH {
+            other.cars_since_search = 0;
+            self.traffic_searches += 1;
+            let (from_tile, from_preferred, to_tile, to_preferred) = trip;
+            let found = road_topology.find_car_path(
+                map,
+                from_tile,
+                to_tile,
+                from_preferred,
+                to_preferred,
+                |position, transition| car_step_cost(flow, position, transition.travel_millis),
+            );
+            // The two roads are often about equally quick just now, so a search
+            // that only finds the usual one keeps the other one.
+            if let Some(found) = found.filter(|found| *found != usual) {
+                other.path = Some(found);
+            }
+        }
+        if let Some(path) = &other.path {
+            let cost = car_road_cost(flow, path);
+            if cost < usual_cost {
+                return (path.clone(), cost);
+            }
+        }
+        (usual, usual_cost)
+    }
+
+    /// A car set off from `origin` to `destination`; see [`CARS_PER_SEARCH`].
+    pub(crate) fn count_car(&mut self, origin: Point, destination: Point) {
+        let Some(trip) = self.trip(origin, destination) else {
+            return;
+        };
+        if let Some(other) = self.other_roads.get_mut(&trip) {
+            other.cars_since_search = other.cars_since_search.saturating_add(1);
+        }
+    }
+
     /// Prepared (origin access, destination access) road-path count. Evidence
     /// for the release scale harness, read by `DemandBatchPlanner::stats`.
     pub(crate) fn prepared_access_path_count(&self) -> usize {
         self.prepared_paths.len()
+    }
+
+    /// How many searches in traffic this batch ran. Evidence, like
+    /// [`Self::prepared_access_path_count`].
+    pub(crate) fn traffic_search_count(&self) -> usize {
+        self.traffic_searches
     }
 }
 
@@ -204,9 +304,9 @@ fn manhattan_distance(from: &Point, to: &Point) -> i32 {
 mod tests {
     use super::*;
     use crate::intent::RoadPreset;
-    use crate::model::PlacedBuilding;
+    use crate::model::{MovementKind, PathGeometry, PlacedBuilding};
     use crate::road::{apply_road_mutation, RoadMutation};
-    use crate::road_topology::RoadTopology;
+    use crate::road_topology::{RoadState, RoadTopology};
     use crate::state::create_initial_snapshot;
 
     fn building(id: &str, tiles: &[Point]) -> PlacedBuilding {
@@ -326,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_flow_scoring_raises_eta_without_another_dijkstra() {
+    fn repeated_flow_scoring_raises_eta_on_the_same_prepared_path() {
         let state = road_y5_fixture();
         let topology = fixture_topology(&state);
         let mut planner = PrivateCarPlanner::new(&state);
@@ -460,5 +560,135 @@ mod tests {
                 Point { x: 7, y: 4 },
             )
             .is_none());
+    }
+
+    /// A street from x=1 and an avenue from x=7, joined end to end along y=3.
+    fn street_then_avenue() -> GameSnapshot {
+        let mut state = create_initial_snapshot();
+        for (xs, preset) in [
+            (1..=7, RoadPreset::TwoWay),
+            (7..=14, RoadPreset::DualBidirectional),
+        ] {
+            state = apply_road_mutation(
+                &state,
+                &RoadMutation::LayRoadLine {
+                    points: xs.map(|x| Point { x, y: 3 }).collect(),
+                    preset,
+                },
+            )
+            .expect("fixture road should apply")
+            .snapshot;
+        }
+        state
+    }
+
+    #[test]
+    fn a_search_counts_a_path_as_its_time_in_traffic() {
+        let state = street_then_avenue();
+        let topology = fixture_topology(&state);
+        let path = topology
+            .find_car_path(
+                &state.map,
+                Point { x: 2, y: 3 },
+                Point { x: 13, y: 3 },
+                None,
+                None,
+                |_, transition| u64::from(transition.travel_millis),
+            )
+            .expect("the roads connect");
+        for seconds in [0.8, 1.25] {
+            assert!(path
+                .road_steps()
+                .iter()
+                .any(|step| step.travel_seconds == seconds));
+        }
+
+        // Four cars on every tile, so the one choosing is the fifth.
+        let flow: RoadFlow = path
+            .road_steps()
+            .iter()
+            .map(|step| (step.position, 4))
+            .collect();
+        let searched: u64 = path
+            .road_steps()
+            .iter()
+            .map(|step| {
+                let from = RoadState {
+                    position: step.position,
+                    incoming_heading: step.entering_heading,
+                };
+                let transition = topology
+                    .transition_for(from, step.leaving_heading)
+                    .expect("the path is on the road");
+                car_step_cost(&flow, step.position, transition.travel_millis)
+            })
+            .sum();
+
+        assert_eq!(searched, car_road_cost(&flow, &path));
+        let mut with_car = flow.clone();
+        add_car_path_to_flow(&mut with_car, &path);
+        let seconds = effective_road_path_seconds(&with_car, &path);
+        assert!((searched as f64 / 4_000.0 - seconds).abs() < 1e-9);
+    }
+
+    fn stored_path(y: i32, seconds: &[f64]) -> TransitPath {
+        let steps: Vec<RoadPathStep> = seconds
+            .iter()
+            .zip(1..)
+            .map(|(&travel_seconds, x)| RoadPathStep {
+                position: Point { x, y },
+                entering_heading: Heading::East,
+                leaving_heading: Heading::East,
+                movement: MovementKind::Straight,
+                geometry: PathGeometry::Line {
+                    from: Point { x, y }.into(),
+                    to: Point { x: x + 1, y }.into(),
+                },
+                travel_seconds,
+            })
+            .collect();
+        TransitPath::Road {
+            total_travel_seconds: seconds.iter().sum(),
+            steps,
+        }
+    }
+
+    /// The two roads have the same avenue and street tiles in the other order.
+    /// Added up in decimal seconds with eight cars, the second one comes out a
+    /// hair shorter.
+    #[test]
+    fn equally_quick_roads_keep_the_car_on_the_usual_one() {
+        let state = road_y5_fixture();
+        let topology = fixture_topology(&state);
+        let mut planner = PrivateCarPlanner::new(&state);
+        let (home, work) = (Point { x: 1, y: 4 }, Point { x: 7, y: 4 });
+        let trip = planner.trip(home, work).expect("both ends have a road");
+        let usual = stored_path(5, &[0.8, 0.8, 0.8, 1.25, 1.25, 1.25]);
+        let other = stored_path(10, &[1.25, 1.25, 1.25, 0.8, 0.8, 0.8]);
+        planner.prepared_paths.insert(trip, Some(usual.clone()));
+        planner.other_roads.insert(
+            trip,
+            OtherRoad {
+                path: Some(other.clone()),
+                cars_since_search: 0,
+            },
+        );
+        // Seven cars on every tile, so the one choosing is the eighth.
+        let mut flow: RoadFlow = [&usual, &other]
+            .iter()
+            .flat_map(|path| path.road_steps())
+            .map(|step| (step.position, 7))
+            .collect();
+
+        let tied = planner
+            .candidate(&state, &topology, &flow, home, work)
+            .expect("the trip has a car candidate");
+        assert_eq!(tied.path, usual);
+
+        flow.insert(Point { x: 1, y: 5 }, 8);
+        let quicker = planner
+            .candidate(&state, &topology, &flow, home, work)
+            .expect("the trip has a car candidate");
+        assert_eq!(quicker.path, other);
     }
 }

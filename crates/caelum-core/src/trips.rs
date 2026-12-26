@@ -96,9 +96,11 @@ fn drain_and_spawn(
 /// same-time batch: each `choose` scores against the current flow without
 /// mutating it, a chosen car is registered into `road_flow` immediately (and
 /// the planner told) so later same-time demands plan against it, and equal-
-/// ETA ties stay non-car — the exact sequential-congestion semantics of
-/// per-demand one-shot planning. Returns the planner's final structural
-/// stats (evidence tooling; ordinary callers ignore the value).
+/// ETA ties stay non-car. That is exactly one demand after another planned on
+/// its own while car trips have only their usual road; with another road the
+/// batch reuses a search in traffic for the next few cars. Returns the
+/// planner's final structural stats (evidence tooling; ordinary callers ignore
+/// the value).
 pub(crate) fn spawn_pending_trip_demands(
     state: &mut GameSnapshot,
     road_topology: &RoadTopology,
@@ -1384,11 +1386,13 @@ mod tests {
     /// Characterization oracle: the same-time batch spawn must exactly match
     /// the sequential one-shot reference over the same starting flow —
     /// canonical trip order, per-row mode/path/arrival descriptors, and the
-    /// identical final RoadFlow. The starting flow is the first level in
-    /// `0..=64` of identical pre-existing car-path loads where one-shot
-    /// scoring yields a car win that flips to non-car once that car joins the
-    /// flow, so the assertions observe the sequential-congestion switch
-    /// rather than a degenerate all-car or all-non-car batch.
+    /// identical final RoadFlow. That holds because the fixture has one road;
+    /// with another road the batch reuses a search in traffic for a few cars.
+    /// The starting flow is the first level in `0..=64` of identical
+    /// pre-existing car-path loads where one-shot scoring yields a car win that
+    /// flips to non-car once that car joins the flow, so the assertions observe
+    /// the sequential-congestion switch rather than a degenerate all-car or
+    /// all-non-car batch.
     #[test]
     fn same_time_batch_matches_sequential_one_shot_reference() {
         let (state, topology, home, workplace) = route_choice_batch_fixture();
@@ -1500,5 +1504,160 @@ mod tests {
         }
         // Identical final RoadFlow.
         assert_eq!(production_flow, reference_flow);
+    }
+
+    /// Home and work ten tiles apart on foot, joined by two roads of equal
+    /// length, one north and one south of the streets along y=8.
+    fn two_road_fixture() -> (GameSnapshot, RoadTopology, Point, Point) {
+        let home = Point { x: 3, y: 9 };
+        let workplace = Point { x: 13, y: 9 };
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+            template_id: "blankGrid".to_string(),
+            map_size: "small".to_string(),
+            economy_preset: "standard".to_string(),
+            starting_capital: Some(120_000.0),
+            demand_multiplier: Some(1.0),
+        })
+        .expect("blank-grid fixture should construct");
+        for corners in [
+            &[(2, 8), (6, 8)][..],
+            &[(10, 8), (14, 8)],
+            &[(6, 8), (6, 5), (10, 5), (10, 8)],
+            &[(6, 8), (6, 11), (10, 11), (10, 8)],
+        ] {
+            for ends in corners.windows(2) {
+                let (from, to) = (Point::from(ends[0]), Point::from(ends[1]));
+                let length = from.x.abs_diff(to.x) + from.y.abs_diff(to.y);
+                let result = engine.dispatch(GameIntent::LayRoadLine {
+                    points: (0..=length as i32)
+                        .map(|step| Point {
+                            x: from.x + step * (to.x - from.x).signum(),
+                            y: from.y + step * (to.y - from.y).signum(),
+                        })
+                        .collect(),
+                    preset: crate::intent::RoadPreset::TwoWay,
+                });
+                assert!(result.applied, "fixture road should apply: {result:?}");
+            }
+        }
+        let mut state = engine.snapshot();
+        state.buildings = vec![
+            commute_building("home", home),
+            commute_building("work", workplace),
+        ];
+        let topology = RoadTopology::compile(&state.map).expect("fixture topology compiles");
+        (state, topology, home, workplace)
+    }
+
+    fn goes_north(path: &TransitPath) -> bool {
+        path.road_steps().iter().any(|step| step.position.y < 8)
+    }
+
+    /// Cars on the two roads, leaving the streets along y=8 empty.
+    fn loaded_roads(state: &GameSnapshot, north_cars: u16, south_cars: u16) -> traffic::RoadFlow {
+        state
+            .map
+            .tiles
+            .iter()
+            .filter(|tile| tile.kind == "road" && tile.y != 8)
+            .map(|tile| {
+                let cars = if tile.y < 8 { north_cars } else { south_cars };
+                (
+                    Point {
+                        x: tile.x,
+                        y: tile.y,
+                    },
+                    cars,
+                )
+            })
+            .collect()
+    }
+
+    fn same_trip(count: usize, origin: Point, destination: Point) -> Vec<population::TripDemand> {
+        (1..=count)
+            .map(|index| population::TripDemand {
+                citizen_id: format!("sim-{index:03}"),
+                purpose: TripPurpose::CommuteOutbound,
+                origin,
+                destination,
+                scheduled_time: 300.0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_free_other_road_is_a_reason_to_drive() {
+        let (state, topology, home, workplace) = two_road_fixture();
+        let usual = traffic::private_car_candidate(
+            &state,
+            &topology,
+            &traffic::RoadFlow::new(),
+            home,
+            workplace,
+        )
+        .expect("fixture OD has a car candidate")
+        .path;
+        let (north_cars, south_cars) = if goes_north(&usual) { (12, 3) } else { (3, 12) };
+        let start_flow = loaded_roads(&state, north_cars, south_cars);
+        // One tile of walking at each end, and the car itself on the road.
+        let car_seconds = |flow: &traffic::RoadFlow, path: &TransitPath| {
+            let mut flow = flow.clone();
+            traffic::add_car_path_to_flow(&mut flow, path);
+            2.0 * WALK_SECONDS_PER_TILE
+                + traffic::CAR_ACCESS_SECONDS
+                + traffic::effective_road_path_seconds(&flow, path)
+        };
+        let walk_seconds = 10.0 * WALK_SECONDS_PER_TILE;
+        assert!(car_seconds(&start_flow, &usual) > walk_seconds);
+
+        let mut after = state.clone();
+        let mut flow = start_flow.clone();
+        spawn_pending_trip_demands(
+            &mut after,
+            &topology,
+            &mut flow,
+            same_trip(2, home, workplace),
+        );
+
+        let first = after.active_trips[0]
+            .private_car_trip
+            .as_ref()
+            .expect("the first person drives");
+        let second = after.active_trips[1]
+            .private_car_trip
+            .as_ref()
+            .expect("the second person drives");
+        assert_ne!(goes_north(&first.path), goes_north(&usual));
+        assert_eq!(second.path, first.path);
+
+        let first_seconds = car_seconds(&start_flow, &first.path);
+        assert!(first_seconds < walk_seconds);
+        assert!((first.arrival_time - state.time - first_seconds).abs() < 1e-9);
+
+        let mut with_first = start_flow.clone();
+        traffic::add_car_path_to_flow(&mut with_first, &first.path);
+        let second_seconds = car_seconds(&with_first, &second.path);
+        assert!(second_seconds > first_seconds, "the first car is on it");
+        assert!((second.arrival_time - state.time - second_seconds).abs() < 1e-9);
+    }
+
+    #[test]
+    fn people_who_walk_neither_count_as_cars_nor_search_again() {
+        let (state, topology, home, workplace) = two_road_fixture();
+        // Both roads are too full for a car to beat walking.
+        let mut flow = loaded_roads(&state, 12, 12);
+        let mut after = state.clone();
+        let stats = spawn_pending_trip_demands(
+            &mut after,
+            &topology,
+            &mut flow,
+            same_trip(12, home, workplace),
+        );
+
+        assert!(after
+            .active_trips
+            .iter()
+            .all(|trip| trip.private_car_trip.is_none() && trip.route_plan.is_some()));
+        assert_eq!(stats.car_traffic_searches, 1);
     }
 }
