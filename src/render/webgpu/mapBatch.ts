@@ -376,24 +376,19 @@ function drawLaneMarkings(
       LANE_LINE,
     );
   }
-  const terminatesAtCenter =
-    avenueSide !== undefined &&
-    tile.roadConnections.includes(avenueSide) &&
-    connections.length === 1;
   for (const heading of connections) {
     if (paired.has(heading)) continue;
     const endpoint = connectionEndpoint(tile, heading);
     // End pieces enter from their one remaining edge and stop at the centre.
-    // Draw the half-line in the straight run's own direction — west to east
-    // or north to south — so its dashes keep the run's phase: the run starts
-    // a dash at its west/north edge, so the piece must end on a gap where
-    // they meet. Drawing east- or south-connected pieces back from the edge
-    // instead would paint a dash against the run's dash, doubling it into
-    // one merged strip.
+    // Draw every half-line in the straight run's own direction — west to
+    // east or north to south — so its dashes keep the run's phase: the run
+    // starts a dash at its west/north edge, so the piece must end on a gap
+    // where they meet. Drawing west- or north-connected pieces back from
+    // the centre instead leaves two gaps back-to-back across the boundary.
     const forward = heading === "west" || heading === "north";
     g.dashedLine(
-      terminatesAtCenter && forward ? endpoint : center(tile),
-      terminatesAtCenter && forward ? center(tile) : endpoint,
+      forward ? endpoint : center(tile),
+      forward ? center(tile) : endpoint,
       LANE_LINE_WIDTH,
       LANE_DASH_LENGTH,
       LANE_GAP_LENGTH,
@@ -2755,6 +2750,16 @@ export function buildMapBatch(
           y: tile.y + ROAD_DIRECTION_OFFSET[avenueSide].y,
         }),
       );
+      // Two ordinary paired halves compute the exact same shared-edge line.
+      // Emit it from the south/east half only; junction-shadowed or otherwise
+      // one-sided partners still need each ordinary half's own pass.
+      if (
+        partner?.mode === "ordinary" &&
+        partner.avenueSide === OPPOSITE_HEADING[avenueSide] &&
+        (avenueSide === "north" || avenueSide === "west")
+      ) {
+        continue;
+      }
       drawAvenueCenterline(
         g,
         { tile, open, mode, corners, avenueSide },
