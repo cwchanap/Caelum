@@ -43,12 +43,14 @@ Today both happen at the moment a vehicle arrives. With a stand they separate:
 - **Off:** when the vehicle arrives, as today.
 - **On:** once, at the moment the stand ends, in the order of the queue. Whoever reaches the stop while the bus stands there still gets on. This is the only place where people get on, so the check for a vehicle about to leave at the start of a tick goes away. With both, a bus could board twice at one departure, because the tick is split exactly there. A vehicle whose stand is already complete has taken its riders.
 
+**Whoever gets on has waited up to that moment, and that wait counts once.** Vehicles move before trips are counted, and a person who has just boarded is no longer "waiting". Without a rule, the last piece of the wait is lost, and its size depends on the tick: a person who waits through a 2 s stand would be charged 0 s in one tick of 2 s, and 1 s in two ticks of 1 s. So a person who was waiting at the start of the piece and boards at its end is charged for it in all three places: the total wait, their remaining patience and the wait for this line. Two rules stay as they are. If patience runs out at the exact moment of departure, the person still gets on. And nobody walks in the piece of time in which they got off.
+
 Boarding at one fixed moment has two benefits:
 
 - **Long and short ticks agree by design.** The end of the stand becomes one of the moments at which a tick is split, next to the arrival. Boarding during the whole stand would depend on how often the game looks. For example, when a stop is over its room, people move up only at the next look.
 - **The estimate adds up.** The wait runs until the bus leaves, and the ride starts there. So a ride counts the stands at the stops in between, and not the one where the rider gets on.
 
-Trial: one game day run in ticks of 0.1, 0.7, 1, 3.3, 30 and 150 s ended with the same trips, vehicle positions and passengers, and the same average wait up to rounding. This was checked for 60 and 300 commuters on a bus loop and on a metro loop. Shuttle positions agreed too, including two stops that share one road tile. In a bus loop and a metro loop without traffic, vehicles passed a stop at the interval the card shows, over 5 game days.
+Trial: one game day run in ticks of 0.1, 0.7, 1, 3.3, 30 and 150 s ended with the same trips, vehicle positions and passengers, and the same total wait and remaining patience up to rounding. This was checked for 60 and 300 commuters on a bus loop and on a metro loop. Shuttle positions agreed too, including two stops that share one road tile. In a bus loop and a metro loop without traffic, vehicles passed a stop at the interval the card shows, over 5 game days.
 
 ## D3 — The wait is half the real interval
 
