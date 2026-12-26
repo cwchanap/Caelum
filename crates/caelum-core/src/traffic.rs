@@ -206,6 +206,7 @@ impl PrivateCarPlanner {
 
         let other = self.other_roads.entry(trip).or_insert(OtherRoad {
             path: None,
+            // Nothing is known yet, so the first car searches at once.
             cars_since_search: CARS_PER_SEARCH,
         });
         if other.cars_since_search >= CARS_PER_SEARCH {
