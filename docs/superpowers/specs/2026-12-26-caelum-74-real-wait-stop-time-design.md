@@ -2,7 +2,7 @@
 
 - Plane: [CAELUM-74](https://app.plane.so/cwchanap/browse/CAELUM-74/), "Make riders count the real wait, and make stops take time" (HPA-950 on Linear). Nothing blocks it. CAELUM-66 (campaign goals) waits for it.
 - Baseline: main at `3796f98`.
-- Mockup: [stops](../assets/2026-12-26-caelum-74-stops-mockup.png), the same picture as on the Plane ticket.
+- Mockup: the `stops.png` attachment on the [Plane ticket](https://app.plane.so/cwchanap/browse/CAELUM-74/).
 - Implementation: [plan](../plans/2026-12-26-caelum-74-real-wait-stop-time.md). One PR for the whole ticket.
 - The core rules were tried in a throwaway copy of `caelum-core` at the baseline. "Trial" marks what that showed. The trial code is not part of this PR.
 
