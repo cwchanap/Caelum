@@ -402,6 +402,77 @@ fn transit_plan_estimate_equals_the_authoritative_leg_duration() {
     assert!((transit_seconds - authoritative_leg_duration).abs() < 1e-9);
 }
 
+/// A rider who stays on through an intermediate stop counts that stop's
+/// stand in the estimate: the ride adds the stand at every stop in between,
+/// while the boarding stop's stand is inside the wait and the alighting
+/// stop's stand is not counted (CAELUM-74 D2). A one-leg estimate cannot
+/// see the intermediate term, so this pins a two-leg ride.
+#[test]
+fn a_ride_over_an_intermediate_stop_counts_its_stand_in_the_estimate() {
+    // Same corridor as the transfer fixture, but one loop route over all
+    // three stops: boarding at stop 1 and alighting at stop 3 rides two
+    // legs through the intermediate stop 2.
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "small".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(120_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("blank-grid fixture should construct");
+    road_line(&mut engine, 5, 1, 23);
+    for point in [(2, 4).into(), (12, 4).into(), (21, 4).into()] {
+        let stop = engine.dispatch(GameIntent::AddBusStop { point });
+        assert!(stop.applied, "fixture stop should apply: {stop:?}");
+    }
+    let created = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec![
+            "stop-001".to_string(),
+            "stop-002".to_string(),
+            "stop-003".to_string(),
+        ],
+    });
+    assert!(created.applied, "fixture route should apply: {created:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "bus".to_string(),
+        line_id: "route-001".to_string(),
+    });
+    assert!(
+        assigned.applied,
+        "fixture vehicle should apply: {assigned:?}"
+    );
+
+    let snapshot = engine.snapshot();
+    let plan =
+        router::find_route_plan(&snapshot, &RoadFlow::new(), &(1, 4).into(), &(23, 4).into())
+            .expect("three-stop loop should be planned");
+
+    assert_eq!(
+        plan.legs.iter().map(|leg| leg.mode).collect::<Vec<_>>(),
+        vec![TransitMode::Walk, TransitMode::Bus, TransitMode::Walk]
+    );
+    assert_eq!(plan.legs[1].line_id.as_deref(), Some("route-001"));
+    // One ride edge over two itinerary legs: depart stop 1 (leg 0 to stop
+    // 2, leg 1 to stop 3), so the ride spans two service legs.
+    assert_eq!(plan.legs[1].board_itinerary_index, Some(0));
+    assert_eq!(plan.legs[1].alight_itinerary_index, Some(1));
+
+    // walk 20 (1 tile) + wait 26.75 + ride 25.75 + walk 40 (2 tiles).
+    // The loop legs ride 10 + 9 + 19 = 38 road tiles at 1.25 s with a 2 s
+    // stand at each of the three stops, so the wait is half the
+    // stand-inclusive round trip over one vehicle:
+    // (2 + 12.5 + 2 + 11.25 + 2 + 23.75) / 2 = 26.75 s. The ride boards at
+    // stop 1 (its stand is inside the wait), counts the intermediate stop
+    // 2's stand, and gets off at stop 3 (its stand is not counted):
+    // 12.5 + 2 + 11.25 = 25.75 s.
+    assert_eq!(
+        plan.estimated_seconds, 112.5,
+        "walk 20 + wait 26.75 + ride (12.5 + 2 + 11.25) + walk 40"
+    );
+}
+
 #[test]
 fn bus_route_plan_eta_reflects_current_car_flow_without_rebuilding_path() {
     let engine = bus_route_state();
@@ -674,6 +745,13 @@ fn a_person_who_drives_with_two_buses_takes_the_bus_with_four() {
     let four_bus_plan = router::find_route_plan(&state, &RoadFlow::new(), &home, &work)
         .expect("transit plan exists");
     assert_eq!(four_bus_plan.legs[1].mode, TransitMode::Bus);
+    // Derived: walk 3 + 4 = 7 tiles x 20 s = 140; ride 75 road tiles
+    // (x=3..=78) x 1.25 s = 93.75; wait = half the stand-inclusive round
+    // trip 2 x (93.75 + 2) over 4 vehicles = (93.75 + 2) / 4 = 23.9375.
+    assert_eq!(
+        four_bus_plan.estimated_seconds, 257.6875,
+        "walk 140 + ride 93.75 + four-bus wait 23.9375"
+    );
     assert!(
         four_bus_plan.estimated_seconds < car.estimated_seconds,
         "with four buses the commuter takes the bus: bus {} vs car {}",
