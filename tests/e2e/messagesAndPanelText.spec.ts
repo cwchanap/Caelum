@@ -60,14 +60,16 @@ test("a road dragged from under a message is built, and Dismiss still works", as
   expect(start.x).toBeCloseTo(middle.x, 0);
   expect(start.y).toBeCloseTo(middle.y, 0);
 
-  const to = { x: from.x + 3, y: from.y };
+  // Drag left, away from Dismiss: it is the one part of the message that takes
+  // the mouse, so crossing it could end the stroke early.
+  const to = { x: from.x - 3, y: from.y };
   await dragMapTiles(page, canvas, from, to);
   await drainGameplayQueue(page);
   const { state } = await runtimeSnapshot(page);
   const roads = state.map.tiles
     .filter((tile) => tile.kind === "road" && tile.y === from.y)
     .map((tile) => tile.x);
-  expect(roads).toEqual([from.x, from.x + 1, from.x + 2, to.x]);
+  expect(roads).toEqual([to.x, to.x + 1, to.x + 2, from.x]);
 
   await clickMapTile(canvas, house);
   await expect(feedback).toBeVisible();
