@@ -291,7 +291,7 @@ pub fn preview_road_mutation(
         Err(rejection) => {
             let rejection = match request.mutation {
                 RoadMutation::RemoveAtTile { .. } | RoadMutation::RemoveAtTiles { .. } => rejection,
-                _ => rejection.naming_water(&snapshot.map),
+                _ => rejection.naming_cause(snapshot),
             };
             return rejected_road_preview(snapshot, generation, &request.mutation, rejection);
         }

@@ -11,7 +11,7 @@ use crate::model::{
 };
 use crate::rejection::{BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
-use crate::transit_nodes::{canonical_node_anchor, is_present_node};
+use crate::transit_nodes::is_present_node;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -609,7 +609,7 @@ fn author_lane_tiles(
                         lane.connection_points.push(*point);
                         continue;
                     }
-                    RoadContact::Blocked => {
+                    RoadContact::Blocked(_) => {
                         lane.blocked.push(*point);
                         continue;
                     }
@@ -1371,7 +1371,7 @@ enum RoadContact {
     NonRoad,
     CompatibleReuse,
     PerpendicularCrossing,
-    Blocked,
+    Blocked(BlockedTileReason),
 }
 
 /// D2: an automatic junction tile counts as existing road the stroke may
@@ -1418,7 +1418,7 @@ fn classify_road_contact(
         return RoadContact::CompatibleReuse;
     }
     if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
-        return RoadContact::Blocked;
+        return RoadContact::Blocked(BlockedTileReason::Roundabout);
     }
     // CAELUM-72 D3: on an avenue stroke a tile with a side edge — a street
     // corner — takes no arrow and counts as a crossing; the junction
@@ -1446,7 +1446,7 @@ fn classify_road_contact(
     if compatible_direction {
         RoadContact::CompatibleReuse
     } else {
-        RoadContact::Blocked
+        RoadContact::Blocked(BlockedTileReason::DifferentRoad)
     }
 }
 
@@ -1457,10 +1457,10 @@ fn validate_road_line_contacts(
     lane_direction: Option<Heading>,
 ) -> GameplayResult<()> {
     for point in points {
-        if classify_road_contact(contact, *point, stroke_axis, lane_direction)
-            == RoadContact::Blocked
+        if let RoadContact::Blocked(reason) =
+            classify_road_contact(contact, *point, stroke_axis, lane_direction)
         {
-            return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
+            return Err(GameplayRejection::blocked_by(reason, *point));
         }
     }
 
@@ -1758,8 +1758,8 @@ fn avenue_stroke_plan(
         }
     }
     if row_has_street[0] && row_has_street[1] {
-        return Err(GameplayRejection::at(
-            RejectionCode::BlockedTile,
+        return Err(GameplayRejection::blocked_by(
+            BlockedTileReason::DifferentRoad,
             taken_over[0],
         ));
     }
@@ -1777,19 +1777,19 @@ fn avenue_stroke_plan(
         (reverse_points.as_slice(), reverse_direction),
     ] {
         for point in row_points {
-            let blocked = match contact.map.tile(*point) {
+            match contact.map.tile(*point) {
                 Some(existing) if existing.kind == "road" => {
-                    classify_road_contact(contact, *point, axis, Some(row_direction))
-                        == RoadContact::Blocked
+                    if let RoadContact::Blocked(reason) =
+                        classify_road_contact(contact, *point, axis, Some(row_direction))
+                    {
+                        return Err(GameplayRejection::blocked_by(reason, *point));
+                    }
                 }
-                Some(_) => !is_valid_road_placement(state, *point),
+                Some(_) if !is_valid_road_placement(state, *point) => {
+                    return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
+                }
                 // Out-of-bounds was refused above.
-                None => false,
-            };
-            if blocked {
-                let mut rejection = GameplayRejection::at(RejectionCode::BlockedTile, *point);
-                rejection.context.blocked_reason = blocked_tile_reason(state, *point);
-                return Err(rejection);
+                Some(_) | None => {}
             }
         }
     }
@@ -1798,19 +1798,6 @@ fn avenue_stroke_plan(
         arrow_overrides,
         taken_over,
     }))
-}
-
-/// The cause of a blocked tile when it is a transit stop: resolve the tile
-/// to its building's anchor first, because a bus terminal covers six tiles
-/// while its stop is stored at one of them (CAELUM-72 D3).
-fn blocked_tile_reason(state: &GameSnapshot, point: Point) -> Option<BlockedTileReason> {
-    let anchor = canonical_node_anchor(state, point);
-    state
-        .transit
-        .stops
-        .iter()
-        .any(|stop| is_present_node(stop.status) && stop.position == anchor)
-        .then_some(BlockedTileReason::BusStop)
 }
 
 pub(crate) fn deduplicate_points(points: &mut Vec<Point>) {

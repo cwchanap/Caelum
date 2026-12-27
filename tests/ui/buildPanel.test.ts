@@ -167,11 +167,15 @@ describe("BuildPanel item cards", () => {
 
   it("shows nominal road, track, roundabout, stop and zone hints", () => {
     renderPanel({ activeBuildGroup: "roads" });
+    // Roads are sold by length, so their tiles say how wide the strip is.
     expect(screen.getByTestId("build-item-road-twoWay")).toHaveTextContent(
-      "1×1 · $100/tile",
+      "1 wide · $100/tile",
+    );
+    expect(screen.getByTestId("build-item-road-oneWay")).toHaveTextContent(
+      "1 wide · $100/tile",
     );
     expect(screen.getByTestId("build-item-road-dual")).toHaveTextContent(
-      "1×1 · $200/tile",
+      "2 wide · $200/tile",
     );
     expect(
       screen.getByTestId("build-item-compactRoundabout"),
@@ -466,7 +470,7 @@ describe("BuildPanel affordability", () => {
     const dual = screen.getByTestId("build-item-road-dual");
     expect(dual).not.toHaveClass("unaffordable");
     expect(dual).toHaveAccessibleDescription(
-      "1×1 · Free Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
+      "2 wide · Free Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
       "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
@@ -484,7 +488,7 @@ describe("BuildPanel affordability", () => {
     // The widening quote's $100 is literal text from the shared street
     // constant, not the item's own $200/tile price.
     expect(dual).toHaveAccessibleDescription(
-      "1×1 · $200/tile Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",
+      "2 wide · $200/tile Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",
     );
     expect(screen.getByTestId("active-item-description")).toHaveTextContent(
       "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it for $100/tile.",

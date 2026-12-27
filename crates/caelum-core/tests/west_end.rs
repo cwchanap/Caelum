@@ -232,7 +232,11 @@ fn water_is_not_blamed_for_a_refusal_at_a_land_tile() {
         .dispatch(street(against, RoadPreset::OneWay))
         .rejection
         .unwrap();
-    assert_eq!(refused.context.blocked_reason, None, "{refused:?}");
+    assert_eq!(
+        refused.context.blocked_reason,
+        Some(BlockedTileReason::DifferentRoad),
+        "{refused:?}"
+    );
 
     // Once the street reaches the shore, the water is what stops the rest.
     let to_the_shore = street(

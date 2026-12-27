@@ -174,17 +174,34 @@ describe("rejectionMessage", () => {
     );
   });
 
-  it("maps a bus-stop block to the stop copy", () => {
-    const rejection = {
-      code: "blockedTile",
-      context: {
-        ...gameplayRejectionContext(),
-        blockedReason: "busStop",
-      },
-    } satisfies GameplayRejection;
-
-    expect(rejectionMessage(rejection)).toBe("A stop is in the way.");
-  });
+  it.each([
+    ["busStop", "A stop is in the way.", "Stop in the way"],
+    ["building", "A building is in the way.", "Building in the way"],
+    ["roundabout", "A roundabout is in the way.", "Roundabout in the way"],
+    [
+      "differentRoad",
+      "A different road is already here. Demolish it first.",
+      "Different road here",
+    ],
+    ["water", "You can't build on water.", "Can't build on water"],
+  ] as const)(
+    "names %s as what blocked a build, whatever the rejection code",
+    (blockedReason, message, hoverReason) => {
+      for (const code of [
+        "blockedTile",
+        "blockedFootprint",
+        "invalidRoadStroke",
+        "invalidTrackStroke",
+      ] as const) {
+        const rejection = {
+          code,
+          context: { ...gameplayRejectionContext(), blockedReason },
+        } satisfies GameplayRejection;
+        expect(rejectionMessage(rejection)).toBe(message);
+        expect(placementFailureReason(rejection)).toBe(hoverReason);
+      }
+    },
+  );
 
   it("keeps the generic tile copy for other blocks", () => {
     const rejection = {

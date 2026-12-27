@@ -87,6 +87,13 @@ export const ROAD_TYPE_NAMES: Record<RoadPreset, string> = {
   dualBidirectional: "Avenue",
 };
 
+/** How many tiles a stroke of each road type covers side by side. */
+export const ROAD_WIDTH_TILES: Record<RoadPreset, number> = {
+  twoWay: 1,
+  oneWay: 1,
+  dualBidirectional: 2,
+};
+
 const buildingItem = (building: BuildingType): BuildMenuItem => ({
   id: building,
   label: BUILDING_CATALOG[building].label,

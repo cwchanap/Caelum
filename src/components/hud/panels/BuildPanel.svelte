@@ -78,6 +78,7 @@
     type Tool,
   } from "../../../domain/types";
   import {
+    ROAD_WIDTH_TILES,
     buildGroupItems,
     findBuildGroup,
     itemDescription,
@@ -222,7 +223,7 @@
       const dimension = ROUNDABOUT_DIMENSIONS[action.size];
       return { width: dimension, height: dimension };
     }
-    if (action.kind === "road" || action.kind === "track") {
+    if (action.kind === "track") {
       return { width: 1, height: 1 };
     }
     return null;
@@ -256,6 +257,9 @@
   }
 
   function footprintLabel(action: BuildItemAction): string {
+    if (action.kind === "road") {
+      return `${ROAD_WIDTH_TILES[action.roadPreset]} wide`;
+    }
     const size = itemFootprint(action);
     return size === null ? "Paint" : `${size.width}×${size.height}`;
   }
