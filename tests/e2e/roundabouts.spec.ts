@@ -427,7 +427,7 @@ test("settles the roundabout badge after rejected and applied clicks without mov
       roundabouts: 1,
       budget: 119_000,
     });
-  await expect(badge).toContainText("A roundabout is in the way.");
+  await expect(badge).toContainText("Roundabout in the way");
   await expect(badge).toHaveClass(/map-text-warning/);
   await expect(feedback).toHaveCount(0);
 });

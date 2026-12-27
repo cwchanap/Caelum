@@ -206,8 +206,14 @@ function previewBadge(
   const hintSpoken = hint === undefined ? "" : `, ${hint}`;
   if (preview.rejection !== null) {
     const message = rejectionMessage(preview.rejection);
+    // A named cause has a short form for the chip; the spoken text and the
+    // message card keep the full sentence.
+    const shown =
+      preview.rejection.context.blockedReason === undefined
+        ? message
+        : placementFailureReason(preview.rejection);
     return {
-      text: `${label}${hintText} · ${message} ⊘`,
+      text: `${label}${hintText} · ${shown} ⊘`,
       a11yText: `${name}${hintSpoken}, ${message} Cannot place.`,
       tone: "warning",
     };
