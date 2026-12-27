@@ -140,7 +140,9 @@ mod tests {
     }
 
     /// Direct Bus/car corridor: two-way road at y=5, home/work buildings on
-    /// y=4, and a 2-stop Loop bus route whose ride shares that road.
+    /// y=4, and a 2-stop Loop bus route whose ride shares that road. Since the
+    /// wait is the line's real half-interval, the one-vehicle line beats the
+    /// 120 s car access at free flow on this geometry, so the OD plans transit.
     fn batch_fixture() -> (GameSnapshot, RoadTopology) {
         let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
             template_id: "blankGrid".to_string(),
@@ -177,6 +179,52 @@ mod tests {
         let mut state = engine.snapshot();
         state.buildings = vec![
             commute_building("home", Point { x: 1, y: 4 }),
+            commute_building("work", Point { x: 13, y: 4 }),
+        ];
+        let topology = RoadTopology::compile(&state.map).expect("fixture topology compiles");
+        (state, topology)
+    }
+
+    /// Same corridor as `batch_fixture`, but both stops sit past the OD at the
+    /// far end of a longer road, so every transit plan carries long walk legs
+    /// (about 360 + 220 s) and the car (about 174 s) wins at free flow against
+    /// the 220 s walk — the OD the no-mutation assertions need.
+    fn car_winning_fixture() -> (GameSnapshot, RoadTopology) {
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+            template_id: "blankGrid".to_string(),
+            map_size: "small".to_string(),
+            economy_preset: "standard".to_string(),
+            starting_capital: Some(120_000.0),
+            demand_multiplier: Some(1.0),
+        })
+        .expect("blank-grid fixture should construct");
+        for x in 1..=25 {
+            let result = engine.dispatch(GameIntent::LayRoad {
+                point: (x, 5).into(),
+            });
+            assert!(result.applied, "fixture road should apply: {result:?}");
+        }
+        for point in [Point { x: 20, y: 4 }, Point { x: 24, y: 4 }] {
+            let result = engine.dispatch(GameIntent::AddBusStop { point });
+            assert!(result.applied, "fixture stop should apply: {result:?}");
+        }
+        let created = engine.dispatch(GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        });
+        assert!(created.applied, "fixture route should apply: {created:?}");
+        let assigned = engine.dispatch(GameIntent::AssignVehicle {
+            mode: "bus".to_string(),
+            line_id: "route-001".to_string(),
+        });
+        assert!(
+            assigned.applied,
+            "fixture vehicle should apply: {assigned:?}"
+        );
+        let mut state = engine.snapshot();
+        state.buildings = vec![
+            commute_building("home", Point { x: 2, y: 4 }),
             commute_building("work", Point { x: 13, y: 4 }),
         ];
         let topology = RoadTopology::compile(&state.map).expect("fixture topology compiles");
@@ -231,7 +279,7 @@ mod tests {
 
     #[test]
     fn choose_does_not_mutate_road_flow() {
-        let (state, topology) = batch_fixture();
+        let (state, topology) = car_winning_fixture();
         let mut planner = DemandBatchPlanner::new(&state);
         let flow = traffic::RoadFlow::new();
         let before = flow.clone();
@@ -240,7 +288,7 @@ mod tests {
             &state,
             &topology,
             &flow,
-            Point { x: 1, y: 4 },
+            Point { x: 2, y: 4 },
             Point { x: 13, y: 4 },
         );
 

@@ -6,7 +6,7 @@ use caelum_core::model::{
 };
 use caelum_core::{
     clock, commute, road_topology::RoadTopology, state::create_initial_snapshot, traffic, transit,
-    trips,
+    trips, SandboxCreationRequest,
 };
 use caelum_core::{GameEngine, GameIntent};
 use common::persistence_fixtures::{travelling_worker_sim, worker_sim};
@@ -176,10 +176,23 @@ fn car_commute_fixture(sim_ids: &[&str]) -> GameSnapshot {
 }
 
 fn bus_fractional_progress_fixture() -> (GameSnapshot, f64) {
+    // A blank grid with a long corridor and the workplace at its far end:
+    // since the wait is the line's real half-interval, the one-vehicle bus
+    // beats the 120 s car access on a shorter OD, and the spawned commuter
+    // must drive for the flow boundary this fixture pins (bus walk legs are
+    // about 300 s, car about 190 s, walk seed 440 s). The stops stay put, so
+    // the bus path and its pinned progress arithmetic are unchanged.
     let home = Point { x: 2, y: 3 };
-    let workplace = Point { x: 12, y: 3 };
-    let mut engine = GameEngine::new();
-    road_line(&mut engine, 3, 3, 11);
+    let workplace = Point { x: 22, y: 1 };
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "small".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(120_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("blank-grid fixture should construct");
+    road_line(&mut engine, 3, 3, 24);
     engine.dispatch(GameIntent::AddBusStop {
         point: (3, 2).into(),
     });

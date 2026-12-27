@@ -798,6 +798,10 @@ pub struct ServiceMetrics {
     pub estimated_daily_operating_cost: Option<i32>,
     pub next_vehicle_cost: Option<i32>,
     pub nominal_headway_seconds: Option<f64>,
+    /// Half the line's interval — the wait riders count for this line, the
+    /// same number the trip planner scores with. `None` without vehicles:
+    /// there is no interval to wait for.
+    pub rider_wait_seconds: Option<f64>,
     pub waiting_at_risk_count: usize,
     pub longest_wait_seconds: Option<f64>,
     pub can_retire_vehicle: bool,

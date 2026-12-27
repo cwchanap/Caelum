@@ -273,10 +273,20 @@ fn natural_bus_costs_keep_direct_service_ahead_of_car_and_walk() {
     let service_seconds = road_path_seconds(service_path);
     assert!(service_seconds > 0.0);
     assert_eq!(service_path.total_travel_seconds(), service_seconds);
+    // The wait is half the line's interval: the 2-stop loop's stand-inclusive
+    // round trip (service_seconds + 2 + return_seconds + 2) over one vehicle,
+    // halved — 14.5 s here, not a fixed boarding time.
+    let return_seconds = road_path_seconds(
+        state.transit.routes[0].legs[1]
+            .current_path
+            .as_ref()
+            .expect("direct bus route has a return path"),
+    );
+    let wait_seconds = (service_seconds + 2.0 + return_seconds + 2.0) / 2.0;
     assert_eq!(
         plan.estimated_seconds,
         walk_seconds(plan.legs[0].from, plan.legs[0].to)
-            + 90.0
+            + wait_seconds
             + service_seconds
             + walk_seconds(plan.legs[2].from, plan.legs[2].to)
     );
@@ -331,7 +341,9 @@ fn creates_bus_route_plan_from_connected_stops() {
     )
     .expect("bus route should be planned");
 
-    assert_eq!(plan.estimated_seconds, 142.5);
+    // walk 20 + wait 14.5 + ride 12.5 + walk 20, where the wait is half the
+    // stand-inclusive round trip (12.5 + 2 + 12.5 + 2) / 2 over one vehicle.
+    assert_eq!(plan.estimated_seconds, 67.0);
     assert_eq!(
         plan.legs.iter().map(|leg| leg.mode).collect::<Vec<_>>(),
         vec![TransitMode::Walk, TransitMode::Bus, TransitMode::Walk]
@@ -372,7 +384,21 @@ fn transit_plan_estimate_equals_the_authoritative_leg_duration() {
             .expect("bus route should be planned");
 
     assert_eq!(plan.legs[1].mode, TransitMode::Bus);
-    let transit_seconds = plan.estimated_seconds - 90.0;
+    // The boarding stop's stand belongs to the wait, not the ride: the
+    // estimate is wait + the authoritative leg, where the wait is half the
+    // stand-inclusive round trip over one vehicle —
+    // (13.5 + 2 + 12.5 + 2) / 2 = 15.0 s here.
+    let return_seconds = snapshot.transit.routes[0].legs[1]
+        .current_path
+        .as_ref()
+        .expect("bus fixture has a return path")
+        .total_travel_seconds();
+    let wait_seconds = (authoritative_leg_duration
+        + caelum_core::transit::BUS_STOP_STAND_SECONDS
+        + return_seconds
+        + caelum_core::transit::BUS_STOP_STAND_SECONDS)
+        / 2.0;
+    let transit_seconds = plan.estimated_seconds - wait_seconds;
     assert!((transit_seconds - authoritative_leg_duration).abs() < 1e-9);
 }
 
@@ -411,7 +437,20 @@ fn bus_route_plan_eta_reflects_current_car_flow_without_rebuilding_path() {
         .expect("bus route remains available under flow");
 
     assert_eq!(plan.legs[1].mode, TransitMode::Bus);
-    assert!((plan.estimated_seconds - (40.0 + 90.0 + stored_path_seconds * 1.5)).abs() < 1e-9);
+    // 6 driving cars congest the ten road tiles x=2..=11 to multiplier 1.5:
+    // leg 0 rides 10 x 1.25 x 1.5 = 18.75 s; leg 1 shares nine of those tiles
+    // (9 x 1.875 = 16.875) plus its free tile x=12 (1.25) = 18.125 s. The wait
+    // is half the congested round trip: (18.75 + 2 + 18.125 + 2) / 2 = 20.4375.
+    let congested_leg_seconds = stored_path_seconds * 1.5;
+    let return_leg_seconds = 9.0 * 1.25 * 1.5 + 1.25;
+    let wait_seconds = (congested_leg_seconds
+        + caelum_core::transit::BUS_STOP_STAND_SECONDS
+        + return_leg_seconds
+        + caelum_core::transit::BUS_STOP_STAND_SECONDS)
+        / 2.0;
+    assert!(
+        (plan.estimated_seconds - (40.0 + wait_seconds + stored_path_seconds * 1.5)).abs() < 1e-9
+    );
     assert_eq!(
         snapshot.transit.routes[0].legs[0]
             .current_path
@@ -458,7 +497,9 @@ fn creates_metro_route_plan_from_connected_stations() {
     )
     .expect("metro line should be planned");
 
-    assert_eq!(plan.estimated_seconds, 166.25);
+    // walk 20 + metro wait 9.25 + ride 6.25 + walk 20: the wait is half the
+    // stand-inclusive round trip (6.25 + 3 + 6.25 + 3) / 2 over one vehicle.
+    assert_eq!(plan.estimated_seconds, 55.5);
     assert_eq!(
         plan.legs.iter().map(|leg| leg.mode).collect::<Vec<_>>(),
         vec![TransitMode::Walk, TransitMode::Metro, TransitMode::Walk]
@@ -497,4 +538,164 @@ fn ignores_inactive_and_path_broken_routes() {
     .unwrap();
     assert_eq!(broken_plan.legs.len(), 1);
     assert_eq!(broken_plan.legs[0].mode, TransitMode::Walk);
+}
+
+/// A trip with a change counts the wait of both lines: the estimate adds the
+/// first line's half-interval, the ride, the transfer walk, the second line's
+/// half-interval, its ride, and the walk to the destination.
+#[test]
+fn a_trip_with_a_change_counts_the_wait_of_both_lines() {
+    // One blank-grid corridor, two consecutive 2-stop loops sharing the
+    // middle stop. The default crossroads template's one-way cross street
+    // would cut the corridor at x=14, so the fixture uses a blank grid.
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "small".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(120_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("blank-grid fixture should construct");
+    road_line(&mut engine, 5, 1, 23);
+    for point in [(2, 4).into(), (12, 4).into(), (21, 4).into()] {
+        let stop = engine.dispatch(GameIntent::AddBusStop { point });
+        assert!(stop.applied, "fixture stop should apply: {stop:?}");
+    }
+    let first = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(first.applied, "first route should apply: {first:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "bus".to_string(),
+        line_id: "route-001".to_string(),
+    });
+    assert!(assigned.applied, "first vehicle should apply: {assigned:?}");
+    let second = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-002".to_string(), "stop-003".to_string()],
+    });
+    assert!(second.applied, "second route should apply: {second:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "bus".to_string(),
+        line_id: "route-002".to_string(),
+    });
+    assert!(
+        assigned.applied,
+        "second vehicle should apply: {assigned:?}"
+    );
+
+    let plan = router::find_route_plan(
+        &engine.snapshot(),
+        &RoadFlow::new(),
+        &(1, 4).into(),
+        &(23, 4).into(),
+    )
+    .expect("transfer corridor should be planned");
+
+    assert_eq!(
+        plan.legs.iter().map(|leg| leg.mode).collect::<Vec<_>>(),
+        vec![
+            TransitMode::Walk,
+            TransitMode::Bus,
+            TransitMode::Walk,
+            TransitMode::Bus,
+            TransitMode::Walk,
+        ]
+    );
+    assert_eq!(plan.legs[1].line_id.as_deref(), Some("route-001"));
+    assert_eq!(plan.legs[3].line_id.as_deref(), Some("route-002"));
+    // walk 20 + route-001 wait 14.5 + ride 12.5 + zero-length transfer walk
+    // + route-002 wait 13.25 + ride 11.25 + walk 40. Each wait is half the
+    // line's stand-inclusive round trip over one vehicle; a direct ride would
+    // pay 220 s of walk legs instead.
+    assert_eq!(plan.estimated_seconds, 111.5);
+}
+
+/// A person who drives with two buses on the line takes the bus with four:
+/// doubling the fleet halves the rider wait, and this OD's car total lands
+/// between the line's 4-bus and 2-bus estimates. The corridor is long (the
+/// 120 s car access has to compete with a real interval), so the fixture
+/// needs the large blank grid.
+#[test]
+fn a_person_who_drives_with_two_buses_takes_the_bus_with_four() {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "large".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(1_000_000.0),
+        demand_multiplier: Some(1.0),
+    })
+    .expect("large blank-grid fixture should construct");
+    road_line(&mut engine, 5, 0, 83);
+    for point in [(3, 4).into(), (78, 4).into()] {
+        let stop = engine.dispatch(GameIntent::AddBusStop { point });
+        assert!(stop.applied, "fixture stop should apply: {stop:?}");
+    }
+    let route = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(route.applied, "fixture route should apply: {route:?}");
+    for _ in 0..4 {
+        let assigned = engine.dispatch(GameIntent::AssignVehicle {
+            mode: "bus".to_string(),
+            line_id: "route-001".to_string(),
+        });
+        assert!(
+            assigned.applied,
+            "fixture vehicle should apply: {assigned:?}"
+        );
+    }
+    let mut state = engine.snapshot();
+    let home: Point = (0, 4).into();
+    let work: Point = (82, 4).into();
+    state.buildings = vec![
+        commute_building("home", home),
+        commute_building("work", work),
+    ];
+    let topology = RoadTopology::compile(&state.map).expect("fixture topology compiles");
+    let car = caelum_core::traffic::private_car_candidate(
+        &state,
+        &topology,
+        &RoadFlow::new(),
+        home,
+        work,
+    )
+    .expect("car candidate exists");
+    // walk 20 + car access 120 + 82 road tiles at 1.25 s = 262.5 s.
+    assert_eq!(car.estimated_seconds, 262.5);
+
+    // Four buses: walk 140 + ride 93.75 + wait (93.75 + 2) / 4 = 257.6875 —
+    // the bus beats the car.
+    let four_bus_plan = router::find_route_plan(&state, &RoadFlow::new(), &home, &work)
+        .expect("transit plan exists");
+    assert_eq!(four_bus_plan.legs[1].mode, TransitMode::Bus);
+    assert!(
+        four_bus_plan.estimated_seconds < car.estimated_seconds,
+        "with four buses the commuter takes the bus: bus {} vs car {}",
+        four_bus_plan.estimated_seconds,
+        car.estimated_seconds
+    );
+
+    // Two buses: wait (93.75 + 2) / 2 = 47.875 lifts the estimate to 281.625 —
+    // the car wins.
+    let mut two_bus_state = state;
+    two_bus_state.transit.routes[0].vehicle_ids.truncate(2);
+    two_bus_state.transit.vehicles.truncate(2);
+    let two_bus_plan = router::find_route_plan(&two_bus_state, &RoadFlow::new(), &home, &work)
+        .expect("transit plan exists");
+    assert_eq!(
+        two_bus_plan.estimated_seconds, 281.625,
+        "walk 140 + ride 93.75 + two-bus wait 47.875"
+    );
+    assert!(
+        two_bus_plan.estimated_seconds > car.estimated_seconds,
+        "with two buses the commuter drives: bus {} vs car {}",
+        two_bus_plan.estimated_seconds,
+        car.estimated_seconds
+    );
 }

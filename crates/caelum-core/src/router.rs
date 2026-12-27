@@ -5,15 +5,17 @@ use crate::model::{
     GameSnapshot, Point, RouteLeg, RouteLegPath, RoutePlan, TransitMode, TransitPath,
 };
 use crate::route_lifecycle::is_route_operational;
+use crate::service_control::{rider_wait_seconds, round_trip_seconds};
 use crate::service_itinerary::{enumerate_ride_edges, service_visits, RideEdge};
 use crate::traffic::RoadFlow;
-use crate::transit::{BUS_TILES_PER_SECOND, METRO_TILES_PER_SECOND};
+use crate::transit::{leg_stand_seconds, BUS_TILES_PER_SECOND, METRO_TILES_PER_SECOND};
 use crate::transit_nodes::is_present_node;
 
 #[derive(Clone)]
 pub(crate) struct TransitService {
     mode: TransitMode,
     line_id: String,
+    vehicle_count: usize,
     waypoint_positions: HashMap<String, Point>,
     legs: Vec<RouteLegPath>,
     ride_edges: Vec<RideEdge>,
@@ -188,10 +190,10 @@ impl RoutePlanner {
         Some(self.materialize_winner(best_shape, best_seconds, &origin, &destination))
     }
 
-    /// Re-score cached ride durations against `flow`. The first refresh
-    /// populates every service/edge; later refreshes recompute only the
-    /// flow-sensitive Bus edges and retain stable Metro values. Same-generation
-    /// scoring reuses the cache untouched.
+    /// Re-score cached ride durations and line waits against `flow`. The
+    /// first refresh populates every service/edge; later refreshes recompute
+    /// only the flow-sensitive Bus services and retain stable Metro values.
+    /// Same-generation scoring reuses the cache untouched.
     fn refresh_ride_seconds(&mut self, flow: &RoadFlow, flow_generation: u64) {
         if self.scored_flow_generation == Some(flow_generation) {
             return;
@@ -201,9 +203,15 @@ impl RoutePlanner {
             if !first_refresh && service.mode != TransitMode::Bus {
                 continue;
             }
+            // Planner services are operational with a non-empty fleet, so
+            // their round trip is always derivable; the default only guards
+            // a degenerate line without any derivable interval.
+            let wait_seconds = round_trip_seconds(&service.legs, service.mode, flow)
+                .and_then(|round_trip| rider_wait_seconds(round_trip, service.vehicle_count))
+                .unwrap_or_default();
             let cache = &mut self.ride_seconds[service_index];
             for (edge_index, edge) in service.ride_edges.iter().enumerate() {
-                let seconds = ride_seconds(flow, service.mode, &service.legs, edge);
+                let seconds = ride_seconds(flow, service.mode, &service.legs, edge, wait_seconds);
                 if first_refresh {
                     cache.push(seconds);
                 } else {
@@ -395,6 +403,7 @@ pub(crate) fn active_services(state: &GameSnapshot) -> Vec<TransitService> {
             services.push(TransitService {
                 mode: TransitMode::Bus,
                 line_id: route.id.clone(),
+                vehicle_count: route.vehicle_ids.len(),
                 waypoint_positions,
                 ride_edges: enumerate_ride_edges(&visits, &route.legs),
                 legs: route.legs.clone(),
@@ -425,6 +434,7 @@ pub(crate) fn active_services(state: &GameSnapshot) -> Vec<TransitService> {
             services.push(TransitService {
                 mode: TransitMode::Metro,
                 line_id: line.id.clone(),
+                vehicle_count: line.vehicle_ids.len(),
                 waypoint_positions,
                 ride_edges: enumerate_ride_edges(&visits, &line.legs),
                 legs: line.legs.clone(),
@@ -435,15 +445,29 @@ pub(crate) fn active_services(state: &GameSnapshot) -> Vec<TransitService> {
     services
 }
 
-fn ride_seconds(flow: &RoadFlow, mode: TransitMode, legs: &[RouteLegPath], edge: &RideEdge) -> f64 {
-    if legs.is_empty() {
-        return boarding_seconds(mode);
-    }
-    boarding_seconds(mode)
+fn ride_seconds(
+    flow: &RoadFlow,
+    mode: TransitMode,
+    legs: &[RouteLegPath],
+    edge: &RideEdge,
+    wait_seconds: f64,
+) -> f64 {
+    // The wait runs until the boarding departure, and the ride starts
+    // there: a ride counts the stands at the stops in between, not the
+    // stand at the stop where the rider gets on.
+    wait_seconds
         + edge
             .itinerary_leg_indexes
             .iter()
-            .map(|index| leg_travel_seconds(flow, mode, &legs[*index]))
+            .enumerate()
+            .map(|(position, &index)| {
+                let stand = if position > 0 {
+                    leg_stand_seconds(mode, legs[index].kind)
+                } else {
+                    0.0
+                };
+                stand + leg_travel_seconds(flow, mode, &legs[index])
+            })
             .sum::<f64>()
 }
 
@@ -464,14 +488,6 @@ fn leg_travel_seconds(flow: &RoadFlow, mode: TransitMode, leg: &RouteLegPath) ->
                 METRO_TILES_PER_SECOND
             }
         })
-}
-
-fn boarding_seconds(mode: TransitMode) -> f64 {
-    if mode == TransitMode::Bus {
-        90.0
-    } else {
-        120.0
-    }
 }
 
 fn walk_seconds(from: &Point, to: &Point) -> f64 {
