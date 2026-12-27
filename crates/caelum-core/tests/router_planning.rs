@@ -412,14 +412,7 @@ fn a_ride_over_an_intermediate_stop_counts_its_stand_in_the_estimate() {
     // Same corridor as the transfer fixture, but one loop route over all
     // three stops: boarding at stop 1 and alighting at stop 3 rides two
     // legs through the intermediate stop 2.
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
-        template_id: "blankGrid".to_string(),
-        map_size: "small".to_string(),
-        economy_preset: "standard".to_string(),
-        starting_capital: Some(120_000.0),
-        demand_multiplier: Some(1.0),
-    })
-    .expect("blank-grid fixture should construct");
+    let mut engine = blank_engine();
     road_line(&mut engine, 5, 1, 23);
     for point in [(2, 4).into(), (12, 4).into(), (21, 4).into()] {
         let stop = engine.dispatch(GameIntent::AddBusStop { point });
@@ -745,8 +738,8 @@ fn a_person_who_drives_with_two_buses_takes_the_bus_with_four() {
     let four_bus_plan = router::find_route_plan(&state, &RoadFlow::new(), &home, &work)
         .expect("transit plan exists");
     assert_eq!(four_bus_plan.legs[1].mode, TransitMode::Bus);
-    // Derived: walk 3 + 4 = 7 tiles x 20 s = 140; ride 75 road tiles
-    // (x=3..=78) x 1.25 s = 93.75; wait = half the stand-inclusive round
+    // Derived: walk 3 + 4 = 7 tiles x 20 s = 140; ride 75 road steps
+    // from x=3 to x=78 x 1.25 s = 93.75; wait = half the stand-inclusive round
     // trip 2 x (93.75 + 2) over 4 vehicles = (93.75 + 2) / 4 = 23.9375.
     assert_eq!(
         four_bus_plan.estimated_seconds, 257.6875,
