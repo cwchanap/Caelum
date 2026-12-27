@@ -115,6 +115,7 @@ export function rejectionMessage(rejection: GameplayRejection): string {
     case "invalidSpeed":
       return "That simulation speed is not supported.";
     case "blockedTile":
+    case "blockedFootprint":
       return "That tile is blocked.";
     case "noRoomToNarrow":
       return "The avenue doesn't fit the road here. Widen at least 3 tiles in a row.";
@@ -165,8 +166,6 @@ export function rejectionMessage(rejection: GameplayRejection): string {
       }
       return "Buildings need zoned land. Paint a matching zone here first.";
     }
-    case "blockedFootprint":
-      return "The full footprint must contain only empty or replaceable road tiles.";
     case "invalidHeadway":
       return "Target interval must be at least 30 min (game clock).";
     case "headwayNotSet":

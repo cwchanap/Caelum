@@ -204,12 +204,14 @@ describe("rejectionMessage", () => {
   );
 
   it("keeps the generic tile copy for other blocks", () => {
-    const rejection = {
-      code: "blockedTile",
-      context: gameplayRejectionContext(),
-    } satisfies GameplayRejection;
+    for (const code of ["blockedTile", "blockedFootprint"] as const) {
+      const rejection = {
+        code,
+        context: gameplayRejectionContext(),
+      } satisfies GameplayRejection;
 
-    expect(rejectionMessage(rejection)).toBe("That tile is blocked.");
+      expect(rejectionMessage(rejection)).toBe("That tile is blocked.");
+    }
   });
 
   it("maps noRoomToNarrow to the widening guidance", () => {

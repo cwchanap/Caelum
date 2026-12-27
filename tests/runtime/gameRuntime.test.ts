@@ -1900,9 +1900,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(settled.state, settled.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe(
-      "⦿ Roundabout 2×2 · The full footprint must contain only empty or replaceable road tiles. ⊘",
-    );
+    ).toBe("⦿ Roundabout 2×2 · That tile is blocked. ⊘");
   });
 
   it("settles the roundabout cursor badge after a rejected click without pointer movement", async () => {
@@ -1941,9 +1939,7 @@ describe("Game Runtime", () => {
       selectMapTextOverlayItems(settled.state, settled.ui).find(
         (item) => item.kind === "cursorBadge",
       )?.text,
-    ).toBe(
-      "⦿ Roundabout 2×2 · The full footprint must contain only empty or replaceable road tiles. ⊘",
-    );
+    ).toBe("⦿ Roundabout 2×2 · That tile is blocked. ⊘");
   });
 
   it("restores the typed rejection preview after a rejected one-way click", async () => {
