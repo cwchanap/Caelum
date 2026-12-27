@@ -543,9 +543,9 @@
       box-shadow 0.15s ease;
   }
 
-  /* The dock at 1024 wide: "Supermarket" and "1 wide · $100/tile" need the
-     room that wider docks give to gaps and side padding. */
-  @container (max-width: 310px) {
+  /* Windows up to about 1280 wide: "Supermarket" and "1 wide · $100/tile" need
+     the room that wider docks give to gaps and side padding. */
+  @container (max-width: 330px) {
     .build-items {
       column-gap: 4px;
     }

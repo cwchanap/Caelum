@@ -1872,6 +1872,7 @@ test("keeps the Build dock open on Zones across tile and hotkey switches", async
 
 const buildGridViewports = [
   { width: 1440, height: 900 },
+  { width: 1240, height: 800 },
   { width: 1024, height: 768 },
 ] as const;
 
