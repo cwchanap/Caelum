@@ -325,16 +325,20 @@ fn rider_boards_only_the_vehicle_visit_matching_the_plan() {
         TripStatus::Waiting,
         (6, 4),
     )];
-    state.transit.vehicles[0].itinerary_index = 1;
 
-    let wrong_direction = tick_vehicles(&state, 0.0);
-    assert!(wrong_direction.transit.vehicles[0].passenger_ids.is_empty());
-    assert_eq!(wrong_direction.active_trips[0].status, TripStatus::Waiting);
+    // The wrong-direction visit (stop-002's outbound departure, visit 1)
+    // runs through a full fresh stand: the plan matches the line and the
+    // stop but boards a different visit, so nobody may board when it ends.
+    let mut wrong_visit = state.clone();
+    wrong_visit.transit.vehicles[0].itinerary_index = 1;
+    let departed = tick_vehicles(&wrong_visit, transit::BUS_STOP_STAND_SECONDS);
+    assert!(departed.transit.vehicles[0].passenger_ids.is_empty());
+    assert_eq!(departed.active_trips[0].status, TripStatus::Waiting);
 
-    let mut right_visit = wrong_direction;
+    // The matching return visit boards exactly at its stand's end: a
+    // zero-delta tick ends no stand and boards nobody, the 2 s stand does.
+    let mut right_visit = state;
     right_visit.transit.vehicles[0].itinerary_index = 4;
-    // Riders board only when the leg's stand ends: a zero-delta tick boards
-    // nobody, the 2 s bus stand does.
     let not_yet = tick_vehicles(&right_visit, 0.0);
     assert!(not_yet.transit.vehicles[0].passenger_ids.is_empty());
     assert_eq!(not_yet.active_trips[0].status, TripStatus::Waiting);

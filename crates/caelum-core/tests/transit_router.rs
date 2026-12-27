@@ -215,6 +215,8 @@ fn exact_mixed_duration_stop_boundary_advances_cursor_from_fractional_progress()
     state.transit.routes[0].legs[0].last_valid_path = Some(path);
     state.transit.vehicles[0].path_step_index = 0;
     state.transit.vehicles[0].step_progress = 0.1;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
 
     let flow = RoadFlow::new();
     let seconds =

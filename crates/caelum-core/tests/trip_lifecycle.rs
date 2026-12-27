@@ -954,16 +954,19 @@ fn riding_trip_without_vehicle_replans_from_current_position() {
 fn stale_plan_cannot_board_a_route_with_a_disconnected_leg() {
     let mut engine = GameEngine::new();
     road_line(&mut engine, 5, 2, 12);
-    engine.dispatch(GameIntent::AddBusStop {
-        point: (2, 4).into(),
-    });
-    engine.dispatch(GameIntent::AddBusStop {
-        point: (12, 4).into(),
-    });
+    for x in [2, 7, 12] {
+        engine.dispatch(GameIntent::AddBusStop {
+            point: (x, 4).into(),
+        });
+    }
     engine.dispatch(GameIntent::CreateRoute {
         mode: TransitMode::Bus,
         pattern: ServicePattern::Loop,
-        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        waypoint_ids: vec![
+            "stop-001".to_string(),
+            "stop-002".to_string(),
+            "stop-003".to_string(),
+        ],
     });
     let _assigned = engine.dispatch(GameIntent::AssignVehicle {
         mode: "bus".to_string(),
@@ -971,19 +974,35 @@ fn stale_plan_cannot_board_a_route_with_a_disconnected_leg() {
     });
     let mut state = engine.snapshot();
     state.transit.routes[0].path_broken = false;
-    state.transit.routes[0].legs[0].status = RouteLegStatus::NetworkDisconnected;
-    state.transit.routes[0].legs[0].current_path = None;
     let mut waiting = trip(
         "trip-001",
         TripStatus::Waiting,
         (2, 4).into(),
-        (12, 4).into(),
+        (7, 4).into(),
     );
-    waiting.route_plan = Some(bus_plan((2, 4).into(), (12, 4).into(), "route-001"));
+    waiting.route_plan = Some(bus_plan((2, 4).into(), (7, 4).into(), "route-001"));
     state.active_trips = vec![waiting];
 
-    let next = transit::tick_vehicles(&state, &traffic::RoadFlow::new(), 0.0);
+    // Connected control: the rider boards at the departure stand's end.
+    let connected = transit::tick_vehicles(
+        &state,
+        &traffic::RoadFlow::new(),
+        transit::BUS_STOP_STAND_SECONDS,
+    );
+    assert_eq!(connected.transit.vehicles[0].passenger_ids, ["trip-001"]);
+    assert_eq!(connected.active_trips[0].status, TripStatus::Riding);
 
+    // A leg the rider never rides is disconnected: the route is not
+    // operational, so the standing vehicle takes nobody even through a full
+    // fresh stand at its (still usable) departure leg.
+    let mut broken = state;
+    broken.transit.routes[0].legs[1].status = RouteLegStatus::NetworkDisconnected;
+    broken.transit.routes[0].legs[1].current_path = None;
+    let next = transit::tick_vehicles(
+        &broken,
+        &traffic::RoadFlow::new(),
+        transit::BUS_STOP_STAND_SECONDS,
+    );
     assert!(next.transit.vehicles[0].passenger_ids.is_empty());
     assert_eq!(next.active_trips[0].status, TripStatus::Waiting);
 }
@@ -1391,7 +1410,7 @@ fn waiting_trip_that_boards_and_disembarks_does_not_advance_the_following_walk()
     assert_eq!(walking.position, (12, 4).into());
     assert_eq!(disembarked.metrics.completed_trips, 0);
 
-    // Coarse-tick equivalence: one 12.5s tick must match ten 1.25s ticks.
+    // Coarse-tick equivalence: one 14.5s tick must match ten 1.45s ticks.
     assert_eq!(
         coarse_disembarked.active_trips.len(),
         disembarked.active_trips.len()
