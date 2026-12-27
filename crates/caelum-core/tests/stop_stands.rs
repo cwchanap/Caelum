@@ -768,10 +768,11 @@ fn two_stops_on_one_road_tile_each_get_their_stand() {
 }
 
 /// A rider who boards at the first of two same-tile stops and steps off at
-/// the second in the same substep (StandEnded then LegCompleted): the wait
-/// for the line stays with the departed ride leg — the following walk leg
-/// inherits nothing — while total wait and patience are still charged once.
-/// One 2 s tick and two 1 s ticks agree on every field of the trip.
+/// the second in the same substep (StandEnded then LegCompleted): the
+/// boarding wait is counted in total wait and patience, and is not carried
+/// onto the next leg — the following walk leg inherits nothing, and the
+/// departed ride leg keeps no per-leg wait either. One 2 s tick and two 1 s
+/// ticks agree on every field of the trip.
 #[test]
 fn boarding_and_alighting_in_one_substep_leaves_no_wait_on_the_next_leg() {
     let mut engine = sandbox_engine();
