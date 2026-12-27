@@ -3,6 +3,7 @@ import { BUILDING_CATALOG } from "../domain/catalog/buildings";
 import { duplicateCityNameMessage } from "../domain/cityName";
 import type {
   AreaKind,
+  BlockedTileReason,
   BuildingType,
   GameplayRejection,
 } from "../domain/types";
@@ -60,10 +61,34 @@ function zoneArticle(area: AreaKind): string {
   return `${indefiniteArticle(label)} ${label}`;
 }
 
+/** What blocked a build, as the message and as the hover chip's short form. */
+const BLOCKED_REASON_COPY: Record<
+  BlockedTileReason,
+  { message: string; hover: string }
+> = {
+  busStop: { message: "A stop is in the way.", hover: "Stop in the way" },
+  building: {
+    message: "A building is in the way.",
+    hover: "Building in the way",
+  },
+  roundabout: {
+    message: "A roundabout is in the way.",
+    hover: "Roundabout in the way",
+  },
+  differentRoad: {
+    message: "A different road is already here. Demolish it first.",
+    hover: "Different road here",
+  },
+  water: {
+    message: "You can't build on water.",
+    hover: "Can't build on water",
+  },
+};
+
 export function rejectionMessage(rejection: GameplayRejection): string {
   const { code, context } = rejection;
-  if (context.blockedReason === "water") {
-    return "You can't build on water.";
+  if (context.blockedReason !== undefined) {
+    return BLOCKED_REASON_COPY[context.blockedReason].message;
   }
   switch (code) {
     case "insufficientBudget": {
@@ -90,9 +115,7 @@ export function rejectionMessage(rejection: GameplayRejection): string {
     case "invalidSpeed":
       return "That simulation speed is not supported.";
     case "blockedTile":
-      return context.blockedReason === "busStop"
-        ? "A stop is in the way."
-        : "That tile is blocked.";
+      return "That tile is blocked.";
     case "noRoomToNarrow":
       return "The avenue doesn't fit the road here. Widen at least 3 tiles in a row.";
     case "outOfBounds":
@@ -177,8 +200,8 @@ export function rejectionMessage(rejection: GameplayRejection): string {
  */
 export function placementFailureReason(rejection: GameplayRejection): string {
   const { code, context } = rejection;
-  if (context.blockedReason === "water") {
-    return "Can't build on water";
+  if (context.blockedReason !== undefined) {
+    return BLOCKED_REASON_COPY[context.blockedReason].hover;
   }
   switch (code) {
     case "insufficientBudget":

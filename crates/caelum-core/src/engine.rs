@@ -465,7 +465,7 @@ impl GameEngine {
         if matches!(build_class, BuildClass::Map | BuildClass::Placement(_)) {
             result.rejection = result
                 .rejection
-                .map(|rejection| rejection.naming_water(&self.snapshot.map));
+                .map(|rejection| rejection.naming_cause(&self.snapshot));
         }
         self.note_build_record(build_class, before_map, budget_before, &result);
         result

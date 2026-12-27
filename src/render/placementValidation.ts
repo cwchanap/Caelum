@@ -1,6 +1,7 @@
 import {
   ROAD_DIRECTION_OFFSET,
   samePoint,
+  type BlockedTileReason,
   type BuildingRotation,
   type BuildingType,
   type GameMap,
@@ -119,16 +120,53 @@ function placementRejection(
   return { code, context };
 }
 
-/** `GameplayRejection::naming_water`: the refusal of a build whose tiles
- *  include water, or null when none does. */
-function waterRejection(
-  map: GameMap,
-  points: readonly Point[],
-  code: GameplayRejection["code"],
-): GameplayRejection | null {
-  return points.some((point) => getTile(map, point)?.kind === "water")
-    ? placementRejection(code, { blockedReason: "water" })
+function isWaterAt(state: GameState, point: Point): boolean {
+  return getTile(state.map, point)?.kind === "water";
+}
+
+/** `rejection::occupant`: what stands on a tile, when it has a name of its
+ *  own. A bus terminal is a stop on every tile it covers. */
+function occupant(state: GameState, point: Point): BlockedTileReason | null {
+  const building = state.buildings.find((candidate) =>
+    candidate.occupiedTiles.some((tile) => samePoint(tile, point)),
+  );
+  const anchor = building?.origin ?? point;
+  if (
+    state.transit.stops.some(
+      (stop) => stop.status === "present" && samePoint(stop.position, anchor),
+    )
+  ) {
+    return "busStop";
+  }
+  if (building !== undefined) {
+    return "building";
+  }
+  return state.map.roadStructures.some(
+    (structure) =>
+      structure.kind === "roundabout" &&
+      structure.footprint.some((tile) => samePoint(tile, point)),
+  )
+    ? "roundabout"
     : null;
+}
+
+/** `GameplayRejection::naming_cause`: the refusal of a build at `points`,
+ *  naming water anywhere under it, else the first tile with a cause. */
+function blockedRejection(
+  state: GameState,
+  points: readonly Point[],
+  code: "blockedTile" | "blockedFootprint",
+): GameplayRejection {
+  if (points.some((point) => isWaterAt(state, point))) {
+    return placementRejection(code, { blockedReason: "water" });
+  }
+  for (const point of points) {
+    const blockedReason = occupant(state, point);
+    if (blockedReason !== null) {
+      return placementRejection(code, { blockedReason });
+    }
+  }
+  return placementRejection(code);
 }
 
 /**
@@ -145,9 +183,9 @@ function metroStationPlacementFailure(
     return placementRejection("outOfBounds");
   }
   if (tile.hasTrack !== true) {
-    return (
-      waterRejection(state.map, [point], "trackRequired") ??
-      placementRejection("trackRequired")
+    return placementRejection(
+      "trackRequired",
+      isWaterAt(state, point) ? { blockedReason: "water" } : {},
     );
   }
   if (
@@ -163,7 +201,7 @@ function metroStationPlacementFailure(
     (tile.kind !== "empty" && tile.kind !== "road") ||
     isBuildingOccupied(state, point)
   ) {
-    return placementRejection("blockedTile");
+    return blockedRejection(state, [point], "blockedTile");
   }
   return null;
 }
@@ -202,10 +240,7 @@ export function buildingPlacementFailure(
       isBuildingOccupied(state, point) ||
       isTransitNodeAt(state, point)
     ) {
-      return (
-        waterRejection(state.map, footprint, "blockedFootprint") ??
-        placementRejection("blockedFootprint")
-      );
+      return blockedRejection(state, footprint, "blockedFootprint");
     }
   }
 
@@ -249,10 +284,7 @@ export function busStopPlacementFailure(
     isBuildingOccupied(state, anchor) ||
     isTransitNodeAt(state, anchor)
   ) {
-    return (
-      waterRejection(state.map, [anchor], "blockedTile") ??
-      placementRejection("blockedTile")
-    );
+    return blockedRejection(state, [anchor], "blockedTile");
   }
   if (!hasAdjacentRoad(state, [anchor])) {
     return placementRejection("noRoadAccess");
@@ -279,10 +311,7 @@ export function areaPaintFailure(
     isBuildingOccupied(state, point) ||
     isTransitNodeAt(state, point)
   ) {
-    return (
-      waterRejection(state.map, [point], "blockedTile") ??
-      placementRejection("blockedTile")
-    );
+    return blockedRejection(state, [point], "blockedTile");
   }
   return null;
 }

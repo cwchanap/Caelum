@@ -17,6 +17,7 @@ import type {
 } from "../../src/runtime/backend/types";
 import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
 import type {
+  BlockedTileReason,
   BuildingType,
   GameState,
   GameplayRejection,
@@ -119,6 +120,9 @@ describe("placement validation parity with caelum-core", () => {
     ) => {
       const result = await dispatch(intent);
       expect(result.rejection?.code ?? null).toBe(tsFailure?.code ?? null);
+      expect(result.rejection?.context.blockedReason).toBe(
+        tsFailure?.context.blockedReason,
+      );
       return result;
     };
 
@@ -211,6 +215,46 @@ describe("placement validation parity with caelum-core", () => {
       buildingFailure("smallHouse", { x: 5, y: 5 }),
     );
     expect(house.applied).toBe(true);
+
+    // What stands there is named the same on both sides: the house, the
+    // roundabout, and the stop. (5,5) is the house's first tile.
+    const named = async (
+      intent: GameIntent,
+      tsFailure: GameplayRejection | null,
+      reason: BlockedTileReason,
+    ) => {
+      const result = await probe(intent, tsFailure);
+      expect(result.rejection?.context.blockedReason).toBe(reason);
+    };
+    const placeHouse = (origin: Point): GameIntent => ({
+      type: "placeBuilding",
+      buildingType: "smallHouse",
+      origin,
+      rotation: 0,
+    });
+    const paint = (point: Point): GameIntent => ({
+      type: "paintAreaRectangle",
+      area: "residential",
+      start: point,
+      end: point,
+    });
+    for (const [point, reason] of [
+      [{ x: 5, y: 5 }, "building"],
+      [{ x: 20, y: 10 }, "roundabout"],
+      [{ x: 10, y: 11 }, "busStop"],
+    ] as const) {
+      await named(
+        placeHouse(point),
+        buildingFailure("smallHouse", point),
+        reason,
+      );
+      await named(paint(point), areaPaintFailure(state, point), reason);
+    }
+    await named(
+      { type: "addBusStop", point: { x: 5, y: 5 } },
+      stopFailure({ x: 5, y: 5 }),
+      "building",
+    );
 
     // Budget is checked before geometry on every _costed path. Spend it
     // down through a real dispatch instead of setBudget, which release

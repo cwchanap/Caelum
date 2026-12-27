@@ -165,8 +165,13 @@ export type RejectionCode =
   | "undoConflict"
   | "noRoomToNarrow";
 
-/** Why a tile blocks a build; closed set, CAELUM-62 adds its own. */
-export type BlockedTileReason = "busStop" | "water";
+/** What blocks a build, when Rust can name it; absent = just "blocked". */
+export type BlockedTileReason =
+  | "busStop"
+  | "building"
+  | "roundabout"
+  | "differentRoad"
+  | "water";
 
 export interface RejectionContext {
   routeId?: string;
