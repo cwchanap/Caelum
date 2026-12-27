@@ -117,10 +117,10 @@ impl GameplayRejection {
         }
     }
 
-    /// Names water as the cause when a build was refused for what its tiles
-    /// hold and one of them is water. One rule for every build tool: the
-    /// placement checks refuse water like any other tile that is not land.
-    pub(crate) fn naming_water(mut self, map: &GameMap, requested: &[Point]) -> Self {
+    /// Names water as the cause when a build was refused at a water tile. One
+    /// rule for every build tool: the placement checks refuse water like any
+    /// other tile that is not land.
+    pub(crate) fn naming_water(mut self, map: &GameMap) -> Self {
         let refused_for_its_tiles = matches!(
             self.code,
             RejectionCode::BlockedTile
@@ -130,17 +130,23 @@ impl GameplayRejection {
                 | RejectionCode::RoadRequired
                 | RejectionCode::TrackRequired
         );
-        let touches_water = || {
-            requested
-                .iter()
-                .chain(&self.context.footprint)
-                .chain(&self.context.point)
-                .any(|point| map.is_water(*point))
-        };
-        if refused_for_its_tiles && self.context.blocked_reason.is_none() && touches_water() {
+        let mut refused_at = self.context.point.iter().chain(&self.context.footprint);
+        if refused_for_its_tiles && refused_at.any(|point| map.is_water(*point)) {
             self.context.blocked_reason = Some(BlockedTileReason::Water);
         }
         self
+    }
+
+    /// The tile a stroke that built nothing is refused at: the first one money
+    /// stopped, else the first blocked one, else where it began.
+    pub(crate) fn empty_stroke(
+        code: RejectionCode,
+        points: &[Point],
+        blocked: &[Point],
+        unaffordable: &[Point],
+    ) -> Self {
+        let point = unaffordable.first().or(blocked.first());
+        Self::at(code, *point.unwrap_or(&points[0]))
     }
 
     pub fn budget(required: i32, available: i32) -> Self {

@@ -65,7 +65,7 @@ test.describe("New City reference composition", () => {
       await expect(screen).toBeVisible();
       await expect(page.getByTestId("new-city-preview")).toBeVisible();
       const groupCounts: Record<string, number> = {
-        Template: 3,
+        Template: 4,
         "Map size": 3,
         Economy: 2,
       };
@@ -76,19 +76,19 @@ test.describe("New City reference composition", () => {
             .locator("input[type='radio']"),
         ).toHaveCount(count, { timeout: 5000 });
       }
-      // Every required control, not just the first radio: all eight radios,
+      // Every required control, not just the first radio: all nine radios,
       // the name field and both action buttons must sit inside the viewport
       // and inside every clipping container.
       await assertCompositionFits(page, [
         { selector: "[data-testid='new-city-screen']", count: 1 },
         { selector: "[data-testid='new-city-preview']", count: 1 },
-        { selector: "input[name='template']", count: 3 },
+        { selector: "input[name='template']", count: 4 },
         { selector: "input[name='mapSize']", count: 3 },
         { selector: "input[name='economy']", count: 2 },
         // The radios are visually hidden; their card labels are the visible
         // controls and must also fit the composition.
-        { selector: ".choice-tile--template", count: 3 },
-        { selector: ".choice-tile", count: 8 },
+        { selector: ".choice-tile--template", count: 4 },
+        { selector: ".choice-tile", count: 9 },
         { selector: "input[autocomplete='off']", count: 1 },
         { selector: "button[type='submit']", count: 1 },
         // The standalone screen renders only Create; Cancel exists solely in
@@ -108,7 +108,12 @@ test.describe("New City reference composition", () => {
       // decode the painted frame and measure the baked cream letterbox
       // instead of trusting object-fit declarations.
       const preview = page.getByTestId("new-city-preview");
-      for (const templateName of ["Blank Grid", "Crossroads", "Small Town"]) {
+      for (const templateName of [
+        "Blank Grid",
+        "Crossroads",
+        "Small Town",
+        "West End, Vancouver",
+      ]) {
         await page
           .getByRole("group", { name: "Template" })
           .getByRole("radio", { name: templateName })
@@ -132,10 +137,10 @@ test.describe("New City reference composition", () => {
         ).toBeGreaterThan(16);
       }
 
-      // The same letterbox rule applies to the three illustrated radio-card
+      // The same letterbox rule applies to the four illustrated radio-card
       // thumbnails: a stretched image row previously repainted cream bands.
       const thumbs = page.locator(".choice-tile--template img");
-      for (let i = 0; i < 3; i += 1) {
+      for (let i = 0; i < 4; i += 1) {
         const thumb = thumbs.nth(i);
         await expect
           .poll(async () =>
@@ -178,7 +183,7 @@ test.describe("New City reference composition", () => {
       .click();
     await expect(page.getByTestId("new-city-screen")).toBeVisible();
     await assertCompositionFits(page, [
-      { selector: ".choice-tile", count: 8 },
+      { selector: ".choice-tile", count: 9 },
       { selector: ".new-city-actions button", count: 2 },
     ]);
   });

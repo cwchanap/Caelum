@@ -176,9 +176,11 @@ pub(crate) fn lay_track_line_outcome(
                 unaffordable_tiles,
             });
         }
-        return Err(GameplayRejection::at(
+        return Err(GameplayRejection::empty_stroke(
             RejectionCode::InvalidTrackStroke,
-            points[0],
+            points,
+            &blocked_tiles,
+            &unaffordable_tiles,
         ));
     }
     Ok(TrackLineOutcome {

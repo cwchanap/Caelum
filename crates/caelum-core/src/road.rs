@@ -149,9 +149,11 @@ pub fn apply_road_mutation(
     // the stroke on a city saved before D1, which is not the player's edit.
     if let RoadMutation::LayRoadLine { points, .. } = mutation {
         if candidate.map == baseline.map {
-            return Err(GameplayRejection::at(
+            return Err(GameplayRejection::empty_stroke(
                 RejectionCode::InvalidRoadStroke,
-                points[0],
+                points,
+                &blocked_tiles,
+                &unaffordable_tiles,
             ));
         }
     }
@@ -204,9 +206,11 @@ pub fn apply_road_mutation(
     // included, so a change that finalization cancels out is still a no-op.
     if let RoadMutation::LayRoadLine { points, .. } = mutation {
         if candidate.map == state.map {
-            return Err(GameplayRejection::at(
+            return Err(GameplayRejection::empty_stroke(
                 RejectionCode::InvalidRoadStroke,
-                points[0],
+                points,
+                &blocked_tiles,
+                &unaffordable_tiles,
             ));
         }
     }
