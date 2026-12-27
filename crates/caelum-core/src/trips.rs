@@ -326,10 +326,12 @@ fn advance_tick_substep(
 
     // Make riders who are physically at their boarding point and still
     // allowed to wait become `Waiting` before the vehicle pass boards, so a
-    // departure is the same event under every tick size. Only a non-terminal
-    // `Waiting` result with waiting budget left is published; scoring,
-    // abandonment and plan failures stay with `tick_trip`.
-    resolve_boarding_waits_before_vehicles(&mut next, flow);
+    // departure is the same event under every tick size. Eligibility is
+    // judged at the substep START (`state.time`, before the advance above):
+    // the instant the rider became eligible. Only a non-terminal `Waiting`
+    // result with waiting budget left is published; scoring, abandonment and
+    // plan failures stay with `tick_trip`.
+    resolve_boarding_waits_before_vehicles(&mut next, flow, state.time);
 
     let vehicle_state = transit::tick_vehicles(&next, flow, delta_seconds);
     let just_disembarked_trip_ids = just_disembarked_trip_ids(&next, &vehicle_state);
@@ -349,30 +351,27 @@ fn advance_tick_substep(
 }
 
 /// The narrow eligibility half of the old broad pre-pass: its only job is to
-/// make riders who are physically at their boarding point and still allowed
-/// to wait become `Waiting` BEFORE the vehicle pass boards, whatever the
-/// tick size. Candidates are the zero-time transitions that otherwise run
-/// inside `tick_trip`, after `tick_vehicles` has already departed:
-/// - a rider an edit or repair just invalidated (`Idle` or plan-less), or
-/// - a plan whose CURRENT leg is a zero-length walk already walked (a fresh
-///   spawn at the stop tile, a transfer at a shared stop) — collapsed by the
-///   shared helper to the transit leg.
+/// make riders who are physically at their boarding point become `Waiting`
+/// BEFORE the vehicle pass boards, whatever the tick size. These zero-time
+/// transitions otherwise run inside `tick_trip`, after `tick_vehicles` has
+/// already departed: a rider an edit or repair just invalidated (`Idle` or
+/// plan-less), or a plan whose CURRENT leg is a zero-length walk already
+/// walked (a fresh spawn at the stop tile, a transfer at a shared stop).
 ///
 /// A candidate is published ONLY when the resolution is a non-terminal
-/// `Waiting` whose waiting budget is not already exhausted, judged by
-/// `tick_trip`'s own rule at zero delta
-/// (`waiting_terminal_elapsed_seconds(.., 0.0, now, now)`): patience already
-/// gone, or deadline + grace reached, means the trip is left untouched so
-/// `tick_trip` abandons it in this substep as before. Everything else stays
-/// out of the pass: a terminal result (`Arrived`/`Late`/`Unserved`) is never
-/// published because `tick_trip` must still reach `score_arrival` /
-/// `mark_unserved` itself, a failed plan stays unpublished (resolved or
-/// marked unserved by `tick_trip` later in the same substep), and a
-/// `Walking` result is re-derived by `tick_trip` identically. `Riding`
-/// trips with a plan are skipped without any on-vehicle scan: aboard riders
-/// always carry a plan and must not be re-planned, and the stale
-/// off-vehicle case is still recovered by `tick_trip` as before.
-fn resolve_boarding_waits_before_vehicles(state: &mut GameSnapshot, flow: &traffic::RoadFlow) {
+/// `Waiting` whose waiting budget is not already exhausted under
+/// `tick_trip`'s own rule, judged at zero delta and `eligibility_time` — the
+/// substep START, the instant the rider became eligible. Judging at the
+/// substep end would withhold a rider whose deadline + grace falls inside
+/// the substep, so coarse and fine ticks would disagree. An exhausted or
+/// terminal resolution stays untouched so `tick_trip` scores, abandons or
+/// re-derives it in this substep as before; failed plans stay unpublished,
+/// and `Riding` trips with a plan are skipped without any on-vehicle scan.
+fn resolve_boarding_waits_before_vehicles(
+    state: &mut GameSnapshot,
+    flow: &traffic::RoadFlow,
+    eligibility_time: f64,
+) {
     for index in 0..state.active_trips.len() {
         let trip = &state.active_trips[index];
         if is_terminal_status(trip.status) || trip.status == TripStatus::Driving {
@@ -396,7 +395,9 @@ fn resolve_boarding_waits_before_vehicles(state: &mut GameSnapshot, flow: &traff
         if !planned || resolved.status != TripStatus::Waiting {
             continue;
         }
-        if waiting_terminal_elapsed_seconds(&resolved, 0.0, state.time, state.time).is_some() {
+        if waiting_terminal_elapsed_seconds(&resolved, 0.0, eligibility_time, eligibility_time)
+            .is_some()
+        {
             continue;
         }
         state.active_trips[index] = resolved;
