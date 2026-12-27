@@ -2212,6 +2212,34 @@ fn all_zero_length_walks_collapses_to_immediate_arrival() {
     assert_eq!(next.metrics.completed_trips, 1);
 }
 
+/// A retargeted trip — workplace replacement during an active commute can
+/// leave exactly this state (`Idle`, plan-less) — whose position already
+/// equals its destination plans a walking-only zero-length route.
+/// `tick_trip` itself must reach `score_arrival` (one completion); the
+/// pre-boarding pass must not publish the terminal result, which would drop
+/// the trip unscored.
+#[test]
+fn an_unplanned_idle_trip_at_its_destination_scores_the_immediate_arrival() {
+    let mut state = create_initial_snapshot();
+    state.time = 100.0;
+    state.day = clock::day_index(state.time);
+    state.clock_minutes = clock::clock_minutes(state.time);
+    state.paused = false;
+    let mut trip = trip("trip-001", TripStatus::Idle, (5, 3).into(), (5, 3).into());
+    trip.route_plan = None;
+    trip.deadline = 1_000.0;
+    state.active_trips = vec![trip];
+    state.sims = vec![travelling_worker_sim("sim-001", (2, 3).into())];
+
+    let mut engine = common::running_engine_from_fixture(state);
+    let result = engine.tick(1.0);
+    assert!(result.rejection.is_none());
+    let next = engine.snapshot();
+
+    assert!(next.active_trips.is_empty());
+    assert_eq!(next.metrics.completed_trips, 1);
+}
+
 /// A zero-length transfer walk between two transit legs (two lines sharing the
 /// same transfer anchor) must collapse so the trip moves straight from one wait
 /// leg to the next without burning a substep on the no-op walk.
