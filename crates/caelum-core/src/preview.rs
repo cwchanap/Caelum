@@ -10,7 +10,7 @@ use crate::model::{
 use crate::network::{
     resolve_route_legs, resolve_route_legs_with_diagnostic_cache, OneWayDiagnosticCache,
 };
-use crate::rejection::{GameplayRejection, RejectionCode, RejectionContext};
+use crate::rejection::{BlockedTileReason, GameplayRejection, RejectionCode, RejectionContext};
 use crate::road::{self, RoadMutation, RoadMutationResult};
 use crate::road_topology::RoadTopology;
 use crate::roundabouts::{attempted_roundabout_structure, roundabout_cost};
@@ -332,14 +332,21 @@ pub fn preview_road_mutation(
         .collect();
     let route_impacts = route_impacts(snapshot, &candidate.snapshot, &topology);
     let mut warnings = Vec::new();
-    if !candidate.blocked_tiles.is_empty() {
-        warnings.push(GameplayWarning {
-            code: WarningCode::TilesBlocked,
-            context: RejectionContext {
-                footprint: candidate.blocked_tiles.clone(),
-                ..RejectionContext::default()
-            },
-        });
+    let (water, blocked): (Vec<Point>, Vec<Point>) = candidate
+        .blocked_tiles
+        .iter()
+        .partition(|point| snapshot.map.is_water(**point));
+    for (footprint, blocked_reason) in [(blocked, None), (water, Some(BlockedTileReason::Water))] {
+        if !footprint.is_empty() {
+            warnings.push(GameplayWarning {
+                code: WarningCode::TilesBlocked,
+                context: RejectionContext {
+                    footprint,
+                    blocked_reason,
+                    ..RejectionContext::default()
+                },
+            });
+        }
     }
     if !candidate.unaffordable_tiles.is_empty() {
         warnings.push(GameplayWarning {
