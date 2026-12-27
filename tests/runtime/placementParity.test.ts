@@ -281,6 +281,71 @@ describe("placement validation parity with caelum-core", () => {
     expect(budgetProbe.rejection?.code).toBe("insufficientBudget");
   });
 
+  it("names a cause past the first tile the same on both sides", async () => {
+    const backend = await createWasmBackend();
+    const city = await backend.buildSandboxSnapshot({
+      templateId: "blankGrid",
+      mapSize: "small",
+      economyPreset: "creative",
+      startingCapital: 0,
+      demandMultiplier: 1,
+    });
+    if (!city.ok) throw new Error(`sandbox build failed: ${city.error.code}`);
+    const restored = await backend.restoreSnapshot(city.snapshot);
+    if (!restored.ok) throw new Error(restored.error.code);
+    let state = applyPresentationUpdate(null, restored.update);
+    const house = (origin: Point): GameIntent => ({
+      type: "placeBuilding",
+      buildingType: "smallHouse",
+      origin,
+      rotation: 0,
+    });
+    for (const intent of [
+      {
+        type: "layRoadLine",
+        points: [
+          { x: 9, y: 10 },
+          { x: 10, y: 10 },
+          { x: 11, y: 10 },
+          { x: 12, y: 10 },
+        ],
+        preset: "twoWay",
+      },
+      {
+        type: "placeBuilding",
+        buildingType: "busTerminal",
+        origin: { x: 10, y: 8 },
+        rotation: 0,
+      },
+      {
+        type: "paintAreaRectangle",
+        area: "residential",
+        start: { x: 4, y: 4 },
+        end: { x: 8, y: 5 },
+      },
+      house({ x: 5, y: 4 }),
+    ] satisfies GameIntent[]) {
+      const result = await backend.dispatch(intent);
+      expect(result.applied, intent.type).toBe(true);
+      state = applyPresentationUpdate(state, result.update);
+    }
+
+    for (const [origin, reason] of [
+      // Inside the terminal, away from the tile its stop is stored at.
+      [{ x: 11, y: 9 }, "busStop"],
+      // The house's own first tile is free; its second one is not.
+      [{ x: 9, y: 8 }, "busStop"],
+      [{ x: 4, y: 4 }, "building"],
+    ] as const) {
+      const hover = buildingPlacementFailure(state, "smallHouse", origin, 0);
+      const { rejection } = await backend.dispatch(house(origin));
+      expect(rejection?.code).toBe("blockedFootprint");
+      expect(hover?.code).toBe("blockedFootprint");
+      expect(rejection?.context.blockedReason).toBe(reason);
+      expect(hover?.context.blockedReason).toBe(reason);
+    }
+  });
+
   it("names water on both sides for every tool that hovers over it", async () => {
     const backend = await createWasmBackend();
     const city = await backend.buildSandboxSnapshot({
@@ -297,6 +362,13 @@ describe("placement validation parity with caelum-core", () => {
     expect(state.mapNames.map((name) => name.name)).toContain("Davie Street");
 
     const water = { x: 0, y: 32 };
+    // Open land with water below it: a house turned upright starts on land
+    // and ends in the water.
+    const kindAt = (x: number, y: number) =>
+      state.map.tiles.find((tile) => tile.x === x && tile.y === y)?.kind;
+    const shore = state.map.tiles.find(
+      (tile) => tile.kind === "empty" && kindAt(tile.x, tile.y + 1) === "water",
+    )!;
     const probes: Array<[GameIntent, GameplayRejection | null]> = [
       [
         { type: "addBusStop", point: water },
@@ -314,6 +386,15 @@ describe("placement validation parity with caelum-core", () => {
           rotation: 0,
         },
         buildingPlacementFailure(state, "smallHouse", water, 0),
+      ],
+      [
+        {
+          type: "placeBuilding",
+          buildingType: "smallHouse",
+          origin: { x: shore.x, y: shore.y },
+          rotation: 90,
+        },
+        buildingPlacementFailure(state, "smallHouse", shore, 90),
       ],
       [
         {

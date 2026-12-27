@@ -1417,7 +1417,7 @@ fn classify_road_contact(
     if is_automatic_junction_tile(map, point) {
         return RoadContact::CompatibleReuse;
     }
-    if tile.road_structure_id.is_some() || crate::roundabouts::is_roundabout_owned(map, point) {
+    if crate::roundabouts::is_roundabout_owned(map, point) {
         return RoadContact::Blocked(BlockedTileReason::Roundabout);
     }
     // CAELUM-72 D3: on an avenue stroke a tile with a side edge — a street
