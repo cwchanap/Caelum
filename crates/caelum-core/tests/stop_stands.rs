@@ -1231,6 +1231,162 @@ fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_ti
     assert_eq!(patience, WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS);
 }
 
+/// An invalidated rider whose patience is already exhausted must not be made
+/// `Waiting` (and board) by the pre-boarding pass. The D2 tie boards the
+/// rider exactly as their patience runs out; the route edit at that
+/// departure (pattern flip, every station retained) invalidates the trip
+/// while keeping `patience_remaining == 0` and gives the train a fresh 3 s
+/// stand. One 3 s tick and three 1 s ticks must agree: nobody boards, and
+/// `tick_trip` abandons the rider with the same (empty) wait charge under
+/// both granularities.
+#[test]
+fn an_exhausted_rider_is_not_boarded_by_an_edit_reset_departure() {
+    let run = |pieces: usize| -> (caelum_core::GameSnapshot, f64) {
+        let stop = Point { x: 2, y: 4 };
+        let mid = Point { x: 6, y: 4 };
+        let mut state = metro_shuttle_engine(&[2, 6, 12]).snapshot();
+        state.sims = vec![rider_sim("sim-001", stop)];
+        state.active_trips = vec![waiting_rider(
+            "trip-001",
+            "sim-001",
+            TransitMode::Metro,
+            "metro-001",
+            stop,
+            0,
+            0,
+            mid,
+            METRO_STOP_STAND_SECONDS,
+        )];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+
+        // The rider boards exactly as their patience runs out (D2 keeps the
+        // tie), then the edit lands: the train is rebased onto visit 0 with a
+        // fresh stand, and the invalidated trip keeps its drained patience.
+        let result = engine.tick(METRO_STOP_STAND_SECONDS);
+        assert!(result.rejection.is_none());
+        assert!(engine.snapshot().transit.vehicles[0]
+            .passenger_ids
+            .contains(&"trip-001".to_string()));
+        let revision = engine.snapshot().transit.metro_lines[0].revision;
+        let edited = engine.dispatch(GameIntent::UpdateRoute {
+            route_id: "metro-001".to_string(),
+            expected_revision: revision,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec![
+                "station-001".to_string(),
+                "station-002".to_string(),
+                "station-003".to_string(),
+            ],
+        });
+        assert!(edited.applied, "{edited:?}");
+
+        let after = engine.snapshot();
+        let invalidated = &after.active_trips[0];
+        assert_eq!(invalidated.status, TripStatus::Idle);
+        assert!(invalidated.route_plan.is_none());
+        assert_eq!(
+            invalidated.patience_remaining, 0.0,
+            "invalidation keeps the already-drained patience"
+        );
+        assert_eq!(
+            after.transit.vehicles[0].stood_seconds, 0.0,
+            "the edit gives the train a fresh 3 s stand"
+        );
+
+        let wait_before_runs = after.metrics.total_wait_seconds;
+
+        let mut engine = unpaused(GameEngine::from_snapshot(after).expect("reloads"));
+        for _ in 0..pieces {
+            engine.tick(METRO_STOP_STAND_SECONDS / pieces as f64);
+        }
+        (engine.snapshot(), wait_before_runs)
+    };
+
+    let (coarse, wait_before_runs) = run(1);
+    let (fine, _) = run(3);
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the exhausted rider boards under neither granularity"
+    );
+    assert!(
+        coarse.transit.vehicles[0].passenger_ids.is_empty(),
+        "the exhausted rider is not boarded"
+    );
+    assert!(
+        coarse.active_trips.is_empty() && fine.active_trips.is_empty(),
+        "tick_trip marks the exhausted rider unserved under both granularities"
+    );
+    assert_eq!(coarse.metrics.unserved_trips, fine.metrics.unserved_trips);
+    assert_eq!(coarse.metrics.unserved_trips, 1);
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the (empty) wait charge"
+    );
+    assert_eq!(
+        fine.metrics.total_wait_seconds, wait_before_runs,
+        "the runs add no wait: the rider was never boarded again"
+    );
+}
+
+/// A rider spawned exactly at the stop tile plans a zero-length boarding
+/// walk: the trip is `Walking` with a plan whose CURRENT leg is that no-op
+/// walk, already at its end. The pre-boarding pass must collapse it so the
+/// rider is `Waiting` before a vehicle pass whose fresh stand ends inside
+/// the same substep — one 2 s tick and two 1 s ticks must board alike,
+/// charging the wait exactly to the departure.
+#[test]
+fn a_rider_spawned_at_the_stop_boards_the_departure_regardless_of_tick_size() {
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let engine = unpaused(bus_loop_engine(&[2, 12], ServicePattern::Loop));
+        let mut state = engine.snapshot();
+        let stop = Point { x: 2, y: 4 };
+        let far = Point { x: 12, y: 4 };
+        state.sims = vec![rider_sim("sim-001", stop)];
+        state.active_trips = vec![walking_bus_rider(
+            "trip-001",
+            "sim-001",
+            "route-001",
+            stop,
+            far,
+            2.0,
+        )];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(2);
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the rider boards under one 2 s tick"
+    );
+    assert_eq!(
+        fine.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the rider boards under two 1 s ticks"
+    );
+    assert_eq!(
+        coarse.active_trips[0], fine.active_trips[0],
+        "long and short ticks agree on every field of the trip"
+    );
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the total wait"
+    );
+    let trip = &fine.active_trips[0];
+    assert_eq!(trip.status, TripStatus::Riding);
+    assert_eq!(trip.current_leg_wait_seconds, BUS_STOP_STAND_SECONDS);
+    assert_eq!(
+        trip.patience_remaining,
+        WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS
+    );
+    assert_eq!(fine.metrics.total_wait_seconds, BUS_STOP_STAND_SECONDS);
+}
+
 #[test]
 fn save_check_refuses_a_stand_on_a_turn_and_an_unfinished_stand_while_moving() {
     let engine = bus_loop_engine(&[2, 12], ServicePattern::Shuttle);
