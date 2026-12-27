@@ -36,8 +36,8 @@
       data-tone={feedback.tone}
     >
       <!-- The floating toast caps its height, making this body the only
-           scrollable region; keyboard users need tabindex to scroll
-           overflowed details (axe scrollable-region-focusable). Svelte can't
+           scrollable region. The mouse passes through to the map, so
+           tabindex is how overflowed details are scrolled. Svelte can't
            detect the overflow, so the a11y warning is a false positive
            here. -->
       <!-- eslint-disable-next-line svelte/no-unused-svelte-ignore -->
