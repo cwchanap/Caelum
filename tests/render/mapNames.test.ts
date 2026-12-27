@@ -140,6 +140,25 @@ describe("placeMapNames", () => {
     expect(labels.has("Bute St")).toBe(true);
   });
 
+  it("keeps a park name off a road that splits the lawn", () => {
+    const across = placed(
+      WHOLE_MAP,
+      mapWith(undefined, (tile) => tile.y === 16),
+    );
+    expect(across.get("Nelson Park")).toMatchObject({
+      center: { x: 42, y: 15.5 },
+      widthTiles: 8,
+    });
+    const down = placed(
+      WHOLE_MAP,
+      mapWith(undefined, (tile) => tile.x === 42),
+    );
+    expect(down.get("Nelson Park")).toMatchObject({
+      center: { x: 40, y: 16.5 },
+      widthTiles: 4,
+    });
+  });
+
   it("follows what is left of a park and drops its name with the last tile", () => {
     const half = placed(
       WHOLE_MAP,

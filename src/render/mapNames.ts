@@ -139,33 +139,42 @@ function streetCenter(
   return vertical ? { x: across, y: center } : { x: center, y: across };
 }
 
-/** The rectangle a park or water name sits in. Water never changes; a park
- *  shrinks to the lawn that is left, and is gone with its last tile. */
-function standingArea(
+/** Where a park or water name sits. Water never changes; a park's name takes
+ *  the longest unbroken row of the lawn that is left, nearest the park's
+ *  middle, so it never lies on a road or lot. No lawn, no name. */
+function areaSpot(
   name: MapName,
   map: GameMap,
-): Pick<MapName, "from" | "to"> | null {
-  if (name.kind === "water") {
-    return name;
-  }
-  const lawn = map.tiles.filter(
-    (tile) =>
-      tile.kind === "empty" &&
-      tile.area === "park" &&
-      tile.x >= name.from.x &&
-      tile.x <= name.to.x &&
-      tile.y >= name.from.y &&
-      tile.y <= name.to.y,
-  );
-  if (lawn.length === 0) {
-    return null;
-  }
-  const xs = lawn.map((tile) => tile.x);
-  const ys = lawn.map((tile) => tile.y);
-  return {
-    from: { x: Math.min(...xs), y: Math.min(...ys) },
-    to: { x: Math.max(...xs), y: Math.max(...ys) },
+): { center: Point; widthTiles: number } | null {
+  const middle = {
+    x: (name.from.x + name.to.x + 1) / 2,
+    y: (name.from.y + name.to.y + 1) / 2,
   };
+  if (name.kind === "water") {
+    return { center: middle, widthTiles: name.to.x - name.from.x + 1 };
+  }
+  const rows: { center: Point; widthTiles: number }[] = [];
+  for (let y = name.from.y; y <= name.to.y; y += 1) {
+    let widthTiles = 0;
+    for (let x = name.from.x; x <= name.to.x + 1; x += 1) {
+      const tile = x > name.to.x ? undefined : tileAt(map, x, y);
+      if (tile?.kind === "empty" && tile.area === "park") {
+        widthTiles += 1;
+      } else if (widthTiles > 0) {
+        rows.push({
+          center: { x: x - widthTiles / 2, y: y + 0.5 },
+          widthTiles,
+        });
+        widthTiles = 0;
+      }
+    }
+  }
+  const offMiddle = ({ center }: { center: Point }): number =>
+    Math.hypot(center.x - middle.x, center.y - middle.y);
+  const [best] = rows.sort(
+    (a, b) => b.widthTiles - a.widthTiles || offMiddle(a) - offMiddle(b),
+  );
+  return best ?? null;
 }
 
 /** Labels for the map's own names within the visible part of the map, for the
@@ -190,20 +199,9 @@ export function placeMapNames(
             },
           ];
     }
-    const area = standingArea(name, map);
-    return area === null
+    const spot = areaSpot(name, map);
+    return spot === null
       ? []
-      : [
-          {
-            kind: name.kind,
-            text: name.name,
-            center: {
-              x: (area.from.x + area.to.x + 1) / 2,
-              y: (area.from.y + area.to.y + 1) / 2,
-            },
-            vertical: false,
-            widthTiles: area.to.x - area.from.x + 1,
-          },
-        ];
+      : [{ kind: name.kind, text: name.name, vertical: false, ...spot }];
   });
 }
