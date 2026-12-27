@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{GameSnapshot, Point};
 use crate::roundabouts::is_roundabout_owned;
-use crate::transit_nodes::{canonical_node_anchor, is_present_node};
+use crate::transit_nodes::is_present_node;
 
 pub type GameplayResult<T> = Result<T, GameplayRejection>;
 
@@ -131,9 +131,11 @@ impl GameplayRejection {
     }
 
     /// Names what blocked a refused build, in one place for every build tool.
-    /// Only a road that does not match depends on the stroke, so road contact
-    /// has already named that one; the rest can be read off the refused tiles.
-    /// Water anywhere under the build wins, then the first tile with a cause.
+    /// A road stroke refused by road contact comes in through `blocked_by`,
+    /// already naming a roundabout or a road that does not match; it keeps
+    /// that cause and skips the water rule, because it was refused at a road
+    /// tile. For the rest, water anywhere under the build wins, then the
+    /// first tile with a cause.
     pub(crate) fn naming_cause(mut self, state: &GameSnapshot) -> Self {
         let blocked = matches!(
             self.code,
@@ -200,19 +202,19 @@ impl GameplayRejection {
 /// What stands on a tile, when it has a name of its own. A bus terminal is a
 /// stop on every tile it covers, although its stop is stored at only one.
 fn occupant(state: &GameSnapshot, point: Point) -> Option<BlockedTileReason> {
-    let anchor = canonical_node_anchor(state, point);
+    let building = state
+        .buildings
+        .iter()
+        .find(|building| building.occupied_tiles.contains(&point));
+    let anchor = building.map_or(point, |building| building.origin);
     let stop = state
         .transit
         .stops
         .iter()
         .any(|stop| is_present_node(stop.status) && stop.position == anchor);
-    let building = state
-        .buildings
-        .iter()
-        .any(|building| building.occupied_tiles.contains(&point));
     if stop {
         Some(BlockedTileReason::BusStop)
-    } else if building {
+    } else if building.is_some() {
         Some(BlockedTileReason::Building)
     } else if is_roundabout_owned(&state.map, point) {
         Some(BlockedTileReason::Roundabout)
