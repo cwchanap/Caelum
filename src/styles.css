@@ -1056,7 +1056,8 @@ body {
   white-space: nowrap;
 }
 
-.metrics-note {
+.metrics-note,
+.overlay-empty {
   margin: 8px 0 0;
   color: var(--ink-mid);
   font-size: 10px;
@@ -2661,7 +2662,9 @@ body {
   max-width: min(640px, 100%);
   padding: 12px;
   border-color: var(--accent);
-  pointer-events: auto;
+
+  /* Clicks and drags go through to the map; only Dismiss takes the mouse. */
+  pointer-events: none;
 }
 
 .action-feedback-body {
@@ -2699,6 +2702,7 @@ body {
 }
 
 .action-feedback-dismiss {
+  pointer-events: auto;
   flex: 0 0 auto;
   min-width: 44px;
   min-height: 44px;
@@ -4139,4 +4143,10 @@ button:focus-visible,
 }
 .panel-section:nth-child(4) {
   animation-delay: 0.34s;
+}
+
+/* The inspector card is exactly as tall as its content, so the slide would
+ * push the content past the card and flash a scroll bar. */
+.inspection-card .panel-section {
+  animation: none;
 }

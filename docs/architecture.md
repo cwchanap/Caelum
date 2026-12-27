@@ -297,9 +297,10 @@ below are for Small:
   are plain land; only the renderer draws land beside water as sand.
 
 `"water"` is a tile kind that only a template can author. Nothing can be built,
-laid, or zoned on it: placement refuses it like any other occupied tile, and
-`GameplayRejection::naming_water` names the cause
-(`context.blockedReason: "water"`) for every build tool in one place. Street,
+laid, or zoned on it: placement refuses it like any other occupied tile.
+`GameplayRejection::naming_cause` names what blocked a build
+(`context.blockedReason`: water, a stop, a building, a roundabout, or a road
+that does not match) for every build tool in one place. Street,
 park, and water names belong to the template, not to the save: the scene wire
 carries them as `mapNames`, `src/render/mapNames.ts` picks where each one goes
 on the streets and parks that still stand, and `MapTextOverlay.svelte` draws

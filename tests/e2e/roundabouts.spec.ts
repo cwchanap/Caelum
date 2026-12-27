@@ -7,7 +7,6 @@ import {
   clickMapTile,
   createDefaultCity,
   dragMapTiles,
-  drainGameplayQueue,
   hoverMapTile,
   mapTileViewportPoint,
   openCommandDestination,
@@ -397,13 +396,6 @@ test("settles the roundabout badge after rejected and applied clicks without mov
   );
   expect(overlaps(toastBox!, badgeBox!)).toBe(false);
 
-  await feedback.locator(".action-feedback-message").click();
-  await drainGameplayQueue(page);
-  const afterToastClick = await runtimeSnapshot(page);
-  expect(afterToastClick.state.map.roadStructures.length).toBe(1);
-  expect(afterToastClick.state.budget).toBe(120_000);
-  await expect(feedback).toHaveAttribute("data-source", "rejection");
-
   await feedback.getByRole("button", { name: "Dismiss" }).click();
   await expect(feedback).toHaveCount(0);
 
@@ -435,9 +427,7 @@ test("settles the roundabout badge after rejected and applied clicks without mov
       roundabouts: 1,
       budget: 119_000,
     });
-  await expect(badge).toContainText(
-    "must contain only empty or replaceable road tiles",
-  );
+  await expect(badge).toContainText("A roundabout is in the way.");
   await expect(badge).toHaveClass(/map-text-warning/);
   await expect(feedback).toHaveCount(0);
 });
