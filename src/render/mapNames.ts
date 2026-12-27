@@ -1,4 +1,4 @@
-import type { MapName, Point } from "../domain/types";
+import type { GameMap, MapName, Point, Tile } from "../domain/types";
 
 /** The part of the map on screen, in tiles. */
 export interface VisibleTiles {
@@ -50,12 +50,49 @@ function crossings(street: MapName, names: readonly MapName[]): number[] {
     .map((other) => other.from[along]);
 }
 
+const tileAt = (map: GameMap, x: number, y: number): Tile | undefined =>
+  map.tiles[y * map.width + x];
+
+/** First and last tile, along the street's axis, of each stretch the player
+ *  has left standing. A lone tile belongs to the street that crosses there. */
+function standingStretches(street: MapName, map: GameMap): [number, number][] {
+  const vertical = isVertical(street);
+  const along = vertical ? "y" : "x";
+  const onward = vertical ? "south" : "east";
+  const stretches: [number, number][] = [];
+  let first = street.from[along];
+  for (let at = first; at <= street.to[along]; at += 1) {
+    const tile = vertical
+      ? tileAt(map, street.from.x, at)
+      : tileAt(map, at, street.from.y);
+    if (at < street.to[along] && tile?.roadConnections.includes(onward)) {
+      continue;
+    }
+    if (at > first) stretches.push([first, at]);
+    first = at + 1;
+  }
+  return stretches;
+}
+
+/** Centre of the longest part; of equal ones, the one nearest `middle`. */
+function longestCenter(
+  parts: readonly { length: number; center: number }[],
+  middle: number,
+): number | undefined {
+  return [...parts].sort(
+    (a, b) =>
+      b.length - a.length ||
+      Math.abs(a.center - middle) - Math.abs(b.center - middle),
+  )[0]?.center;
+}
+
 /** Middle of the street's longest visible block, so the label stays on screen
  *  while panning and clear of the junctions and of the labels on the streets
- *  that cross there. Of equal blocks, the one nearest the middle wins. */
+ *  that cross there. */
 function streetCenter(
   street: MapName,
   names: readonly MapName[],
+  map: GameMap,
   visible: VisibleTiles,
 ): Point | null {
   const vertical = isVertical(street);
@@ -64,44 +101,83 @@ function streetCenter(
   const [acrossMin, acrossMax, alongMin, alongMax] = vertical
     ? [visible.minX, visible.maxX, visible.minY, visible.maxY]
     : [visible.minY, visible.maxY, visible.minX, visible.maxX];
-  const start = Math.max(street.from[along], alongMin);
-  const end = Math.min(street.to[along] + 1, alongMax);
-  if (across < acrossMin || across > acrossMax || start >= end) {
+  if (across < acrossMin || across > acrossMax) {
     return null;
   }
-  const middle = (start + end) / 2;
-  // A street often ends at a crossing; count that place once.
-  const stops = [
-    ...new Set([
-      street.from[along],
-      ...crossings(street, names),
-      street.to[along],
-    ]),
-  ].sort((a, b) => a - b);
-  const [longest] = stops
-    .slice(1)
-    .map((stop, index) => ({
+  const crossed = crossings(street, names);
+  const middle =
+    (Math.max(street.from[along], alongMin) +
+      Math.min(street.to[along] + 1, alongMax)) /
+    2;
+  const stretches = standingStretches(street, map);
+  const blocks = stretches.flatMap(([first, last]) => {
+    const inside = crossed.filter((at) => at > first && at < last);
+    const stops = [first, ...inside.sort((a, b) => a - b), last];
+    return stops.slice(1).map((stop, index) => ({
       length: stop - stops[index]!,
       center: (stops[index]! + stop + 1) / 2,
-    }))
-    .filter((block) => block.center > start && block.center < end)
-    .sort(
-      (a, b) =>
-        b.length - a.length ||
-        Math.abs(a.center - middle) - Math.abs(b.center - middle),
-    );
-  const center = longest?.center ?? middle;
+    }));
+  });
+  // With no block's middle on screen, the middle of what is visible.
+  const visibleParts = stretches
+    .map(([first, last]) => {
+      const start = Math.max(first, alongMin);
+      const end = Math.min(last + 1, alongMax);
+      return { length: end - start, center: (start + end) / 2 };
+    })
+    .filter((part) => part.length > 0);
+  const center =
+    longestCenter(
+      blocks.filter(
+        (block) => block.center > alongMin && block.center < alongMax,
+      ),
+      middle,
+    ) ?? longestCenter(visibleParts, middle);
+  if (center === undefined) {
+    return null;
+  }
   return vertical ? { x: across, y: center } : { x: center, y: across };
 }
 
-/** Labels for the map's own names within the visible part of the map. */
+/** The rectangle a park or water name sits in. Water never changes; a park
+ *  shrinks to the lawn that is left, and is gone with its last tile. */
+function standingArea(
+  name: MapName,
+  map: GameMap,
+): Pick<MapName, "from" | "to"> | null {
+  if (name.kind === "water") {
+    return name;
+  }
+  const lawn = map.tiles.filter(
+    (tile) =>
+      tile.kind === "empty" &&
+      tile.area === "park" &&
+      tile.x >= name.from.x &&
+      tile.x <= name.to.x &&
+      tile.y >= name.from.y &&
+      tile.y <= name.to.y,
+  );
+  if (lawn.length === 0) {
+    return null;
+  }
+  const xs = lawn.map((tile) => tile.x);
+  const ys = lawn.map((tile) => tile.y);
+  return {
+    from: { x: Math.min(...xs), y: Math.min(...ys) },
+    to: { x: Math.max(...xs), y: Math.max(...ys) },
+  };
+}
+
+/** Labels for the map's own names within the visible part of the map, for the
+ *  streets and parks that still stand on it. */
 export function placeMapNames(
   names: readonly MapName[],
+  map: GameMap,
   visible: VisibleTiles,
 ): PlacedMapName[] {
   return names.flatMap((name): PlacedMapName[] => {
     if (name.kind === "street") {
-      const center = streetCenter(name, names, visible);
+      const center = streetCenter(name, names, map, visible);
       return center === null
         ? []
         : [
@@ -114,17 +190,20 @@ export function placeMapNames(
             },
           ];
     }
-    return [
-      {
-        kind: name.kind,
-        text: name.name,
-        center: {
-          x: (name.from.x + name.to.x + 1) / 2,
-          y: (name.from.y + name.to.y + 1) / 2,
-        },
-        vertical: false,
-        widthTiles: name.to.x - name.from.x + 1,
-      },
-    ];
+    const area = standingArea(name, map);
+    return area === null
+      ? []
+      : [
+          {
+            kind: name.kind,
+            text: name.name,
+            center: {
+              x: (area.from.x + area.to.x + 1) / 2,
+              y: (area.from.y + area.to.y + 1) / 2,
+            },
+            vertical: false,
+            widthTiles: area.to.x - area.from.x + 1,
+          },
+        ];
   });
 }

@@ -4,7 +4,7 @@
 use caelum_core::engine::GameEngine;
 use caelum_core::intent::{GameIntent, RoadPreset};
 use caelum_core::model::{GameSnapshot, Point, RoundaboutSize, ServicePattern, TransitMode};
-use caelum_core::preview::RoadMutationPreviewRequest;
+use caelum_core::preview::{RoadMutationPreviewRequest, WarningCode};
 use caelum_core::rejection::BlockedTileReason;
 use caelum_core::road::RoadMutation;
 use caelum_core::{create_sandbox_snapshot, MapNameKind, SandboxCreationRequest};
@@ -249,11 +249,43 @@ fn water_is_not_blamed_for_a_refusal_at_a_land_tile() {
 }
 
 #[test]
-fn a_stroke_into_the_bay_stops_at_the_waterline() {
-    let mut engine = west_end("creative");
+fn a_stroke_into_the_bay_stops_at_the_waterline_and_says_why() {
     // From Beach Avenue across the sand and on into the water.
+    let points: Vec<Point> = (0..=3).rev().map(|x| at(x, 30)).collect();
+    let skipped = |mutation| {
+        let preview = west_end("creative").preview_road_mutation(RoadMutationPreviewRequest {
+            generation: 1,
+            mutation,
+        });
+        assert_eq!(preview.rejection, None);
+        preview
+            .warnings
+            .into_iter()
+            .map(|warning| {
+                assert_eq!(warning.code, WarningCode::TilesBlocked);
+                (warning.context.footprint, warning.context.blocked_reason)
+            })
+            .collect::<Vec<_>>()
+    };
+    let water = (vec![at(1, 30), at(0, 30)], Some(BlockedTileReason::Water));
+    assert_eq!(
+        skipped(RoadMutation::LayRoadLine {
+            points: points.clone(),
+            preset: RoadPreset::TwoWay,
+        }),
+        std::slice::from_ref(&water)
+    );
+    // Track can't run along Beach Avenue; water is not blamed for that tile.
+    assert_eq!(
+        skipped(RoadMutation::LayTrackLine {
+            points: points.clone(),
+        }),
+        [(vec![at(3, 30)], None), water]
+    );
+
+    let mut engine = west_end("creative");
     let result = engine.dispatch(GameIntent::LayRoadLine {
-        points: (0..=3).rev().map(|x| at(x, 30)).collect(),
+        points,
         preset: RoadPreset::TwoWay,
     });
     assert!(result.applied);

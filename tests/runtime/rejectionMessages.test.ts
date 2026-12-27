@@ -488,6 +488,23 @@ describe("warningMessage", () => {
     expect(warningMessage(warning)).toBe("2 tiles blocked");
   });
 
+  it("says water when it is what blocked the tiles", () => {
+    const warning: GameplayWarning = {
+      code: "tilesBlocked",
+      context: {
+        ...baseContext,
+        blockedReason: "water",
+        footprint: [
+          { x: 1, y: 30 },
+          { x: 0, y: 30 },
+        ],
+      },
+    };
+    expect(warningMessage(warning)).toBe(
+      "Can't build on water, 2 tiles skipped",
+    );
+  });
+
   it("formats a single blocked tile without plural", () => {
     const warning: GameplayWarning = {
       code: "tilesBlocked",

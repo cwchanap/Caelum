@@ -246,6 +246,9 @@ export function warningMessage(warning: GameplayWarning): string {
     case "existingBrokenLeg":
       return "This leg was already disconnected in the saved route.";
     case "tilesBlocked":
+      if (context.blockedReason === "water") {
+        return `Can't build on water, ${numberFormat.format(skipped)} ${skipped === 1 ? "tile" : "tiles"} skipped`;
+      }
       return `${numberFormat.format(skipped)} ${skipped === 1 ? "tile" : "tiles"} blocked`;
     case "tilesUnaffordable":
       return `Not enough money, ${numberFormat.format(skipped)} ${skipped === 1 ? "tile" : "tiles"} skipped`;

@@ -53,21 +53,25 @@ async function renderOverlay(
 
 describe("MapTextOverlay", () => {
   it("keeps a name longer than its street inside the map", async () => {
+    const state = withRoads(createTestGameState(), [
+      { x: 6, y: 16 },
+      { x: 6, y: 17 },
+    ]);
     await renderOverlay({
-      ...createTestGameState(),
+      ...state,
       mapNames: [
         {
-          name: "Beach Avenue",
+          name: "Burrard Street",
           kind: "street",
-          from: { x: 6, y: 17 },
+          from: { x: 6, y: 16 },
           to: { x: 6, y: 17 },
         },
       ],
     });
-    const top = parseFloat(screen.getByText("Beach Ave").style.top);
+    const top = parseFloat(screen.getByText("Burrard St").style.top);
     const mapBottom = HUD_INSET.top + BOARD_FRAME_OUTSET_PX + 18 * tileSize;
-    // The turned label is about 62 px long; its street is one 32 px tile.
-    expect(top + 31).toBeLessThanOrEqual(mapBottom);
+    // The turned label is about 70 px long; its street is two 32 px tiles.
+    expect(top + 35).toBeLessThanOrEqual(mapBottom);
     expect(top).toBeGreaterThan(mapBottom - 40);
   });
 

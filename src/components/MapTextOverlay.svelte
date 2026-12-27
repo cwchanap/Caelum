@@ -194,7 +194,7 @@
     );
     const tilePx = tileSize * scale;
     if (tilePx < MIN_NAME_TILE_PX) return [];
-    return placeMapNames(game.mapNames, {
+    return placeMapNames(game.mapNames, game.map, {
       minX: -offsetX / tilePx,
       minY: (HUD_INSET.top - offsetY) / tilePx,
       maxX: (box.width - offsetX) / tilePx,
