@@ -537,6 +537,7 @@ fn metrics(
         } else {
             None
         },
+        rider_wait_seconds: rider_wait_seconds(round_trip_seconds, assigned_fleet),
         waiting_at_risk_count: waiting_health.waiting_at_risk_count,
         longest_wait_seconds: waiting_health.longest_wait_seconds,
         can_retire_vehicle,
@@ -803,6 +804,15 @@ pub(crate) fn round_trip_seconds(
         }
     }
     (total.is_finite() && total > 0.0).then_some(total)
+}
+
+/// The wait riders count on a line: the stand-inclusive round trip divided
+/// by the vehicles on the line, divided by two — no lower or upper limit.
+/// The trip planner scores with the same number, so the line card shows
+/// exactly what riders count. `None` without vehicles: there is no interval
+/// to wait for.
+pub(crate) fn rider_wait_seconds(round_trip_seconds: f64, vehicle_count: usize) -> Option<f64> {
+    (vehicle_count > 0).then_some(round_trip_seconds / vehicle_count as f64 / 2.0)
 }
 
 #[cfg(test)]
@@ -1578,6 +1588,7 @@ mod tests {
             estimated_daily_operating_cost: None,
             next_vehicle_cost: Some(99),
             nominal_headway_seconds: Some(1.0),
+            rider_wait_seconds: Some(0.5),
             waiting_at_risk_count: 0,
             longest_wait_seconds: None,
             can_retire_vehicle: true,

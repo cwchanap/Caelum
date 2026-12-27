@@ -383,6 +383,7 @@ fn bus_route_service_metrics_are_derived_output_never_incoming_authority() {
         estimated_daily_operating_cost: None,
         next_vehicle_cost: None,
         nominal_headway_seconds: Some(300.0),
+        rider_wait_seconds: Some(150.0),
         waiting_at_risk_count: 0,
         longest_wait_seconds: None,
         can_retire_vehicle: true,
@@ -399,6 +400,7 @@ fn bus_route_service_metrics_are_derived_output_never_incoming_authority() {
             "estimatedDailyOperatingCost": null,
             "nextVehicleCost": null,
             "nominalHeadwaySeconds": 300.0,
+            "riderWaitSeconds": 150.0,
             "waitingAtRiskCount": 0,
             "longestWaitSeconds": null,
             "canRetireVehicle": true

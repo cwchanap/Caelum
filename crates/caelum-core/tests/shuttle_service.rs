@@ -748,7 +748,11 @@ fn shuttle_plan_estimate_includes_return_and_terminal_reversal_legs() {
     );
     assert_eq!(transit_leg.board_itinerary_index, Some(4));
     assert_eq!(transit_leg.alight_itinerary_index, Some(4));
-    assert_eq!(plan.estimated_seconds, 90.0 + 13.0);
+    // The wait is half the line's interval over one vehicle. The overridden
+    // legs carry no steps, so the stand-inclusive round trip is the four
+    // service legs' stands alone: (2+2+2+2) / 1 / 2 = 4.0 s; the ride is leg
+    // 4's 13.0 s, and the boarding stop's stand stays with the wait.
+    assert_eq!(plan.estimated_seconds, 4.0 + 13.0);
 }
 
 #[test]

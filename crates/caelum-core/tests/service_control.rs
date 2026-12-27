@@ -2360,6 +2360,7 @@ fn incoming_service_metrics_never_become_authority() {
         estimated_daily_operating_cost: Some(99),
         next_vehicle_cost: Some(99),
         nominal_headway_seconds: Some(1.0),
+        rider_wait_seconds: Some(0.5),
         waiting_at_risk_count: 0,
         longest_wait_seconds: None,
         can_retire_vehicle: false,
@@ -2835,4 +2836,127 @@ fn retire_service_vehicle_updates_derived_metrics_without_changing_add_offer() {
         !after_metrics.can_retire_vehicle,
         "one remaining vehicle must not offer retirement"
     );
+}
+
+/// The rider wait on a line is half its interval: the stand-inclusive round
+/// trip divided by the vehicles on the line, divided by two. Twice the
+/// vehicles, half the wait — for a bus line and a metro line alike. A line
+/// without vehicles has no interval, so its wait is absent.
+#[test]
+fn rider_wait_is_half_the_interval_and_halves_with_twice_the_vehicles() {
+    let one_bus = one_bus_service_engine();
+    let metrics = one_bus.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("metrics for a running line");
+    // Road legs are 12.5 s each way; the stand-inclusive round trip is
+    // (12.5 + 2) + (12.5 + 2) = 29 s, so one vehicle waits 29 / 1 / 2.
+    assert_eq!(metrics.round_trip_seconds, 29.0);
+    assert_eq!(metrics.rider_wait_seconds, Some(14.5));
+
+    let two_buses = two_vehicle_bus_engine();
+    let metrics = two_buses.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("metrics for a running line");
+    assert_eq!(metrics.rider_wait_seconds, Some(7.25));
+
+    let no_vehicle = bus_route_engine();
+    let metrics = no_vehicle.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("metrics exist without vehicles");
+    assert_eq!(
+        metrics.rider_wait_seconds, None,
+        "no vehicles, no interval to wait for"
+    );
+
+    let mut engine = metro_line_engine();
+    engine.set_budget_for_test(10 * METRO_COST);
+    assert!(
+        engine
+            .dispatch(GameIntent::SetServiceTargetHeadway {
+                line_id: "metro-001".into(),
+                target_headway_seconds: 3_600,
+            })
+            .applied
+    );
+    assert!(
+        engine
+            .dispatch(GameIntent::DeployInitialFleet {
+                line_id: "metro-001".into(),
+            })
+            .applied
+    );
+    let metrics = engine.snapshot().transit.metro_lines[0]
+        .service_metrics
+        .clone()
+        .expect("metrics for a running line");
+    // Track legs are 6.25 s each way with 3 s stands: (6.25 + 3) * 2 = 18.5.
+    assert_eq!(metrics.round_trip_seconds, 18.5);
+    assert_eq!(metrics.rider_wait_seconds, Some(9.25));
+
+    let added = engine.dispatch(GameIntent::AddServiceVehicle {
+        line_id: "metro-001".into(),
+    });
+    assert!(added.applied, "second train should apply: {added:?}");
+    let metrics = engine.snapshot().transit.metro_lines[0]
+        .service_metrics
+        .clone()
+        .expect("metrics after the second train");
+    assert_eq!(metrics.rider_wait_seconds, Some(4.625));
+}
+
+/// The round trip follows road traffic for buses, so the wait does too: cars
+/// congesting the corridor stretch the interval and the rider wait with it.
+#[test]
+fn traffic_on_a_bus_line_makes_its_wait_longer() {
+    let mut engine = one_bus_service_engine();
+    let free_wait = engine.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("free-flow metrics")
+        .rider_wait_seconds;
+    assert_eq!(free_wait, Some(14.5));
+
+    // Twelve driving cars on the leg's road tiles: multiplier 3 there.
+    let mut snapshot = engine.snapshot_for_save();
+    let path = snapshot.transit.routes[0].legs[0]
+        .current_path
+        .clone()
+        .expect("bus route has a captured path");
+    snapshot.active_trips = (0..12)
+        .map(|id| ActiveTrip {
+            id: format!("car-trip-{id:03}"),
+            sim_id: format!("sim-{:03}", 100 + id),
+            purpose: TripPurpose::CommuteOutbound,
+            origin: Point { x: 1, y: 1 },
+            destination: Point { x: 13, y: 1 },
+            position: Point { x: 1, y: 1 }.into(),
+            status: TripStatus::Driving,
+            deadline: 900.0,
+            route_plan: None,
+            current_leg_index: 0,
+            patience_remaining: 240.0,
+            current_leg_wait_seconds: 0.0,
+            private_car_trip: Some(PrivateCarTrip {
+                path: path.clone(),
+                arrival_time: 900.0,
+            }),
+        })
+        .collect();
+    snapshot.sims = (0..12)
+        .map(|id| waiting_sim(&format!("sim-{:03}", 100 + id), Point { x: 1, y: 1 }))
+        .collect();
+    let engine = GameEngine::from_snapshot(snapshot).expect("congested state loads");
+    let metrics = engine.snapshot().transit.routes[0]
+        .service_metrics
+        .clone()
+        .expect("metrics under congestion");
+    // Multiplier 3 on the ten shared tiles x=2..=11 (y=5): leg 0 rides
+    // 10 * 1.25 * 3 = 37.5 s; leg 1 shares nine of them (9 * 3.75 = 33.75)
+    // plus its free tile x=12 (1.25) = 35 s. The wait is half the
+    // stand-inclusive round trip: (37.5 + 2 + 35 + 2) / 2 = 38.25 s.
+    assert_eq!(metrics.round_trip_seconds, 76.5);
+    assert_eq!(metrics.rider_wait_seconds, Some(38.25));
 }

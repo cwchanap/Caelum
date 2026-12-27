@@ -1306,29 +1306,32 @@ mod tests {
         }
     }
 
-    /// One direct Bus/car corridor, mirroring the natural geometry already
-    /// characterized by `tests/router_planning.rs`: two-way road at y=5,
-    /// home/work buildings on y=4, and a 2-stop Loop bus route whose ride
-    /// runs along that same road — so the car and the Bus share congestible
-    /// tiles and congestion alone flips the strict-`<` mode choice.
+    /// One Bus/car corridor on a medium map: two-way road at y=5, home/work
+    /// buildings on y=4, and a 2-stop Loop bus route whose stops sit past the
+    /// OD at the far end of the road, so the ride shares congestible tiles
+    /// while every transit plan carries long walk legs. Since the wait is the
+    /// line's real half-interval, the bus absorbs its own corridor's
+    /// congestion twice (wait + ride) and cannot win this OD; the strict-`<`
+    /// mode switch the fixture observes is the car losing to the constant
+    /// walk once its own road slows past 180 s.
     fn route_choice_batch_fixture() -> (GameSnapshot, RoadTopology, Point, Point) {
-        let home = Point { x: 1, y: 4 };
-        let workplace = Point { x: 13, y: 4 };
+        let home = Point { x: 2, y: 4 };
+        let workplace = Point { x: 11, y: 4 };
         let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
             template_id: "blankGrid".to_string(),
-            map_size: "small".to_string(),
+            map_size: "medium".to_string(),
             economy_preset: "standard".to_string(),
             starting_capital: Some(120_000.0),
             demand_multiplier: Some(1.0),
         })
         .expect("blank-grid fixture should construct");
-        for x in 1..=13 {
+        for x in 1..=40 {
             let result = engine.dispatch(GameIntent::LayRoad {
                 point: (x, 5).into(),
             });
             assert!(result.applied, "fixture road should apply: {result:?}");
         }
-        for point in [Point { x: 3, y: 4 }, Point { x: 11, y: 4 }] {
+        for point in [Point { x: 30, y: 4 }, Point { x: 34, y: 4 }] {
             let result = engine.dispatch(GameIntent::AddBusStop { point });
             assert!(result.applied, "fixture stop should apply: {result:?}");
         }
@@ -1354,7 +1357,6 @@ mod tests {
         let topology = RoadTopology::compile(&state.map).expect("fixture topology compiles");
         (state, topology, home, workplace)
     }
-
     /// Test-only outcome of one sequential spawn decision, mirroring the
     /// observable trip payload the spawn loop produces.
     #[derive(Debug, PartialEq)]
