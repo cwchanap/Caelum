@@ -124,13 +124,14 @@ fn transit_leg(
     to: Point,
     board: usize,
     alight: usize,
+    direction: ServiceDirection,
 ) -> RouteLeg {
     RouteLeg {
         mode,
         from,
         to,
         line_id: Some(line_id.to_string()),
-        service_direction: Some(ServiceDirection::Loop),
+        service_direction: Some(direction),
         board_itinerary_index: Some(board),
         alight_itinerary_index: Some(alight),
     }
@@ -181,6 +182,7 @@ fn waiting_rider(
     alight: usize,
     alight_stop: Point,
     patience: f64,
+    direction: ServiceDirection,
 ) -> ActiveTrip {
     ActiveTrip {
         id: trip_label.to_string(),
@@ -198,6 +200,7 @@ fn waiting_rider(
             alight_stop,
             board,
             alight,
+            direction,
         )])),
         current_leg_index: 0,
         patience_remaining: patience,
@@ -227,6 +230,7 @@ fn waiting_bus_rider(
         alight,
         alight_stop,
         patience,
+        ServiceDirection::Loop,
     )
 }
 
@@ -264,7 +268,15 @@ fn walking_bus_rider(
                 },
                 stop,
             ),
-            transit_leg(TransitMode::Bus, line_id, stop, alight_stop, 0, 0),
+            transit_leg(
+                TransitMode::Bus,
+                line_id,
+                stop,
+                alight_stop,
+                0,
+                0,
+                ServiceDirection::Loop,
+            ),
         ])),
         current_leg_index: 0,
         patience_remaining: WAIT_PATIENCE_SECONDS,
@@ -819,6 +831,7 @@ fn boarding_and_alighting_in_one_substep_leaves_no_wait_on_the_next_leg() {
                     Point { x: 5, y: 6 },
                     0,
                     0,
+                    ServiceDirection::Loop,
                 ),
                 walk_leg(Point { x: 5, y: 6 }, Point { x: 5, y: 8 }),
             ])),
@@ -1027,6 +1040,7 @@ fn a_track_edit_gives_a_reprojected_train_a_fresh_stand_at_the_leg_start() {
         0,
         far,
         WAIT_PATIENCE_SECONDS,
+        ServiceDirection::Outbound,
     )];
     let engine = GameEngine::from_snapshot(state).expect("the waiting rider loads");
     let boarded = tick_vehicles(&engine.snapshot(), &flow, METRO_STOP_STAND_SECONDS);
@@ -1088,6 +1102,7 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
             2,
             near,
             WAIT_PATIENCE_SECONDS,
+            ServiceDirection::Return,
         )];
         let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
         for _ in 0..pieces {
@@ -1245,6 +1260,133 @@ fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_ti
     assert_eq!(patience, WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS);
 }
 
+/// An invalidated rider whose deadline + grace lands exactly on the fresh
+/// stand's end is judged eligible at the instant they became eligible — the
+/// substep START — not at the substep's end: judging at the end would
+/// withhold them from one whole 2 s tick while two 1 s ticks board them.
+/// The D2 tie keeps them boarding at the departure under every division,
+/// with patience and the wait charged exactly to it.
+#[test]
+fn a_rider_whose_grace_expires_at_the_departure_boards_regardless_of_tick_size() {
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let near = Point { x: 2, y: 4 };
+        let far = Point { x: 12, y: 4 };
+        let engine = bus_loop_engine(&[2, 12, 22], ServicePattern::Loop);
+        let mut scene = engine.snapshot();
+        // The fresh stand the edit grants ends at 1600 == deadline 1300 +
+        // grace 300: the expiry falls inside one whole 2 s tick.
+        scene.time = 1598.0;
+        scene.day = clock::day_index(scene.time);
+        scene.clock_minutes = clock::clock_minutes(scene.time);
+        scene.sims = vec![rider_sim("sim-001", near)];
+        let mut rider = waiting_bus_rider(
+            "trip-001",
+            "sim-001",
+            "route-001",
+            near,
+            0,
+            1,
+            far,
+            BUS_STOP_STAND_SECONDS,
+        );
+        rider.deadline = 1300.0;
+        scene.active_trips = vec![rider];
+        let mut engine = GameEngine::from_snapshot(scene).expect("the rider loads");
+
+        // The route edit keeps stop-001 and stop-002: the bus restarts its
+        // stand at stop-001 and the waiting rider's plan is invalidated,
+        // exactly as in the game.
+        let added = engine.dispatch(GameIntent::AddBusStop {
+            point: Point { x: 17, y: 4 },
+        });
+        assert!(added.applied, "{added:?}");
+        let revision = engine.snapshot().transit.routes[0].revision;
+        let edited = engine.dispatch(GameIntent::UpdateRoute {
+            route_id: "route-001".to_string(),
+            expected_revision: revision,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec![
+                "stop-001".to_string(),
+                "stop-002".to_string(),
+                "stop-004".to_string(),
+            ],
+        });
+        assert!(edited.applied, "{edited:?}");
+
+        let after = engine.snapshot();
+        assert_eq!(after.time, 1598.0);
+        let bus = &after.transit.vehicles[0];
+        assert_eq!(bus.itinerary_index, 0);
+        assert_eq!(
+            bus.stood_seconds, 0.0,
+            "the edit gives the bus a fresh stand at stop-001"
+        );
+        assert_eq!(
+            after.active_trips[0].status,
+            TripStatus::Idle,
+            "the edit invalidated the rider's plan at the retained stop"
+        );
+        assert!(
+            after.transit.routes[0]
+                .legs
+                .iter()
+                .all(|leg| leg.status == RouteLegStatus::Connected),
+            "the edit must keep every leg connected for this test to say anything"
+        );
+
+        let mut engine = unpaused(GameEngine::from_snapshot(after).expect("reloads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(2);
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the rider catches the departure under both granularities"
+    );
+    assert_eq!(
+        fine.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the rider is aboard at the departure"
+    );
+    let trip_fields = |snapshot: &caelum_core::GameSnapshot| -> (TripStatus, f64, f64) {
+        let trip = &snapshot.active_trips[0];
+        (
+            trip.status,
+            trip.patience_remaining,
+            trip.current_leg_wait_seconds,
+        )
+    };
+    assert_eq!(
+        trip_fields(&coarse),
+        trip_fields(&fine),
+        "long and short ticks agree on status, patience and leg wait"
+    );
+    let (status, patience, leg_wait) = trip_fields(&fine);
+    assert_eq!(status, TripStatus::Riding);
+    assert_eq!(patience, 0.0, "patience runs out exactly at the departure");
+    assert_eq!(
+        leg_wait, BUS_STOP_STAND_SECONDS,
+        "the wait is charged exactly to the departure"
+    );
+    assert_eq!(
+        coarse.active_trips[0], fine.active_trips[0],
+        "long and short ticks agree on every field of the trip"
+    );
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the total wait"
+    );
+    assert_eq!(
+        coarse.metrics.unserved_trips, fine.metrics.unserved_trips,
+        "the rider is served under both granularities"
+    );
+    assert_eq!(fine.metrics.unserved_trips, 0);
+}
+
 /// An invalidated rider whose patience is already exhausted must not be made
 /// `Waiting` (and board) by the pre-boarding pass. The D2 tie boards the
 /// rider exactly as their patience runs out; the route edit at that
@@ -1270,6 +1412,7 @@ fn an_exhausted_rider_is_not_boarded_by_an_edit_reset_departure() {
             0,
             mid,
             METRO_STOP_STAND_SECONDS,
+            ServiceDirection::Outbound,
         )];
         let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
 
@@ -1482,7 +1625,15 @@ fn one_long_tick_equals_many_short_ones_for_a_bus_loop_and_a_metro_shuttle() {
     );
     // The early rider steps off at stop-002 and walks away.
     early.route_plan = Some(plan(vec![
-        transit_leg(TransitMode::Bus, "route-001", near, far, 0, 0),
+        transit_leg(
+            TransitMode::Bus,
+            "route-001",
+            near,
+            far,
+            0,
+            0,
+            ServiceDirection::Loop,
+        ),
         walk_leg(far, Point { x: 13, y: 4 }),
     ]));
     early.destination = Point { x: 13, y: 4 };
@@ -1549,9 +1700,18 @@ fn one_long_tick_equals_many_short_ones_for_a_bus_loop_and_a_metro_shuttle() {
         0,
         middle,
         WAIT_PATIENCE_SECONDS,
+        ServiceDirection::Outbound,
     );
     rider_a.route_plan = Some(plan(vec![
-        transit_leg(TransitMode::Metro, "metro-001", first, middle, 0, 0),
+        transit_leg(
+            TransitMode::Metro,
+            "metro-001",
+            first,
+            middle,
+            0,
+            0,
+            ServiceDirection::Outbound,
+        ),
         walk_leg(middle, Point { x: 6, y: 5 }),
     ]));
     rider_a.destination = Point { x: 6, y: 5 };
@@ -1566,6 +1726,7 @@ fn one_long_tick_equals_many_short_ones_for_a_bus_loop_and_a_metro_shuttle() {
         3,
         middle,
         WAIT_PATIENCE_SECONDS,
+        ServiceDirection::Return,
     );
     state.active_trips = vec![rider_a, rider_b];
 
