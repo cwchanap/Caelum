@@ -2256,6 +2256,21 @@ describe("LinesPanel rider wait line", () => {
 
     expect(screen.queryByTestId("route-rider-wait-route-001")).toBeNull();
   });
+
+  it("shows no wait line on a noFleet card even when the wait is present", () => {
+    render(LinesPanel, {
+      props: panelProps({
+        routes: [
+          routeWithWait(
+            { status: { primary: "noFleet", pausedAfterRepair: false } },
+            { assignedFleet: 0, riderWaitSeconds: 25 },
+          ),
+        ],
+      }),
+    });
+
+    expect(screen.queryByTestId("route-rider-wait-route-001")).toBeNull();
+  });
 });
 
 describe("LinesPanel wait locations", () => {

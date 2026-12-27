@@ -1870,6 +1870,24 @@ describe("route selectors", () => {
     });
   });
 
+  it("forwards the Rust rider wait from service metrics unchanged", () => {
+    let state = busRouteWithMetrics(
+      createTestServiceMetrics({
+        assignedFleet: 2,
+        requiredFleet: 2,
+        nominalHeadwaySeconds: 300,
+        riderWaitSeconds: 22.75,
+      }),
+    );
+    state = assignTestVehicle(state, "bus", "route-001");
+
+    expect(
+      selectShellState(state, createUiState()).routes[0]?.service,
+    ).toMatchObject({
+      riderWaitSeconds: 22.75,
+    });
+  });
+
   it("defaults canRetireVehicle to false when service metrics are unavailable", () => {
     const state = busRouteWithMetrics(null);
 
