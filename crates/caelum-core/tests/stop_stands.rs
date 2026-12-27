@@ -872,7 +872,8 @@ fn boarding_and_alighting_in_one_substep_leaves_no_wait_on_the_next_leg() {
 #[test]
 fn a_road_edit_leaves_a_standing_bus_at_its_stop_with_its_stood_time() {
     let mut engine = bus_loop_engine(&[2, 12, 22], ServicePattern::Loop);
-    // A north detour gives the first leg an alternative once the direct road
+    // A south detour (toward increasing y, which is SOUTH per heading.rs)
+    // gives the first leg an alternative once the direct road
     // is cut; the loop's last leg ends at stop-001 again.
     for points in [
         (2..=22).map(|x| Point { x, y: 7 }).collect::<Vec<_>>(),
@@ -981,14 +982,14 @@ fn direct_track_points() -> Vec<Point> {
 fn a_track_edit_gives_a_reprojected_train_a_fresh_stand_at_the_leg_start() {
     let engine = metro_detour_engine();
     // Advance the train past its initial stand into the detour's first
-    // (northbound) step: a moving train with its stand complete.
+    // (southbound) step: a moving train with its stand complete.
     let flow = RoadFlow::new();
     let moved = tick_vehicles(&engine.snapshot(), &flow, METRO_STOP_STAND_SECONDS + 0.5);
     assert_eq!(moved.transit.vehicles[0].path_step_index, 0);
     assert!(moved.transit.vehicles[0].step_progress > 0.0);
     let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
 
-    // The direct track makes the new path all-eastbound, so the northbound
+    // The direct track makes the new path all-eastbound, so the southbound
     // train's old position projects onto the new path's first point.
     let laid = engine.dispatch(GameIntent::LayTrackLine {
         points: direct_track_points(),
@@ -1040,7 +1041,7 @@ fn a_track_edit_gives_a_reprojected_train_a_fresh_stand_at_the_leg_start() {
 #[test]
 fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_departure() {
     let engine = metro_detour_engine();
-    // Advance the train halfway through the detour's final (southbound) step:
+    // Advance the train halfway through the detour's final (northbound) step:
     // 13.5 travel steps past the initial stand, at 0.625 s per track tile.
     let flow = RoadFlow::new();
     let moved = tick_vehicles(
@@ -1051,7 +1052,7 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
     assert_eq!(moved.transit.vehicles[0].path_step_index, 13);
     let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
 
-    // The direct track replaces the detour; the southbound train's old
+    // The direct track replaces the detour; the northbound train's old
     // position projects onto the new path's last point: an arrival due now.
     let laid = engine.dispatch(GameIntent::LayTrackLine {
         points: direct_track_points(),
@@ -1074,6 +1075,9 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
     let run = |pieces: usize| -> caelum_core::GameSnapshot {
         let mut state = after.clone();
         state.sims = vec![rider_sim("sim-001", far)];
+        // Boards the return leg's departure (visit 2) and alights when that
+        // same visit completes at station-001 — the alight leg matches the
+        // boarded one.
         state.active_trips = vec![waiting_rider(
             "trip-001",
             "sim-001",
@@ -1081,7 +1085,7 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
             "metro-001",
             far,
             2,
-            0,
+            2,
             near,
             WAIT_PATIENCE_SECONDS,
         )];
@@ -1120,6 +1124,16 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
         "the wait is charged exactly to the departure"
     );
     assert_eq!(patience, WAIT_PATIENCE_SECONDS - METRO_STOP_STAND_SECONDS);
+    assert_eq!(
+        fine.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the expected rider is aboard"
+    );
+    assert_eq!(trip_fields(&fine).0, TripStatus::Riding);
+    assert_eq!(
+        fine.metrics.total_wait_seconds, METRO_STOP_STAND_SECONDS,
+        "the total wait is exactly the stand to the departure"
+    );
 }
 
 #[test]
