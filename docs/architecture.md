@@ -293,7 +293,7 @@ below are for Small:
   exposes four center U-turns, but those are characterized separately rather
   than required by the template contract.
 - **West End** (Medium only) reads `west_end_map.txt`: real two-way streets,
-  zoned blocks, starting homes and shops, parks, and English Bay. Beach tiles
+  zoned blocks, nine starting buildings, parks, and English Bay. Beach tiles
   are plain land; only the renderer draws land beside water as sand.
 
 `"water"` is a tile kind that only a template can author. Nothing can be built,
