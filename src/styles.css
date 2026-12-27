@@ -2034,8 +2034,10 @@ body {
   flex-direction: column;
 
   /* Tight vertical rhythm: with the split row's wrap fallback the card
-     needs the headroom for three mixed cards inside the 1440 dock. */
-  gap: 1px;
+     needs the headroom for three mixed cards inside the 1440 dock. The
+     rows touch — the 13px text's own leading is the separation (the
+     rider-wait line (D4) spends the rhythm this row budget holds). */
+  gap: 0;
   margin-top: 0;
   padding: 1px 8px;
   border: 1px solid var(--line);
@@ -2137,6 +2139,14 @@ body {
 
 .route-service-label {
   color: var(--ink-mid);
+}
+
+/* The rider-wait line (D4): Rust sends the wait, shown only while the line
+   runs, because only then does "Every" show a time. --accent-deep, not the
+   lighter --accent, keeps small text on the card above AA contrast. */
+.route-rider-wait {
+  margin: 0;
+  color: var(--accent-deep);
 }
 
 .route-service-value {

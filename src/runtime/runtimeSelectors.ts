@@ -966,6 +966,7 @@ function selectServiceState(
         : formatQuote(preset, estimatedDailyOperatingCost),
     retireRefundLabel: preset === "creative" ? null : "no refund",
     nominalHeadwaySeconds: route.serviceMetrics?.nominalHeadwaySeconds ?? null,
+    riderWaitSeconds: route.serviceMetrics?.riderWaitSeconds ?? null,
     waitingAtRiskCount: route.serviceMetrics?.waitingAtRiskCount ?? 0,
     longestWaitSeconds: route.serviceMetrics?.longestWaitSeconds ?? null,
     canRetireVehicle: route.serviceMetrics?.canRetireVehicle ?? false,

@@ -1449,6 +1449,7 @@ describe("LinesPanel line workspace", () => {
             estimatedDailyOperatingCost: null,
             nextVehicleCost: null,
             nominalHeadwaySeconds: null,
+            riderWaitSeconds: null,
             waitingAtRiskCount: 0,
             longestWaitSeconds: null,
             canRetireVehicle: false,
@@ -2176,6 +2177,84 @@ describe("LinesPanel line workspace", () => {
     expect(list).toHaveAttribute("tabindex", "-1");
     expect(list.tagName).toBe("SECTION");
     focusSpy.mockRestore();
+  });
+});
+
+describe("LinesPanel rider wait line", () => {
+  function routeWithWait(
+    overrides: Partial<ShellRouteListItem> = {},
+    waitOverride: Partial<ShellServiceState> = {},
+  ): ShellRouteListItem {
+    return {
+      id: "route-001",
+      name: "Harbour Bus",
+      color: ROUTE_COLOR_PALETTE[0],
+      mode: "bus",
+      pattern: "loop",
+      stopCount: 4,
+      active: true,
+      selected: false,
+      status: { primary: "running", pausedAfterRepair: false },
+      service: withLabels({
+        shortfall: null,
+        targetHeadwaySeconds: 360,
+        ...createTestServiceMetrics({
+          roundTripSeconds: 900,
+          assignedFleet: 1,
+          requiredFleet: 1,
+          nominalHeadwaySeconds: 450,
+          riderWaitSeconds: 25,
+        }),
+        ...waitOverride,
+      }),
+      waitLocations: [],
+      failures: [],
+      ...overrides,
+    };
+  }
+
+  it("shows the Rust wait on a running card in game time, under Every and above Fleet", () => {
+    render(LinesPanel, { props: panelProps({ routes: [routeWithWait()] }) });
+
+    const wait = screen.getByTestId("route-rider-wait-route-001");
+    // 25 sim seconds is 30 game-clock minutes; the panel formats game time,
+    // it never halves the interval itself.
+    expect(wait).toHaveTextContent("Riders wait about 30 min");
+    const service = screen.getByTestId("route-service-route-001");
+    const every = service.querySelector(".route-service-row--split");
+    const fleet = service.querySelector(".route-service-row--fleet");
+    expect(every).not.toBeNull();
+    expect(fleet).not.toBeNull();
+    expect(
+      wait.compareDocumentPosition(every!) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+    expect(
+      wait.compareDocumentPosition(fleet!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows no wait line on a paused card even when the wait is present", () => {
+    render(LinesPanel, {
+      props: panelProps({
+        routes: [
+          routeWithWait({
+            status: { primary: "paused", pausedAfterRepair: false },
+          }),
+        ],
+      }),
+    });
+
+    expect(screen.queryByTestId("route-rider-wait-route-001")).toBeNull();
+  });
+
+  it("shows no wait line while Rust sends none (a line without vehicles)", () => {
+    render(LinesPanel, {
+      props: panelProps({
+        routes: [routeWithWait({}, { riderWaitSeconds: null })],
+      }),
+    });
+
+    expect(screen.queryByTestId("route-rider-wait-route-001")).toBeNull();
   });
 });
 

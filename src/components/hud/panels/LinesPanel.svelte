@@ -484,6 +484,15 @@
                       </button>
                     </span>
                   </div>
+                  {#if route.status.primary === "running" && route.service.riderWaitSeconds !== null}
+                    <p
+                      class="route-rider-wait"
+                      data-testid={`route-rider-wait-${route.id}`}
+                    >
+                      Riders wait about
+                      {formatClockDuration(route.service.riderWaitSeconds)}
+                    </p>
+                  {/if}
                   <div class="route-service-row route-service-row--fleet">
                     <span class="route-service-label">Fleet</span>
                     <span class="route-fleet-stepper">

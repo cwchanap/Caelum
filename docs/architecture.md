@@ -382,6 +382,8 @@ the search cost on a large map, and keep the first of two equal paths.
 
 Routes store Loop/Shuttle directional service legs with current and last-valid tagged paths. Missing referenced nodes remain non-physical tombstones; exact same-kind/same-anchor rebuilding restores their identity. Route creation and revision-checked updates are atomic Rust intents. TypeScript owns only the unsaved ordered-ID draft and generation-safe rendering of Rust previews.
 
+Every service leg starts with a stand at its first stop — a bus stands 2 s and a train 3 s, counted in the round trip, "Every", the recommended fleet, vehicle placement, and estimates. Riders get off on arrival and get on once, when the stand ends (the tick splits exactly there), and they count half the stand-inclusive round trip per vehicle (`service_control::rider_wait_seconds`) — the same wait the trip planner and the line card's "Riders wait about" line show; the fixed 90 s / 120 s boarding waits are gone.
+
 ### Road structures
 
 Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — an avenue end attaches only when both lanes meet a port position, both lanes or neither.

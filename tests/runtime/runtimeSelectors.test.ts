@@ -2572,6 +2572,7 @@ describe("route selectors", () => {
       estimatedDailyOperatingCost: 800,
       nextVehicleCost: 8_000,
       nominalHeadwaySeconds: null,
+      riderWaitSeconds: null,
       waitingAtRiskCount: 0,
       longestWaitSeconds: null,
       canRetireVehicle: false,
