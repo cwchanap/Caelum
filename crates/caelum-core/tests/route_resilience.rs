@@ -171,6 +171,8 @@ fn moving_vehicle_with_rider_fixture() -> BrokenServiceFixture {
     let rider_id = "trip-001".to_string();
     state.transit.vehicles[0].path_step_index = path_step_index;
     state.transit.vehicles[0].step_progress = 0.75;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = vec![rider_id.clone()];
     state.active_trips.push(ActiveTrip {
         id: rider_id.clone(),
@@ -247,6 +249,8 @@ fn route_with_alternate_path_and_rider() -> AlternateRouteFixture {
     state.transit.vehicles[0].itinerary_index = 0;
     state.transit.vehicles[0].path_step_index = step_index;
     state.transit.vehicles[0].step_progress = 0.5;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = vec![rider_id.clone()];
     state.active_trips.push(ActiveTrip {
         id: rider_id.clone(),
@@ -910,6 +914,8 @@ fn shuttle_parking_prefers_visit_matching_previous_leg_direction() {
     state.transit.vehicles[0].itinerary_index = return_leg_index;
     state.transit.vehicles[0].path_step_index = path_step_index;
     state.transit.vehicles[0].step_progress = 0.5;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
 
     // Break the route by removing a road tile between stop-002 and stop-003.
     let next = recompute_after_removal(&state, point(8, 5));

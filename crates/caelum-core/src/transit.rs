@@ -1359,10 +1359,11 @@ fn assigned_line_data<'a>(
 /// Advance one vehicle along its itinerary by `remaining_seconds` of simulated
 /// travel time. Every service leg starts with a stand at its first stop: the
 /// stand runs before any step of the leg (including before the zero-step
-/// shortcut below), and `on_stand_completed` fires exactly once at the moment
-/// the stand ends — the only place riders board. `on_itinerary_leg_completed`
-/// fires whenever the cursor crosses a leg boundary (riders get off on
-/// arrival). Both return whether the event changed state.
+/// shortcut below). The `on_vehicle_event` closure receives a
+/// [`VehicleEvent`] for each boundary: `StandEnded` fires exactly once at
+/// the moment the stand ends — the only place riders board — and
+/// `LegCompleted` whenever the cursor crosses a leg boundary (riders get
+/// off on arrival). It returns whether an event changed state.
 ///
 /// # Zero-step terminal reversals
 ///

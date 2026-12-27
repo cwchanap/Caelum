@@ -1660,20 +1660,18 @@ fn vehicles_pass_a_stop_at_the_every_interval_on_day_5_as_on_day_1() {
         }
     }
 
-    let mean = |gaps: &[f64]| gaps.iter().sum::<f64>() / gaps.len() as f64;
     assert!(!gaps_by_day[0].is_empty() && !gaps_by_day[4].is_empty());
-    let day_1 = mean(&gaps_by_day[0]);
-    let day_5 = mean(&gaps_by_day[4]);
-    assert!(
-        (day_1 - nominal).abs() <= 2.0,
-        "day 1 arrivals follow the Every interval: {day_1} vs {nominal}"
-    );
-    assert!(
-        (day_5 - nominal).abs() <= 2.0,
-        "day 5 arrivals follow the Every interval: {day_5} vs {nominal}"
-    );
-    assert!(
-        (day_1 - day_5).abs() <= 2.0,
-        "day 5 matches day 1: {day_5} vs {day_1}"
-    );
+    // Every observed gap follows the Every interval on both days — not just
+    // the average, which would pass with alternating short and long gaps.
+    // The tolerance is the 1 s observation step's bounded error, doubled.
+    for (day, gaps) in [0, 4].map(|day| (day, &gaps_by_day[day])) {
+        for (index, gap) in gaps.iter().enumerate() {
+            assert!(
+                (gap - nominal).abs() <= 2.0,
+                "day {} gap {} follows the Every interval: {gap} vs {nominal}",
+                day + 1,
+                index + 1,
+            );
+        }
+    }
 }

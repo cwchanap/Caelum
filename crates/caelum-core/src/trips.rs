@@ -532,14 +532,14 @@ fn just_disembarked_trip_ids(before: &GameSnapshot, after: &GameSnapshot) -> Has
             // covers two transitions:
             //   - `Riding → Walking`: the trip was already aboard and rode to
             //     its alighting stop;
-            //   - `Waiting → Walking`: the trip boarded at the start of the
-            //     substep (vehicle at progress 0) and reached its alighting
-            //     stop in that same substep. `tick_vehicles` folds the board
-            //     and the disembark into one pass, so the `before` snapshot
-            //     still shows `Waiting`. Without including it here, the walk
-            //     leg would be advanced by the full substep delta and the
-            //     commute would arrive early (short segments / high speed /
-            //     large ticks).
+            //   - `Waiting → Walking`: the trip boarded at the stand's end
+            //     (a zero-step leg boards and alights in one pass) and
+            //     reached its alighting stop in that same substep.
+            //     `tick_vehicles` folds the board and the disembark into one
+            //     pass, so the `before` snapshot still shows `Waiting`.
+            //     Without including it here, the walk leg would be advanced
+            //     by the full substep delta and the commute would arrive
+            //     early (short segments / high speed / large ticks).
             // A `Waiting` trip can only become `Walking` inside `tick_vehicles`
             // via board-then-disembark, so the leg-advance + off-vehicle guards
             // keep this precise.

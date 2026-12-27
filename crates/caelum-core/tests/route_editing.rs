@@ -1273,6 +1273,8 @@ fn identical_save_skips_vehicle_rebase_and_trip_invalidation() {
     let mut state = engine.snapshot();
     state.transit.vehicles[0].path_step_index = 2;
     state.transit.vehicles[0].step_progress = 0.4;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = ids(&["trip-001"]);
     state.active_trips = vec![riding_trip("route-001", "trip-001")];
     let revision = route(&state, "route-001").revision;
@@ -1345,6 +1347,8 @@ fn live_update_rebases_vehicles_replans_riders_and_collects_last_tombstone() {
     let mut state = engine.snapshot();
     state.transit.vehicles[0].path_step_index = 1;
     state.transit.vehicles[0].step_progress = 0.5;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = ids(&["trip-001"]);
     state.active_trips = vec![riding_trip("route-001", "trip-001")];
     state = transit::remove_at_tile(&state, &point(6, 4)).expect("tombstone stop");
@@ -1426,6 +1430,8 @@ fn update_reports_route_not_found_and_rebases_to_new_live_stop_without_retained_
     let mut state = engine.snapshot();
     state.transit.vehicles[0].path_step_index = 1;
     state.transit.vehicles[0].step_progress = 0.25;
+    // A vehicle that has moved off carries its full stand.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     let topology = RoadTopology::compile(&state.map).expect("fixture topology");
     let before_world =
         route_lifecycle_world_position(&state, &topology, "route-001", &state.transit.vehicles[0]);
