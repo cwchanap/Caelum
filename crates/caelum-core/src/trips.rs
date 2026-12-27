@@ -272,12 +272,15 @@ pub(crate) fn tick_trips(
 /// - `day_count * 2` — the day boundary, across every day the tick spans;
 /// - `per_second_net` — a 1-second-granularity safety net over the elapsed time,
 ///   which covers the sparse walk-leg / day boundaries; and
-/// - `vehicle_bound` — one substep per transit stop arrival, the densest source. A
-///   vehicle on the shortest possible segment (1 tile) reaches its next stop every
+/// - `vehicle_bound` — one substep per transit vehicle event, the densest source.
+///   A vehicle on the shortest possible segment (1 tile) reaches its next stop every
 ///   `1 / METRO_TILES_PER_SECOND` seconds, and metro is the fastest mode so it
 ///   upper-bounds bus arrivals too. Each vehicle contributes independently, so the
 ///   union of arrival events over the tick is at most
-///   `duration * METRO_TILES_PER_SECOND * vehicle_count`; and
+///   `duration * METRO_TILES_PER_SECOND * vehicle_count`. On top of that every
+///   vehicle can end the stand at one stop and also arrive at the next within a
+///   short tick — two events per vehicle the step-rate term alone is too small
+///   to cover, so `2 * vehicle_count` is added; and
 /// - `growth_count * 2` — every city-growth time the tick spans (see
 ///   `crate::growth`), doubled like the day boundary.
 ///
@@ -293,9 +296,10 @@ fn max_tick_substeps(state: &GameSnapshot, final_time: f64) -> usize {
 
     let duration = (final_time - state.time).max(0.0);
     let per_second_net = duration.ceil() as usize;
-    let vehicle_bound =
-        (duration * transit::METRO_TILES_PER_SECOND * state.transit.vehicles.len() as f64).ceil()
-            as usize;
+    let vehicle_count = state.transit.vehicles.len();
+    let vehicle_bound = ((duration * transit::METRO_TILES_PER_SECOND * vehicle_count as f64).ceil()
+        as usize)
+        .saturating_add(vehicle_count.saturating_mul(2));
     let growth_bound = ((duration / crate::growth::GROWTH_INTERVAL_SECONDS).ceil() as usize)
         .saturating_add(1)
         .saturating_mul(2);
@@ -322,11 +326,13 @@ fn advance_tick_substep(
 
     let vehicle_state = transit::tick_vehicles(&next, flow, delta_seconds);
     let just_disembarked_trip_ids = just_disembarked_trip_ids(&next, &vehicle_state);
+    let just_boarded_trip_ids = just_boarded_trip_ids(&next, &vehicle_state);
     let (mut advanced, mut population_changed) = advance_active_trips_with_zero_delta_ids(
         &vehicle_state,
         flow,
         delta_seconds,
         &just_disembarked_trip_ids,
+        &just_boarded_trip_ids,
         world,
     );
     if let Some(growth_time) = crate::growth::crossed_growth_time(state.time, advanced.time) {
@@ -356,6 +362,7 @@ pub fn advance_active_trips(
         flow,
         delta_seconds,
         &HashSet::new(),
+        &HashSet::new(),
         &mut world,
     );
     next.sims = population::snapshot_sims(&world, next.day);
@@ -367,6 +374,7 @@ fn advance_active_trips_with_zero_delta_ids(
     flow: &traffic::RoadFlow,
     delta_seconds: f64,
     zero_delta_trip_ids: &HashSet<String>,
+    just_boarded_trip_ids: &HashSet<String>,
     world: &mut World,
 ) -> (GameSnapshot, bool) {
     let mut results = Vec::with_capacity(state.active_trips.len());
@@ -378,13 +386,21 @@ fn advance_active_trips_with_zero_delta_ids(
             delta_seconds
         };
         let tick_start_time = (state.time - trip_delta_seconds).max(0.0);
-        results.push(tick_trip(
-            state,
-            flow,
-            trip,
-            trip_delta_seconds,
-            tick_start_time,
-        ));
+        let mut result = tick_trip(state, flow, trip, trip_delta_seconds, tick_start_time);
+        // A rider who was waiting at the start of this substep and boarded at
+        // its end (the moment a vehicle's stand ended) waited through the
+        // whole piece: charge it once — total wait, remaining patience and the
+        // wait for this line. Vehicles move before trips are counted, so the
+        // rider is no longer Waiting and `tick_trip` itself charged nothing;
+        // without this the size of the lost piece would depend on the tick.
+        if just_boarded_trip_ids.contains(&trip.id) {
+            result.trip.patience_remaining =
+                (result.trip.patience_remaining - delta_seconds).max(0.0);
+            result.trip.current_leg_wait_seconds =
+                (result.trip.current_leg_wait_seconds + delta_seconds).max(0.0);
+            result.wait_seconds += delta_seconds;
+        }
+        results.push(result);
     }
 
     let metric_delta = TripMetricDelta {
@@ -437,6 +453,25 @@ fn advance_active_trips_with_zero_delta_ids(
 
     next.metrics = update_metrics(&state.metrics, &next.active_trips, metric_delta);
     (next, population_changed)
+}
+
+/// Trips that were Waiting at the start of the substep and boarded at its end
+/// (the moment a vehicle's stand ended). Riding trips were already aboard;
+/// Walking trips in this set boarded and immediately alighted (zero-step leg).
+fn just_boarded_trip_ids(before: &GameSnapshot, after: &GameSnapshot) -> HashSet<String> {
+    after
+        .active_trips
+        .iter()
+        .filter(|trip| matches!(trip.status, TripStatus::Riding | TripStatus::Walking))
+        .filter(|trip| {
+            before
+                .active_trips
+                .iter()
+                .find(|candidate| candidate.id == trip.id)
+                .is_some_and(|previous| previous.status == TripStatus::Waiting)
+        })
+        .map(|trip| trip.id.clone())
+        .collect()
 }
 
 fn just_disembarked_trip_ids(before: &GameSnapshot, after: &GameSnapshot) -> HashSet<String> {
@@ -500,7 +535,7 @@ fn next_boundary_after(
     }
 
     for vehicle in &state.transit.vehicles {
-        if let Some(seconds) = transit::seconds_until_next_vehicle_stop(state, flow, vehicle) {
+        if let Some(seconds) = transit::seconds_until_next_vehicle_event(state, flow, vehicle) {
             track_next_boundary(&mut next, state.time + seconds, state.time);
         }
     }

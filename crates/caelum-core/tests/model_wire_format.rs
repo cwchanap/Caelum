@@ -232,6 +232,7 @@ fn vehicle_wire_uses_tagged_path_cursor_without_legacy_progress() {
         itinerary_index: 1,
         path_step_index: 2,
         step_progress: 0.25,
+        stood_seconds: 0.0,
         parked_position: Some(TripPosition { x: 3.0, y: 4.0 }),
     };
     let value = serde_json::to_value(vehicle).unwrap();
@@ -709,6 +710,7 @@ fn vehicle_and_route_leg_mode_serializes_to_legacy_strings() {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         };
         let value = serde_json::to_value(&vehicle).expect("vehicle should serialize");
@@ -1266,6 +1268,7 @@ fn snapshot_round_trips_through_json() {
         itinerary_index: 2,
         path_step_index: 3,
         step_progress: 0.25,
+        stood_seconds: 0.0,
         parked_position: Some(TripPosition { x: 4.0, y: 5.0 }),
     };
     let json = serde_json::to_value(&vehicle).expect("serialize");

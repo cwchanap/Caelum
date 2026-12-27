@@ -333,7 +333,12 @@ fn rider_boards_only_the_vehicle_visit_matching_the_plan() {
 
     let mut right_visit = wrong_direction;
     right_visit.transit.vehicles[0].itinerary_index = 4;
-    let boarded = tick_vehicles(&right_visit, 0.0);
+    // Riders board only when the leg's stand ends: a zero-delta tick boards
+    // nobody, the 2 s bus stand does.
+    let not_yet = tick_vehicles(&right_visit, 0.0);
+    assert!(not_yet.transit.vehicles[0].passenger_ids.is_empty());
+    assert_eq!(not_yet.active_trips[0].status, TripStatus::Waiting);
+    let boarded = tick_vehicles(&right_visit, transit::BUS_STOP_STAND_SECONDS);
     assert_eq!(boarded.transit.vehicles[0].passenger_ids, ["trip-001"]);
     assert_eq!(boarded.active_trips[0].status, TripStatus::Riding);
 }
@@ -375,7 +380,13 @@ fn assert_terminal_waiter_boards_following_service_leg(
         .step(0)
         .unwrap()
         .travel_seconds();
-    let departed = tick_vehicles(&on_reversal, first_service_step_seconds / 2.0);
+    // The zero-second reversal costs nothing; the new service leg's stand
+    // runs before its first step, so the half-step departure needs the stand
+    // on top.
+    let departed = tick_vehicles(
+        &on_reversal,
+        transit::METRO_STOP_STAND_SECONDS + first_service_step_seconds / 2.0,
+    );
 
     assert_eq!(
         departed.transit.vehicles[0].itinerary_index,
@@ -420,7 +431,7 @@ fn alighting_matches_the_completed_itinerary_leg_not_only_the_stop_id() {
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
     state.transit.vehicles[0].itinerary_index = 0;
 
-    let outbound_seconds = transit::seconds_until_next_vehicle_stop(
+    let outbound_seconds = transit::seconds_until_next_vehicle_event(
         &state,
         &RoadFlow::new(),
         &state.transit.vehicles[0],
@@ -437,7 +448,7 @@ fn alighting_matches_the_completed_itinerary_leg_not_only_the_stop_id() {
     returning.transit.vehicles[0].itinerary_index = 3;
     returning.transit.vehicles[0].path_step_index = 0;
     returning.transit.vehicles[0].step_progress = 0.0;
-    let return_seconds = transit::seconds_until_next_vehicle_stop(
+    let return_seconds = transit::seconds_until_next_vehicle_event(
         &returning,
         &RoadFlow::new(),
         &returning.transit.vehicles[0],
@@ -468,7 +479,12 @@ fn alighting_after_zero_second_reversal_uses_the_completed_service_index() {
         .estimated_seconds
         .unwrap();
 
-    let arrived = tick_vehicles(&state, return_leg_seconds);
+    // The reversal costs nothing; the return leg's 3 s stand runs before its
+    // steps, so the full arrival needs the stand on top.
+    let arrived = tick_vehicles(
+        &state,
+        transit::METRO_STOP_STAND_SECONDS + return_leg_seconds,
+    );
 
     assert!(arrived.transit.vehicles[0].passenger_ids.is_empty());
     assert_eq!(arrived.active_trips[0].status, TripStatus::Walking);
@@ -495,16 +511,28 @@ fn full_cycle_alighting_is_committed_when_vehicle_cursor_wraps_to_start() {
         .iter()
         .map(|leg| leg.estimated_seconds.unwrap())
         .sum();
+    let full_cycle_stands: f64 = state.transit.metro_lines[0]
+        .legs
+        .iter()
+        .map(|leg| transit::leg_stand_seconds(TransitMode::Metro, leg.kind))
+        .sum();
 
-    let completed = tick_vehicles(&state, full_cycle_seconds);
+    let completed = tick_vehicles(&state, full_cycle_seconds + full_cycle_stands);
 
     assert_eq!(
         (
             completed.transit.vehicles[0].itinerary_index,
             completed.transit.vehicles[0].path_step_index,
             completed.transit.vehicles[0].step_progress,
+            completed.transit.vehicles[0].stood_seconds,
         ),
-        initial_cursor
+        (
+            initial_cursor.0,
+            initial_cursor.1,
+            initial_cursor.2,
+            state.transit.vehicles[0].stood_seconds,
+        ),
+        "a full stand-inclusive cycle lands on the same cursor with the stand cleared"
     );
     assert!(completed.transit.vehicles[0].passenger_ids.is_empty());
     assert_eq!(completed.active_trips[0].status, TripStatus::Walking);
@@ -521,8 +549,13 @@ fn full_cycle_without_passenger_events_remains_a_no_op() {
         .iter()
         .map(|leg| leg.estimated_seconds.unwrap())
         .sum();
+    let full_cycle_stands: f64 = state.transit.metro_lines[0]
+        .legs
+        .iter()
+        .map(|leg| transit::leg_stand_seconds(TransitMode::Metro, leg.kind))
+        .sum();
 
-    let completed = tick_vehicles(&state, full_cycle_seconds);
+    let completed = tick_vehicles(&state, full_cycle_seconds + full_cycle_stands);
 
     assert_eq!(completed, state);
 }
@@ -801,7 +834,7 @@ fn shuttle_off_road_terminal_with_separate_access_lanes_does_not_jump() {
     );
 }
 
-/// Regression: `seconds_until_next_vehicle_stop` must walk forward across
+/// Regression: `seconds_until_next_vehicle_event` must walk forward across
 /// zero-step terminal reversal legs and return the cumulative time to the
 /// first real service-leg completion. When it returned `None` for a vehicle
 /// sitting on a zero-step reversal, `next_boundary_after` inserted no substep

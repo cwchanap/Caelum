@@ -30,6 +30,15 @@ pub fn is_route_operational(active: bool, legs: &[RouteLegPath]) -> bool {
             .all(|leg| leg.status == RouteLegStatus::Connected)
 }
 
+/// Put a vehicle back at the start of its current leg. Route edits, road-cut
+/// parking and parked-vehicle rebases all land here, and the leg's stand
+/// starts over from zero.
+fn reset_vehicle_to_leg_start(vehicle: &mut Vehicle) {
+    vehicle.path_step_index = 0;
+    vehicle.step_progress = 0.0;
+    vehicle.stood_seconds = 0.0;
+}
+
 pub fn rebase_edited_route_vehicles_and_riders(
     previous: &GameSnapshot,
     candidate: &mut GameSnapshot,
@@ -108,8 +117,7 @@ pub fn rebase_edited_route_vehicles_and_riders(
         } else {
             vehicle.itinerary_index = 0;
         }
-        vehicle.path_step_index = 0;
-        vehicle.step_progress = 0.0;
+        reset_vehicle_to_leg_start(vehicle);
         vehicle.parked_position = parked_world.clone();
         if let Some(parked_world) = parked_world {
             for passenger_id in &vehicle.passenger_ids {
@@ -449,8 +457,7 @@ fn break_service(
                 );
             }
             let vehicle = &mut candidate.transit.vehicles[vehicle_index];
-            vehicle.path_step_index = 0;
-            vehicle.step_progress = 0.0;
+            reset_vehicle_to_leg_start(vehicle);
             continue;
         };
         let target = parking_target(
@@ -472,8 +479,7 @@ fn break_service(
         if let Some(index) = itinerary_index {
             vehicle.itinerary_index = index;
         }
-        vehicle.path_step_index = 0;
-        vehicle.step_progress = 0.0;
+        reset_vehicle_to_leg_start(vehicle);
         vehicle.parked_position = Some(parked_world);
         vehicle.passenger_ids.clear();
     }
@@ -584,8 +590,7 @@ fn rebase_parked_bus_access_to_live_stop(
 
         let vehicle = &mut candidate.transit.vehicles[vehicle_index];
         vehicle.itinerary_index = itinerary_index;
-        vehicle.path_step_index = 0;
-        vehicle.step_progress = 0.0;
+        reset_vehicle_to_leg_start(vehicle);
         vehicle.parked_position = Some(parked_world);
     }
 }
@@ -634,8 +639,7 @@ fn rebase_parked_vehicles(
         };
         let vehicle = &mut candidate.transit.vehicles[vehicle_index];
         vehicle.itinerary_index = itinerary_index;
-        vehicle.path_step_index = 0;
-        vehicle.step_progress = 0.0;
+        reset_vehicle_to_leg_start(vehicle);
         vehicle.parked_position = if resume { None } else { Some(parked_world) };
     }
 }
@@ -954,6 +958,13 @@ fn project_line_vehicles(
             continue;
         };
         if previous_path == candidate_path || candidate_path.step_count() == 0 {
+            continue;
+        }
+        // A vehicle at the very start of its leg stays there when the path
+        // changes: the nearest point on the new path can sit at the leg's end
+        // (a loop that passes its first stop again), and the stand the vehicle
+        // is part-way through belongs to the stop it is standing at.
+        if vehicle.path_step_index == 0 && vehicle.step_progress == 0.0 {
             continue;
         }
         let Some((world, heading)) = vehicle_world_sample(previous_path, vehicle) else {
@@ -1341,6 +1352,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         }];
 

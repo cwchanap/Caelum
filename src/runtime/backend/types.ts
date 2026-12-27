@@ -81,6 +81,9 @@ export interface RustVehicle extends Omit<
 > {
   capacity: number;
   passengerIds: string[];
+  /** How long the vehicle has stood at its current leg's stop; saved only,
+   * never sent to the UI. */
+  stoodSeconds: number;
   parkedPosition: TripPosition | null | undefined;
 }
 

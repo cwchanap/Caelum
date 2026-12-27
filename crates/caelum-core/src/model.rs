@@ -870,6 +870,13 @@ pub struct Vehicle {
     pub itinerary_index: usize,
     pub path_step_index: usize,
     pub step_progress: f64,
+    /// How long the vehicle has stood at its current leg's first stop. Zero on
+    /// every new leg and wherever an edit or repair puts the vehicle back at
+    /// the start of a leg; always within the leg's own stand (zero on a turn
+    /// leg), and exactly the full stand once the vehicle has moved off — a
+    /// vehicle whose stand is complete has already taken its riders. A bus
+    /// stands 2 s and a train 3 s; boarding happens when the stand ends.
+    pub stood_seconds: f64,
     pub parked_position: Option<TripPosition>,
 }
 

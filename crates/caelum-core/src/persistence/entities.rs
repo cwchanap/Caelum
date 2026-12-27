@@ -1113,22 +1113,42 @@ fn validate_vehicles(
                     reason: AssignmentError::ItineraryIndexOutOfBounds,
                 });
             }
+            // No leg: nothing to stand at.
+            if vehicle.stood_seconds != 0.0 {
+                return Err(PersistenceError::InvalidAssignment {
+                    entity,
+                    reason: AssignmentError::ProgressOutOfRange,
+                });
+            }
         } else if vehicle.itinerary_index >= legs.len() {
             return Err(PersistenceError::InvalidAssignment {
                 entity,
                 reason: AssignmentError::ItineraryIndexOutOfBounds,
             });
         } else {
-            let step_count = legs[vehicle.itinerary_index]
-                .current_path
-                .as_ref()
-                .map_or(0, TransitPath::step_count);
+            let leg = &legs[vehicle.itinerary_index];
+            let step_count = leg.current_path.as_ref().map_or(0, TransitPath::step_count);
             if (step_count == 0 && vehicle.path_step_index != 0)
                 || (step_count > 0 && vehicle.path_step_index >= step_count)
             {
                 return Err(PersistenceError::InvalidAssignment {
                     entity,
                     reason: AssignmentError::PathStepIndexOutOfBounds,
+                });
+            }
+            // The time stood lives within the current leg's own stand (zero on
+            // a turn leg, and the full stand on a leg without its own road),
+            // and a vehicle past the start of its leg has taken its riders —
+            // its stand is complete.
+            let stand_seconds = crate::transit::leg_stand_seconds(vehicle.mode, leg.kind);
+            let past_leg_start = vehicle.path_step_index > 0 || vehicle.step_progress > 0.0;
+            if !vehicle.stood_seconds.is_finite()
+                || !(0.0..=stand_seconds).contains(&vehicle.stood_seconds)
+                || (past_leg_start && vehicle.stood_seconds != stand_seconds)
+            {
+                return Err(PersistenceError::InvalidAssignment {
+                    entity,
+                    reason: AssignmentError::ProgressOutOfRange,
                 });
             }
         }

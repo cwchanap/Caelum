@@ -30,10 +30,30 @@ pub const TRACK_COST: i32 = 500;
 pub const BUS_TILES_PER_SECOND: f64 = 0.8;
 pub const METRO_TILES_PER_SECOND: f64 = 1.6;
 
+/// How long a bus stands at the first stop of every service leg before it
+/// departs. Kept beside the metro stand so the two times move together.
+pub const BUS_STOP_STAND_SECONDS: f64 = 2.0;
+/// How long a train stands at the first stop of every service leg before it
+/// departs.
+pub const METRO_STOP_STAND_SECONDS: f64 = 3.0;
+
+/// How long a vehicle of `mode` stands at the first stop of a service leg.
+/// Turn legs (terminal reversals) have no stand.
+pub fn leg_stand_seconds(mode: TransitMode, kind: RouteLegKind) -> f64 {
+    match kind {
+        RouteLegKind::Service => match mode {
+            TransitMode::Bus => BUS_STOP_STAND_SECONDS,
+            TransitMode::Metro => METRO_STOP_STAND_SECONDS,
+            TransitMode::Walk => 0.0,
+        },
+        RouteLegKind::TerminalReversal => 0.0,
+    }
+}
+
 /// Tolerance for treating a vehicle's remaining step time as fully consumed
-/// when advancing by a delta returned by `seconds_until_next_vehicle_stop`.
+/// when advancing by a delta returned by `seconds_until_next_vehicle_event`.
 ///
-/// `seconds_until_next_vehicle_stop` sums remaining step times in a different
+/// `seconds_until_next_vehicle_event` sums remaining step times in a different
 /// association than the sequential subtraction inside
 /// `advance_vehicle_by_seconds`, so an exact boundary delta can differ from the
 /// consumed time by a few ulps of the largest step duration. A
@@ -578,6 +598,7 @@ pub(crate) fn initial_vehicle(state: &GameSnapshot, mode: TransitMode, route_id:
         itinerary_index: 0,
         path_step_index: 0,
         step_progress: 0.0,
+        stood_seconds: 0.0,
         parked_position: None,
     }
 }
@@ -626,43 +647,19 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
 
         let itinerary_index = vehicle.itinerary_index % itinerary.len();
         let current_leg = &itinerary[itinerary_index];
-        let Some(current_vehicle_position) =
-            vehicle_position_by_id.get(&current_leg.from_waypoint_id)
-        else {
+        if !vehicle_position_by_id.contains_key(&current_leg.from_waypoint_id) {
             vehicles.push(vehicle.clone());
             continue;
-        };
-        let current_passenger_position = passenger_position_by_id
-            .get(&current_leg.from_waypoint_id)
-            .unwrap_or(current_vehicle_position);
-        let waiter_order = waiter_order_lookup
-            .get(&format!(
-                "{}|{}",
-                position_key(current_passenger_position.x, current_passenger_position.y),
-                vehicle.line_id
-            ))
-            .cloned()
-            .unwrap_or_default();
-        let at_service_departure = current_leg.kind == RouteLegKind::Service
-            && vehicle.path_step_index == 0
-            && vehicle.step_progress == 0.0;
-        let mut next_vehicle = if at_service_departure {
-            board_vehicle(
-                &mut active_trips,
-                vehicle,
-                current_passenger_position,
-                &mut occupied_passenger_ids,
-                &on_platform,
-                &waiter_order,
-                &mut changed,
-            )
-        } else {
-            vehicle.clone()
-        };
+        }
+        // People get off when the vehicle arrives (leg completion below) and
+        // get on only once, at the moment the current leg's stand ends — a
+        // vehicle whose stand is already complete has taken its riders.
+        let mut next_vehicle = vehicle.clone();
         let previous_cursor = (
             next_vehicle.itinerary_index,
             next_vehicle.path_step_index,
             next_vehicle.step_progress,
+            next_vehicle.stood_seconds,
         );
         next_vehicle.parked_position = None;
         let completion_events_changed = advance_vehicle_by_seconds(
@@ -670,51 +667,53 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
             &itinerary,
             flow,
             delta_seconds,
-            |candidate, completed_itinerary_index| {
-                let mut event_changed = false;
-                let completed_leg = &itinerary[completed_itinerary_index];
-                if let Some(reached_passenger_position) =
-                    passenger_position_by_id.get(&completed_leg.to_waypoint_id)
-                {
-                    let (disembarked, disembark_changed) = disembark_vehicle(
+            |candidate, event| match event {
+                // Arrival: people get off at the stop the vehicle reached.
+                VehicleEvent::LegCompleted(completed_itinerary_index) => {
+                    let completed_leg = &itinerary[completed_itinerary_index];
+                    if let Some(reached_passenger_position) =
+                        passenger_position_by_id.get(&completed_leg.to_waypoint_id)
+                    {
+                        let (disembarked, disembark_changed) = disembark_vehicle(
+                            &mut active_trips,
+                            candidate,
+                            reached_passenger_position,
+                            completed_itinerary_index,
+                        );
+                        *candidate = disembarked;
+                        return disembark_changed;
+                    }
+                    false
+                }
+                // Departure: the stand at this leg's first stop ended — the
+                // one moment riders get on.
+                VehicleEvent::StandEnded(stand_leg_index) => {
+                    let stand_leg = &itinerary[stand_leg_index];
+                    let Some(departure_position) =
+                        passenger_position_by_id.get(&stand_leg.from_waypoint_id)
+                    else {
+                        return false;
+                    };
+                    let waiter_order = waiter_order_lookup
+                        .get(&format!(
+                            "{}|{}",
+                            position_key(departure_position.x, departure_position.y),
+                            candidate.line_id
+                        ))
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut boarding_changed = false;
+                    *candidate = board_vehicle(
                         &mut active_trips,
                         candidate,
-                        reached_passenger_position,
-                        completed_itinerary_index,
+                        departure_position,
+                        &mut occupied_passenger_ids,
+                        &on_platform,
+                        &waiter_order,
+                        &mut boarding_changed,
                     );
-                    *candidate = disembarked;
-                    event_changed |= disembark_changed;
+                    boarding_changed
                 }
-
-                let next_itinerary_index = candidate.itinerary_index % itinerary.len();
-                let next_leg = &itinerary[next_itinerary_index];
-                if next_leg.kind != RouteLegKind::Service {
-                    return event_changed;
-                }
-                let Some(departure_position) =
-                    passenger_position_by_id.get(&next_leg.from_waypoint_id)
-                else {
-                    return event_changed;
-                };
-                let waiter_order = waiter_order_lookup
-                    .get(&format!(
-                        "{}|{}",
-                        position_key(departure_position.x, departure_position.y),
-                        candidate.line_id
-                    ))
-                    .cloned()
-                    .unwrap_or_default();
-                let mut boarding_changed = false;
-                *candidate = board_vehicle(
-                    &mut active_trips,
-                    candidate,
-                    departure_position,
-                    &mut occupied_passenger_ids,
-                    &on_platform,
-                    &waiter_order,
-                    &mut boarding_changed,
-                );
-                event_changed || boarding_changed
             },
         );
         changed |= completion_events_changed;
@@ -723,6 +722,7 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
                 next_vehicle.itinerary_index,
                 next_vehicle.path_step_index,
                 next_vehicle.step_progress,
+                next_vehicle.stood_seconds,
             )
         {
             changed = true;
@@ -740,7 +740,7 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
     next
 }
 
-pub fn seconds_until_next_vehicle_stop(
+pub fn seconds_until_next_vehicle_event(
     state: &GameSnapshot,
     flow: &RoadFlow,
     vehicle: &Vehicle,
@@ -752,19 +752,21 @@ pub fn seconds_until_next_vehicle_stop(
     let itinerary_len = itinerary.len();
 
     // Walk forward from the vehicle's current position, accumulating remaining
-    // travel time across legs. Zero-step terminal reversal legs (and zero-
-    // duration steps within a leg) contribute 0 seconds but are skipped over so
-    // the function returns the cumulative time to the first real service-leg
-    // completion rather than `None`. Without this, `next_boundary_after` would
-    // insert no substep boundary when a vehicle sits on a zero-step reversal,
-    // letting a coarse tick run past the next vehicle arrival and breaking
-    // granularity independence (the `just_disembarked_trip_ids` zero-delta
-    // mechanism would then give alighted passengers zero walk time for the
-    // oversized substep).
+    // travel time across legs. The next event is either the end of the stand
+    // at the current leg's first stop or the vehicle's next arrival. Zero-step
+    // terminal reversal legs (and zero-duration steps within a leg) contribute
+    // 0 seconds but are skipped over so the function returns the cumulative
+    // time to the first real event rather than `None`. Without this,
+    // `next_boundary_after` would insert no substep boundary when a vehicle
+    // sits on a zero-step reversal, letting a coarse tick run past the next
+    // vehicle event and breaking granularity independence (the
+    // `just_disembarked_trip_ids` zero-delta mechanism would then give
+    // alighted passengers zero walk time for the oversized substep).
     let mut total = 0.0_f64;
     let mut itinerary_index = vehicle.itinerary_index % itinerary_len;
     let mut path_step_index = vehicle.path_step_index;
     let mut step_progress = vehicle.step_progress;
+    let mut stood_seconds = vehicle.stood_seconds;
     for _ in 0..itinerary_len {
         let leg = &itinerary[itinerary_index];
         let Some(path) = leg.current_path.as_ref() else {
@@ -772,18 +774,27 @@ pub fn seconds_until_next_vehicle_stop(
             itinerary_index = (itinerary_index + 1) % itinerary_len;
             path_step_index = 0;
             step_progress = 0.0;
+            stood_seconds = 0.0;
             continue;
         };
+        // A vehicle at its leg's first stop stands there before departing;
+        // the stand end is then the next event, ahead of any step time.
+        let stand_seconds = leg_stand_seconds(vehicle.mode, leg.kind);
+        let at_leg_start = path_step_index == 0 && step_progress == 0.0;
+        if at_leg_start && stood_seconds < stand_seconds {
+            return Some(total + (stand_seconds - stood_seconds));
+        }
         if path.step_count() == 0 {
             // Zero-step terminal reversal: contributes 0 seconds, advance to
             // the next leg.
             itinerary_index = (itinerary_index + 1) % itinerary_len;
             path_step_index = 0;
             step_progress = 0.0;
+            stood_seconds = 0.0;
             continue;
         }
-        // Found a real (non-empty) leg. Sum remaining time in the current step
-        // plus all later steps in this leg.
+        // Found a real (non-empty) leg with its stand complete. Sum remaining
+        // time in the current step plus all later steps in this leg.
         let remaining_current = if let Some(current_step) = path.step(path_step_index) {
             (1.0 - step_progress).max(0.0) * vehicle_step_seconds(flow, vehicle.mode, current_step)
         } else {
@@ -796,7 +807,7 @@ pub fn seconds_until_next_vehicle_stop(
         total += remaining_current + remaining_later;
         return Some(total);
     }
-    // Every leg is zero-step or missing a path: no real stop arrival ahead.
+    // Every leg is zero-step or missing a path: no real vehicle event ahead.
     None
 }
 
@@ -1335,8 +1346,12 @@ fn assigned_line_data<'a>(
 }
 
 /// Advance one vehicle along its itinerary by `remaining_seconds` of simulated
-/// travel time, firing `on_itinerary_leg_completed` whenever the cursor crosses
-/// a leg boundary. Returns whether any completion event changed state.
+/// travel time. Every service leg starts with a stand at its first stop: the
+/// stand runs before any step of the leg (including before the zero-step
+/// shortcut below), and `on_stand_completed` fires exactly once at the moment
+/// the stand ends — the only place riders board. `on_itinerary_leg_completed`
+/// fires whenever the cursor crosses a leg boundary (riders get off on
+/// arrival). Both return whether the event changed state.
 ///
 /// # Zero-step terminal reversals
 ///
@@ -1360,10 +1375,10 @@ fn advance_vehicle_by_seconds<F>(
     itinerary: &[RouteLegPath],
     flow: &RoadFlow,
     mut remaining_seconds: f64,
-    mut on_itinerary_leg_completed: F,
+    mut on_vehicle_event: F,
 ) -> bool
 where
-    F: FnMut(&mut Vehicle, usize) -> bool,
+    F: FnMut(&mut Vehicle, VehicleEvent) -> bool,
 {
     let zero_step_limit = itinerary
         .iter()
@@ -1393,9 +1408,31 @@ where
             vehicle.step_progress = 0.0;
             return completion_events_changed;
         };
+        // The stand at the start of a service leg runs before any step of the
+        // leg — including before the zero-step shortcut below, so two stops
+        // that share one road tile each still get their stand. Riders board
+        // exactly once, at the moment the stand ends.
+        let stand_seconds = leg_stand_seconds(vehicle.mode, leg.kind);
+        let at_leg_start = vehicle.path_step_index == 0 && vehicle.step_progress == 0.0;
+        if at_leg_start && vehicle.stood_seconds < stand_seconds {
+            let needed = stand_seconds - vehicle.stood_seconds;
+            if remaining_seconds + STOP_BOUNDARY_TOLERANCE_SECONDS < needed {
+                vehicle.stood_seconds += remaining_seconds;
+                return completion_events_changed;
+            }
+            remaining_seconds = (remaining_seconds - needed).max(0.0);
+            if remaining_seconds <= STOP_BOUNDARY_TOLERANCE_SECONDS {
+                remaining_seconds = 0.0;
+            }
+            vehicle.stood_seconds = stand_seconds;
+            completion_events_changed |=
+                on_vehicle_event(vehicle, VehicleEvent::StandEnded(itinerary_index));
+        }
         if path.step_count() == 0 {
             advance_vehicle_cursor(vehicle, itinerary);
-            completion_events_changed |= on_itinerary_leg_completed(vehicle, itinerary_index);
+            vehicle.stood_seconds = 0.0;
+            completion_events_changed |=
+                on_vehicle_event(vehicle, VehicleEvent::LegCompleted(itinerary_index));
             consecutive_zero_steps += 1;
             if consecutive_zero_steps > zero_step_limit {
                 return completion_events_changed;
@@ -1419,7 +1456,9 @@ where
         if step_seconds <= f64::EPSILON {
             advance_vehicle_cursor(vehicle, itinerary);
             if vehicle.itinerary_index != original_itinerary_index {
-                completion_events_changed |= on_itinerary_leg_completed(vehicle, itinerary_index);
+                vehicle.stood_seconds = 0.0;
+                completion_events_changed |=
+                    on_vehicle_event(vehicle, VehicleEvent::LegCompleted(itinerary_index));
             }
             consecutive_zero_steps += 1;
             if consecutive_zero_steps > zero_step_limit {
@@ -1429,7 +1468,7 @@ where
         }
         consecutive_zero_steps = 0;
         let remaining_step = step_seconds * (1.0 - vehicle.step_progress);
-        // `seconds_until_next_vehicle_stop` sums the remaining steps in a
+        // `seconds_until_next_vehicle_event` sums the remaining steps in a
         // different association than this sequential subtraction, so an exact
         // boundary delta can differ from the consumed time by a few ulps of
         // the largest step duration. A machine-epsilon-scaled tolerance is
@@ -1451,10 +1490,20 @@ where
         }
         advance_vehicle_cursor(vehicle, itinerary);
         if vehicle.itinerary_index != original_itinerary_index {
-            completion_events_changed |= on_itinerary_leg_completed(vehicle, itinerary_index);
+            vehicle.stood_seconds = 0.0;
+            completion_events_changed |=
+                on_vehicle_event(vehicle, VehicleEvent::LegCompleted(itinerary_index));
         }
     }
     completion_events_changed
+}
+
+/// The two vehicle events a tick splits on. `LegCompleted` is an arrival:
+/// riders get off at the stop the vehicle reached. `StandEnded` is a
+/// departure: riders get on exactly once, at the moment the stand ends.
+enum VehicleEvent {
+    LegCompleted(usize),
+    StandEnded(usize),
 }
 
 fn advance_vehicle_cursor(vehicle: &mut Vehicle, itinerary: &[RouteLegPath]) {
@@ -1921,6 +1970,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         };
         snapshot.transit.vehicles = vec![vehicle.clone()];

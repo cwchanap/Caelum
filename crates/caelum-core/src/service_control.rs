@@ -16,7 +16,9 @@ use crate::platforms::platform_waiters_by_location;
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode, RejectionContext};
 use crate::route_lifecycle::is_route_operational;
 use crate::traffic::RoadFlow;
-use crate::transit::{append_vehicle_costed, initial_vehicle, vehicle_cost, vehicle_step_seconds};
+use crate::transit::{
+    append_vehicle_costed, initial_vehicle, leg_stand_seconds, vehicle_cost, vehicle_step_seconds,
+};
 use crate::trips::current_leg_wait_seconds;
 
 /// Authoritative floor for `target_headway_seconds` on a transit route.
@@ -126,6 +128,7 @@ struct ServiceCursor {
     itinerary_index: usize,
     path_step_index: usize,
     step_progress: f64,
+    stood_seconds: f64,
 }
 
 fn route_rejection(code: RejectionCode, route_id: &str) -> GameplayRejection {
@@ -303,6 +306,7 @@ pub(crate) fn deploy_initial_fleet(
         vehicle.itinerary_index = cursor.itinerary_index;
         vehicle.path_step_index = cursor.path_step_index;
         vehicle.step_progress = cursor.step_progress;
+        vehicle.stood_seconds = cursor.stood_seconds;
         vehicle_ids.push(vehicle.id.clone());
         candidate.transit.vehicles.push(vehicle);
     }
@@ -409,6 +413,7 @@ pub(crate) fn add_service_vehicle(
     vehicle.itinerary_index = cursor.itinerary_index;
     vehicle.path_step_index = cursor.path_step_index;
     vehicle.step_progress = cursor.step_progress;
+    vehicle.stood_seconds = cursor.stood_seconds;
 
     append_vehicle_costed(state, vehicle)
 }
@@ -630,6 +635,8 @@ fn vehicle_cycle_offset(
     if legs.is_empty()
         || !vehicle.step_progress.is_finite()
         || !(0.0..=1.0).contains(&vehicle.step_progress)
+        || !vehicle.stood_seconds.is_finite()
+        || vehicle.stood_seconds < 0.0
     {
         return None;
     }
@@ -637,7 +644,9 @@ fn vehicle_cycle_offset(
     let mut offset = 0.0;
     for (index, leg) in legs.iter().enumerate() {
         let path = leg.current_path.as_ref()?;
+        let stand_seconds = leg_stand_seconds(mode, leg.kind);
         if index < itinerary_index {
+            offset += stand_seconds;
             for step in path.step_refs() {
                 let seconds = vehicle_step_seconds(flow, mode, step);
                 if seconds.is_finite() && seconds > 0.0 {
@@ -649,6 +658,9 @@ fn vehicle_cycle_offset(
         if index != itinerary_index {
             break;
         }
+        // The time already stood at this leg's first stop is elapsed cycle
+        // time, exactly like the step time before the cursor.
+        offset += vehicle.stood_seconds;
         if path.step_count() == 0 {
             if vehicle.path_step_index != 0 {
                 return None;
@@ -722,12 +734,25 @@ fn resolve_service_cursor(
     let mut remaining = offset_seconds;
     for (itinerary_index, leg) in legs.iter().enumerate() {
         let path = leg.current_path.as_ref()?;
+        // Every leg starts with its stand at the first stop, before any step
+        // of the leg — including legs without their own road.
+        let stand_seconds = leg_stand_seconds(mode, leg.kind);
+        if remaining < stand_seconds {
+            return Some(ServiceCursor {
+                itinerary_index,
+                path_step_index: 0,
+                step_progress: 0.0,
+                stood_seconds: remaining,
+            });
+        }
+        remaining -= stand_seconds;
         if path.step_count() == 0 {
             if remaining <= 1e-9 {
                 return Some(ServiceCursor {
                     itinerary_index,
                     path_step_index: 0,
                     step_progress: 0.0,
+                    stood_seconds: stand_seconds,
                 });
             }
             continue;
@@ -745,6 +770,7 @@ fn resolve_service_cursor(
                     itinerary_index,
                     path_step_index,
                     step_progress: remaining / duration,
+                    stood_seconds: stand_seconds,
                 });
             }
             remaining -= duration;
@@ -755,8 +781,9 @@ fn resolve_service_cursor(
 
 /// One complete cycle over the cyclic `legs`, using `current_path` only
 /// (never `last_valid_path` or cached `estimated_seconds`) and the same live
-/// per-step timing rule vehicle movement uses. Empty terminal reversals
-/// contribute zero seconds; non-positive step durations are skipped.
+/// per-step timing rule vehicle movement uses, with every leg's stand at its
+/// first stop included. Empty terminal reversals contribute zero seconds;
+/// non-positive step durations are skipped.
 pub(crate) fn round_trip_seconds(
     legs: &[RouteLegPath],
     mode: TransitMode,
@@ -764,6 +791,9 @@ pub(crate) fn round_trip_seconds(
 ) -> Option<f64> {
     let mut total = 0.0;
     for leg in legs {
+        // Every leg's stand at its first stop is part of the round trip —
+        // also for a leg without its own road (two stops on one tile).
+        total += leg_stand_seconds(mode, leg.kind);
         let path = leg.current_path.as_ref()?;
         for step in path.step_refs() {
             let seconds = vehicle_step_seconds(flow, mode, step);
@@ -779,8 +809,8 @@ pub(crate) fn round_trip_seconds(
 mod tests {
     use super::{
         largest_gap_midpoint, line_waiting_health, metrics, required_fleet, resolve_service_cursor,
-        service_metrics_by_line, vehicle_cycle_offset, waiting_location_health, ServiceCursor,
-        WaitingHealth, WaitingLocationHealth,
+        round_trip_seconds, service_metrics_by_line, vehicle_cycle_offset, waiting_location_health,
+        ServiceCursor, WaitingHealth, WaitingLocationHealth,
     };
     use crate::model::{
         ActiveTrip, BusStopKind, Heading, MovementKind, PathGeometry, Platform, Point,
@@ -1202,6 +1232,7 @@ mod tests {
             itinerary_index,
             path_step_index,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         }
     }
@@ -1257,7 +1288,8 @@ mod tests {
         let vehicle = test_vehicle(1, 0);
         assert_eq!(
             vehicle_cycle_offset(&vehicle, &legs, TransitMode::Bus, &RoadFlow::new()),
-            Some(100.0)
+            Some(102.0),
+            "leg 0's 2 s stand is elapsed cycle time before the zero-step reversal"
         );
     }
 
@@ -1287,7 +1319,10 @@ mod tests {
             WaitingHealth::default(),
         )
         .expect("connected metro line has metrics");
-        assert_eq!(metrics.round_trip_seconds, 600.0);
+        assert_eq!(
+            metrics.round_trip_seconds, 603.0,
+            "600 s of track + the 3 s stand"
+        );
     }
 
     #[test]
@@ -1311,7 +1346,10 @@ mod tests {
             WaitingHealth::default(),
         )
         .expect("connected route has metrics");
-        assert_eq!(metrics.round_trip_seconds, 600.0);
+        assert_eq!(
+            metrics.round_trip_seconds, 602.0,
+            "600 s of road + the 2 s stand"
+        );
         assert_eq!(
             metrics.required_fleet, None,
             "target unset -> required fleet unavailable"
@@ -1344,7 +1382,10 @@ mod tests {
             WaitingHealth::default(),
         )
         .expect("connected metro line has metrics");
-        assert_eq!(metrics.round_trip_seconds, 601.0);
+        assert_eq!(
+            metrics.round_trip_seconds, 604.0,
+            "601 s of track + the 3 s stand"
+        );
         assert_eq!(metrics.required_fleet, Some(3));
         assert_eq!(metrics.assigned_fleet, 0);
         assert_eq!(metrics.nominal_headway_seconds, None);
@@ -1399,8 +1440,12 @@ mod tests {
             WaitingHealth::default(),
         )
         .expect("connected route has metrics");
-        assert_eq!(metrics.nominal_headway_seconds, Some(300.0));
-        assert_eq!(metrics.required_fleet, Some(2));
+        assert_eq!(
+            metrics.nominal_headway_seconds,
+            Some(301.0),
+            "602 s / 2 vehicles"
+        );
+        assert_eq!(metrics.required_fleet, Some(3), "ceil(602 / 300)");
         assert_eq!(metrics.assigned_fleet, 2);
         assert_eq!(
             metrics.next_vehicle_cost,
@@ -1431,7 +1476,7 @@ mod tests {
             WaitingHealth::default(),
         )
         .expect("active route has metrics");
-        assert_eq!(active.required_fleet, Some(2));
+        assert_eq!(active.required_fleet, Some(3), "ceil(602 / 300)");
         assert_eq!(active.next_vehicle_cost, Some(BUS_COST));
 
         let mut broken_legs = route.legs.clone();
@@ -1612,7 +1657,7 @@ mod tests {
         )
         .expect("shuttle route has metrics")
         .round_trip_seconds;
-        assert_eq!(free_flow, 302.0, "100 + 0 + 200 + 2");
+        assert_eq!(free_flow, 306.0, "2 stand + 100 + 0 + 2 stand + 200 + 2");
 
         let mut congested = BTreeMap::new();
         congested.insert(outbound_point, 8u16);
@@ -1627,7 +1672,7 @@ mod tests {
         )
         .expect("shuttle route has metrics")
         .round_trip_seconds;
-        assert_eq!(congested, 402.0, "flow 8 over capacity 4 -> 2.0x outbound");
+        assert_eq!(congested, 406.0, "flow 8 over capacity 4 -> 2.0x outbound");
     }
 
     #[test]
@@ -1646,6 +1691,7 @@ mod tests {
             ),
         )]);
 
+        // 200 s = the 2 s stand + step 0 (100 s) + 98 s into step 1.
         let cursor = resolve_service_cursor(&route.legs, TransitMode::Bus, &RoadFlow::new(), 200.0)
             .expect("positive cycle has a cursor");
         assert_eq!(
@@ -1653,7 +1699,8 @@ mod tests {
             ServiceCursor {
                 itinerary_index: 0,
                 path_step_index: 1,
-                step_progress: 1.0 / 3.0,
+                step_progress: 98.0 / 300.0,
+                stood_seconds: 2.0,
             }
         );
     }
@@ -1671,10 +1718,14 @@ mod tests {
             ),
         )]);
 
-        let required = required_fleet(400.0, 200);
-        assert_eq!(required, 2);
-        let second_offset = 400.0 * 1.0 / required as f64;
-        assert_eq!(second_offset, 200.0);
+        // The stand is part of the round trip: 100 + 300 + the 3 s stand.
+        let round_trip = round_trip_seconds(&route.legs, TransitMode::Metro, &RoadFlow::new())
+            .expect("positive cycle has a round trip");
+        assert_eq!(round_trip, 403.0);
+        let required = required_fleet(round_trip, 200);
+        assert_eq!(required, 3);
+        let second_offset = round_trip * 1.0 / required as f64;
+        assert_eq!(second_offset, 403.0 / 3.0);
         let cursor = resolve_service_cursor(
             &route.legs,
             TransitMode::Metro,
@@ -1682,12 +1733,14 @@ mod tests {
             second_offset,
         )
         .expect("positive cycle has a cursor");
+        // 403/3 s = the 3 s stand + 100 s + (403/3 - 103) s into step 1.
         assert_eq!(
             cursor,
             ServiceCursor {
                 itinerary_index: 0,
                 path_step_index: 1,
-                step_progress: 100.0 / 300.0,
+                step_progress: (403.0 / 3.0 - 103.0) / 300.0,
+                stood_seconds: 3.0,
             }
         );
     }
@@ -1725,11 +1778,14 @@ mod tests {
             ),
         ]);
 
+        // 151 s = the 2 s stand + 100 s + the skipped reversal + the 2 s
+        // stand + 47 s into the return step.
         let cursor = resolve_service_cursor(&route.legs, TransitMode::Bus, &RoadFlow::new(), 151.0)
             .expect("positive cycle has a cursor");
         assert_eq!(cursor.itinerary_index, 2);
         assert_eq!(cursor.path_step_index, 0);
-        assert!((cursor.step_progress - 0.255).abs() < 1e-12);
+        assert_eq!(cursor.stood_seconds, 2.0);
+        assert!((cursor.step_progress - 0.235).abs() < 1e-12);
     }
 
     #[test]
