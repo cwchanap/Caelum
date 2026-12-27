@@ -1123,6 +1123,115 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
 }
 
 #[test]
+fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_tick_size() {
+    // The rider waits at stop-001 for the leg to stop-002, which the edit
+    // keeps; only the third waypoint changes.
+    let engine = bus_loop_engine(&[2, 12, 22], ServicePattern::Loop);
+    let near = Point { x: 2, y: 4 };
+    let far = Point { x: 12, y: 4 };
+    let mut scene = engine.snapshot();
+    scene.transit.vehicles[0].stood_seconds = 1.5;
+    scene.sims = vec![rider_sim("sim-001", near)];
+    scene.active_trips = vec![waiting_bus_rider(
+        "trip-001",
+        "sim-001",
+        "route-001",
+        near,
+        0,
+        1,
+        far,
+        WAIT_PATIENCE_SECONDS,
+    )];
+    let mut engine = GameEngine::from_snapshot(scene).expect("the waiting rider loads");
+
+    // The route edit keeps stop-001 and stop-002 and swaps stop-003 for a
+    // new stop: the bus restarts its stand at stop-001 and the waiting
+    // rider's plan is invalidated, exactly as in the game.
+    let added = engine.dispatch(GameIntent::AddBusStop {
+        point: Point { x: 17, y: 4 },
+    });
+    assert!(added.applied, "{added:?}");
+    let revision = engine.snapshot().transit.routes[0].revision;
+    let edited = engine.dispatch(GameIntent::UpdateRoute {
+        route_id: "route-001".to_string(),
+        expected_revision: revision,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec![
+            "stop-001".to_string(),
+            "stop-002".to_string(),
+            "stop-004".to_string(),
+        ],
+    });
+    assert!(edited.applied, "{edited:?}");
+
+    let after = engine.snapshot();
+    let bus = &after.transit.vehicles[0];
+    assert_eq!(bus.itinerary_index, 0);
+    assert_eq!(
+        bus.stood_seconds, 0.0,
+        "the edit gives the bus a fresh stand at stop-001"
+    );
+    assert_eq!(
+        after.active_trips[0].status,
+        TripStatus::Idle,
+        "the edit invalidated the rider's plan at the retained stop"
+    );
+    assert!(
+        after.transit.routes[0]
+            .legs
+            .iter()
+            .all(|leg| leg.status == RouteLegStatus::Connected),
+        "the edit must keep every leg connected for this test to say anything"
+    );
+
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let mut engine = unpaused(GameEngine::from_snapshot(after.clone()).expect("reloads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+    let coarse = run(1);
+    let fine = run(2);
+    let trip_fields = |snapshot: &caelum_core::GameSnapshot| -> (TripStatus, f64, f64) {
+        let trip = &snapshot.active_trips[0];
+        (
+            trip.status,
+            trip.patience_remaining,
+            trip.current_leg_wait_seconds,
+        )
+    };
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the rider catches the departure under both granularities"
+    );
+    assert_eq!(
+        trip_fields(&coarse),
+        trip_fields(&fine),
+        "long and short ticks agree on status, patience and leg wait"
+    );
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the total wait"
+    );
+    assert_eq!(
+        coarse.active_trips[0], fine.active_trips[0],
+        "long and short ticks agree on every field of the trip"
+    );
+    assert_eq!(
+        fine.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the rider is aboard at the departure"
+    );
+    let (_, patience, leg_wait) = trip_fields(&fine);
+    assert_eq!(
+        leg_wait, BUS_STOP_STAND_SECONDS,
+        "the wait is charged exactly to the departure"
+    );
+    assert_eq!(patience, WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS);
+}
+
+#[test]
 fn save_check_refuses_a_stand_on_a_turn_and_an_unfinished_stand_while_moving() {
     let engine = bus_loop_engine(&[2, 12], ServicePattern::Shuttle);
     let state = engine.snapshot();

@@ -324,6 +324,11 @@ fn advance_tick_substep(
     sync_clock(&mut next);
     crate::operating_cost::apply_day_boundary_charge(&mut next, previous_day);
 
+    // Resolve stale plans (an edit or repair invalidated them) before the
+    // vehicle pass boards, so a rider at a stop the edited line still serves
+    // is already Waiting when its bus departs — whatever the tick size.
+    resolve_stale_trip_plans_before_boarding(&mut next, flow);
+
     let vehicle_state = transit::tick_vehicles(&next, flow, delta_seconds);
     let just_disembarked_trip_ids = just_disembarked_trip_ids(&next, &vehicle_state);
     let just_boarded_trip_ids = just_boarded_trip_ids(&next, &vehicle_state);
@@ -339,6 +344,32 @@ fn advance_tick_substep(
         population_changed |= crate::growth::grow_city(&mut advanced, world, growth_time);
     }
     (advanced, population_changed)
+}
+
+/// Resolve trips whose plan is stale (Idle, or no plan at all) with zero
+/// delta BEFORE the vehicle pass boards, using [`tick_trip`]'s own planning
+/// block. A route edit or a repair invalidates riders at stops the edited
+/// line still serves; without this pass a vehicle whose stand ends inside
+/// the same substep departs while such a rider is still unplanned — one 2 s
+/// tick misses the bus, two 1 s ticks catch it, so boarding would depend on
+/// the tick size. Resolving here makes the departure the same event under
+/// every tick division; a trip whose routing fails stays untouched and is
+/// resolved (or marked unserved) by `tick_trip` later in the same substep.
+fn resolve_stale_trip_plans_before_boarding(state: &mut GameSnapshot, flow: &traffic::RoadFlow) {
+    for index in 0..state.active_trips.len() {
+        let trip = &state.active_trips[index];
+        if is_terminal_status(trip.status)
+            || trip.status == TripStatus::Driving
+            || (trip.status == TripStatus::Riding && is_trip_on_vehicle(state, &trip.id))
+            || (trip.status != TripStatus::Idle && trip.route_plan.is_some())
+        {
+            continue;
+        }
+        let (resolved, planned) = plan_trip_and_collapse_zero_walks(state, flow, trip);
+        if planned {
+            state.active_trips[index] = resolved;
+        }
+    }
 }
 
 pub(crate) fn sync_clock(state: &mut GameSnapshot) {
@@ -709,6 +740,67 @@ fn next_trip_id_for_day(state: &mut GameSnapshot) -> String {
     format!("{prefix}{next_number:03}")
 }
 
+/// The planning block of [`tick_trip`], shared with the pre-boarding
+/// resolution pass so both produce identical plans: reset a stale Riding
+/// status, plan a missing route, and collapse leading zero-length walk legs
+/// — a no-op walk (boarding at the trip's current tile, or transferring
+/// between two lines at the same stop) where the trip is already at
+/// `leg.to`. Non-zero walks are boundary-protected via `next_boundary_after`,
+/// but a zero-length walk produces no boundary, so without the collapse a
+/// large tick consumes the whole substep on the no-op walk and returns
+/// without accruing wait time for the following transit leg or allowing
+/// boarding. Returns whether routing succeeded; on failure the returned
+/// trip carries only the Riding reset, and the caller decides the
+/// consequence (`tick_trip` marks it unserved).
+fn plan_trip_and_collapse_zero_walks(
+    state: &GameSnapshot,
+    flow: &traffic::RoadFlow,
+    trip: &ActiveTrip,
+) -> (ActiveTrip, bool) {
+    let mut next_trip = trip.clone();
+
+    if next_trip.status == TripStatus::Riding {
+        next_trip.status = TripStatus::Idle;
+        next_trip.route_plan = None;
+        next_trip.current_leg_index = 0;
+        next_trip.current_leg_wait_seconds = 0.0;
+    }
+
+    if next_trip.route_plan.is_none() {
+        let snapped_origin = snap_position_to_point(&next_trip.position);
+        let Some(planned_route) = plan_route(state, flow, &snapped_origin, &next_trip.destination)
+        else {
+            return (next_trip, false);
+        };
+
+        next_trip.route_plan = Some(planned_route.clone());
+        next_trip.current_leg_index = 0;
+        next_trip.current_leg_wait_seconds = 0.0;
+        next_trip.status = status_after_leg(&planned_route, 0);
+    }
+
+    let route_plan = next_trip
+        .route_plan
+        .clone()
+        .expect("a resolved trip carries a plan");
+    let original_leg_index = next_trip.current_leg_index;
+    while route_plan
+        .legs
+        .get(next_trip.current_leg_index)
+        .is_some_and(|leg| {
+            leg.mode == TransitMode::Walk && same_position_and_point(&next_trip.position, &leg.to)
+        })
+    {
+        next_trip.current_leg_index += 1;
+        next_trip.current_leg_wait_seconds = 0.0;
+    }
+    if next_trip.current_leg_index != original_leg_index {
+        next_trip.status = status_after_leg(&route_plan, next_trip.current_leg_index);
+    }
+
+    (next_trip, true)
+}
+
 fn tick_trip(
     state: &GameSnapshot,
     flow: &traffic::RoadFlow,
@@ -745,44 +837,23 @@ fn tick_trip(
         return unchanged(trip);
     }
 
-    let mut next_trip = trip.clone();
-    let mut route_plan = next_trip.route_plan.clone();
-
-    if next_trip.status == TripStatus::Riding {
-        next_trip.status = TripStatus::Idle;
-        next_trip.route_plan = None;
-        next_trip.current_leg_index = 0;
-        next_trip.current_leg_wait_seconds = 0.0;
-        route_plan = None;
-    }
-
-    if route_plan.is_none() {
-        let snapped_origin = snap_position_to_point(&next_trip.position);
-        let Some(planned_route) = plan_route(state, flow, &snapped_origin, &next_trip.destination)
-        else {
-            return TripTickResult {
-                trip: mark_unserved(next_trip),
-                completed_trips: 0,
-                late_trips: 0,
-                unserved_trips: 1,
-                wait_seconds: 0.0,
-            };
+    let (mut next_trip, planned) = plan_trip_and_collapse_zero_walks(state, flow, trip);
+    if !planned {
+        return TripTickResult {
+            trip: mark_unserved(next_trip),
+            completed_trips: 0,
+            late_trips: 0,
+            unserved_trips: 1,
+            wait_seconds: 0.0,
         };
-
-        next_trip.route_plan = Some(planned_route.clone());
-        next_trip.current_leg_index = 0;
-        next_trip.current_leg_wait_seconds = 0.0;
-        next_trip.status = status_after_leg(&planned_route, 0);
-        route_plan = Some(planned_route);
     }
 
-    // Invariant: the block above guarantees `route_plan` is `Some` here — it
-    // either was already set, or planning just succeeded, or planning failed
-    // and we early-returned. Guard defensively so a future regression that
-    // leaves `route_plan` empty marks the trip unserved instead of panicking
-    // under the Tauri Mutex mid-tick (which would brick the game for the
-    // remainder of the session).
-    let Some(route_plan) = route_plan else {
+    // Invariant: a resolved trip always carries a plan — it either was
+    // already set, or planning just succeeded. Guard defensively so a future
+    // regression that leaves `route_plan` empty marks the trip unserved
+    // instead of panicking under the Tauri Mutex mid-tick (which would brick
+    // the game for the remainder of the session).
+    let Some(route_plan) = next_trip.route_plan.clone() else {
         return TripTickResult {
             trip: mark_unserved(next_trip),
             completed_trips: 0,
@@ -802,30 +873,6 @@ fn tick_trip(
             unserved_trips: 1,
             wait_seconds: 0.0,
         };
-    }
-
-    // Collapse any leading zero-length walk legs — a no-op walk (boarding at the
-    // trip's current tile, or transferring between two lines at the same stop)
-    // where the trip is already at `leg.to`. Non-zero walks are boundary-protected
-    // via `next_boundary_after`, but a zero-length walk produces no boundary, so
-    // without this collapse a large tick consumes the whole substep on the no-op
-    // walk and returns without accruing wait time for the following transit leg or
-    // allowing boarding. Collapsing lets the trip fall through to the wait/ride
-    // processing in the same substep, preserving large-tick vs stepped-tick
-    // equivalence.
-    let original_leg_index = next_trip.current_leg_index;
-    while route_plan
-        .legs
-        .get(next_trip.current_leg_index)
-        .is_some_and(|leg| {
-            leg.mode == TransitMode::Walk && same_position_and_point(&next_trip.position, &leg.to)
-        })
-    {
-        next_trip.current_leg_index += 1;
-        next_trip.current_leg_wait_seconds = 0.0;
-    }
-    if next_trip.current_leg_index != original_leg_index {
-        next_trip.status = status_after_leg(&route_plan, next_trip.current_leg_index);
     }
 
     let Some(leg) = route_plan.legs.get(next_trip.current_leg_index) else {
