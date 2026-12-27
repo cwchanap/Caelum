@@ -971,6 +971,13 @@ fn project_line_vehicles(
             continue;
         };
         let projection = project_position_onto_path(candidate_path, world, heading);
+        if projection.path_step_index == 0 && projection.step_progress == 0.0 {
+            // The edit put a moving vehicle back at the start of its leg: the
+            // leg's stand starts over (D1), like every other rebase to a leg
+            // start. A vehicle already standing at the start was kept above.
+            reset_vehicle_to_leg_start(vehicle);
+            continue;
+        }
         vehicle.path_step_index = projection.path_step_index;
         vehicle.step_progress = projection.step_progress;
     }

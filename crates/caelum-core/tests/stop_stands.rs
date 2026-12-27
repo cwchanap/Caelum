@@ -928,6 +928,200 @@ fn a_road_edit_leaves_a_standing_bus_at_its_stop_with_its_stood_time() {
     );
 }
 
+/// A metro shuttle whose service legs detour along y=6 between the stations
+/// (2,4) and (12,4), with one train assigned. Laying the direct track along
+/// y=4 later replaces the detour path with an all-eastbound one.
+fn metro_detour_engine() -> GameEngine {
+    let mut engine = sandbox_engine();
+    for points in [
+        (2..=12).map(|x| Point { x, y: 6 }).collect::<Vec<_>>(),
+        (4..=6).map(|y| Point { x: 2, y }).collect::<Vec<_>>(),
+        (4..=6)
+            .rev()
+            .map(|y| Point { x: 12, y })
+            .collect::<Vec<_>>(),
+    ] {
+        let laid = engine.dispatch(GameIntent::LayTrackLine { points });
+        assert!(laid.applied, "fixture track should apply: {laid:?}");
+    }
+    let mut waypoints = Vec::new();
+    for (index, x) in [2, 12].into_iter().enumerate() {
+        let added = engine.dispatch(GameIntent::AddMetroStation {
+            point: Point { x, y: 4 },
+        });
+        assert!(
+            added.applied,
+            "fixture station {index} should apply: {added:?}"
+        );
+        waypoints.push(format!("station-{:03}", index + 1));
+    }
+    let created = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Metro,
+        pattern: ServicePattern::Shuttle,
+        waypoint_ids: waypoints,
+    });
+    assert!(created.applied, "fixture line should apply: {created:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "metro".to_string(),
+        line_id: "metro-001".to_string(),
+    });
+    assert!(
+        assigned.applied,
+        "fixture vehicle should apply: {assigned:?}"
+    );
+    engine
+}
+
+/// The direct eastbound track between the two detour stations.
+fn direct_track_points() -> Vec<Point> {
+    (2..=12).map(|x| Point { x, y: 4 }).collect()
+}
+
+#[test]
+fn a_track_edit_gives_a_reprojected_train_a_fresh_stand_at_the_leg_start() {
+    let engine = metro_detour_engine();
+    // Advance the train past its initial stand into the detour's first
+    // (northbound) step: a moving train with its stand complete.
+    let flow = RoadFlow::new();
+    let moved = tick_vehicles(&engine.snapshot(), &flow, METRO_STOP_STAND_SECONDS + 0.5);
+    assert_eq!(moved.transit.vehicles[0].path_step_index, 0);
+    assert!(moved.transit.vehicles[0].step_progress > 0.0);
+    let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
+
+    // The direct track makes the new path all-eastbound, so the northbound
+    // train's old position projects onto the new path's first point.
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: direct_track_points(),
+    });
+    assert!(laid.applied, "{laid:?}");
+
+    let train = &engine.snapshot().transit.vehicles[0];
+    assert_eq!(
+        train.path_step_index, 0,
+        "the projection lands on the new path's first step"
+    );
+    assert_eq!(train.step_progress, 0.0);
+    assert_eq!(
+        train.stood_seconds, 0.0,
+        "an edit that puts a moving train back at its leg's start starts the stand over (D1)"
+    );
+
+    let after = engine.snapshot();
+    // The fresh stand is held ...
+    let held = tick_vehicles(&after, &flow, 1.0);
+    assert_eq!(held.transit.vehicles[0].stood_seconds, 1.0);
+    assert_eq!(held.transit.vehicles[0].step_progress, 0.0);
+    // ... and riders board exactly at its end.
+    let stop = Point { x: 2, y: 4 };
+    let far = Point { x: 12, y: 4 };
+    let mut state = after.clone();
+    state.sims = vec![rider_sim("sim-001", stop)];
+    state.active_trips = vec![waiting_rider(
+        "trip-001",
+        "sim-001",
+        TransitMode::Metro,
+        "metro-001",
+        stop,
+        0,
+        0,
+        far,
+        WAIT_PATIENCE_SECONDS,
+    )];
+    let engine = GameEngine::from_snapshot(state).expect("the waiting rider loads");
+    let boarded = tick_vehicles(&engine.snapshot(), &flow, METRO_STOP_STAND_SECONDS);
+    assert_eq!(
+        boarded.transit.vehicles[0].passenger_ids,
+        vec!["trip-001".to_string()],
+        "the rider boards at the fresh stand's end"
+    );
+    assert_eq!(boarded.active_trips[0].status, TripStatus::Riding);
+}
+
+#[test]
+fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_departure() {
+    let engine = metro_detour_engine();
+    // Advance the train halfway through the detour's final (southbound) step:
+    // 13.5 travel steps past the initial stand, at 0.625 s per track tile.
+    let flow = RoadFlow::new();
+    let moved = tick_vehicles(
+        &engine.snapshot(),
+        &flow,
+        METRO_STOP_STAND_SECONDS + 13.5 * 0.625,
+    );
+    assert_eq!(moved.transit.vehicles[0].path_step_index, 13);
+    let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
+
+    // The direct track replaces the detour; the southbound train's old
+    // position projects onto the new path's last point: an arrival due now.
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: direct_track_points(),
+    });
+    assert!(laid.applied, "{laid:?}");
+    let after = engine.snapshot();
+    let train = &after.transit.vehicles[0];
+    assert_eq!(
+        train.path_step_index, 9,
+        "the projection lands on the new path's last step"
+    );
+    assert_eq!(train.step_progress, 1.0);
+
+    // A rider waits at the second station for the following return-leg stand
+    // end. One 4 s tick and four 1 s ticks must agree on every field: the
+    // arrival is due at the current instant and the stand end is the next
+    // substep boundary, so the boarding wait is charged exactly to departure.
+    let near = Point { x: 2, y: 4 };
+    let far = Point { x: 12, y: 4 };
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let mut state = after.clone();
+        state.sims = vec![rider_sim("sim-001", far)];
+        state.active_trips = vec![waiting_rider(
+            "trip-001",
+            "sim-001",
+            TransitMode::Metro,
+            "metro-001",
+            far,
+            2,
+            0,
+            near,
+            WAIT_PATIENCE_SECONDS,
+        )];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(4.0 / pieces as f64);
+        }
+        engine.snapshot()
+    };
+    let coarse = run(1);
+    let fine = run(4);
+    let trip_fields = |snapshot: &caelum_core::GameSnapshot| -> (TripStatus, f64, f64) {
+        let trip = &snapshot.active_trips[0];
+        (
+            trip.status,
+            trip.patience_remaining,
+            trip.current_leg_wait_seconds,
+        )
+    };
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the rider boards under both granularities"
+    );
+    assert_eq!(
+        trip_fields(&coarse),
+        trip_fields(&fine),
+        "long and short ticks agree on status, patience and leg wait"
+    );
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the total wait"
+    );
+    let (_, patience, leg_wait) = trip_fields(&fine);
+    assert_eq!(
+        leg_wait, METRO_STOP_STAND_SECONDS,
+        "the wait is charged exactly to the departure"
+    );
+    assert_eq!(patience, WAIT_PATIENCE_SECONDS - METRO_STOP_STAND_SECONDS);
+}
+
 #[test]
 fn save_check_refuses_a_stand_on_a_turn_and_an_unfinished_stand_while_moving() {
     let engine = bus_loop_engine(&[2, 12], ServicePattern::Shuttle);
