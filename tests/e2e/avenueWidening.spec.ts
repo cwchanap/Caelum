@@ -503,7 +503,7 @@ test("widens a street into an avenue across a side street and keeps the line run
       code: "blockedTile",
       blockedReason: "busStop",
     });
-  await expect(badge).toContainText("A stop is in the way.");
+  await expect(badge).toContainText("Stop in the way");
   await expect(badge).not.toContainText("1-Lane");
   await expect(badge).not.toContainText("2-Lane");
   await page.mouse.up();

@@ -1400,6 +1400,27 @@ describe("selectMapTextOverlayItems", () => {
       expect(items[0]?.tone).toBe("warning");
     });
 
+    it("names a blocked cause briefly on screen and in full when spoken", () => {
+      const badge = itemsOfKind(
+        createTestGameState(),
+        previewUi(
+          previewResponse({
+            rejection: {
+              code: "blockedTile",
+              context: { blockedReason: "differentRoad" },
+            },
+          }),
+        ),
+        "cursorBadge",
+      )[0];
+
+      expect(badge?.text).toBe("⦿ Street · Different road here ⊘");
+      expect(badge?.a11yText).toBe(
+        "Street, A different road is already here. Demolish it first. Cannot place.",
+      );
+      expect(badge?.tone).toBe("warning");
+    });
+
     it("suppresses idle remove rejections but shows them during a remove drag", () => {
       const state = createTestGameState();
       const rejected = previewResponse({
