@@ -767,6 +767,107 @@ fn two_stops_on_one_road_tile_each_get_their_stand() {
     assert_eq!(second.position, TripPosition { x: 5.0, y: 4.0 });
 }
 
+/// A rider who boards at the first of two same-tile stops and steps off at
+/// the second in the same substep (StandEnded then LegCompleted): the wait
+/// for the line stays with the departed ride leg — the following walk leg
+/// inherits nothing — while total wait and patience are still charged once.
+/// One 2 s tick and two 1 s ticks agree on every field of the trip.
+#[test]
+fn boarding_and_alighting_in_one_substep_leaves_no_wait_on_the_next_leg() {
+    let mut engine = sandbox_engine();
+    let laid = engine.dispatch(GameIntent::LayRoadLine {
+        points: (2..=8).map(|x| Point { x, y: 5 }).collect(),
+        preset: RoadPreset::TwoWay,
+    });
+    assert!(laid.applied, "{laid:?}");
+    // Both stops sit beside the same road tile (5,5), so the leg between
+    // them is zero-step: boarding and alighting land in one substep.
+    for point in [Point { x: 5, y: 4 }, Point { x: 5, y: 6 }] {
+        let added = engine.dispatch(GameIntent::AddBusStop { point });
+        assert!(added.applied, "{added:?}");
+    }
+    let created = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Bus,
+        pattern: ServicePattern::Loop,
+        waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+    });
+    assert!(created.applied, "{created:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "bus".to_string(),
+        line_id: "route-001".to_string(),
+    });
+    assert!(assigned.applied, "{assigned:?}");
+
+    let run = |pieces: usize| -> caelum_core::model::GameSnapshot {
+        let mut state = engine.snapshot();
+        state.sims = vec![rider_sim("sim-001", Point { x: 5, y: 4 })];
+        state.active_trips = vec![ActiveTrip {
+            id: "trip-001".to_string(),
+            sim_id: "sim-001".to_string(),
+            purpose: TripPurpose::CommuteOutbound,
+            origin: Point { x: 5, y: 4 },
+            destination: Point { x: 5, y: 8 },
+            position: Point { x: 5, y: 4 }.into(),
+            status: TripStatus::Waiting,
+            deadline: f64::MAX,
+            route_plan: Some(plan(vec![
+                transit_leg(
+                    TransitMode::Bus,
+                    "route-001",
+                    Point { x: 5, y: 4 },
+                    Point { x: 5, y: 6 },
+                    0,
+                    0,
+                ),
+                walk_leg(Point { x: 5, y: 6 }, Point { x: 5, y: 8 }),
+            ])),
+            current_leg_index: 0,
+            patience_remaining: WAIT_PATIENCE_SECONDS,
+            current_leg_wait_seconds: 0.0,
+            private_car_trip: None,
+        }];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("rider loads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(2);
+    for (label, snapshot) in [("one 2 s tick", &coarse), ("two 1 s ticks", &fine)] {
+        let rider = snapshot
+            .active_trips
+            .iter()
+            .find(|trip| trip.id == "trip-001")
+            .expect("the walking rider is still active");
+        assert_eq!(rider.status, TripStatus::Walking, "{label}");
+        assert_eq!(rider.position, TripPosition { x: 5.0, y: 6.0 }, "{label}");
+        assert_eq!(rider.current_leg_index, 1, "{label}: on the walk leg");
+        assert_eq!(
+            rider.current_leg_wait_seconds, 0.0,
+            "{label}: the walk leg inherits no wait from the departed ride leg"
+        );
+        assert_eq!(
+            rider.patience_remaining,
+            WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS,
+            "{label}: the boarding wait is charged once"
+        );
+        assert_eq!(
+            snapshot.transit.vehicles[0].itinerary_index, 1,
+            "{label}: the vehicle moved on to the second stop's stand"
+        );
+        assert_eq!(
+            snapshot.metrics.total_wait_seconds, BUS_STOP_STAND_SECONDS,
+            "{label}: the total wait counts the boarding wait once"
+        );
+    }
+    assert_eq!(
+        coarse.active_trips[0], fine.active_trips[0],
+        "long and short ticks agree on every field of the trip"
+    );
+}
+
 #[test]
 fn a_road_edit_leaves_a_standing_bus_at_its_stop_with_its_stood_time() {
     let mut engine = bus_loop_engine(&[2, 12, 22], ServicePattern::Loop);

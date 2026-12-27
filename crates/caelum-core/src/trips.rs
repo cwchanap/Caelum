@@ -389,15 +389,22 @@ fn advance_active_trips_with_zero_delta_ids(
         let mut result = tick_trip(state, flow, trip, trip_delta_seconds, tick_start_time);
         // A rider who was waiting at the start of this substep and boarded at
         // its end (the moment a vehicle's stand ended) waited through the
-        // whole piece: charge it once — total wait, remaining patience and the
-        // wait for this line. Vehicles move before trips are counted, so the
-        // rider is no longer Waiting and `tick_trip` itself charged nothing;
-        // without this the size of the lost piece would depend on the tick.
+        // whole piece: charge it once — total wait and remaining patience,
+        // plus the wait for this line while the rider is still aboard.
+        // Vehicles move before trips are counted, so the rider is no longer
+        // Waiting and `tick_trip` itself charged nothing; without this the
+        // size of the lost piece would depend on the tick. A rider who also
+        // alighted in this same substep (two stops sharing one road tile
+        // emit StandEnded then LegCompleted) has already advanced to the
+        // next leg, which disembark reset — the departed leg's wait must not
+        // land there.
         if just_boarded_trip_ids.contains(&trip.id) {
             result.trip.patience_remaining =
                 (result.trip.patience_remaining - delta_seconds).max(0.0);
-            result.trip.current_leg_wait_seconds =
-                (result.trip.current_leg_wait_seconds + delta_seconds).max(0.0);
+            if result.trip.status == TripStatus::Riding {
+                result.trip.current_leg_wait_seconds =
+                    (result.trip.current_leg_wait_seconds + delta_seconds).max(0.0);
+            }
             result.wait_seconds += delta_seconds;
         }
         results.push(result);
