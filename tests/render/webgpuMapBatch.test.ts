@@ -2485,7 +2485,7 @@ describe("buildMapBatch sprite instances", () => {
     const tileY = Math.floor(target[1]! / tileSize);
 
     const zoned = buildMapBatch(
-      withAreas(state, "park", [{ x: tileX, y: tileY }]),
+      withAreas(state, "residential", [{ x: tileX, y: tileY }]),
       "hidden",
     );
     expect(spriteRowsOf(zoned.sprites)).toHaveLength(rows.length - 1);
@@ -2495,6 +2495,42 @@ describe("buildMapBatch sprite instances", () => {
       "hidden",
     );
     expect(spriteRowsOf(built.sprites)).toHaveLength(rows.length - 1);
+  });
+
+  it("draws water, a sandy edge without trees, and unbuilt parks as a lawn", () => {
+    const base = createTestGameState();
+    // The whole left column is water, so column 1 is its beach.
+    const state = withAreas(
+      {
+        ...base,
+        map: {
+          ...base.map,
+          tiles: base.map.tiles.map((tile) =>
+            tile.x === 0 ? { ...tile, kind: "water" as const } : tile,
+          ),
+        },
+      },
+      "park",
+      [{ x: 8, y: 8 }],
+    );
+    const batch = buildMapBatch(state, "hidden");
+    const tilesOf = (css: string) =>
+      new Set(
+        verticesOfColor(batch.vertices, css).map(([x]) =>
+          Math.floor(x! / tileSize),
+        ),
+      );
+    // Each tile's own quad reaches its right edge, so columns come in pairs.
+    expect(tilesOf(colors.water)).toEqual(new Set([0, 1]));
+    expect(tilesOf(colors.beach)).toEqual(new Set([1, 2]));
+    expect(tilesOf(colors.parkLawn)).toEqual(new Set([8, 9]));
+    expect(verticesOfColor(batch.vertices, colors.waterWave)).not.toHaveLength(
+      0,
+    );
+    const treeColumns = spriteRowsOf(batch.sprites).map((row) =>
+      Math.floor(row[0]! / tileSize),
+    );
+    expect(Math.min(...treeColumns)).toBeGreaterThan(1);
   });
 
   it("emits one unrotated-extent instance per building at 0/90/180/270", () => {

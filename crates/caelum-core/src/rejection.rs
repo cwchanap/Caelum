@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::model::Point;
+use crate::model::{GameMap, Point};
 
 pub type GameplayResult<T> = Result<T, GameplayRejection>;
 
@@ -46,12 +46,13 @@ pub enum RejectionCode {
     NoRoomToNarrow,
 }
 
-/// Why a tile blocks a road stroke, when the cause is known (CAELUM-72 D3).
+/// Why a tile blocks a build, when the cause is known (CAELUM-72 D3).
 /// Closed set: CAELUM-62 adds its own values later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BlockedTileReason {
     BusStop,
+    Water,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +115,32 @@ impl GameplayRejection {
                 ..RejectionContext::default()
             },
         }
+    }
+
+    /// Names water as the cause when a build was refused for what its tiles
+    /// hold and one of them is water. One rule for every build tool: the
+    /// placement checks refuse water like any other tile that is not land.
+    pub(crate) fn naming_water(mut self, map: &GameMap, requested: &[Point]) -> Self {
+        let refused_for_its_tiles = matches!(
+            self.code,
+            RejectionCode::BlockedTile
+                | RejectionCode::BlockedFootprint
+                | RejectionCode::InvalidRoadStroke
+                | RejectionCode::InvalidTrackStroke
+                | RejectionCode::RoadRequired
+                | RejectionCode::TrackRequired
+        );
+        let touches_water = || {
+            requested
+                .iter()
+                .chain(&self.context.footprint)
+                .chain(&self.context.point)
+                .any(|point| map.is_water(*point))
+        };
+        if refused_for_its_tiles && self.context.blocked_reason.is_none() && touches_water() {
+            self.context.blocked_reason = Some(BlockedTileReason::Water);
+        }
+        self
     }
 
     pub fn budget(required: i32, available: i32) -> Self {

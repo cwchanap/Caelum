@@ -62,6 +62,7 @@ pub(crate) mod transit_income;
 pub mod transit_nodes;
 pub mod trips;
 pub(crate) mod turnarounds;
+pub(crate) mod west_end;
 
 pub use engine::{GameEngine, RoutingContext};
 pub use intent::{GameIntent, GameplayUpdateResult, RoadPreset};
@@ -91,3 +92,4 @@ pub use sandbox::{
     ValidatedSandboxCreationRequest, DEFAULT_STARTING_CAPITAL,
 };
 pub use service_control::{DEFAULT_TARGET_HEADWAY_SECONDS, MIN_HEADWAY_SECONDS};
+pub use west_end::{MapName, MapNameKind};

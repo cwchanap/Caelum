@@ -156,6 +156,40 @@ test("creates Small Town through the real WASM New City flow", async ({
   await expect(inspector).toContainText("Early / late ·");
 });
 
+test("starts the West End with its names, refuses the bay, and loads it again", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByTestId("new-city-screen")).toBeVisible();
+  await page.getByLabel("City name").fill("West End Smoke");
+  await page.getByRole("radio", { name: "West End, Vancouver" }).check();
+  await expect(page.getByTestId("new-city-caption")).toHaveText(
+    "West End, Vancouver · 56×36 · Standard",
+  );
+  await page.getByRole("button", { name: /^Create city\b/i }).click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+
+  const names = page.getByTestId("map-text-overlay");
+  await expect(names.getByText("Davie St")).toBeVisible();
+  await expect(names.getByText("English Bay")).toBeVisible();
+
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await selectBuildLeaf(page, "transit", "busStop");
+  await clickMapTile(canvas, { x: 1, y: 33 });
+  await expect(page.getByTestId("action-feedback")).toContainText(
+    "You can't build on water.",
+  );
+  await clickMapTile(canvas, { x: 17, y: 26 });
+  await expect
+    .poll(async () => (await runtimeSnapshot(page)).state.transit.stops.length)
+    .toBe(1);
+
+  await page.reload();
+  await page.getByRole("button", { name: /^Continue West End Smoke/ }).click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+  await expect(names.getByText("Davie St")).toBeVisible();
+});
+
 test("creates a Large city and pans and zooms the map", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("new-city-screen")).toBeVisible();

@@ -2,6 +2,10 @@ import type { AreaKind } from "../domain/types";
 
 export const colors = {
   empty: "#c3d99a",
+  water: "#7cc0dc",
+  waterWave: "#b9dfee",
+  beach: "#ead9a8",
+  parkLawn: "#94c26f",
   road: "#5f6d75",
   roadCenterline: "#d7dde0",
   roadCurb: "#9aa7ad",

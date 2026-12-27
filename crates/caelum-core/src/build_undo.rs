@@ -59,6 +59,21 @@ pub(crate) fn classify(intent: &GameIntent) -> BuildClass {
     }
 }
 
+/// The tiles a build intent asks for, so a refusal can name what is there.
+/// Buildings and roundabouts report their own footprint on the rejection.
+pub(crate) fn requested_tiles(intent: &GameIntent, map: &GameMap) -> Vec<Point> {
+    match intent {
+        GameIntent::LayRoadLine { points, preset } => {
+            crate::road::road_line_footprint(points, *preset)
+        }
+        GameIntent::LayTrackLine { points } => points.clone(),
+        GameIntent::PaintAreaRectangle { start, end, .. } => {
+            crate::areas::rectangle_points(start, end, map.width, map.height)
+        }
+        _ => Vec::new(),
+    }
+}
+
 pub(crate) fn grown_building_conflict(live: &GameSnapshot, before_map: &GameMap) -> Option<Point> {
     live.buildings.iter().find_map(|building| {
         building

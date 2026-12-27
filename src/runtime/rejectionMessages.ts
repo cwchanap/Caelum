@@ -62,6 +62,9 @@ function zoneArticle(area: AreaKind): string {
 
 export function rejectionMessage(rejection: GameplayRejection): string {
   const { code, context } = rejection;
+  if (context.blockedReason === "water") {
+    return "You can't build on water.";
+  }
   switch (code) {
     case "insufficientBudget": {
       const detail =
@@ -174,6 +177,9 @@ export function rejectionMessage(rejection: GameplayRejection): string {
  */
 export function placementFailureReason(rejection: GameplayRejection): string {
   const { code, context } = rejection;
+  if (context.blockedReason === "water") {
+    return "Can't build on water";
+  }
   switch (code) {
     case "insufficientBudget":
       return "Not enough money";

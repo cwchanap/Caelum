@@ -549,6 +549,39 @@ body {
   color: var(--ink);
 }
 
+/* Names that belong to the map: plain text with a pale edge, so the street,
+   park or water under it stays visible. */
+.map-name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  -webkit-text-stroke: 3px var(--surface-raised);
+  paint-order: stroke fill;
+}
+
+.map-name-vertical {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.map-name[data-kind="park"],
+.map-name[data-kind="water"] {
+  width: max-content;
+  text-align: center;
+  white-space: normal;
+}
+
+.map-name[data-kind="park"] {
+  color: #2d5a1f;
+}
+
+.map-name[data-kind="water"] {
+  color: #1d5a75;
+}
+
 .map-text-below {
   --map-text-y: 8px;
 }
@@ -3194,9 +3227,19 @@ body {
   }
 }
 
+.new-city-card .choice-tile:has(input:disabled) {
+  opacity: 0.45;
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+
+.new-city-card .choice-tile input:disabled {
+  cursor: not-allowed;
+}
+
 .new-city-card .choice-tile--template {
-  /* Equal thirds keep all three illustrated choices on one row instead of
-     wrapping the third tile under the pair and doubling the group height. */
+  /* Equal shares keep every illustrated choice on one row instead of
+     wrapping the last tile under the others and doubling the group height. */
   flex: 1 1 0;
   min-width: 0;
 
@@ -3206,6 +3249,9 @@ body {
   align-items: start;
   align-content: start;
   padding: 6px;
+
+  /* Longer names and notes wrap in the narrow tiles. */
+  text-align: center;
 }
 
 .new-city-card .choice-tile--template img {
@@ -3284,7 +3330,7 @@ body {
 }
 
 /* The template WebPs are 512x512 squares with cream rows through y90 and
-   from y420; the map occupies y91..419 in all three assets. The slightly
+   from y420; the map occupies y91..419 in every asset. The slightly
    tighter 512/324 frame trims only edge grass, keeping object-fit:cover's
    symmetric crop inside the map when fractional raster scaling otherwise
    repaints the baked cream boundary. */
@@ -3304,6 +3350,13 @@ body {
   margin: 0;
   text-align: center;
   font-size: 13px;
+  color: var(--ink-mid);
+}
+
+.new-city-credit {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 12px;
   color: var(--ink-mid);
 }
 

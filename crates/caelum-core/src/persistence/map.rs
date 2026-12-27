@@ -154,7 +154,7 @@ fn validate_map(snapshot: &GameSnapshot) -> PersistenceResult<()> {
                 TileError::WrongRowMajorCoordinate { expected, actual },
             ));
         }
-        if !matches!(tile.kind.as_str(), "empty" | "road") {
+        if !matches!(tile.kind.as_str(), "empty" | "road" | "water") {
             return Err(invalid_tile(tile, TileError::UnsupportedKind));
         }
         if tile.area.as_deref().is_some_and(|area| {
@@ -167,6 +167,12 @@ fn validate_map(snapshot: &GameSnapshot) -> PersistenceResult<()> {
         }
         if tile.kind != "road" && (tile.one_way.is_some() || !tile.road_connections.is_empty()) {
             return Err(invalid_tile(tile, TileError::NonRoadHasRoadState));
+        }
+        if tile.kind == "water" && (tile.area.is_some() || tile.has_track) {
+            return Err(invalid_tile(
+                tile,
+                TileError::InvalidInfrastructureCoexistence,
+            ));
         }
         if track_conflicts_with_structure(tile) {
             return Err(invalid_tile(

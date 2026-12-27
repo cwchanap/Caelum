@@ -1,0 +1,82 @@
+West End of Vancouver, traced for Caelum's Medium map (56 x 36 tiles, about 25 m per tile, turned 45 degrees).
+Map data (c) OpenStreetMap contributors (openstreetmap.org/copyright), through Overture Maps, under the Open Database License. Keep this credit with the map.
+
+This file is the source of truth for the map: west_end.rs reads the "row", "building", "street", "park" and "water" lines and ignores every other line.
+
+Map: each line holds y, from 0 (top) to 35, and its tiles from x = 0 to 55
+  # two-way street  r homes  c shops  o offices  v civic  p park  ~ water  , beach (plain land)  . plain land
+
+row  0 ........................................................
+row  1 ..#####################################################.
+row  2 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row  3 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row  4 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row  5 ..#####################################################.
+row  6 ..#rrrrrr#rrrrr#rrrr#pppp#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row  7 ..#rrrrrr#rrrrr#rrrr#pppp#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row  8 ..#rrrrrr#rrrrr#rrrr#pppp#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row  9 ..#####################################################.
+row 10 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 11 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 12 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 13 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 14 ..#####################################################.
+row 15 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#pppppppp#ooooooo#.
+row 16 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#pppppppp#ooooooo#.
+row 17 ..#rrrrrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#pppppppp#ooooooo#.
+row 18 ..#####################################################.
+row 19 ..#rrrrrr#vvvvv#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#vvvvvvv#.
+row 20 ..#rrrrrr#vvvvv#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#vvvvvvv#.
+row 21 ..#rrrrrr#vvvvv#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#vvvvvvv#.
+row 22 ..#####################################################.
+row 23 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row 24 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row 25 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row 26 ..#cccccc#ccccc#cccc#cccc#cccc#cccccc#cccccccc#ccccccc#.
+row 27 ..#####################################################.
+row 28 ,,##..rrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 29 ~,,#..rrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 30 ~~,##.rrr#rrrrr#rrrr#rrrr#rrrr#rrrrrr#rrrrrrrr#ooooooo#.
+row 31 ~~,,###################################################.
+row 32 ~~~,,#........................................#.......#.
+row 33 ~~~~,##.......................................#.......#.
+row 34 ~~~~,,#.......................................#.......#.
+row 35 ~~~~~,#.......................................#.......#.
+
+Buildings standing at the start: building x y type (top-left tile, rotation 0)
+
+building 10 10 smallHouse
+building 16 10 smallHouse
+building 26 15 smallHouse
+building 26 19 smallHouse
+building 31 28 smallHouse
+building 10 28 smallHouse
+building 47 10 officeTower
+building 10 24 supermarket
+building 31 2 supermarket
+
+Names: street, park or water, then the first and last tile, then the name.
+A street is the straight run of tiles between the two; Beach Avenue is a stepped street from (2,28), named on its straight end.
+A park or water is the rectangle its name sits in.
+
+street 2 1 54 1 Robson Street
+street 2 5 54 5 Haro Street
+street 2 9 54 9 Barclay Street
+street 2 14 54 14 Nelson Street
+street 2 18 54 18 Comox Street
+street 2 22 54 22 Pendrell Street
+street 2 27 54 27 Davie Street
+street 4 31 54 31 Burnaby Street
+street 2 1 2 27 Denman Street
+street 9 1 9 31 Bidwell Street
+street 15 1 15 31 Cardero Street
+street 20 1 20 31 Nicola Street
+street 25 1 25 31 Broughton Street
+street 30 1 30 31 Jervis Street
+street 37 1 37 31 Bute Street
+street 46 1 46 35 Thurlow Street
+street 54 1 54 35 Burrard Street
+street 6 33 6 35 Beach Avenue
+park 38 15 45 17 Nelson Park
+park 21 6 24 8 Barclay Heritage Square
+water 0 31 3 35 English Bay
