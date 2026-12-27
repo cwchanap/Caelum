@@ -762,7 +762,6 @@ pub fn seconds_until_next_vehicle_event(
     // vehicle event and breaking granularity independence (the
     // `just_disembarked_trip_ids` zero-delta mechanism would then give
     // alighted passengers zero walk time for the oversized substep).
-    let mut total = 0.0_f64;
     let mut itinerary_index = vehicle.itinerary_index % itinerary_len;
     let mut path_step_index = vehicle.path_step_index;
     let mut step_progress = vehicle.step_progress;
@@ -782,7 +781,7 @@ pub fn seconds_until_next_vehicle_event(
         let stand_seconds = leg_stand_seconds(vehicle.mode, leg.kind);
         let at_leg_start = path_step_index == 0 && step_progress == 0.0;
         if at_leg_start && stood_seconds < stand_seconds {
-            return Some(total + (stand_seconds - stood_seconds));
+            return Some(stand_seconds - stood_seconds);
         }
         if path.step_count() == 0 {
             // Zero-step terminal reversal: contributes 0 seconds, advance to
@@ -804,8 +803,20 @@ pub fn seconds_until_next_vehicle_event(
             .filter_map(|index| path.step(index))
             .map(|step| vehicle_step_seconds(flow, vehicle.mode, step))
             .sum();
-        total += remaining_current + remaining_later;
-        return Some(total);
+        let remaining = remaining_current + remaining_later;
+        if remaining > 0.0 {
+            return Some(remaining);
+        }
+        // The cursor sits at the end of the path (step_progress 1.0 after a
+        // projection, or only zero-duration steps left): the arrival is due at
+        // the current instant. `track_next_boundary` drops candidates at the
+        // current time, so consume the arrival here and report the following
+        // event — the next leg's stand end — as the boundary; `tick_vehicles`
+        // still processes the arrival itself, at the current instant.
+        itinerary_index = (itinerary_index + 1) % itinerary_len;
+        path_step_index = 0;
+        step_progress = 0.0;
+        stood_seconds = 0.0;
     }
     // Every leg is zero-step or missing a path: no real vehicle event ahead.
     None
