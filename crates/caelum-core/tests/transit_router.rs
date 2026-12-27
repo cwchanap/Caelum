@@ -132,13 +132,15 @@ fn metro_single_step_state() -> caelum_core::GameSnapshot {
 fn bus_vehicle_uses_congested_road_time_for_boundary_and_motion() {
     let point = Point { x: 2, y: 5 };
     let mut state = bus_single_step_state();
+    // Start with the stand finished: this test pins congested step timing.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = (0..6)
         .map(|id| driving_car(id, one_step_road_path(point, 1.0)))
         .collect();
     let flow = derive_road_flow(&state);
 
     let seconds =
-        transit::seconds_until_next_vehicle_stop(&state, &flow, &state.transit.vehicles[0])
+        transit::seconds_until_next_vehicle_event(&state, &flow, &state.transit.vehicles[0])
             .expect("bus has a next stop");
     assert!((seconds - 1.875).abs() < 1e-9, "seconds={seconds}");
 
@@ -153,7 +155,7 @@ fn bus_vehicle_uses_congested_road_time_for_boundary_and_motion() {
     assert_eq!(vehicle.itinerary_index, 1);
 }
 
-/// Regression: `seconds_until_next_vehicle_stop` sums the remaining steps in a
+/// Regression: `seconds_until_next_vehicle_event` sums the remaining steps in a
 /// different association than the sequential subtraction inside
 /// `advance_vehicle_by_seconds`, so advancing by exactly the reported boundary
 /// can leave an ulp-scale residual. That residual must clamp to zero instead
@@ -170,10 +172,12 @@ fn exact_multi_step_stop_boundary_arrives_with_zero_step_progress() {
     };
     state.transit.routes[0].legs[0].current_path = Some(path.clone());
     state.transit.routes[0].legs[0].last_valid_path = Some(path);
+    // Start with the stand finished: this test pins exact boundary sums.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     let flow = RoadFlow::new();
 
     let seconds =
-        transit::seconds_until_next_vehicle_stop(&state, &flow, &state.transit.vehicles[0])
+        transit::seconds_until_next_vehicle_event(&state, &flow, &state.transit.vehicles[0])
             .expect("bus has a next stop");
 
     let next = transit::tick_vehicles(&state, &flow, seconds);
@@ -188,7 +192,7 @@ fn exact_multi_step_stop_boundary_arrives_with_zero_step_progress() {
 
 /// Regression: when a long road step precedes a short one and the vehicle
 /// starts with fractional progress, the ulp-scale residual from the
-/// association mismatch between `seconds_until_next_vehicle_stop` and
+/// association mismatch between `seconds_until_next_vehicle_event` and
 /// `advance_vehicle_by_seconds` is larger than a machine-epsilon-scaled
 /// tolerance on the short final step. Advancing by exactly the reported
 /// boundary must still consume the final step and advance the cursor with
@@ -214,7 +218,7 @@ fn exact_mixed_duration_stop_boundary_advances_cursor_from_fractional_progress()
 
     let flow = RoadFlow::new();
     let seconds =
-        transit::seconds_until_next_vehicle_stop(&state, &flow, &state.transit.vehicles[0])
+        transit::seconds_until_next_vehicle_event(&state, &flow, &state.transit.vehicles[0])
             .expect("bus has a next stop");
 
     let next = transit::tick_vehicles(&state, &flow, seconds);
@@ -278,13 +282,15 @@ fn zero_fleet_metro_line_is_not_a_passenger_service_until_a_vehicle_is_assigned(
 fn metro_vehicle_keeps_stored_track_time_when_road_is_congested() {
     let point = Point { x: 2, y: 4 };
     let mut state = metro_single_step_state();
+    // Start with the stand finished: this test pins stored track timing.
+    state.transit.vehicles[0].stood_seconds = transit::METRO_STOP_STAND_SECONDS;
     state.active_trips = (0..6)
         .map(|id| driving_car(id, one_step_road_path(point, 1.0)))
         .collect();
     let flow = derive_road_flow(&state);
 
     let seconds =
-        transit::seconds_until_next_vehicle_stop(&state, &flow, &state.transit.vehicles[0])
+        transit::seconds_until_next_vehicle_event(&state, &flow, &state.transit.vehicles[0])
             .expect("metro has a next stop");
     assert!((seconds - 1.25).abs() < 1e-9);
 
@@ -352,10 +358,17 @@ fn bus_route_vehicle_carries_commute_trip() {
     });
 
     let flow = RoadFlow::new();
-    let boarded = transit::tick_vehicles(&snapshot, &flow, 0.0);
+    // Riders board when the stand at their stop ends, so the 2 s bus stand
+    // has to run before the vehicle takes them.
+    let boarded = transit::tick_vehicles(&snapshot, &flow, transit::BUS_STOP_STAND_SECONDS);
     assert!(boarded.transit.vehicles[0]
         .passenger_ids
         .contains(&"trip-001".to_string()));
+    assert_eq!(
+        boarded.transit.vehicles[0].stood_seconds,
+        transit::BUS_STOP_STAND_SECONDS,
+        "the stand completed and took its riders once"
+    );
     let boarded_trip = boarded
         .active_trips
         .iter()
@@ -364,7 +377,7 @@ fn bus_route_vehicle_carries_commute_trip() {
     assert_eq!(boarded_trip.status, TripStatus::Riding);
 
     let ride_seconds =
-        transit::seconds_until_next_vehicle_stop(&boarded, &flow, &boarded.transit.vehicles[0])
+        transit::seconds_until_next_vehicle_event(&boarded, &flow, &boarded.transit.vehicles[0])
             .expect("vehicle has a next stop");
     let arrived = transit::tick_vehicles(&boarded, &flow, ride_seconds);
     assert!(!arrived.transit.vehicles[0]

@@ -350,6 +350,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         }
     }

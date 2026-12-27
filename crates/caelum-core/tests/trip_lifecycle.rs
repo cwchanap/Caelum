@@ -220,6 +220,7 @@ fn bus_fractional_progress_fixture() -> (GameSnapshot, f64) {
         .clone()
         .expect("bus route has a path");
     state.transit.vehicles[0].step_progress = 0.5;
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = (0..4)
         .map(|id| ActiveTrip {
             id: format!("seed-car-trip-{id:03}"),
@@ -270,6 +271,8 @@ fn bus_arrival_order_fixture() -> GameSnapshot {
 
     let mut state = engine.snapshot();
     state.paused = false;
+    // Start with the stand finished: this fixture pins arrival ordering.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.sims = (0..5)
         .map(|id| travelling_worker_sim(&format!("sim-{id:03}"), (2, 3).into()))
         .collect();
@@ -595,6 +598,7 @@ fn scheduled_car_departure_updates_flow_before_fractional_bus_boundary_estimate(
     state.day = 0;
     state.clock_minutes = clock::clock_minutes(state.time);
     state.transit.vehicles[0].step_progress = 0.5;
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
 
     let mut engine = common::running_engine_from_fixture(state);
     let result = engine.tick(0.0);
@@ -670,7 +674,7 @@ fn arriving_car_contributes_to_bus_step_before_payload_is_cleared() {
         .all(|trip| trip.private_car_trip.is_some()));
 
     let flow = traffic::derive_road_flow(&at_arrival);
-    let next_stop_seconds = transit::seconds_until_next_vehicle_stop(&at_arrival, &flow, bus);
+    let next_stop_seconds = transit::seconds_until_next_vehicle_event(&at_arrival, &flow, bus);
     assert!(next_stop_seconds.is_some(), "bus has a next stop");
     if let Some(next_stop_seconds) = next_stop_seconds {
         assert!((next_stop_seconds - 6.5).abs() < 1e-9);
@@ -890,6 +894,7 @@ fn riding_trips_stay_attached_to_vehicles_until_disembarked() {
         itinerary_index: 0,
         path_step_index: 0,
         step_progress: 0.5,
+        stood_seconds: transit::BUS_STOP_STAND_SECONDS,
         parked_position: None,
     }];
 
@@ -1169,6 +1174,8 @@ fn riding_arrival_outcome_uses_vehicle_stop_boundary_time() {
         private_car_trip: None,
     }];
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
+    // Start with the stand finished: this test pins the ride boundary.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.sims = vec![travelling_worker_sim("sim-001", (2, 3).into())];
 
     let mut coarse = common::running_engine_from_fixture(state.clone());
@@ -1236,6 +1243,8 @@ fn just_disembarked_trip_does_not_consume_ride_time_as_walking_time() {
         private_car_trip: None,
     }];
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
+    // Start with the stand finished: the rider is already aboard.
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.sims = vec![travelling_worker_sim("sim-001", (2, 3).into())];
 
     let mut coarse = common::running_engine_from_fixture(state.clone());
@@ -1326,18 +1335,40 @@ fn waiting_trip_that_boards_and_disembarks_does_not_advance_the_following_walk()
         current_leg_wait_seconds: 0.0,
         private_car_trip: None,
     }];
-    // Vehicle starts at the boarding stop with a free seat.
+    // Vehicle starts at the boarding stop with a free seat; the rider boards
+    // when its 2 s stand ends, and the ride then takes 12.5 s more.
     assert_eq!(state.transit.vehicles[0].step_progress, 0.0);
     assert!(state.transit.vehicles[0].passenger_ids.is_empty());
     state.sims = vec![travelling_worker_sim("sim-001", (2, 3).into())];
 
+    // The rider waits through the fresh 2 s stand and boards exactly at its
+    // end. One tick of 2 s and two ticks of 1 s leave the same person on the
+    // bus with the whole wait charged once: total wait, remaining patience
+    // and the wait for this line.
+    let board = |pieces: usize| -> caelum_core::GameSnapshot {
+        let mut engine = common::running_engine_from_fixture(state.clone());
+        for _ in 0..pieces {
+            engine.tick(2.0 / pieces as f64);
+        }
+        engine.snapshot()
+    };
+    for boarded in [board(1), board(2)] {
+        assert_eq!(boarded.active_trips[0].status, TripStatus::Riding);
+        assert!(boarded.transit.vehicles[0]
+            .passenger_ids
+            .contains(&"trip-001".to_string()));
+        assert_eq!(boarded.metrics.total_wait_seconds, 2.0);
+        assert_eq!(boarded.active_trips[0].patience_remaining, 238.0);
+        assert_eq!(boarded.active_trips[0].current_leg_wait_seconds, 2.0);
+    }
+
     let mut coarse = common::running_engine_from_fixture(state.clone());
-    coarse.tick(12.5);
+    coarse.tick(14.5);
     let coarse_disembarked = coarse.snapshot();
 
     let mut fine = common::running_engine_from_fixture(state);
     for _ in 0..10 {
-        fine.tick(1.25);
+        fine.tick(1.45);
     }
     let disembarked = fine.snapshot();
     let walking = &disembarked.active_trips[0];
@@ -1387,6 +1418,7 @@ fn large_tick_consumes_all_duration_until_the_next_stop() {
     let mut state = engine.snapshot();
     state.paused = false;
     state.transit.vehicles[0].step_progress = 0.2;
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = vec![ActiveTrip {
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
@@ -1405,7 +1437,7 @@ fn large_tick_consumes_all_duration_until_the_next_stop() {
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
     state.sims = vec![travelling_worker_sim("sim-001", (2, 3).into())];
 
-    let seconds = transit::seconds_until_next_vehicle_stop(
+    let seconds = transit::seconds_until_next_vehicle_event(
         &state,
         &traffic::RoadFlow::new(),
         &state.transit.vehicles[0],
@@ -1446,6 +1478,7 @@ fn cursor_resets_progress_at_path_step_boundary() {
     let mut state = engine.snapshot();
     state.paused = false;
     state.transit.vehicles[0].step_progress = 0.6;
+    state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = vec![ActiveTrip {
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),

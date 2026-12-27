@@ -265,6 +265,7 @@ function snapshotWithVehicle(): RustGameSnapshot {
           itineraryIndex: 0,
           pathStepIndex: 0,
           stepProgress: 0,
+          stoodSeconds: 0,
           parkedPosition: null,
         },
       ],
@@ -736,6 +737,7 @@ function applyIntent(
       itineraryIndex: 0,
       pathStepIndex: 0,
       stepProgress: 0,
+      stoodSeconds: 0,
       parkedPosition: null,
     }));
     // Mirrors `caelum-core::operating_cost::line_daily_operating_cost` for the
@@ -857,6 +859,7 @@ function applyIntent(
       itineraryIndex: 0,
       pathStepIndex: 0,
       stepProgress: 0,
+      stoodSeconds: 0,
       parkedPosition: null,
     };
     const transit =

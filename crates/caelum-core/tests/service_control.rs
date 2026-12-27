@@ -16,7 +16,7 @@ use caelum_core::model::{
     ServiceDirection, Sim, TransitMode, TransitPath, TripPosition, TripPurpose, TripStatus,
 };
 use caelum_core::traffic::RoadFlow;
-use caelum_core::transit::{BUS_CAPACITY, BUS_COST, METRO_CAPACITY, METRO_COST};
+use caelum_core::transit::{leg_stand_seconds, BUS_CAPACITY, BUS_COST, METRO_CAPACITY, METRO_COST};
 use caelum_core::{router, GameEngine, GameIntent, RejectionCode, RoadPreset, SnapshotLoadError};
 
 /// Network used by a connected loop bus route with no assigned vehicles.
@@ -198,12 +198,17 @@ fn long_metro_line_engine() -> GameEngine {
 /// Free-flow cycle time derived the same way `service_control` derives it: every
 /// current-path step at its stored per-step duration (flow-free).
 fn free_flow_cycle_seconds(engine: &GameEngine) -> f64 {
-    engine.snapshot().transit.routes[0]
+    let route = &engine.snapshot().transit.routes[0];
+    route
         .legs
         .iter()
-        .filter_map(|leg| leg.current_path.as_ref())
-        .flat_map(|path| path.step_refs())
-        .map(|step| step.travel_seconds())
+        .map(|leg| {
+            leg_stand_seconds(TransitMode::Bus, leg.kind)
+                + leg
+                    .current_path
+                    .as_ref()
+                    .map_or(0.0, |path| path.total_travel_seconds())
+        })
         .sum()
 }
 
@@ -820,8 +825,8 @@ fn deployed_fleet_arrivals_match_the_nominal_headway_at_target() {
         .clone()
         .expect("a deployed route publishes service metrics");
     assert_eq!(
-        metrics.assigned_fleet, 2,
-        "the fixture is sized so the 50 s target needs two vehicles"
+        metrics.assigned_fleet, 3,
+        "the fixture is sized so the 50 s target needs three vehicles once each leg's stand is counted"
     );
     let nominal = metrics
         .nominal_headway_seconds
@@ -831,8 +836,8 @@ fn deployed_fleet_arrivals_match_the_nominal_headway_at_target() {
         "nominal must respect the target after initial deployment: {nominal}"
     );
     assert!(
-        (nominal - 50.0).abs() < 1e-9,
-        "the fixture is tuned so nominal lands on the 50 s target, got {nominal}"
+        (nominal - metrics.round_trip_seconds / 3.0).abs() < 1e-9,
+        "nominal divides the stand-inclusive round trip across the fleet, got {nominal}"
     );
 
     let legs = engine.snapshot().transit.routes[0].legs.clone();

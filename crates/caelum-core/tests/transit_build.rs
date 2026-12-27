@@ -669,13 +669,26 @@ fn uturn_route_fixture() -> RouteTimingFixture {
     movement_route_fixture(MovementKind::UTurn, 2.0)
 }
 
+/// Start `vehicle_id` with its stand finished: these tests pin step movement,
+/// not the stand a fresh vehicle serves first.
+fn with_stand_finished(mut state: GameSnapshot, vehicle_id: &str) -> GameSnapshot {
+    let vehicle = state
+        .transit
+        .vehicles
+        .iter_mut()
+        .find(|vehicle| vehicle.id == vehicle_id)
+        .expect("fixture vehicle exists");
+    vehicle.stood_seconds = transit::leg_stand_seconds(vehicle.mode, RouteLegKind::Service);
+    state
+}
+
 fn advance_until_itinerary_changes(
     state: GameSnapshot,
     vehicle_id: &str,
     delta_seconds: f64,
 ) -> GameSnapshot {
     assert_eq!(vehicle(&state, vehicle_id).itinerary_index, 0);
-    tick_vehicles(&state, delta_seconds)
+    tick_vehicles(&with_stand_finished(state, vehicle_id), delta_seconds)
 }
 
 fn three_step_vehicle_fixture(durations: [f64; 3]) -> (GameSnapshot, String) {
@@ -1335,14 +1348,22 @@ fn bulldozes_track_before_road_on_crossing_tile() {
 
 #[test]
 fn vehicles_advance_by_duration_over_path_steps() {
-    let mut engine = two_stop_bus_engine();
+    let engine = two_stop_bus_engine();
+    let vehicle_id = engine.snapshot().transit.vehicles[0].id.clone();
+    let state = with_stand_finished(engine.snapshot(), &vehicle_id);
+    let mut engine = GameEngine::from_snapshot(state).expect("stand-finished state loads");
     engine.dispatch(GameIntent::SetPaused { paused: false });
 
     let ticked = engine.tick(1.0);
 
     assert!(ticked.applied);
-    let progress = engine.snapshot().transit.vehicles[0].step_progress;
-    assert!((progress - 0.8).abs() < 0.000_001);
+    let vehicle = &engine.snapshot().transit.vehicles[0];
+    assert!((vehicle.step_progress - 0.8).abs() < 0.000_001);
+    assert_eq!(
+        vehicle.stood_seconds,
+        transit::BUS_STOP_STAND_SECONDS,
+        "a moving vehicle has stood the full stand"
+    );
 }
 
 #[test]
@@ -1405,7 +1426,7 @@ fn vehicle_time_through_roundabout_matches_authoritative_path_duration() {
         .any(|step| step.movement == MovementKind::RoundaboutEntry));
     let vehicle_id = state.transit.vehicles[0].id.clone();
     let start_leg_index = vehicle(&state, &vehicle_id).itinerary_index;
-    let almost = tick_vehicles(&state, expected - 0.001);
+    let almost = tick_vehicles(&with_stand_finished(state, &vehicle_id), expected - 0.001);
     assert_eq!(
         vehicle(&almost, &vehicle_id).itinerary_index,
         start_leg_index
@@ -1420,7 +1441,7 @@ fn vehicle_time_through_roundabout_matches_authoritative_path_duration() {
 #[test]
 fn one_tick_consumes_multiple_short_steps_without_losing_remainder() {
     let (state, vehicle_id) = three_step_vehicle_fixture([0.25, 0.50, 1.00]);
-    let next = tick_vehicles(&state, 1.10);
+    let next = tick_vehicles(&with_stand_finished(state, &vehicle_id), 1.10);
     let vehicle = vehicle(&next, &vehicle_id);
 
     assert_eq!(vehicle.path_step_index, 2);
@@ -1572,6 +1593,7 @@ fn removing_destination_keeps_outbound_trip_for_reconciliation() {
         itinerary_index: 0,
         path_step_index: 0,
         step_progress: 0.25,
+        stood_seconds: 0.0,
         parked_position: None,
     }];
 
@@ -1648,6 +1670,7 @@ fn deleting_earlier_leg_line_leaves_transferred_trip_riding_other_line() {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: None,
         },
         Vehicle {
@@ -1659,6 +1682,7 @@ fn deleting_earlier_leg_line_leaves_transferred_trip_riding_other_line() {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.4,
+            stood_seconds: 0.0,
             parked_position: None,
         },
     ];
@@ -1743,6 +1767,7 @@ fn deleting_future_leg_line_clears_ghost_passenger_from_current_vehicle() {
         itinerary_index: 0,
         path_step_index: 0,
         step_progress: 0.4,
+        stood_seconds: 0.0,
         parked_position: None,
     }];
     state.active_trips = vec![ActiveTrip {

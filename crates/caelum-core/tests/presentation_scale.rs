@@ -92,6 +92,7 @@ fn vehicle(index: usize) -> Vehicle {
         itinerary_index: 0,
         path_step_index: 0,
         step_progress: (index % 100) as f64 / 100.0,
+        stood_seconds: 2.0,
         parked_position: Some(TripPosition::from(Point {
             x: (index % 28) as i32,
             y: ((index / 28) % 18) as i32,

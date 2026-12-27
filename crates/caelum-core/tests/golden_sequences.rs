@@ -218,18 +218,32 @@ fn large_tick_with_short_metro_segment_advances_full_delta() {
     );
     engine.dispatch(GameIntent::SetPaused { paused: false });
 
-    // Sanity: the densest boundary really is the 0.625s vehicle stop arrival, so
-    // this setup genuinely exercises the failure mode.
+    // Sanity: a freshly assigned vehicle stands 3 s at its first stop before
+    // departing, so the first boundary is the stand end; after that the
+    // densest boundary is the 0.625s vehicle stop arrival, so this setup
+    // genuinely exercises the failure mode.
     let state = engine.snapshot();
-    let boundary = transit::seconds_until_next_vehicle_stop(
+    let boundary = transit::seconds_until_next_vehicle_event(
         &state,
         &RoadFlow::new(),
         &state.transit.vehicles[0],
     )
+    .expect("vehicle has a next event");
+    assert!(
+        (boundary - transit::METRO_STOP_STAND_SECONDS).abs() < 1e-9,
+        "expected the 3s stand end first, got {boundary}"
+    );
+    let mut standing = state.clone();
+    standing.transit.vehicles[0].stood_seconds = transit::METRO_STOP_STAND_SECONDS;
+    let boundary = transit::seconds_until_next_vehicle_event(
+        &standing,
+        &RoadFlow::new(),
+        &standing.transit.vehicles[0],
+    )
     .expect("vehicle has a next stop");
     assert!(
         (boundary - 1.0 / transit::METRO_TILES_PER_SECOND).abs() < 1e-9,
-        "expected a 0.625s stop boundary, got {boundary}"
+        "expected a 0.625s stop boundary once standing is done, got {boundary}"
     );
 
     let delta = 600.0_f64;
@@ -674,14 +688,20 @@ fn roundabout_bus_vehicle_has_stable_golden_state_after_fixed_duration() {
     let after = engine.snapshot();
     let vehicle = &after.transit.vehicles[0];
 
-    // After 120s the bus has completed leg 0 (one stop-to-stop pass through the
-    // roundabout) and is 60% through the first step of leg 1. The exact values
-    // are deterministic given the roundabout step durations; bake them in.
+    // After 120s the bus has spent the first 2 s standing at stop-001, so it
+    // runs 2 s behind main's cursor: 8 steps + 40% into leg 1, its stand
+    // complete. The exact values are deterministic given the roundabout step
+    // durations; bake them in.
     assert_eq!(vehicle.itinerary_index, 1);
-    assert_eq!(vehicle.path_step_index, 0);
+    assert_eq!(vehicle.path_step_index, 8);
     assert!(
-        (vehicle.step_progress - 0.6).abs() < 1e-9,
-        "step_progress must be 0.6, got {}",
+        (vehicle.step_progress - 0.4).abs() < 1e-9,
+        "step_progress must be 0.4, got {}",
         vehicle.step_progress
+    );
+    assert_eq!(
+        vehicle.stood_seconds,
+        transit::BUS_STOP_STAND_SECONDS,
+        "a vehicle past its leg start has stood the full stand"
     );
 }

@@ -823,6 +823,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: Some(Point { x: 4, y: 4 }.into()),
         };
         snapshot.transit.vehicles.push(parked_metro.clone());
@@ -1504,6 +1505,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: Some(shared.into()),
         }];
 
@@ -1639,6 +1641,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: Some(Point { x: 4, y: 5 }.into()),
         }];
 
@@ -1733,6 +1736,7 @@ mod tests {
             itinerary_index: 1,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: Some(Point { x: 4, y: 5 }.into()),
         }];
 
@@ -1821,6 +1825,7 @@ mod tests {
             itinerary_index: 0,
             path_step_index: 0,
             step_progress: 0.0,
+            stood_seconds: 0.0,
             parked_position: Some(Point { x: 4, y: 5 }.into()),
         }];
 
