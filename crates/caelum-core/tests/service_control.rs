@@ -835,12 +835,34 @@ fn deployed_fleet_arrivals_match_the_nominal_headway_at_target() {
         nominal <= 50.0,
         "nominal must respect the target after initial deployment: {nominal}"
     );
+    // Independently computed from the fixture's own route legs: every leg's
+    // stand plus each path step at its stored per-step duration.
+    let legs = engine.snapshot().transit.routes[0].legs.clone();
+    let expected_round_trip: f64 = legs
+        .iter()
+        .map(|leg| {
+            let path = leg.current_path.as_ref().expect("fixture leg has a path");
+            leg_stand_seconds(TransitMode::Bus, leg.kind)
+                + (0..path.step_count())
+                    .map(|index| path.step(index).expect("indexed step").travel_seconds())
+                    .sum::<f64>()
+        })
+        .sum();
     assert!(
-        (nominal - metrics.round_trip_seconds / 3.0).abs() < 1e-9,
-        "nominal divides the stand-inclusive round trip across the fleet, got {nominal}"
+        (expected_round_trip - 104.0).abs() < 1e-9,
+        "fixture arithmetic: 2 legs x (40 steps x 1.25 s + 2 s stand) = 104 s, got {expected_round_trip}"
+    );
+    assert!(
+        (metrics.round_trip_seconds - expected_round_trip).abs() < 1e-9,
+        "the projected round trip is the stand-inclusive {}: got {}",
+        expected_round_trip,
+        metrics.round_trip_seconds
+    );
+    assert!(
+        (nominal - expected_round_trip / 3.0).abs() < 1e-9,
+        "nominal divides the independently computed {expected_round_trip} s round trip across the deployed fleet of 3: got {nominal}"
     );
 
-    let legs = engine.snapshot().transit.routes[0].legs.clone();
     assert_eq!(legs.len(), 2, "two-stop Loop fixture has two service legs");
     let arrival_stop = "stop-002";
     assert_eq!(legs[1].from_waypoint_id, arrival_stop);

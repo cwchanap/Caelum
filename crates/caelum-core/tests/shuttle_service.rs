@@ -430,6 +430,12 @@ fn alighting_matches_the_completed_itinerary_leg_not_only_the_stop_id() {
     )];
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
     state.transit.vehicles[0].itinerary_index = 0;
+    // These assertions pin alighting, not the stand: start with the stand
+    // finished so the next vehicle event is the arrival at stop-002 — the
+    // same stop id the rider's plan alights at, but on the outbound visit
+    // (itinerary 0), not the planned return visit (itinerary 3).
+    state.transit.vehicles[0].stood_seconds =
+        transit::leg_stand_seconds(TransitMode::Bus, RouteLegKind::Service);
 
     let outbound_seconds = transit::seconds_until_next_vehicle_event(
         &state,
@@ -438,6 +444,11 @@ fn alighting_matches_the_completed_itinerary_leg_not_only_the_stop_id() {
     )
     .unwrap();
     let wrong_completion = tick_vehicles(&state, outbound_seconds);
+    // The wrong visit's arrival actually happened: the vehicle advanced past
+    // the completed outbound leg.
+    assert_eq!(wrong_completion.transit.vehicles[0].itinerary_index, 1);
+    // The rider plans to alight at stop-002 on visit 3; this was visit 0 at
+    // the same stop id, so the rider stays aboard.
     assert_eq!(
         wrong_completion.transit.vehicles[0].passenger_ids,
         ["trip-001"]
@@ -448,6 +459,8 @@ fn alighting_matches_the_completed_itinerary_leg_not_only_the_stop_id() {
     returning.transit.vehicles[0].itinerary_index = 3;
     returning.transit.vehicles[0].path_step_index = 0;
     returning.transit.vehicles[0].step_progress = 0.0;
+    returning.transit.vehicles[0].stood_seconds =
+        transit::leg_stand_seconds(TransitMode::Bus, RouteLegKind::Service);
     let return_seconds = transit::seconds_until_next_vehicle_event(
         &returning,
         &RoadFlow::new(),
