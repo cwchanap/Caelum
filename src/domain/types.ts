@@ -516,7 +516,6 @@ export interface TransitNetwork {
   vehicles: Vehicle[];
 }
 
-/** Flat, unversioned live view over the Rust presentation wire. */
 /** A name that belongs to the map itself, sent by Rust and never saved. A
  *  street is the straight run of tiles from `from` to `to`; a park or water is
  *  the rectangle between them. */
@@ -527,6 +526,7 @@ export interface MapName {
   to: Point;
 }
 
+/** Flat, unversioned live view over the Rust presentation wire. */
 export interface GameState {
   rules: GameRules;
   time: number;

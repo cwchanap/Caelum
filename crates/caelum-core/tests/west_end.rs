@@ -202,6 +202,53 @@ fn every_build_on_water_is_refused_and_says_so() {
 }
 
 #[test]
+fn water_is_not_blamed_for_a_refusal_at_a_land_tile() {
+    let street = |points: Vec<Point>, preset| GameIntent::LayRoadLine { points, preset };
+    // Money: the beach tile could be built, but there is nothing left to pay.
+    let mut poor = west_end("standard").snapshot();
+    poor.budget = 50;
+    let mut engine = GameEngine::from_snapshot(poor).unwrap();
+    let into_the_bay = vec![at(2, 30), at(1, 30), at(0, 30)];
+    for intent in [
+        street(into_the_bay.clone(), RoadPreset::TwoWay),
+        GameIntent::LayTrackLine {
+            points: into_the_bay,
+        },
+    ] {
+        let context = engine.dispatch(intent).rejection.unwrap().context;
+        assert_eq!(context.point, Some(at(2, 30)));
+        assert_eq!(context.blocked_reason, None);
+    }
+
+    // A one-way street against an existing one, reaching on into the water.
+    let mut engine = west_end("creative");
+    assert!(
+        engine
+            .dispatch(street(vec![at(3, 32), at(4, 32)], RoadPreset::OneWay))
+            .applied
+    );
+    let against = (1..=4).rev().map(|x| at(x, 32)).collect();
+    let refused = engine
+        .dispatch(street(against, RoadPreset::OneWay))
+        .rejection
+        .unwrap();
+    assert_eq!(refused.context.blocked_reason, None, "{refused:?}");
+
+    // Once the street reaches the shore, the water is what stops the rest.
+    let to_the_shore = street(
+        vec![at(3, 30), at(2, 30), at(1, 30), at(0, 30)],
+        RoadPreset::TwoWay,
+    );
+    assert!(engine.dispatch(to_the_shore.clone()).applied);
+    let refused = engine.dispatch(to_the_shore).rejection.unwrap();
+    assert_eq!(refused.context.point, Some(at(1, 30)));
+    assert_eq!(
+        refused.context.blocked_reason,
+        Some(BlockedTileReason::Water)
+    );
+}
+
+#[test]
 fn a_stroke_into_the_bay_stops_at_the_waterline() {
     let mut engine = west_end("creative");
     // From Beach Avenue across the sand and on into the water.
