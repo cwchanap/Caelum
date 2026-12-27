@@ -180,8 +180,10 @@
       };
     });
   });
-  // Below this tile size the names would run into each other.
-  const MIN_NAME_TILE_PX = 12;
+  // Below this tile size the names would run into each other. A whole Medium
+  // map beside an open panel still reaches it in the smallest window.
+  const MIN_NAME_TILE_PX = 11;
+  const NAME_CHAR_PX = 7;
 
   const mapNames = $derived.by(() => {
     if (box === null || game.mapNames.length === 0) return [];
@@ -197,13 +199,23 @@
       minY: (HUD_INSET.top - offsetY) / tilePx,
       maxX: (box.width - offsetX) / tilePx,
       maxY: (box.height - HUD_INSET.bottom - offsetY) / tilePx,
-    }).map((name) => ({
-      ...name,
-      left: offsetX + name.center.x * tilePx,
-      top: offsetY + name.center.y * tilePx,
-      maxWidth:
-        name.widthTiles === null ? undefined : `${name.widthTiles * tilePx}px`,
-    }));
+    }).map((name) => {
+      const top = offsetY + name.center.y * tilePx;
+      // A name longer than its street stays inside the map's bottom edge.
+      const lowestTop =
+        offsetY +
+        game.map.height * tilePx -
+        (name.text.length * NAME_CHAR_PX) / 2;
+      return {
+        ...name,
+        left: offsetX + name.center.x * tilePx,
+        top: name.vertical ? Math.min(top, lowestTop) : top,
+        maxWidth:
+          name.widthTiles === null
+            ? undefined
+            : `${name.widthTiles * tilePx}px`,
+      };
+    });
   });
 </script>
 

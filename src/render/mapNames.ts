@@ -50,8 +50,9 @@ function crossings(street: MapName, names: readonly MapName[]): number[] {
     .map((other) => other.from[along]);
 }
 
-/** Middle of the block nearest the middle of the street's visible stretch, so
- *  the label stays on screen while panning and off the junctions. */
+/** Middle of the street's longest visible block, so the label stays on screen
+ *  while panning and clear of the junctions and of the labels on the streets
+ *  that cross there. Of equal blocks, the one nearest the middle wins. */
 function streetCenter(
   street: MapName,
   names: readonly MapName[],
@@ -77,18 +78,19 @@ function streetCenter(
       street.to[along],
     ]),
   ].sort((a, b) => a - b);
-  const position = stops
+  const [longest] = stops
     .slice(1)
-    .map((stop, index) => (stops[index]! + stop + 1) / 2)
-    .filter((block) => block > start && block < end)
-    .reduce<number | null>(
-      (best, block) =>
-        best === null || Math.abs(block - middle) < Math.abs(best - middle)
-          ? block
-          : best,
-      null,
+    .map((stop, index) => ({
+      length: stop - stops[index]!,
+      center: (stops[index]! + stop + 1) / 2,
+    }))
+    .filter((block) => block.center > start && block.center < end)
+    .sort(
+      (a, b) =>
+        b.length - a.length ||
+        Math.abs(a.center - middle) - Math.abs(b.center - middle),
     );
-  const center = position ?? middle;
+  const center = longest?.center ?? middle;
   return vertical ? { x: across, y: center } : { x: center, y: across };
 }
 
