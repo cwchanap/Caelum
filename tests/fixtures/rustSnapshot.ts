@@ -120,6 +120,7 @@ export function createPresentationUpdate(
               targetHeadwaySeconds: line.targetHeadwaySeconds ?? null,
             };
           }),
+          mapNames: [],
         }
       : null,
     frame: {

@@ -20,6 +20,7 @@ export function applyPresentationUpdate(
   const scene = update.scene;
   const rules = scene?.rules ?? current!.rules;
   const map = scene?.map ?? current!.map;
+  const mapNames = scene?.mapNames ?? current!.mapNames;
   const buildings = scene?.buildings ?? current!.buildings;
   const stops = scene?.stops ?? current!.transit.stops;
   const stations = scene?.stations ?? current!.transit.stations;
@@ -49,6 +50,7 @@ export function applyPresentationUpdate(
   return {
     rules,
     map,
+    mapNames,
     buildings,
     transit: {
       stops,

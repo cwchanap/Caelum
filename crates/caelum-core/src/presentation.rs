@@ -16,8 +16,10 @@ use crate::model::{
     RouteLegPath, ServiceMetrics, ServicePattern, Station, Stop, TransitMode, TripPosition,
 };
 use crate::platforms::platform_waiting_occupancy;
+use crate::sandbox::map_names;
 use crate::service_control::{service_metrics_by_line, waiting_location_health};
 use crate::traffic::derive_road_flow;
+use crate::west_end::MapName;
 
 /// Population-derived frame inputs, built either from a durable snapshot
 /// ([`population_aggregates_from_snapshot`]) or straight from the live ECS
@@ -89,6 +91,7 @@ pub struct PresentationScene {
     pub stations: Vec<Station>,
     pub routes: Vec<RoutePresentation>,
     pub metro_lines: Vec<MetroLinePresentation>,
+    pub map_names: Vec<MapName>,
 }
 
 /// Focused bus-route row: durable line data without the derived
@@ -278,6 +281,7 @@ fn project_scene(snapshot: &GameSnapshot) -> PresentationScene {
                 target_headway_seconds: line.target_headway_seconds,
             })
             .collect(),
+        map_names: map_names(snapshot.rules.sandbox.template_id),
     }
 }
 

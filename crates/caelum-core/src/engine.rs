@@ -461,7 +461,13 @@ impl GameEngine {
             _ => None,
         };
         let budget_before = self.snapshot.budget;
-        let result = self.dispatch_intent(intent);
+        let build_tiles = build_undo::requested_tiles(&intent, &self.snapshot.map);
+        let mut result = self.dispatch_intent(intent);
+        if matches!(build_class, BuildClass::Map | BuildClass::Placement(_)) {
+            result.rejection = result
+                .rejection
+                .map(|rejection| rejection.naming_water(&self.snapshot.map, &build_tiles));
+        }
         self.note_build_record(build_class, before_map, budget_before, &result);
         result
     }

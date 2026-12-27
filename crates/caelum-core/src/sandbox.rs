@@ -10,6 +10,7 @@ use crate::model::{
 };
 use crate::road::{author_scenario_road_line, junction_id};
 use crate::road_topology::{RoadState, RoadTopology};
+use crate::west_end::{self, MapName};
 use crate::{areas, buildings};
 
 pub const DEFAULT_STARTING_CAPITAL: i32 = 120_000;
@@ -148,6 +149,15 @@ pub fn validate_request(
 ) -> Result<ValidatedSandboxCreationRequest, SandboxCreationError> {
     let template_id = parse_template(&request.template_id)?;
     let map_size = parse_map_size(&request.map_size)?;
+    if template_id == SandboxTemplateId::WestEnd && map_size != SandboxMapSize::Medium {
+        let mut error = creation_error(
+            SandboxCreationErrorCode::UnknownMapSize,
+            "mapSize",
+            &request.map_size,
+        );
+        error.context.template_id = Some(template_id.as_str().to_string());
+        return Err(error);
+    }
     let economy_preset = parse_economy_preset(&request.economy_preset)?;
     let starting_capital = parse_starting_capital(request.starting_capital)?;
     let demand_multiplier = parse_demand_multiplier(request.demand_multiplier)?;
@@ -240,6 +250,7 @@ pub(crate) fn create_sandbox_candidate(
             (map, topology)
         }
         SandboxTemplateId::SmallTown => return create_small_town_candidate(validated),
+        SandboxTemplateId::WestEnd => return create_west_end_candidate(validated),
     };
     Ok(SandboxCandidate {
         snapshot: snapshot_shell(validated, map),
@@ -311,16 +322,49 @@ fn create_small_town_candidate(
     })
 }
 
+fn create_west_end_candidate(
+    validated: ValidatedSandboxCreationRequest,
+) -> Result<SandboxCandidate, SandboxCreationError> {
+    let fail = || template_invariant_error(SandboxTemplateId::WestEnd);
+    let mut map = blank_map(validated.map_size);
+    west_end::author_map(&mut map);
+    crate::turnarounds::finish_road_change(
+        &mut map,
+        &[],
+        &crate::turnarounds::PiecesTakenOff::default(),
+        crate::turnarounds::UnstableNarrowingPolicy::Reject,
+    )
+    .map_err(|_| fail())?;
+    let road_topology = RoadTopology::compile(&map).map_err(|_| fail())?;
+
+    let mut snapshot = snapshot_shell(validated, map);
+    for (building_type, origin) in west_end::starting_buildings() {
+        snapshot = buildings::place_building_core(&snapshot, building_type, &origin, 0)
+            .map_err(|_| fail())?;
+    }
+
+    Ok(SandboxCandidate {
+        snapshot,
+        road_topology,
+    })
+}
+
+/// Street, park and water names of a template's map. They belong to the map
+/// definition, so saves do not carry them.
+pub(crate) fn map_names(template_id: SandboxTemplateId) -> Vec<MapName> {
+    match template_id {
+        SandboxTemplateId::WestEnd => west_end::map_names(),
+        SandboxTemplateId::BlankGrid
+        | SandboxTemplateId::Crossroads
+        | SandboxTemplateId::SmallTown => Vec::new(),
+    }
+}
+
 pub(crate) fn sandbox_candidate_from_persisted_rules(
     rules: &GameRules,
 ) -> Result<SandboxCandidate, SandboxResetError> {
     let request = SandboxCreationRequest {
-        template_id: match rules.sandbox.template_id {
-            SandboxTemplateId::BlankGrid => "blankGrid",
-            SandboxTemplateId::Crossroads => "crossroads",
-            SandboxTemplateId::SmallTown => "smallTown",
-        }
-        .to_string(),
+        template_id: rules.sandbox.template_id.as_str().to_string(),
         map_size: map_size_id(rules.sandbox.map_size).to_string(),
         economy_preset: match rules.economy_preset {
             EconomyPreset::Standard => "standard",
@@ -538,14 +582,7 @@ fn template_invariant_error(template_id: SandboxTemplateId) -> SandboxCreationEr
         context: SandboxCreationErrorContext {
             field: None,
             attempted_value: None,
-            template_id: Some(
-                match template_id {
-                    SandboxTemplateId::BlankGrid => "blankGrid",
-                    SandboxTemplateId::Crossroads => "crossroads",
-                    SandboxTemplateId::SmallTown => "smallTown",
-                }
-                .to_string(),
-            ),
+            template_id: Some(template_id.as_str().to_string()),
         },
     }
 }
@@ -555,6 +592,7 @@ fn parse_template(value: &str) -> Result<SandboxTemplateId, SandboxCreationError
         "blankGrid" => Ok(SandboxTemplateId::BlankGrid),
         "crossroads" => Ok(SandboxTemplateId::Crossroads),
         "smallTown" => Ok(SandboxTemplateId::SmallTown),
+        "westEnd" => Ok(SandboxTemplateId::WestEnd),
         _ => Err(creation_error(
             SandboxCreationErrorCode::UnknownTemplateId,
             "templateId",

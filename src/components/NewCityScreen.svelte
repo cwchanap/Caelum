@@ -3,6 +3,7 @@
   import blankGridArt from "../assets/sunny-diorama/templates/blankGrid.webp";
   import crossroadsArt from "../assets/sunny-diorama/templates/crossroads.webp";
   import smallTownArt from "../assets/sunny-diorama/templates/smallTown.webp";
+  import westEndArt from "../assets/sunny-diorama/templates/westEnd.webp";
   import { duplicateCityNameHint } from "../domain/cityName";
   import type {
     EconomyPreset,
@@ -29,9 +30,15 @@
   let name = $state("");
   let economyPreset = $state<EconomyPreset>(NEW_CITY_DEFAULTS.economyPreset);
   let templateId = $state<SandboxTemplateId>(NEW_CITY_DEFAULTS.templateId);
-  let mapSize = $state<SandboxMapSize>(NEW_CITY_DEFAULTS.mapSize);
+  let pickedMapSize = $state<SandboxMapSize>(NEW_CITY_DEFAULTS.mapSize);
+  // West End is traced from real streets, so it comes in one size. The
+  // player's own pick returns when they choose another template.
+  const sizeLocked = $derived(templateId === "westEnd");
+  const mapSize = $derived<SandboxMapSize>(
+    sizeLocked ? "medium" : pickedMapSize,
+  );
   const mapSizeIds = Object.keys(MAP_SIZES) as SandboxMapSize[];
-  // Radio tiles are ordered Blank Grid, Crossroads, Small Town so native
+  // Radio tiles are ordered Blank Grid, Crossroads, Small Town, West End so native
   // arrow keys walk the illustrated choices in the mockup's order.
   const templateChoices: {
     id: SandboxTemplateId;
@@ -56,6 +63,12 @@
       label: SANDBOX_TEMPLATE_LABELS.smallTown,
       note: "Homes and jobs placed",
       art: smallTownArt,
+    },
+    {
+      id: "westEnd",
+      label: SANDBOX_TEMPLATE_LABELS.westEnd,
+      note: "Real streets",
+      art: westEndArt,
     },
   ];
   const economyChoices: { id: EconomyPreset; label: string; note: string }[] = [
@@ -156,7 +169,9 @@
                   type="radio"
                   name="mapSize"
                   value={id}
-                  bind:group={mapSize}
+                  checked={mapSize === id}
+                  disabled={sizeLocked && id !== mapSize}
+                  onchange={() => (pickedMapSize = id)}
                 />
                 <span>{MAP_SIZES[id].label}</span>
                 <span class="choice-detail">
@@ -209,6 +224,11 @@
         <p class="new-city-caption" data-testid="new-city-caption">
           {previewCaption}
         </p>
+        {#if templateId === "westEnd"}
+          <p class="new-city-credit">
+            Map data © OpenStreetMap contributors (openstreetmap.org/copyright)
+          </p>
+        {/if}
       </div>
     </div>
   </form>

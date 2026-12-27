@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  areaPaintFailure,
   buildingPlacementFailure,
   busStopPlacementFailure,
   isBuildingAffordableForPresentation,
 } from "../../src/render/placementValidation";
+import {
+  placementFailureReason,
+  rejectionMessage,
+} from "../../src/runtime/rejectionMessages";
 import { applyPresentationUpdate } from "../../src/runtime/presentationView";
 import type {
   GameIntent,
@@ -230,5 +235,58 @@ describe("placement validation parity with caelum-core", () => {
       tsBudgetFailure,
     );
     expect(budgetProbe.rejection?.code).toBe("insufficientBudget");
+  });
+
+  it("names water on both sides for every tool that hovers over it", async () => {
+    const backend = await createWasmBackend();
+    const city = await backend.buildSandboxSnapshot({
+      templateId: "westEnd",
+      mapSize: "medium",
+      economyPreset: "creative",
+      startingCapital: 0,
+      demandMultiplier: 1,
+    });
+    if (!city.ok) throw new Error(`sandbox build failed: ${city.error.code}`);
+    const restored = await backend.restoreSnapshot(city.snapshot);
+    if (!restored.ok) throw new Error(restored.error.code);
+    const state = applyPresentationUpdate(null, restored.update);
+    expect(state.mapNames.map((name) => name.name)).toContain("Davie Street");
+
+    const water = { x: 0, y: 32 };
+    const probes: Array<[GameIntent, GameplayRejection | null]> = [
+      [
+        { type: "addBusStop", point: water },
+        busStopPlacementFailure(state, water),
+      ],
+      [
+        { type: "addMetroStation", point: water },
+        buildingPlacementFailure(state, "metroStation", water, 0),
+      ],
+      [
+        {
+          type: "placeBuilding",
+          buildingType: "smallHouse",
+          origin: water,
+          rotation: 0,
+        },
+        buildingPlacementFailure(state, "smallHouse", water, 0),
+      ],
+      [
+        {
+          type: "paintAreaRectangle",
+          area: "park",
+          start: water,
+          end: water,
+        },
+        areaPaintFailure(state, water),
+      ],
+    ];
+    for (const [intent, hover] of probes) {
+      const { rejection } = await backend.dispatch(intent);
+      expect(hover?.code, intent.type).toBe(rejection?.code);
+      expect(rejection?.context.blockedReason, intent.type).toBe("water");
+      expect(rejectionMessage(rejection!)).toBe("You can't build on water.");
+      expect(placementFailureReason(hover!)).toBe("Can't build on water");
+    }
   });
 });

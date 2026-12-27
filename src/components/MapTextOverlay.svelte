@@ -20,6 +20,7 @@
     selectMapTextOverlayItems,
     type MapTextOverlayItem,
   } from "../render/mapTextOverlay";
+  import { placeMapNames } from "../render/mapNames";
 
   interface Props {
     state: GameState;
@@ -179,6 +180,31 @@
       };
     });
   });
+  // Below this tile size the names would run into each other.
+  const MIN_NAME_TILE_PX = 12;
+
+  const mapNames = $derived.by(() => {
+    if (box === null || game.mapNames.length === 0) return [];
+    const { offsetX, offsetY, scale } = getBoardTransform(
+      box,
+      game.map,
+      camera,
+    );
+    const tilePx = tileSize * scale;
+    if (tilePx < MIN_NAME_TILE_PX) return [];
+    return placeMapNames(game.mapNames, {
+      minX: -offsetX / tilePx,
+      minY: (HUD_INSET.top - offsetY) / tilePx,
+      maxX: (box.width - offsetX) / tilePx,
+      maxY: (box.height - HUD_INSET.bottom - offsetY) / tilePx,
+    }).map((name) => ({
+      ...name,
+      left: offsetX + name.center.x * tilePx,
+      top: offsetY + name.center.y * tilePx,
+      maxWidth:
+        name.widthTiles === null ? undefined : `${name.widthTiles * tilePx}px`,
+    }));
+  });
 </script>
 
 {#if cursorReadout !== null}
@@ -190,6 +216,14 @@
   use:measureHost
   aria-hidden="true"
 >
+  {#each mapNames as name (name.text)}
+    <span
+      class={["map-name", name.vertical && "map-name-vertical"]}
+      data-kind={name.kind}
+      style="left: {name.left}px; top: {name.top}px"
+      style:max-width={name.maxWidth}>{name.text}</span
+    >
+  {/each}
   {#each placed as item, index (index)}
     <span
       class={[

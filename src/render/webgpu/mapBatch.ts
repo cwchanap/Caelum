@@ -62,7 +62,11 @@ const LANE_LINE_WIDTH = 2;
 const LANE_DASH_LENGTH = 8;
 const LANE_GAP_LENGTH = 8;
 const TREE_RATE = 0.12;
+/** Park land stays a lawn with trees until something is built on it. */
+const PARK_TREE_RATE = 0.45;
 const TREE_JITTER_PX = 10;
+const WAVE_LENGTH_PX = 14;
+const WAVE_JITTER_PX = 8;
 export const TREE_MIN_RADIUS = 6;
 export const TREE_RADIUS_SPAN = 3;
 export const TREE_CANOPY_SEGMENTS = 10;
@@ -82,6 +86,10 @@ const GRID = parseColor(colors.grid);
 const GRID_FAINT = withAlpha(GRID, GRID_FAINT_ALPHA);
 const ROAD_FILL = parseColor(colors.road);
 const EMPTY_FILL = parseColor(colors.empty);
+const WATER_FILL = parseColor(colors.water);
+const WATER_WAVE = parseColor(colors.waterWave);
+const BEACH_FILL = parseColor(colors.beach);
+const PARK_FILL = parseColor(colors.parkLawn);
 const CENTERLINE = parseColor(colors.roadCenterline);
 const TRACK = parseColor(colors.track);
 const ONE_WAY_ARROW = parseColor(colors.oneWayArrow);
@@ -259,7 +267,32 @@ function occupiedTileOwners(state: GameState): Map<string, number> {
   return owners;
 }
 
-function grassFill(map: GameMap, point: Point): Rgba {
+/** Tiles are row-major, so a neighbour is an index away. */
+function isWaterAt(map: GameMap, x: number, y: number): boolean {
+  return (
+    x >= 0 &&
+    y >= 0 &&
+    x < map.width &&
+    y < map.height &&
+    map.tiles[y * map.width + x]?.kind === "water"
+  );
+}
+
+/** Land that touches water, corners included, is drawn as sand. It is plain
+ *  land in every other way. */
+function isBeach(map: GameMap, { x, y }: Point): boolean {
+  if (isWaterAt(map, x, y)) return false;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (isWaterAt(map, x + dx, y + dy)) return true;
+    }
+  }
+  return false;
+}
+
+/** The bare ground of a land tile: sand beside water, grass elsewhere. */
+function groundFill(map: GameMap, point: Point): Rgba {
+  if (isBeach(map, point)) return BEACH_FILL;
   const shade =
     GRASS_SHADES[
       Math.floor(tileHash(point.x, point.y, 0) * GRASS_SHADES.length) %
@@ -280,7 +313,7 @@ function grassFill(map: GameMap, point: Point): Rgba {
 }
 
 export function terrainFillAt(map: GameMap, point: Point): Rgba {
-  return grassFill(map, point);
+  return groundFill(map, point);
 }
 
 function tileFillColor(
@@ -289,14 +322,17 @@ function tileFillColor(
   islandKeys: ReadonlySet<string>,
   tileOwners: ReadonlyMap<string, number>,
 ): Rgba {
+  if (tile.kind === "water") return WATER_FILL;
   if (islandKeys.has(keyOf(tile))) return EMPTY_FILL;
-  // Road tiles are grass underneath: the silhouette pass paints asphalt and
+  // Road tiles are bare ground underneath: the silhouette pass paints asphalt and
   // kerbs over these margins, so exposed ground is terrain, not clear color.
-  if (tile.kind === "road") return grassFill(map, tile);
+  if (tile.kind === "road") return groundFill(map, tile);
   if (tile.area !== undefined && !tileOwners.has(keyOf(tile))) {
-    return withAlpha(areaFills[tile.area], LOT_FILL_ALPHA);
+    return tile.area === "park"
+      ? PARK_FILL
+      : withAlpha(areaFills[tile.area], LOT_FILL_ALPHA);
   }
-  return grassFill(map, tile);
+  return groundFill(map, tile);
 }
 
 function drawOrdinaryRoad(g: SolidGeometry, tile: Tile): void {
@@ -2411,6 +2447,25 @@ function drawTracks(
   }
 }
 
+/** One small wave mark per water tile, moved about so they do not line up. */
+function drawWaves(g: SolidGeometry, map: GameMap): void {
+  const segments = 6;
+  for (const tile of map.tiles) {
+    if (tile.kind !== "water") continue;
+    const left =
+      tile.x * tileSize + 5 + tileHash(tile.x, tile.y, 6) * WAVE_JITTER_PX;
+    const middle =
+      tile.y * tileSize + 11 + tileHash(tile.x, tile.y, 7) * WAVE_JITTER_PX;
+    const at = (step: number): Point => ({
+      x: left + (step / segments) * WAVE_LENGTH_PX,
+      y: middle - Math.sin((step / segments) * Math.PI * 2) * 2,
+    });
+    for (let step = 0; step < segments; step += 1) {
+      g.thickLine(at(step), at(step + 1), 1.5, WATER_WAVE);
+    }
+  }
+}
+
 function drawTrees(
   g: SolidGeometry,
   sprites: number[],
@@ -2422,16 +2477,18 @@ function drawTrees(
   for (const tile of map.tiles) {
     if (
       tile.kind !== "empty" ||
-      tile.area !== undefined ||
+      (tile.area !== undefined && tile.area !== "park") ||
       tile.hasTrack === true ||
       tile.roadStructureId !== undefined ||
       islandKeys.has(keyOf(tile)) ||
       tileOwners.has(keyOf(tile)) ||
-      transitNodeKeys.has(keyOf(tile))
+      transitNodeKeys.has(keyOf(tile)) ||
+      isBeach(map, tile)
     ) {
       continue;
     }
-    if (tileHash(tile.x, tile.y, 1) >= TREE_RATE) continue;
+    const rate = tile.area === "park" ? PARK_TREE_RATE : TREE_RATE;
+    if (tileHash(tile.x, tile.y, 1) >= rate) continue;
     const jx = (tileHash(tile.x, tile.y, 2) - 0.5) * TREE_JITTER_PX;
     const jy = (tileHash(tile.x, tile.y, 3) - 0.5) * TREE_JITTER_PX;
     const radius =
@@ -2647,6 +2704,7 @@ export function buildMapBatch(
       roadTiles.push({ tile, open, corners, mode, avenueSide, cutCorner });
     }
   }
+  drawWaves(g, state.map);
   const roadTileByKey = new Map(
     roadTiles.map((facts) => [keyOf(facts.tile), facts] as const),
   );
@@ -2741,7 +2799,7 @@ export function buildMapBatch(
   } of roadTiles) {
     if (mode !== "ordinary") continue;
     if (cutCorner !== undefined) {
-      drawNarrowingCutCorner(g, tile, cutCorner, grassFill(state.map, tile));
+      drawNarrowingCutCorner(g, tile, cutCorner, groundFill(state.map, tile));
     }
     if (avenueSide !== undefined) {
       const partner = roadTileByKey.get(

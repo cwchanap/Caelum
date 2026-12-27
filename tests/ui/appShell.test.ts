@@ -692,6 +692,44 @@ describe("App command shell", () => {
     });
   });
 
+  it("offers West End in Medium only, with its map credit", async () => {
+    const { runtime } = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime } });
+    await fireEvent.input(await screen.findByLabelText("City name"), {
+      target: { value: "Davie Village" },
+    });
+    const size = (name: string) => screen.getByRole("radio", { name });
+    const credit = /Map data © OpenStreetMap contributors/;
+    await fireEvent.click(size("Large 84×54"));
+    expect(screen.queryByText(credit)).toBeNull();
+
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^West End, Vancouver/ }),
+    );
+    expect(size("Medium 56×36")).toBeChecked();
+    expect(size("Small 28×18")).toBeDisabled();
+    expect(size("Large 84×54")).toBeDisabled();
+    expect(screen.getByText(credit)).toBeVisible();
+
+    // The earlier pick is back for a template that has every size.
+    await fireEvent.click(screen.getByRole("radio", { name: /^Small Town/ }));
+    expect(size("Large 84×54")).toBeChecked();
+    expect(size("Small 28×18")).toBeEnabled();
+
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^West End, Vancouver/ }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: /^Create city/ }));
+    expect(runtime.persistence.createCity).toHaveBeenCalledWith({
+      name: "Davie Village",
+      economyPreset: "standard",
+      templateId: "westEnd",
+      mapSize: "medium",
+    });
+  });
+
   it("disables repeat New City submission while persistence is busy", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: null },

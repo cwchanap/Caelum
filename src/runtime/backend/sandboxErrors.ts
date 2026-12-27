@@ -1,3 +1,4 @@
+import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
 import type {
   SandboxCreationError,
   SandboxCreationErrorCode,
@@ -66,8 +67,7 @@ export function isSandboxResetError(
 
   return (
     !("templateId" in value.context) ||
-    value.context.templateId === "blankGrid" ||
-    value.context.templateId === "crossroads" ||
-    value.context.templateId === "smallTown"
+    (typeof value.context.templateId === "string" &&
+      value.context.templateId in SANDBOX_TEMPLATE_LABELS)
   );
 }

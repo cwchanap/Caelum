@@ -10,7 +10,8 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 - `transit.rs`, `network.rs`, `router.rs`, `trips.rs`, `commute.rs` — transit network, multi-leg router, trip/commute lifecycle with substep ticking across boundary times (departures, vehicle stops, walk ends, day rollovers).
 - `areas.rs`, `buildings.rs`, `building_catalog.rs` — area zoning and building placement, gated by area.
 - `platforms.rs` — platform capacity.
-- `sandbox.rs` — validated sandbox creation requests, deterministic Blank Grid/Crossroads maps, canonical defaults, template invariants, and reset reconstruction.
+- `sandbox.rs` — validated sandbox creation requests, deterministic template maps, canonical defaults, template invariants, and reset reconstruction.
+- `west_end.rs`, `west_end_map.txt` — the West End of Vancouver template: the text file is the source of truth for its tiles, starting buildings, and street/park/water names, and carries the OpenStreetMap credit.
 - `clock.rs` — deterministic clock.
 - `intent.rs` — `GameIntent` enum mirroring the TS intent flow, with camelCase serde used by the active WASM and Tauri host boundaries.
 - `model.rs`, `state.rs`, `ids.rs` — shared data model, snapshot, monotonic ID generation.
@@ -18,7 +19,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v16 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v17 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -85,15 +86,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 16`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 17`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v16 content,
+supplying any other malformed schema-v17 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-16—including every older schema; development saves are disposable and are
+17—including every older schema; development saves are disposable and are
 cleared rather than migrated.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
@@ -270,9 +271,10 @@ mutating managed engine state. TypeScript exposes this as
 `buildSandboxSnapshot`; candidate persistence and later candidate-first restore
 are separate steps.
 
-Every template is offered in three map sizes, chosen on New City and stored
-as `rules.sandbox.mapSize`: **Small** 28×18, **Medium** 56×36, and **Large**
-84×54. Small is the authored layout. Medium and Large center that same layout
+Blank Grid, Crossroads, and Small Town are offered in three map sizes, chosen
+on New City and stored as `rules.sandbox.mapSize`: **Small** 28×18, **Medium**
+56×36, and **Large** 84×54; West End is traced for Medium only and any other
+size is refused with `UnknownMapSize`. Small is the authored layout. Medium and Large center that same layout
 with whole-tile offsets of (14, 9) and (28, 18); Crossroads' arterials still run
 edge to edge, so its 2×2 junction sits at the shifted center. Reset and
 persistence validation read the size from the stored rules, and a snapshot
@@ -290,6 +292,17 @@ below are for Small:
   each of the four accepted inbound approaches. The current compiler also
   exposes four center U-turns, but those are characterized separately rather
   than required by the template contract.
+- **West End** (Medium only) reads `west_end_map.txt`: real two-way streets,
+  zoned blocks, starting homes and shops, parks, and English Bay. Beach tiles
+  are plain land; only the renderer draws land beside water as sand.
+
+`"water"` is a tile kind that only a template can author. Nothing can be built,
+laid, or zoned on it: placement refuses it like any other occupied tile, and
+`GameplayRejection::naming_water` names the cause
+(`context.blockedReason: "water"`) for every build tool in one place. Street,
+park, and water names belong to the template, not to the save: the scene wire
+carries them as `mapNames`, `src/render/mapNames.ts` picks where each one goes,
+and `MapTextOverlay.svelte` draws them for both renderers.
 
 Equal validated requests produce equal complete snapshots, including stable
 tile and structure IDs. Changing economy, starting capital, or demand settings
@@ -302,8 +315,8 @@ entity-ID collections.
 persisted sandbox rules, then swaps snapshot and compiled topology together
 only after successful construction. Reset therefore discards every player
 mutation and restores the exact active template, economy, starting capital,
-demand multiplier, and paused snapshot state; Blank Grid cannot reset to
-Crossroads or vice versa.
+demand multiplier, and paused snapshot state; one template cannot reset to
+another.
 
 WASM and Tauri keep domain failures separate from host failures. Their adapters
 recognize complete typed creation/reset error objects and return `{ ok: false,

@@ -289,7 +289,12 @@ pub fn preview_road_mutation(
     let candidate = match preview_network_candidate(snapshot, &request.mutation) {
         Ok(candidate) => candidate,
         Err(rejection) => {
-            return rejected_road_preview(snapshot, generation, &request.mutation, rejection)
+            let rejection = match request.mutation {
+                RoadMutation::RemoveAtTile { .. } | RoadMutation::RemoveAtTiles { .. } => rejection,
+                _ => rejection
+                    .naming_water(&snapshot.map, &attempted_mutation_tiles(&request.mutation)),
+            };
+            return rejected_road_preview(snapshot, generation, &request.mutation, rejection);
         }
     };
     let topology = match RoadTopology::compile(&candidate.snapshot.map) {

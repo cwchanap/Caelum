@@ -5,6 +5,7 @@ import type {
   BuildingType,
   ServiceMetrics,
   GameMap,
+  MapName,
   GameRules,
   GameplayRejection,
   Heading,
@@ -19,6 +20,7 @@ import type {
   Route,
   RouteLeg,
   SNAPSHOT_SCHEMA_VERSION,
+  SandboxTemplateId,
   RoutePlan,
   ServiceDirection,
   RoadStructure,
@@ -248,6 +250,7 @@ export interface PresentationScene {
   stations: Station[];
   routes: PresentationRoute[];
   metroLines: PresentationMetroLine[];
+  mapNames: MapName[];
 }
 
 export interface PresentationFrame {
@@ -428,7 +431,7 @@ export type SandboxResetErrorCode = "templateInvariantViolation";
 export interface SandboxResetError {
   code: SandboxResetErrorCode;
   context: {
-    templateId?: "blankGrid" | "crossroads" | "smallTown";
+    templateId?: SandboxTemplateId;
     [key: string]: unknown;
   };
 }

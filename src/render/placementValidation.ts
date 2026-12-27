@@ -119,6 +119,18 @@ function placementRejection(
   return { code, context };
 }
 
+/** `GameplayRejection::naming_water`: the refusal of a build whose tiles
+ *  include water, or null when none does. */
+function waterRejection(
+  map: GameMap,
+  points: readonly Point[],
+  code: GameplayRejection["code"],
+): GameplayRejection | null {
+  return points.some((point) => getTile(map, point)?.kind === "water")
+    ? placementRejection(code, { blockedReason: "water" })
+    : null;
+}
+
 /**
  * Read-only mirror of `add_metro_station_costed`'s rejection order for the
  * single-tile station tool: outOfBounds → trackRequired (which wins even on a
@@ -133,7 +145,10 @@ function metroStationPlacementFailure(
     return placementRejection("outOfBounds");
   }
   if (tile.hasTrack !== true) {
-    return placementRejection("trackRequired");
+    return (
+      waterRejection(state.map, [point], "trackRequired") ??
+      placementRejection("trackRequired")
+    );
   }
   if (
     state.transit.stations.some(
@@ -187,7 +202,10 @@ export function buildingPlacementFailure(
       isBuildingOccupied(state, point) ||
       isTransitNodeAt(state, point)
     ) {
-      return placementRejection("blockedFootprint");
+      return (
+        waterRejection(state.map, footprint, "blockedFootprint") ??
+        placementRejection("blockedFootprint")
+      );
     }
   }
 
@@ -231,7 +249,10 @@ export function busStopPlacementFailure(
     isBuildingOccupied(state, anchor) ||
     isTransitNodeAt(state, anchor)
   ) {
-    return placementRejection("blockedTile");
+    return (
+      waterRejection(state.map, [anchor], "blockedTile") ??
+      placementRejection("blockedTile")
+    );
   }
   if (!hasAdjacentRoad(state, [anchor])) {
     return placementRejection("noRoadAccess");
@@ -258,7 +279,10 @@ export function areaPaintFailure(
     isBuildingOccupied(state, point) ||
     isTransitNodeAt(state, point)
   ) {
-    return placementRejection("blockedTile");
+    return (
+      waterRejection(state.map, [point], "blockedTile") ??
+      placementRejection("blockedTile")
+    );
   }
   return null;
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 16;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 17;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,10 +15,25 @@ pub enum SandboxTemplateId {
     BlankGrid,
     Crossroads,
     SmallTown,
+    /// Medium only: its streets are traced from the real neighbourhood.
+    WestEnd,
 }
 
-/// Player-chosen sandbox map size. Every template supports every size; the
-/// authored Crossroads and Small Town layouts are centered on larger maps.
+impl SandboxTemplateId {
+    /// The id used on the wire and in saves.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BlankGrid => "blankGrid",
+            Self::Crossroads => "crossroads",
+            Self::SmallTown => "smallTown",
+            Self::WestEnd => "westEnd",
+        }
+    }
+}
+
+/// Player-chosen sandbox map size. West End comes in Medium only; every other
+/// template supports every size, and the authored Crossroads and Small Town
+/// layouts are centered on larger maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SandboxMapSize {
@@ -446,6 +461,10 @@ impl GameMap {
             return None;
         }
         Some(point.y as usize * usize::from(self.width) + point.x as usize)
+    }
+
+    pub fn is_water(&self, point: Point) -> bool {
+        self.tile(point).is_some_and(|tile| tile.kind == "water")
     }
 
     pub fn tile(&self, point: Point) -> Option<&Tile> {

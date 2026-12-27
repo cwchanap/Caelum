@@ -1,7 +1,11 @@
-export type TileKind = "empty" | "road";
-export const SNAPSHOT_SCHEMA_VERSION = 16 as const;
+export type TileKind = "empty" | "road" | "water";
+export const SNAPSHOT_SCHEMA_VERSION = 17 as const;
 export type EconomyPreset = "standard" | "creative";
-export type SandboxTemplateId = "blankGrid" | "crossroads" | "smallTown";
+export type SandboxTemplateId =
+  | "blankGrid"
+  | "crossroads"
+  | "smallTown"
+  | "westEnd";
 export type SandboxMapSize = "small" | "medium" | "large";
 
 export interface GameRules {
@@ -161,8 +165,8 @@ export type RejectionCode =
   | "undoConflict"
   | "noRoomToNarrow";
 
-/** Why a tile blocks a road stroke; closed set, CAELUM-62 adds its own. */
-export type BlockedTileReason = "busStop";
+/** Why a tile blocks a build; closed set, CAELUM-62 adds its own. */
+export type BlockedTileReason = "busStop" | "water";
 
 export interface RejectionContext {
   routeId?: string;
@@ -513,6 +517,16 @@ export interface TransitNetwork {
 }
 
 /** Flat, unversioned live view over the Rust presentation wire. */
+/** A name that belongs to the map itself, sent by Rust and never saved. A
+ *  street is the straight run of tiles from `from` to `to`; a park or water is
+ *  the rectangle between them. */
+export interface MapName {
+  name: string;
+  kind: "street" | "park" | "water";
+  from: Point;
+  to: Point;
+}
+
 export interface GameState {
   rules: GameRules;
   time: number;
@@ -523,6 +537,7 @@ export interface GameState {
   budget: number;
   lastClosedDay: ClosedDayEconomy | null;
   map: GameMap;
+  mapNames: MapName[];
   buildings: PlacedBuilding[];
   transit: TransitNetwork;
   metrics: PresentationMetrics;

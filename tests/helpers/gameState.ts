@@ -307,6 +307,7 @@ export function createTestGameState(
     budget: 120_000,
     lastClosedDay: null,
     map: createEmptyMap(),
+    mapNames: [],
     buildings: [],
     transit: {
       stops: [],
