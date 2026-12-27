@@ -345,6 +345,10 @@ export interface ServiceMetrics {
   estimatedDailyOperatingCost: number | null;
   nextVehicleCost: number | null;
   nominalHeadwaySeconds: number | null;
+  /** Rust-projected wait riders count (half the stand-inclusive round
+   *  trip per vehicle); `null` without vehicles. `service_control::
+   *  rider_wait_seconds` — the UI never halves the interval itself. */
+  riderWaitSeconds: number | null;
   waitingAtRiskCount: number;
   longestWaitSeconds: number | null;
   canRetireVehicle: boolean;

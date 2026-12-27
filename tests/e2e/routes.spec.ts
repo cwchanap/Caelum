@@ -3614,8 +3614,10 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   await page.setViewportSize({ width: 1024, height: 768 });
   await createDefaultCity(page, "Lines Dock Fit");
   await placeArmFixtureStops(page);
-  // The longest arm loop: the avenue round trip over one bus reads "59 min"
-  // on the game clock — the widest Every value the split row can show.
+  // The longest arm loop: the avenue round trip over one bus reads
+  // "1 h 3 min" on the game clock — the widest Every value the split row
+  // can show. (CAELUM-74 stands add one 2 s stand per service leg: the
+  // pre-stands value was "59 min".)
   await saveRunningLoop(
     page,
     [
@@ -3632,7 +3634,7 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   // Pin the stress strings so the text-range measurement below is proven
   // on the values that actually squeeze the row (the commandShelf price-pin
   // pattern).
-  await expect(everyValue(page, "route-001")).toHaveText("59 min");
+  await expect(everyValue(page, "route-001")).toHaveText("1 h 3 min");
   await expect(page.getByTestId("route-headway-route-001")).toHaveText("2 h");
   // Interval text depends on the bundled fonts; wait for the font set so
   // the measurements are not taken mid-swap.
@@ -3695,7 +3697,7 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
   ]);
 
   // The squeeze budget cannot hold the longest combination at this dock:
-  // "59 min" Every beside a stepped-down "1 h 30 min" Target still needs
+  // "1 h 3 min" Every beside a stepped-down "1 h 30 min" Target still needs
   // more than the 242px split row once labels, values, 26px steppers and
   // gaps are counted, so the whole Target group wraps to a second line:
   // both values stay whole and every control stays inside the row
@@ -3705,7 +3707,7 @@ test("keeps Lines dock spacing and single-line service values at 1024×768", asy
     "1 h 30 min",
     { timeout: 15_000 },
   );
-  await expect(everyValue(page, "route-001")).toHaveText("59 min");
+  await expect(everyValue(page, "route-001")).toHaveText("1 h 3 min");
   for (const [label, locator] of [
     ["Every", everyValue(page, "route-001")],
     ["Target", page.getByTestId("route-headway-route-001")],

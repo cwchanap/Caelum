@@ -299,6 +299,8 @@ export interface ShellServiceState {
   /** Retire note suffix (`no refund`); `null` in Creative. */
   retireRefundLabel: string | null;
   nominalHeadwaySeconds: number | null;
+  /** Rust-projected rider wait; `null` without vehicles. */
+  riderWaitSeconds: number | null;
   waitingAtRiskCount: number;
   longestWaitSeconds: number | null;
   canRetireVehicle: boolean;

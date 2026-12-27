@@ -68,6 +68,7 @@ export function createTestServiceMetrics(
     estimatedDailyOperatingCost: null,
     nextVehicleCost: null,
     nominalHeadwaySeconds: null,
+    riderWaitSeconds: null,
     waitingAtRiskCount: 0,
     longestWaitSeconds: null,
     canRetireVehicle: false,

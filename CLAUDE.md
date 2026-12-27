@@ -176,7 +176,7 @@ Bus routes use deterministic weighted movement steps (straight, right, left, U-t
 
 ### Route lifecycle and editing
 
-Routes store Loop/Shuttle directional service legs with current and last-valid tagged paths. Missing referenced nodes remain non-physical tombstones; exact same-kind/same-anchor rebuilding restores their identity. Route creation and revision-checked updates are atomic Rust intents. TypeScript owns only the unsaved ordered-ID draft and generation-safe rendering of Rust previews.
+Routes store Loop/Shuttle directional service legs with current and last-valid tagged paths. Missing referenced nodes remain non-physical tombstones; exact same-kind/same-anchor rebuilding restores their identity. Route creation and revision-checked updates are atomic Rust intents. TypeScript owns only the unsaved ordered-ID draft and generation-safe rendering of Rust previews. Every service leg starts with a stand at its first stop (bus 2 s, train 3 s, counted in round trip, "Every", recommended fleet, placement and estimates); riders get off on arrival and board once when the stand ends, and count half the stand-inclusive round trip per vehicle (`service_control::rider_wait_seconds`) — the wait shared by the trip planner and the line card, with the fixed 90 s / 120 s waits gone.
 
 ### Road structures
 
