@@ -967,6 +967,11 @@ fn project_line_vehicles(
         if vehicle.path_step_index == 0 && vehicle.step_progress == 0.0 {
             continue;
         }
+        if candidate_path.step_count() == 0 {
+            // An emptied leg has no projection to sample; restart at the leg start.
+            reset_vehicle_to_leg_start(vehicle);
+            continue;
+        }
         let Some((world, heading)) = vehicle_world_sample(previous_path, vehicle) else {
             continue;
         };
@@ -975,7 +980,6 @@ fn project_line_vehicles(
             // The edit put a moving vehicle back at the start of its leg: the
             // leg's stand starts over (D1), like every other rebase to a leg
             // start. A vehicle already standing at the start was kept above.
-            // A new path with no steps projects here too.
             reset_vehicle_to_leg_start(vehicle);
             continue;
         }

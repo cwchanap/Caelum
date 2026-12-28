@@ -1327,6 +1327,83 @@ fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_ti
     assert_eq!(patience, WAIT_PATIENCE_SECONDS - BUS_STOP_STAND_SECONDS);
 }
 
+fn assert_expired_rider_not_boarded(rider: ActiveTrip) {
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let engine = bus_loop_engine(&[2, 12], ServicePattern::Loop);
+        let mut scene = engine.snapshot();
+        scene.sims = vec![rider_sim("sim-001", rider.origin)];
+        scene.active_trips = vec![rider.clone()];
+        let mut engine = unpaused(GameEngine::from_snapshot(scene).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(2);
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the expired rider boards under neither granularity"
+    );
+    assert!(
+        fine.transit.vehicles[0].passenger_ids.is_empty(),
+        "the expired rider is not aboard"
+    );
+    assert!(
+        coarse.active_trips.is_empty() && fine.active_trips.is_empty(),
+        "both runs abandon the rider when patience expires"
+    );
+    assert_eq!(coarse.metrics.unserved_trips, fine.metrics.unserved_trips);
+    assert_eq!(fine.metrics.unserved_trips, 1);
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the wait charged before abandonment"
+    );
+    assert_eq!(
+        fine.metrics.total_wait_seconds,
+        BUS_STOP_STAND_SECONDS - 1.0
+    );
+}
+
+/// A planless rider whose patience runs out strictly before the stand ends
+/// must not board: one tick across the whole stand and two shorter ticks must
+/// both abandon the rider at the patience boundary instead of the coarse run
+/// carrying them onto the bus.
+#[test]
+fn a_rider_whose_patience_expires_before_departure_does_not_board_regardless_of_tick_size() {
+    let stop = Point { x: 2, y: 4 };
+    let far = Point { x: 12, y: 4 };
+    assert_expired_rider_not_boarded(ActiveTrip {
+        id: "trip-001".to_string(),
+        sim_id: "sim-001".to_string(),
+        purpose: TripPurpose::CommuteOutbound,
+        origin: stop,
+        destination: far,
+        position: stop.into(),
+        status: TripStatus::Idle,
+        deadline: f64::MAX,
+        route_plan: None,
+        current_leg_index: 0,
+        patience_remaining: BUS_STOP_STAND_SECONDS - 1.0,
+        current_leg_wait_seconds: 0.0,
+        private_car_trip: None,
+    });
+}
+
+/// The same expiry rule holds when the rider reaches the boarding transit leg
+/// through a zero-length walk: boundary tracking collapses that no-op walk
+/// before choosing the substep end, so patience still splits the tick before
+/// the departure instead of letting a coarse tick board the rider.
+#[test]
+fn a_zero_length_walk_rider_who_expires_before_departure_does_not_board() {
+    let stop = Point { x: 2, y: 4 };
+    let far = Point { x: 12, y: 4 };
+    let mut rider = walking_bus_rider("trip-001", "sim-001", "route-001", stop, far, 2.0);
+    rider.patience_remaining = BUS_STOP_STAND_SECONDS - 1.0;
+    assert_expired_rider_not_boarded(rider);
+}
+
 /// An invalidated rider whose deadline + grace lands exactly on the fresh
 /// stand's end is judged eligible at the instant they became eligible — the
 /// substep START — not at the substep's end: judging at the end would
