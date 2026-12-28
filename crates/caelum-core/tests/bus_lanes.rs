@@ -215,6 +215,35 @@ fn the_lanes_come_back_when_a_junction_goes() {
     }
 }
 
+/// Both halves of the avenue come back at once here, and only one of them has
+/// bus lanes on every side of it.
+#[test]
+fn an_avenue_never_has_its_lane_on_one_side_only() {
+    let mut engine = blank_engine();
+    lay(&mut engine, column(6, 3..=9), AVENUE);
+    for removed in [point(6, 3), point(6, 6)] {
+        dispatch(
+            &mut engine,
+            GameIntent::RemoveAtTiles {
+                points: vec![removed],
+            },
+        );
+    }
+    lay(&mut engine, row(4..=8, 8), BUS_AVENUE);
+    for points in [
+        vec![point(7, 6)],
+        vec![point(7, 9), point(8, 7)],
+        vec![point(6, 9), point(7, 3)],
+    ] {
+        dispatch(&mut engine, GameIntent::RemoveAtTiles { points });
+    }
+    let snapshot = engine.snapshot();
+    for x in [6, 7] {
+        let lanes = [7, 8].map(|y| snapshot.map.tile(point(x, y)).unwrap().bus_lane);
+        assert_eq!(lanes, [true, true], "x {x}");
+    }
+}
+
 /// The road from one side of an avenue on row 9 to the other, eastbound.
 fn drive(engine: &GameEngine, from: i32, to: i32) -> TransitPath {
     let map = engine.snapshot().map;
@@ -277,6 +306,12 @@ fn a_bus_still_waits_at_the_lights() {
     let quiet = bus_road_path_seconds(&rush_hour(&engine, 0), &path);
     let busy = bus_road_path_seconds(&rush_hour(&engine, 12), &path);
     assert!(busy > quiet, "{busy} {quiet}");
+
+    // Junctions work as on a plain avenue: with four cars on a tile nobody waits
+    // longer there, although the cars drive slower beside the bus lane.
+    let some_cars = rush_hour(&engine, 4);
+    assert_eq!(bus_road_path_seconds(&some_cars, &path), quiet);
+    assert!(effective_road_path_seconds(&some_cars, &path) > quiet);
 }
 
 /// A line that runs along an avenue whose middle gets bus lanes keeps running,

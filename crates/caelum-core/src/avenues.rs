@@ -63,6 +63,15 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
         tile.avenue_side = sides.get(&point).copied();
         tile.bus_lane &= tile.avenue_side.is_some();
     }
+    // Both sides of an avenue have a bus lane, or none.
+    for (&point, &side) in &sides {
+        let other_half = offset(point, side);
+        if map.tile(point).is_some_and(|tile| tile.bus_lane) && sides.contains_key(&other_half) {
+            if let Some(tile) = map.tile_mut(other_half) {
+                tile.bus_lane = true;
+            }
+        }
+    }
 }
 
 /// The lane derivation together with the stored end pieces its single

@@ -3098,13 +3098,15 @@ describe("bus lane preview", () => {
       oneWay: "west" as const,
       busLane,
     });
-    // x=5 has its lane already, x=6 gets one and x=7 loses one.
+    // x=5 has its lane already, x=6 gets one, x=7 loses one and x=8 becomes
+    // part of a junction.
     const state = withRoadSpecs(createTestGameState(), [
       lane(5, true),
       lane(6, false),
       lane(7, true),
+      lane(8, true),
     ]);
-    const points = [5, 6, 7].map((x) => ({ x, y: 6 }));
+    const points = [5, 6, 7, 8].map((x) => ({ x, y: 6 }));
     const { underRoutes } = buildOverlayRanges(state, {
       ...createUiState(),
       activeTool: "road",
@@ -3119,7 +3121,8 @@ describe("bus lane preview", () => {
           oneWay: "west",
           roadConnections: ["west", "east"],
           avenueSide: "south",
-          ...(point.x === 7 ? {} : { busLane: true }),
+          ...(point.x >= 7 ? {} : { busLane: true }),
+          ...(point.x === 8 ? { roadStructureId: "junction-001" } : {}),
         })),
         generatedStructures: [],
         cost: 100,
@@ -3135,6 +3138,6 @@ describe("bus lane preview", () => {
         y: y * 32 + 16,
       }),
     );
-    expect(tinted).toEqual([false, true, true]);
+    expect(tinted).toEqual([false, true, true, false]);
   });
 });

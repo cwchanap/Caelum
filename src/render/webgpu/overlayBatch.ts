@@ -986,9 +986,11 @@ function drawRoadMutationPreview(
             );
           }
         }
-        // Bus lanes come or go on asphalt that stays: tint what will change.
+        // Bus lanes come or go on asphalt that stays: tint what will change. A
+        // new junction is no news about bus lanes: it looks as on any avenue.
         if (
           authored !== undefined &&
+          authored.roadStructureId == null &&
           (authored.busLane === true) !== hasBusLane(liveTile)
         ) {
           fillTile(g, point, PREVIEW_VALID);

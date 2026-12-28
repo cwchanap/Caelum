@@ -373,7 +373,8 @@ avenue. `Tile::has_bus_lane` is the one place that says whether the tile has the
 lane now: end pieces keep the mark without a lane, so an avenue made longer has
 its lanes there too, and junction tiles have none. A car takes up twice the room
 on such a tile, so it is full with two cars instead of four; a bus keeps its
-empty-road time there but still waits at junctions.
+empty-road time there but still waits at junctions. Those waits count cars as on
+any avenue, so bus lanes make nobody wait longer.
 
 **One place for road time (CAELUM-71).** `traffic.rs` turns the cars on a tile
 into the number that slows it down, from 4 (room) to 12 (the cap). Vehicles and

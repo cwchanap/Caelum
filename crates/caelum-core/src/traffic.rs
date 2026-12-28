@@ -103,20 +103,23 @@ fn road_load(load: u16) -> u16 {
     load.clamp(ROAD_FLOW_CAPACITY, MAX_ROAD_LOAD)
 }
 
-/// The load a junction wait grows with: that of the fullest of its lanes.
-fn load_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
-    fullest_lane(wait, |lane| flow.load(lane, 0))
+/// The number of cars a junction wait grows with: those on the fullest of its
+/// lanes. Junctions work as on any avenue, so a bus lane makes nobody wait longer.
+fn cars_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
+    fullest_lane(wait, |lane| flow.cars(lane))
 }
 
-/// [`load_waited_for`] for a choosing car that enters the junction at `from`. At
+/// [`cars_waited_for`] for a choosing car that enters the junction at `from`. At
 /// lights its own lane is one of those it waits for, and there it counts itself.
-fn load_waited_for_with_self(flow: &RoadFlow, from: RoadState, wait: &JunctionWait) -> u16 {
+fn cars_waited_for_with_self(flow: &RoadFlow, from: RoadState, wait: &JunctionWait) -> u16 {
     let own_lane = offset(from.position, opposite(from.incoming_heading));
-    fullest_lane(wait, |lane| flow.load(lane, u16::from(lane == own_lane)))
+    fullest_lane(wait, |lane| {
+        flow.cars(lane).saturating_add(u16::from(lane == own_lane))
+    })
 }
 
-fn fullest_lane(wait: &JunctionWait, load: impl Fn(Point) -> u16) -> u16 {
-    wait.lanes.iter().copied().map(load).max().unwrap_or(0)
+fn fullest_lane(wait: &JunctionWait, cars: impl Fn(Point) -> u16) -> u16 {
+    wait.lanes.iter().copied().map(cars).max().unwrap_or(0)
 }
 
 /// Where a stored step starts, as the search sees it.
@@ -140,7 +143,7 @@ fn car_step_cost(
     let load = road_load(flow.load(from.position, 1));
     let wait_millis = wait.map_or(0, |wait| wait.millis);
     let wait_cost = wait.map_or(0, |wait| {
-        u64::from(wait.millis) * u64::from(road_load(load_waited_for_with_self(flow, from, wait)))
+        u64::from(wait.millis) * u64::from(road_load(cars_waited_for_with_self(flow, from, wait)))
     });
     u64::from(empty_millis.saturating_sub(wait_millis)) * u64::from(load) + wait_cost
 }
@@ -308,7 +311,7 @@ impl PrivateCarPlanner {
         let has_room = usual.road_steps().iter().all(|step| {
             flow.load(step.position, 1) <= ROAD_FLOW_CAPACITY
                 && step.junction_wait.as_ref().is_none_or(|wait| {
-                    load_waited_for_with_self(flow, step_start(step), wait) <= ROAD_FLOW_CAPACITY
+                    cars_waited_for_with_self(flow, step_start(step), wait) <= ROAD_FLOW_CAPACITY
                 })
         });
         if has_room {
@@ -409,7 +412,7 @@ fn road_step_seconds(flow: &RoadFlow, step: &RoadPathStep, driving: f64) -> f64 
     };
     let wait_seconds = f64::from(wait.millis) / 1_000.0;
     (step.travel_seconds - wait_seconds) * driving
-        + wait_seconds * congestion_multiplier(load_waited_for(flow, wait))
+        + wait_seconds * congestion_multiplier(cars_waited_for(flow, wait))
 }
 
 /// [`effective_road_step_seconds`] over a whole path.
