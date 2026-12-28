@@ -499,9 +499,14 @@ function sampleStep(
   ).geometry;
   const sample = pointAndTangentAt(presented, clamped);
   const point = tileCenter(sample.point);
+  const tangent = {
+    x: sample.tangent.x * tileSize,
+    y: sample.tangent.y * tileSize,
+  };
   // A bus moves over into the bus lane, and back, on the way between tiles. The
   // lane has no room for lines side by side, so there it takes the place of the
-  // line's own offset.
+  // line's own offset. The bus turns with the move, which starts and ends
+  // straight, so that its heading never jumps between tiles.
   if (vehicle.mode === "bus" && geometry.kind !== "arc") {
     const fromShift = busLaneShift(state.map, geometry.from);
     const toShift = busLaneShift(state.map, geometry.to);
@@ -510,12 +515,16 @@ function sampleStep(
       const own = { x: point.x - middle.x, y: point.y - middle.y };
       const from = fromShift ?? own;
       const to = toShift ?? own;
-      point.x = middle.x + from.x + (to.x - from.x) * clamped;
-      point.y = middle.y + from.y + (to.y - from.y) * clamped;
+      const moved = clamped * clamped * (3 - 2 * clamped);
+      const turn = 6 * clamped * (1 - clamped);
+      point.x = middle.x + from.x + (to.x - from.x) * moved;
+      point.y = middle.y + from.y + (to.y - from.y) * moved;
+      tangent.x += (to.x - from.x) * turn;
+      tangent.y += (to.y - from.y) * turn;
     }
   }
   return {
     point,
-    angle: Math.atan2(sample.tangent.y, sample.tangent.x),
+    angle: Math.atan2(tangent.y, tangent.x),
   };
 }

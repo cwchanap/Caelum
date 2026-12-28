@@ -1808,7 +1808,7 @@ describe("bus lanes", () => {
     );
   }
 
-  function busY(vehicle: Vehicle, state = busLaneState(vehicle)): number {
+  function busRow(vehicle: Vehicle, state = busLaneState(vehicle)): number[] {
     const { instances } = encodeVehicleInstances({
       previous: null,
       latest: state,
@@ -1818,8 +1818,23 @@ describe("bus lanes", () => {
       cssPxPerWorldPx: 2,
       viewport: FULL_MAP,
     });
-    return instancesOf(instances)[0][1];
+    return instancesOf(instances)[0];
   }
+
+  function busY(vehicle: Vehicle, state?: GameState): number {
+    return busRow(vehicle, state)[1];
+  }
+
+  it("turns a bus while it moves over, and straightens it again", () => {
+    const angle = (stepProgress: number, pathStepIndex = 0) =>
+      busRow(busVehicle({ stepProgress, pathStepIndex }))[2];
+    // Eastbound is 0, and the lane is on the right.
+    expectNear(angle(0), 0);
+    expect(angle(0.5)).toBeGreaterThan(0.1);
+    expect(angle(0.5)).toBeLessThan(0.4);
+    expectNear(angle(1), 0);
+    expectNear(angle(0.5, 1), 0);
+  });
 
   it("drives a bus in the outer lane and moves it over on the way there", () => {
     const middle = pixel({ x: 0, y: 3 }).y;

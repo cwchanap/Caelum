@@ -213,6 +213,35 @@ fn lanes_across_a_junction_leave_it_out_and_cost_nothing_there() {
     }
 }
 
+/// Junction tiles have no side, but a drag on them follows the avenue all the
+/// same, and leaves the lanes of the other avenue alone.
+#[test]
+fn a_short_drag_on_a_junction_is_the_same_along_either_side() {
+    // An avenue with bus lanes that ends at the plain one, and one that crosses it.
+    for (end, cost) in [(8, Some(200)), (16, None)] {
+        let maps = [9, 8].map(|dragged| {
+            let mut engine = blank_engine();
+            lay(&mut engine, row(4..=25, 9), AVENUE);
+            lay(&mut engine, column(14, 2..=end), BUS_AVENUE);
+            let before = bus_lane_tiles(&engine.snapshot());
+            if let Some(cost) = cost {
+                assert_eq!(lay(&mut engine, row(14..=15, dragged), BUS_AVENUE), cost);
+            } else {
+                let quote = preview(&engine, row(14..=15, dragged), BUS_AVENUE);
+                assert_eq!(
+                    quote.rejection.map(|rejection| rejection.code),
+                    Some(RejectionCode::InvalidRoadStroke),
+                    "there is nothing to build"
+                );
+            }
+            let after = bus_lane_tiles(&engine.snapshot());
+            assert!(before.iter().all(|lane| after.contains(lane)));
+            engine.snapshot().map
+        });
+        assert_eq!(maps[0], maps[1]);
+    }
+}
+
 #[test]
 fn a_scenario_can_have_bus_lanes() {
     let mut map = blank_engine().snapshot().map;
