@@ -1218,6 +1218,101 @@ fn a_train_projected_onto_its_arrival_endpoint_charges_the_wait_exactly_to_depar
     );
 }
 
+/// The arrival was already due when the track edit projected the train onto
+/// the endpoint, so an alighting passenger owns the whole following substep
+/// for their walk. Treating that due-now arrival like an arrival at the end
+/// of the substep instead charges zero walk time for it; one 3 s tick and
+/// three 1 s ticks must both move the passenger 0.15 tiles (20 s per tile).
+#[test]
+fn a_passenger_alighting_from_an_arrival_due_now_walks_for_the_whole_tick() {
+    let engine = metro_detour_engine();
+    let flow = RoadFlow::new();
+    let moved = tick_vehicles(
+        &engine.snapshot(),
+        &flow,
+        METRO_STOP_STAND_SECONDS + 13.5 * 0.625,
+    );
+    assert_eq!(moved.transit.vehicles[0].path_step_index, 13);
+    let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: direct_track_points(),
+    });
+    assert!(laid.applied, "{laid:?}");
+    let after = engine.snapshot();
+    assert_eq!(after.transit.vehicles[0].path_step_index, 9);
+    assert_eq!(after.transit.vehicles[0].step_progress, 1.0);
+
+    let boarding_stop = Point { x: 2, y: 4 };
+    let alighting_stop = Point { x: 12, y: 4 };
+    let destination = Point { x: 13, y: 4 };
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let mut state = after.clone();
+        state.sims = vec![rider_sim("sim-001", alighting_stop)];
+        let mut rider = waiting_rider(
+            "trip-001",
+            "sim-001",
+            TransitMode::Metro,
+            "metro-001",
+            boarding_stop,
+            0,
+            0,
+            alighting_stop,
+            WAIT_PATIENCE_SECONDS,
+            ServiceDirection::Outbound,
+        );
+        rider.destination = destination;
+        rider.status = TripStatus::Riding;
+        rider.route_plan = Some(plan(vec![
+            transit_leg(
+                TransitMode::Metro,
+                "metro-001",
+                boarding_stop,
+                alighting_stop,
+                0,
+                0,
+                ServiceDirection::Outbound,
+            ),
+            walk_leg(alighting_stop, destination),
+        ]));
+        state.active_trips = vec![rider];
+        state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(METRO_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(3);
+    let rider_position = |snapshot: &caelum_core::GameSnapshot| {
+        snapshot
+            .active_trips
+            .iter()
+            .find(|trip| trip.id == "trip-001")
+            .expect("the alighted rider is still active")
+            .position
+            .clone()
+    };
+    let coarse_position = rider_position(&coarse);
+    let fine_position = rider_position(&fine);
+    assert!(
+        (coarse_position.x - fine_position.x).abs() < 1e-9
+            && (coarse_position.y - fine_position.y).abs() < 1e-9,
+        "long and short ticks agree on the walk: {coarse_position:?} vs {fine_position:?}"
+    );
+    assert!(
+        (rider_position(&fine).x - 12.15).abs() < 1e-9,
+        "the rider walks for the whole 3 s after the due-now arrival: {:?}",
+        rider_position(&fine)
+    );
+    assert_eq!(rider_position(&fine).y, 4.0);
+    assert!(
+        fine.transit.vehicles[0].passenger_ids.is_empty(),
+        "the rider left the train"
+    );
+}
+
 #[test]
 fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_tick_size() {
     // The rider waits at stop-001 for the leg to stop-002, which the edit
@@ -1627,6 +1722,55 @@ fn an_exhausted_rider_is_not_boarded_by_an_edit_reset_departure() {
         fine.metrics.total_wait_seconds, wait_before_runs,
         "the runs add no wait: the rider was never boarded again"
     );
+}
+
+/// A rider who reaches a transfer stop with no patience left is already
+/// exhausted at the start of that wait. They must not board when the next
+/// vehicle leaves after a positive additional wait: one 2 s tick cannot carry
+/// them while two 1 s ticks abandon them. The exact-departure tie remains
+/// covered by `patience_ending_exactly_at_departure_still_boards`.
+#[test]
+fn an_exhausted_transfer_waiter_does_not_board_regardless_of_tick_size() {
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let engine = bus_loop_engine(&[2, 12], ServicePattern::Loop);
+        let mut state = engine.snapshot();
+        let stop = Point { x: 2, y: 4 };
+        state.sims = vec![rider_sim("sim-001", stop)];
+        let mut rider = walking_bus_rider(
+            "trip-001",
+            "sim-001",
+            "route-001",
+            stop,
+            Point { x: 12, y: 4 },
+            1.95,
+        );
+        rider.patience_remaining = 0.0;
+        state.active_trips = vec![rider];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(BUS_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(4);
+    assert_eq!(
+        coarse.transit.vehicles[0].passenger_ids, fine.transit.vehicles[0].passenger_ids,
+        "the exhausted rider boards under neither granularity"
+    );
+    assert!(
+        fine.transit.vehicles[0].passenger_ids.is_empty(),
+        "the exhausted rider is not aboard"
+    );
+    assert!(
+        coarse.active_trips.is_empty() && fine.active_trips.is_empty(),
+        "both runs abandon the already-exhausted rider"
+    );
+    assert_eq!(coarse.metrics.unserved_trips, fine.metrics.unserved_trips);
+    assert_eq!(fine.metrics.unserved_trips, 1);
+    assert_eq!(coarse.metrics.total_wait_seconds, 0.0);
+    assert_eq!(fine.metrics.total_wait_seconds, 0.0);
 }
 
 /// A rider spawned exactly at the stop tile plans a zero-length boarding
