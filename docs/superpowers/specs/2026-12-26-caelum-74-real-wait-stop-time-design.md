@@ -30,7 +30,7 @@ A line is a chain of legs. **Every leg from one stop to the next starts with a s
 - The value stays within the leg's own stand: zero on a turn, and always the full stand once the vehicle has moved off. The save check rejects anything else.
 - A leg with no road of its own still has its stand. That happens when two stops share one road tile.
 - A vehicle at the very start of its leg stays there when a road edit gives the leg a new path. Today the edit looks for the nearest point on the new path. On a loop that passes its first stop again, this can move the vehicle to the end of the leg. It already happens on main to a bus deployed while paused, and stands would make it common.
-- This value is part of a save, so the schema goes from 16 to 17. The browser store moves to `caelum-city-saves-v12` and the native one to `cities-v12`; schema-16 records stay in their v11 stores, unread and untouched. The value is not sent to the UI, which has no use for it. The renderers already draw a vehicle that doesn't move.
+- This value is part of a save, so the schema goes from 17 to 18 because CAELUM-65 took schema 17 on main. The browser store moves to `caelum-city-saves-v13` and the native one to `cities-v13`; schema-17 records stay in their v12 stores, unread and untouched. The value is not sent to the UI, which has no use for it. The renderers already draw a vehicle that doesn't move.
 - A standing vehicle counts as a change in the city. Otherwise the tick would throw the elapsed time away and the vehicle would never leave.
 - A standing bus doesn't hold up cars, because buses are not part of the road traffic today either.
 
