@@ -65,6 +65,31 @@ fn controls(engine: &GameEngine) -> Vec<JunctionControl> {
         .collect()
 }
 
+/// The lanes with a sign beside them: the first tile inside the only junction
+/// and the side it comes in from.
+fn signed_lanes(engine: &GameEngine) -> Vec<(Point, Heading)> {
+    let map = engine.snapshot().map;
+    let (ports, waiting) = map
+        .road_structures
+        .iter()
+        .find_map(|structure| match structure {
+            RoadStructure::AutomaticJunction {
+                ports,
+                waiting_port_ids,
+                ..
+            } => Some((ports, waiting_port_ids)),
+            RoadStructure::Roundabout { .. } => None,
+        })
+        .expect("the map has a junction");
+    let mut lanes: Vec<_> = ports
+        .iter()
+        .filter(|port| waiting.contains(&port.id))
+        .map(|port| (port.point, port.edge))
+        .collect();
+    lanes.sort();
+    lanes
+}
+
 /// A bus line between two new stops, there and back.
 fn add_line(engine: &mut GameEngine, stops: [Point; 2]) {
     for point in stops {
@@ -126,12 +151,17 @@ fn a_street_gives_way_to_an_avenue_and_the_avenue_never_waits() {
     let wait = Some(JunctionWait {
         millis: 1_000,
         // The avenue's lanes that lead to the junction, one from each side.
-        lanes: vec![point(15, 8), point(13, 9)],
+        lanes: vec![point(13, 9), point(15, 8)],
     });
     assert_eq!(wait_at(&engine, point(14, 8), Heading::South), wait);
     assert_eq!(wait_at(&engine, point(14, 9), Heading::North), wait);
     assert_eq!(wait_at(&engine, point(14, 9), Heading::East), None);
     assert_eq!(wait_at(&engine, point(14, 8), Heading::West), None);
+    let street = [
+        (point(14, 8), Heading::North),
+        (point(14, 9), Heading::South),
+    ];
+    assert_eq!(signed_lanes(&engine), street);
 }
 
 #[test]
@@ -139,6 +169,16 @@ fn every_side_waits_where_two_avenues_cross() {
     let engine = crossing(AVENUE, AVENUE);
 
     assert_eq!(controls(&engine), [JunctionControl::Lights]);
+    // One for each side, not for the lanes that leave.
+    assert_eq!(
+        signed_lanes(&engine),
+        [
+            (point(14, 8), Heading::North),
+            (point(14, 9), Heading::West),
+            (point(15, 8), Heading::East),
+            (point(15, 9), Heading::South),
+        ]
+    );
     for (position, heading) in [
         (point(14, 9), Heading::East),
         (point(15, 8), Heading::West),
@@ -147,10 +187,8 @@ fn every_side_waits_where_two_avenues_cross() {
     ] {
         let wait = wait_at(&engine, position, heading).expect("every side waits");
         assert_eq!(wait.millis, 3_000);
-        let mut lanes = wait.lanes;
-        lanes.sort();
         assert_eq!(
-            lanes,
+            wait.lanes,
             [point(13, 9), point(14, 7), point(15, 10), point(16, 8)]
         );
     }
@@ -341,7 +379,19 @@ fn an_avenue_does_not_give_way_where_it_leaves_a_roundabout() {
     assert_eq!(controls(&engine), [JunctionControl::GiveWay]);
     assert_eq!(wait_at(&engine, point(14, 8), Heading::West), None);
     assert_eq!(
-        wait_at(&engine, point(14, 8), Heading::South).map(|wait| wait.millis),
-        Some(1_000)
+        signed_lanes(&engine),
+        [
+            (point(14, 8), Heading::North),
+            (point(14, 9), Heading::South),
+        ]
+    );
+    // The roundabout can let vehicles out on both of its tiles beside the
+    // junction, and the street waits for them as it does for the avenue.
+    assert_eq!(
+        wait_at(&engine, point(14, 8), Heading::South),
+        Some(JunctionWait {
+            millis: 1_000,
+            lanes: vec![point(13, 9), point(15, 8), point(15, 9)],
+        })
     );
 }

@@ -344,6 +344,7 @@ fn terminal_structure_topology(
             })
             .collect(),
         control: caelum_core::model::JunctionControl::None,
+        waiting_port_ids: Vec::new(),
     });
     RoadTopology::compile(&map).expect("fixture topology")
 }

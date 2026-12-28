@@ -1141,6 +1141,7 @@ fn refresh_automatic_junctions(map: &mut GameMap) -> GameplayResult<()> {
                 ports,
                 // Depends on the avenue sides, which come last.
                 control: JunctionControl::None,
+                waiting_port_ids: Vec::new(),
             });
         }
 

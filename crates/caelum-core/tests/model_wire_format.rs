@@ -1327,6 +1327,7 @@ fn road_structures_use_stable_camel_case_wire_shapes() {
             direction: None,
         }],
         control: JunctionControl::GiveWay,
+        waiting_port_ids: vec!["junction-1-port-4-5-west".to_string()],
     };
     assert_eq!(
         serde_json::to_value(junction).unwrap(),
@@ -1339,7 +1340,8 @@ fn road_structures_use_stable_camel_case_wire_shapes() {
                 "point": { "x": 4, "y": 5 },
                 "edge": "west"
             }],
-            "control": "giveWay"
+            "control": "giveWay",
+            "waitingPortIds": ["junction-1-port-4-5-west"]
         })
     );
 

@@ -132,6 +132,7 @@ fn automatic_junction(
         footprint,
         ports,
         control: caelum_core::model::JunctionControl::None,
+        waiting_port_ids: Vec::new(),
     });
 }
 
@@ -155,6 +156,7 @@ fn compile_roundabout_transitions_rejects_non_roundabout_structure() {
         footprint: vec![point(1, 1)],
         ports: Vec::new(),
         control: caelum_core::model::JunctionControl::None,
+        waiting_port_ids: Vec::new(),
     };
 
     let error = compile_roundabout_transitions(&junction)

@@ -1718,6 +1718,7 @@ describe("selectMapTextOverlayItems", () => {
               {
                 kind: "automaticJunction",
                 control: "none",
+                waitingPortIds: [],
                 id: "junction-1",
                 footprint: junctionFootprint,
                 ports: [],

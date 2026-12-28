@@ -122,6 +122,8 @@ export type RoadStructure =
       ports: RoadPort[];
       /** Derived by Rust from the roads that meet (CAELUM-73). */
       control: JunctionControl;
+      /** The ports where vehicles come in and wait. */
+      waitingPortIds: string[];
     }
   | {
       kind: "roundabout";

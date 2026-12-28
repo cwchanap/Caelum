@@ -10,6 +10,7 @@ fn roundabout_compiler_reports_a_focused_error_with_the_candidate_footprint() {
         footprint: footprint.clone(),
         ports: Vec::new(),
         control: caelum_core::model::JunctionControl::None,
+        waiting_port_ids: Vec::new(),
     };
 
     assert_eq!(

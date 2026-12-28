@@ -939,6 +939,7 @@ mod tests {
                 footprint: Vec::new(),
                 ports: Vec::new(),
                 control: crate::model::JunctionControl::None,
+                waiting_port_ids: Vec::new(),
             });
         let topology = RoadTopology::compile(&map).unwrap();
 
@@ -961,6 +962,7 @@ mod tests {
             footprint,
             mut ports,
             control,
+            waiting_port_ids,
         } = map.road_structures[0].clone()
         {
             ports.pop();
@@ -969,6 +971,7 @@ mod tests {
                 footprint,
                 ports,
                 control,
+                waiting_port_ids,
             };
         }
         let topology = RoadTopology::compile(&map).unwrap();

@@ -21,14 +21,31 @@ use crate::road_topology::{lane_accepts, GIVE_WAY_MILLIS, LIGHTS_MILLIS};
 /// Work out who waits at every junction. Reads the stored avenue sides, so it
 /// runs after [`crate::avenues::refresh_avenue_sides`].
 pub(crate) fn refresh_junction_controls(map: &mut GameMap) {
-    let controls: Vec<_> = map
+    let worked_out: Vec<_> = map
         .road_structures
         .iter()
-        .map(|structure| junction_control(map, structure))
+        .map(|structure| {
+            let control = junction_control(map, structure);
+            let waits = JunctionWaits::with_control(map, structure, control);
+            let waiting_port_ids = structure
+                .ports()
+                .iter()
+                .filter(|port| {
+                    incoming_lane(map, port).is_some_and(|lane| waits.for_lane(lane).is_some())
+                })
+                .map(|port| port.id.clone())
+                .collect::<Vec<_>>();
+            (control, waiting_port_ids)
+        })
         .collect();
-    for (structure, worked_out) in map.road_structures.iter_mut().zip(controls) {
-        if let RoadStructure::AutomaticJunction { control, .. } = structure {
-            *control = worked_out;
+    for (structure, worked_out) in map.road_structures.iter_mut().zip(worked_out) {
+        if let RoadStructure::AutomaticJunction {
+            control,
+            waiting_port_ids,
+            ..
+        } = structure
+        {
+            (*control, *waiting_port_ids) = worked_out;
         }
     }
 }
@@ -57,6 +74,12 @@ fn is_avenue(tile: &Tile) -> bool {
     tile.avenue_side.is_some()
 }
 
+/// Streets give way to every other lane. A lane that comes straight out of a
+/// roundabout is no street: it may well be the avenue going on.
+fn is_street(tile: &Tile) -> bool {
+    !is_avenue(tile) && tile.road_structure_id.is_none()
+}
+
 /// The last tile before the junction at `port`, when vehicles come in there.
 pub(crate) fn incoming_lane<'a>(map: &'a GameMap, port: &RoadPort) -> Option<&'a Tile> {
     let inside = map.tile(port.point)?;
@@ -83,13 +106,17 @@ impl JunctionWaits {
             RoadStructure::AutomaticJunction { control, .. } => *control,
             RoadStructure::Roundabout { .. } => JunctionControl::None,
         };
-        let lanes = structure
+        Self::with_control(map, structure, control)
+    }
+
+    fn with_control(map: &GameMap, structure: &RoadStructure, control: JunctionControl) -> Self {
+        let mut lanes: Vec<_> = structure
             .ports()
             .iter()
             .filter_map(|port| incoming_lane(map, port))
             .filter(|lane| match control {
                 JunctionControl::None => false,
-                JunctionControl::GiveWay => is_avenue(lane),
+                JunctionControl::GiveWay => !is_street(lane),
                 JunctionControl::Lights => true,
             })
             .map(|lane| Point {
@@ -97,16 +124,15 @@ impl JunctionWaits {
                 y: lane.y,
             })
             .collect();
+        // In a fixed order, whatever the order of the ports.
+        lanes.sort();
         Self { control, lanes }
     }
 
     pub(crate) fn for_lane(&self, lane: &Tile) -> Option<JunctionWait> {
         let millis = match self.control {
-            // A lane that comes straight out of a roundabout is no street
-            // either: it may well be the avenue going on.
-            JunctionControl::GiveWay if !is_avenue(lane) && lane.road_structure_id.is_none() => {
-                GIVE_WAY_MILLIS
-            }
+            JunctionControl::GiveWay if is_street(lane) => GIVE_WAY_MILLIS,
+            // Lights stop every side, also vehicles straight out of a roundabout.
             JunctionControl::Lights => LIGHTS_MILLIS,
             _ => return None,
         };
