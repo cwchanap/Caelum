@@ -1622,11 +1622,22 @@ fn follow_avenue(map: &GameMap, points: &[Point]) -> Vec<Point> {
         return points.to_vec();
     };
     let near_side = opposite(oncoming_side(direction));
-    let on_far_side = |point: &Point| {
-        map.tile(*point)
+    // A junction tile has no side of its own. It is on the side of the lane that
+    // leaves the junction along the drag.
+    let is_far_side = |point: Point, way: Heading| {
+        let mut point = point;
+        while map.tile(point).is_some_and(|tile| {
+            tile.road_structure_id.is_some() && tile.road_connections.contains(&way)
+        }) {
+            point = offset(point, way);
+        }
+        map.tile(point)
             .is_some_and(|tile| tile.avenue_side == Some(near_side))
     };
-    if points.iter().any(on_far_side) {
+    if points
+        .iter()
+        .any(|&point| is_far_side(point, direction) || is_far_side(point, opposite(direction)))
+    {
         points
             .iter()
             .map(|&point| offset(point, near_side))
