@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 19 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 20 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
@@ -81,7 +81,7 @@ export type Tool =
   | "roundabout"
   | "track"
   | "remove";
-export type RoadPreset = "twoWay" | "oneWay" | "dualBidirectional";
+export type RoadPreset = "twoWay" | "oneWay" | "dualBidirectional" | "dualBus";
 export type Overlay = "coverage" | "crowding" | "demand" | "traffic";
 
 export interface Point {
@@ -243,6 +243,9 @@ export interface Tile extends Point {
   /** Derived by Rust from the lanes (CAELUM-72 D1): which side this tile's
    *  other half of the avenue is on. Absent = not an avenue. */
   avenueSide?: RoadDirection;
+  /** Paid for as an avenue with bus lanes. The tile has its bus lane while it
+   *  is a one-way avenue lane; end pieces keep the mark without a lane. */
+  busLane?: boolean;
 }
 
 export interface GameMap {
@@ -519,7 +522,9 @@ export interface PlatformOccupancyView {
 
 export interface TrafficFlowView {
   point: Point;
-  flow: number;
+  /** How full the tile is for its own room, 0 to 1. A tile with a bus lane
+   *  fills with half as many cars. */
+  fullness: number;
 }
 
 export interface DemandFlowView {

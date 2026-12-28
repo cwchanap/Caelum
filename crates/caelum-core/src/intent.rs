@@ -10,6 +10,15 @@ pub enum RoadPreset {
     TwoWay,
     OneWay,
     DualBidirectional,
+    /// An avenue whose outer lanes are for buses (CAELUM-75).
+    DualBus,
+}
+
+impl RoadPreset {
+    /// Whether a stroke lays both halves of an avenue.
+    pub(crate) fn is_avenue(self) -> bool {
+        matches!(self, Self::DualBidirectional | Self::DualBus)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

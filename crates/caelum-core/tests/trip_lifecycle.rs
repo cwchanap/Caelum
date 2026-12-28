@@ -517,8 +517,8 @@ fn same_time_worker_sees_prior_selected_car_flow_in_stable_sim_order() {
     assert!(second_arrival_time > first_arrival_time);
     let admitted_flow = traffic::derive_road_flow(&next);
     assert_eq!(
-        admitted_flow.get(&free_flow.path.road_steps()[0].position),
-        Some(&6)
+        admitted_flow.cars(free_flow.path.road_steps()[0].position),
+        6
     );
     let free_road_seconds: f64 = free_flow
         .path
@@ -582,8 +582,8 @@ fn fractional_bus_progress_rescales_only_remaining_time_at_car_departure() {
         "fractional progress stays in normalized coordinates at the flow boundary"
     );
     assert_eq!(
-        traffic::derive_road_flow(&at_departure).get(&(3, 3).into()),
-        Some(&5)
+        traffic::derive_road_flow(&at_departure).cars((3, 3).into()),
+        5
     );
 
     split.tick(total_delta - departure_delta);
@@ -628,7 +628,7 @@ fn scheduled_car_departure_updates_flow_before_fractional_bus_boundary_estimate(
         .expect("bus path has a road step");
 
     assert_eq!(first_step.travel_seconds, 1.25);
-    assert_eq!(flow.get(&first_step.position), Some(&5));
+    assert_eq!(flow.cars(first_step.position), 5);
     assert_eq!(traffic::congestion_multiplier(5), 1.25);
     assert_eq!(
         traffic::effective_road_step_seconds(&flow, &first_step),
@@ -655,7 +655,7 @@ fn arriving_car_contributes_to_bus_step_before_payload_is_cleared() {
     };
 
     let before_flow = traffic::derive_road_flow(&state);
-    assert_eq!(before_flow.get(&current_point), Some(&5));
+    assert_eq!(before_flow.cars(current_point), 5);
     let first_step = current_path
         .road_steps()
         .first()
@@ -672,8 +672,8 @@ fn arriving_car_contributes_to_bus_step_before_payload_is_cleared() {
     assert_eq!(bus.path_step_index, 0);
     assert!((bus.step_progress - 0.8).abs() < 1e-9);
     assert_eq!(
-        traffic::derive_road_flow(&at_arrival).get(&current_point),
-        Some(&4)
+        traffic::derive_road_flow(&at_arrival).cars(current_point),
+        4
     );
     let after_arrival_flow = traffic::derive_road_flow(&at_arrival);
     assert_eq!(
@@ -729,8 +729,14 @@ fn staggered_car_arrivals_resolve_identically_in_coarse_and_split_ticks() {
     assert_eq!(coarse_snapshot.time, split_snapshot.time);
     assert!(coarse_snapshot.active_trips.is_empty());
     assert!(split_snapshot.active_trips.is_empty());
-    assert!(traffic::derive_road_flow(&coarse_snapshot).is_empty());
-    assert!(traffic::derive_road_flow(&split_snapshot).is_empty());
+    assert_eq!(
+        traffic::derive_road_flow(&coarse_snapshot),
+        traffic::RoadFlow::new()
+    );
+    assert_eq!(
+        traffic::derive_road_flow(&split_snapshot),
+        traffic::RoadFlow::new()
+    );
     assert_eq!(coarse_snapshot.metrics.completed_trips, 5);
     assert_eq!(coarse_snapshot.metrics, split_snapshot.metrics);
 }
@@ -758,13 +764,19 @@ fn driving_trip_keeps_payload_and_flow_until_arrival_boundary() {
     let active = &before_arrival.active_trips[0];
     assert_eq!(active.status, TripStatus::Driving);
     assert!(active.private_car_trip.is_some());
-    assert!(!caelum_core::traffic::derive_road_flow(&before_arrival).is_empty());
+    assert_ne!(
+        caelum_core::traffic::derive_road_flow(&before_arrival),
+        traffic::RoadFlow::new()
+    );
 
     engine.tick((arrival_time - before_arrival.time).max(0.0));
     let arrived = engine.snapshot();
     assert!(arrived.active_trips.is_empty());
     assert_eq!(arrived.metrics.completed_trips, 1);
-    assert!(caelum_core::traffic::derive_road_flow(&arrived).is_empty());
+    assert_eq!(
+        caelum_core::traffic::derive_road_flow(&arrived),
+        traffic::RoadFlow::new()
+    );
 }
 
 #[test]

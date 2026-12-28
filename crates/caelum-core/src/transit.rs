@@ -875,7 +875,7 @@ pub(crate) fn vehicle_step_seconds(
 ) -> f64 {
     match (mode, step) {
         (TransitMode::Bus, TransitPathStepRef::Road(step)) => {
-            crate::traffic::effective_road_step_seconds(flow, step)
+            crate::traffic::bus_road_step_seconds(flow, step)
         }
         (_, step) => step.travel_seconds(),
     }

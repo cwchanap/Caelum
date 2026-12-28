@@ -240,6 +240,26 @@ function expectTopmostColor(
   expectTopmostPaint(vertices, point, parseColor(css));
 }
 
+/** An east-west avenue whose tiles x=5..7 have bus lanes; the end pieces at
+ *  x=3 and x=8 keep the mark at x=8 without having a lane. */
+function busLaneState(): GameState {
+  const specs: RoadSpec[] = [];
+  for (const y of [7, 8] as const) {
+    const side = y === 7 ? "south" : "north";
+    for (let x = 3; x <= 8; x += 1) {
+      const end = x === 3 ? "east" : x === 8 ? "west" : undefined;
+      specs.push({
+        point: { x, y },
+        connections: end === undefined ? ["west", "east"] : [end, side],
+        avenueSide: side,
+        oneWay: end !== undefined ? undefined : y === 7 ? "west" : "east",
+        busLane: x >= 5,
+      });
+    }
+  }
+  return withRoadSpecs(createTestGameState(), specs);
+}
+
 /** East-ending narrowing: lanes at x=7..9, end pair at x=10, street east. */
 function eastNarrowingState(): GameState {
   const lanes: RoadSpec[] = [];
@@ -2602,5 +2622,52 @@ describe("buildMapBatch sprite instances", () => {
     expect(su).toBeCloseTo(384 / SPRITE_ATLAS_WIDTH, 6);
     expect(sv).toBeCloseTo(192 / SPRITE_ATLAS_HEIGHT, 6);
     expect(layer).toBe(BUILDING_SPRITE_LAYERS.smallHouse);
+  });
+});
+
+describe("bus lanes", () => {
+  // Tile rows y=7 (224..256) and y=8 (256..288): the outer lanes are the
+  // strips just inside the north and south kerbs.
+  const OUTER_NORTH = 234;
+  const OUTER_SOUTH = 278;
+  const INNER_NORTH = 246;
+  const INNER_SOUTH = 266;
+
+  it("paints the outer lane of both halves and leaves the inner one grey", () => {
+    const { vertices } = buildMapBatch(busLaneState(), "hidden");
+    for (const x of [5, 6, 7]) {
+      const middle = x * tileSize + tileSize / 2;
+      expectTopmostColor(
+        vertices,
+        { x: middle, y: OUTER_NORTH },
+        colors.roadBusLane,
+      );
+      expectTopmostColor(
+        vertices,
+        { x: middle, y: OUTER_SOUTH },
+        colors.roadBusLane,
+      );
+      expectTopmostColor(vertices, { x: middle, y: INNER_NORTH }, colors.road);
+      expectTopmostColor(vertices, { x: middle, y: INNER_SOUTH }, colors.road);
+    }
+  });
+
+  it("keeps plain avenue tiles and marked end pieces grey", () => {
+    const { vertices } = buildMapBatch(busLaneState(), "hidden");
+    for (const x of [4, 8]) {
+      const point = { x: x * tileSize + 10, y: OUTER_NORTH };
+      expectTopmostColor(vertices, point, colors.road);
+    }
+  });
+
+  it("closes the bus lane off with a solid line where an avenue has dashes", () => {
+    const { vertices } = buildMapBatch(busLaneState(), "hidden");
+    const line = (x: number, topmost: string) =>
+      expectTopmostColor(vertices, { x, y: 240 }, topmost);
+    // A dash covers the first half of each 16px period, a gap the second.
+    line(4 * tileSize + 4, colors.roadLaneLine);
+    line(4 * tileSize + 12, colors.road);
+    line(6 * tileSize + 4, colors.roadLaneLine);
+    line(6 * tileSize + 12, colors.roadLaneLine);
   });
 });

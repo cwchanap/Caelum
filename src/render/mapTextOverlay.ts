@@ -137,6 +137,7 @@ function pricedPlacementBadge(
 const ROAD_DRAG_HINTS: Partial<Record<RoadPreset, string>> = {
   oneWay: "Drag for a one-way street",
   dualBidirectional: "Drag for an avenue",
+  dualBus: "Drag for an avenue with bus lanes",
 };
 
 /** The badge shown while a preview request is outstanding, or the plain tool

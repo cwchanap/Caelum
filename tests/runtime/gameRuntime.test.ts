@@ -5,6 +5,7 @@ import {
   type GameplayRejection,
   type Point,
   type RoadDirection,
+  type RoadPreset,
   type RouteLegPath,
   type Stop,
 } from "../../src/domain/types";
@@ -286,9 +287,7 @@ function updateTile(
   };
 }
 
-function roadDirectionForPreset(
-  preset: "twoWay" | "oneWay" | "dualBidirectional",
-): RoadDirection | undefined {
+function roadDirectionForPreset(preset: RoadPreset): RoadDirection | undefined {
   return preset === "twoWay" ? undefined : "east";
 }
 

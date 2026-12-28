@@ -12,11 +12,3 @@ export const CROWDING_FULL_ALPHA = 1;
 export function demandAlpha(count: number): number {
   return 1 - Math.pow(1 - 0.24, count);
 }
-
-/** Presentation flow is derived in Rust against the same road-capacity model. */
-export const ROAD_FLOW_CAPACITY = 4;
-export const MAX_CONGESTION_MULTIPLIER = 3;
-
-export function trafficAlpha(flow: number): number {
-  return Math.min(flow / (ROAD_FLOW_CAPACITY * MAX_CONGESTION_MULTIPLIER), 1);
-}

@@ -1316,9 +1316,9 @@ mod tests {
                 600.0,
             ),
         )]);
-        let mut heavy = BTreeMap::new();
-        heavy.insert(Point::from((2, 4)), 8u16);
-        heavy.insert(Point::from((3, 4)), 8u16);
+        let mut heavy = RoadFlow::new();
+        heavy.insert(Point::from((2, 4)), 8);
+        heavy.insert(Point::from((3, 4)), 8);
 
         let metrics = metrics(
             true,
@@ -1632,7 +1632,7 @@ mod tests {
             ),
             // empty terminal reversal: 0s. The stored total (999s) must be
             // ignored — cycle math sums steps, unlike
-            // `traffic::effective_road_path_seconds`.
+            // `traffic::bus_road_path_seconds`.
             leg(
                 RouteLegKind::TerminalReversal,
                 ServiceDirection::Outbound,
@@ -1671,8 +1671,8 @@ mod tests {
         .round_trip_seconds;
         assert_eq!(free_flow, 306.0, "2 stand + 100 + 0 + 2 stand + 200 + 2");
 
-        let mut congested = BTreeMap::new();
-        congested.insert(outbound_point, 8u16);
+        let mut congested = RoadFlow::new();
+        congested.insert(outbound_point, 8);
         let congested = metrics(
             true,
             &route.legs,

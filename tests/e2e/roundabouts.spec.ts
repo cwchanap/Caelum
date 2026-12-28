@@ -438,7 +438,7 @@ test("a Roads group hotkey mid-drag abandons the stroke without placing the newl
   await createDefaultCity(page, "Mid-drag Hotkey", "blankGrid");
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
 
-  // Arm Street through the open Roads leaf so digit 4 owns Compact
+  // Arm Street through the open Roads leaf so digit 5 owns Compact
   // Roundabout while the dock stays open for the group hotkey.
   await openCommandDestination(page, "build");
   await page.getByTestId("command-plate-roads").click();
@@ -456,9 +456,9 @@ test("a Roads group hotkey mid-drag abandons the stroke without placing the newl
     .poll(async () => (await runtimeSnapshot(page)).ui.drag)
     .not.toBeNull();
 
-  // Digit 4 is the Roads leaf's Compact Roundabout shortcut: it arms the
+  // Digit 5 is the Roads leaf's Compact Roundabout shortcut: it arms the
   // click tool and clears the in-flight drag while the button is held.
-  await page.keyboard.press("4");
+  await page.keyboard.press("5");
   await expect
     .poll(async () => {
       const ui = (await runtimeSnapshot(page)).ui;
@@ -528,7 +528,7 @@ test("a chorded mouse release of an abandoned drag does not place the armed roun
   const canvas = page.locator("canvas[data-runtime-canvas='true']");
 
   // Same setup as the mid-drag hotkey test: Street armed through the open
-  // Roads leaf so digit 4 owns Compact Roundabout.
+  // Roads leaf so digit 5 owns Compact Roundabout.
   await openCommandDestination(page, "build");
   await page.getByTestId("command-plate-roads").click();
   await page.getByTestId("build-item-road-twoWay").click();
@@ -545,7 +545,7 @@ test("a chorded mouse release of an abandoned drag does not place the armed roun
     .poll(async () => (await runtimeSnapshot(page)).ui.drag)
     .not.toBeNull();
 
-  await page.keyboard.press("4");
+  await page.keyboard.press("5");
   await expect
     .poll(async () => {
       const ui = (await runtimeSnapshot(page)).ui;

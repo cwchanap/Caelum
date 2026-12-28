@@ -41,7 +41,11 @@ import type {
   WaitingLocationView,
 } from "../../domain/types";
 import type { SnapshotError, SnapshotResult } from "./persistenceContract";
-export type RoadPresetIntent = "twoWay" | "oneWay" | "dualBidirectional";
+export type RoadPresetIntent =
+  | "twoWay"
+  | "oneWay"
+  | "dualBidirectional"
+  | "dualBus";
 
 export interface RustRouteLegPath extends Omit<
   RouteLegPath,
@@ -389,6 +393,8 @@ export interface AuthoredRoadTilePreview {
   roadStructureId?: string | null;
   /** serde_wasm_bindgen may omit Rust Option::None; Tauri JSON emits null. */
   avenueSide?: Heading | null;
+  /** Whether the tile will have a bus lane; left out when it won't. */
+  busLane?: boolean;
 }
 
 export interface RoadMutationPreviewResponse {

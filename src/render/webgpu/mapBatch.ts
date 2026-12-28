@@ -83,6 +83,10 @@ export const ROAD_SIDE_INSET = 0.1 * tileSize;
 export const ROAD_CLOSED_TIP_INSET = 0.25 * tileSize;
 const ROAD_HALF_WIDTH = ROAD_WIDTH / 2;
 const ROAD_CORNER_RADIUS = ROAD_SIDE_INSET;
+/** From the middle of an avenue tile to the middle of its bus lane, which lies
+ *  between the outer kerb and the lane line. */
+export const BUS_LANE_CENTER_PX =
+  (ROAD_HALF_WIDTH - CURB_WIDTH + LANE_LINE_WIDTH / 2) / 2;
 
 const GRID = parseColor(colors.grid);
 const GRID_FAINT = withAlpha(GRID, GRID_FAINT_ALPHA);
@@ -100,6 +104,7 @@ const BUILDING_SHADOW = parseColor(BUILDING_SHADOW_COLOR);
 const CURB = parseColor(colors.roadCurb);
 const AVENUE_LINE = parseColor(colors.roadAvenueLine);
 const LANE_LINE = parseColor(colors.roadLaneLine);
+const BUS_LANE = parseColor(colors.roadBusLane);
 const BOARD_FRAME = parseColor(colors.boardFrame);
 const BOARD_FRAME_BEVEL = parseColor(colors.boardFrameBevel);
 
@@ -430,6 +435,68 @@ function drawLaneMarkings(
       LANE_LINE_WIDTH,
       LANE_DASH_LENGTH,
       LANE_GAP_LENGTH,
+      LANE_LINE,
+    );
+  }
+}
+
+/** Whether buses have their own lane here: the outer half of a one-way avenue
+ *  tile. End pieces can carry the mark, but have no lane. */
+export function hasBusLane(
+  tile: Pick<Tile, "busLane" | "oneWay" | "avenueSide">,
+): boolean {
+  return (
+    tile.busLane === true &&
+    tile.oneWay !== undefined &&
+    tile.avenueSide !== undefined
+  );
+}
+
+/** The red-brown bus lane: the asphalt between the outer kerb and the lane
+ *  line in the middle of the tile. */
+function drawBusLane(
+  g: SolidGeometry,
+  facts: AvenueEdgeGeometry & { avenueSide: Heading },
+): void {
+  const middle = center(facts.tile);
+  const silhouette = buildRoadSilhouette(
+    facts.tile,
+    facts.open,
+    facts.mode,
+    CURB_WIDTH,
+    facts.corners,
+    facts.avenueSide,
+  );
+  for (const cell of silhouetteCells(silhouette)) {
+    const left =
+      facts.avenueSide === "west" ? Math.max(cell.left, middle.x) : cell.left;
+    const right =
+      facts.avenueSide === "east" ? Math.min(cell.right, middle.x) : cell.right;
+    const top =
+      facts.avenueSide === "north" ? Math.max(cell.top, middle.y) : cell.top;
+    const bottom =
+      facts.avenueSide === "south"
+        ? Math.min(cell.bottom, middle.y)
+        : cell.bottom;
+    if (right > left && bottom > top) {
+      g.rect(left, top, right - left, bottom - top, BUS_LANE);
+    }
+  }
+}
+
+/** The solid line that keeps cars out of the bus lane; it takes the place of
+ *  the dashed lane line. */
+function drawBusLaneLine(
+  g: SolidGeometry,
+  tile: Tile,
+  avenueSide: Heading,
+): void {
+  for (const heading of tile.roadConnections) {
+    if (heading === avenueSide) continue;
+    g.thickLine(
+      center(tile),
+      connectionEndpoint(tile, heading),
+      LANE_LINE_WIDTH,
       LANE_LINE,
     );
   }
@@ -2717,6 +2784,10 @@ export function buildMapBatch(
       avenueSide,
     });
   }
+  for (const { tile, open, corners, mode, avenueSide } of roadTiles) {
+    if (avenueSide === undefined || !hasBusLane(tile)) continue;
+    drawBusLane(g, { tile, open, corners, mode, avenueSide });
+  }
 
   if (gridMode !== "hidden") {
     const grid = gridMode === "faint" ? GRID_FAINT : GRID;
@@ -2824,7 +2895,9 @@ export function buildMapBatch(
   }
   for (const { tile, mode, avenueSide } of roadTiles) {
     if (mode !== "ordinary") continue;
-    if (avenueSide !== undefined) {
+    if (avenueSide !== undefined && hasBusLane(tile)) {
+      drawBusLaneLine(g, tile, avenueSide);
+    } else if (avenueSide !== undefined) {
       drawLaneMarkings(g, tile, avenueSide);
     } else if (tile.oneWay !== undefined) {
       drawLaneMarkings(g, tile);

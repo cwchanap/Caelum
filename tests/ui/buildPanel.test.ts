@@ -177,6 +177,9 @@ describe("BuildPanel item cards", () => {
     expect(screen.getByTestId("build-item-road-dual")).toHaveTextContent(
       "2 wide · $200/tile",
     );
+    expect(screen.getByTestId("build-item-road-dualBus")).toHaveTextContent(
+      "Avenue + bus lanes 2 wide · $300/tile",
+    );
     expect(
       screen.getByTestId("build-item-compactRoundabout"),
     ).toHaveTextContent("2×2 · $1,000");
@@ -221,15 +224,9 @@ describe("BuildPanel item cards", () => {
       "../../src/assets/sunny-diorama/build-items/*.webp",
       { eager: true, import: "default" },
     );
-    // Staged for HPA-951 (CAELUM-63) before the catalog entry lands.
-    const stagedArtIds = ["road-dualBus"];
-    const allArtIds = Object.keys(art).map((path) =>
-      path.slice(path.lastIndexOf("/") + 1, -".webp".length),
-    );
-    for (const stagedId of stagedArtIds) {
-      expect(allArtIds).toContain(stagedId);
-    }
-    const artIds = allArtIds.filter((id) => !stagedArtIds.includes(id)).sort();
+    const artIds = Object.keys(art)
+      .map((path) => path.slice(path.lastIndexOf("/") + 1, -".webp".length))
+      .sort();
     const itemIds = BUILD_GROUPS.flatMap((group) => groupItems(group))
       .map((item) => item.id)
       .sort();
@@ -568,14 +565,15 @@ describe("BuildPanel shortcuts", () => {
     }
   });
 
-  it("keeps Roads 1-5 aligned with the group's item order", () => {
+  it("keeps Roads 1-6 aligned with the group's item order", () => {
     renderPanel({ activeBuildGroup: "roads" });
     for (const [id, key] of [
       ["road-twoWay", "1"],
       ["road-oneWay", "2"],
       ["road-dual", "3"],
-      ["compactRoundabout", "4"],
-      ["standardRoundabout", "5"],
+      ["road-dualBus", "4"],
+      ["compactRoundabout", "5"],
+      ["standardRoundabout", "6"],
     ]) {
       expect(screen.getByTestId(`build-item-${id}`)).toHaveAttribute(
         "aria-keyshortcuts",
@@ -693,8 +691,8 @@ describe("BuildPanel footer", () => {
     const tips = [
       [
         "roads",
-        "Build on the map. Pick another road here or press 1–5. Esc stops placing.",
-        ["1–5", "Esc"],
+        "Build on the map. Pick another road here or press 1–6. Esc stops placing.",
+        ["1–6", "Esc"],
       ],
       [
         "transit",

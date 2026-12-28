@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 mod common;
 
 use common::corridor;
@@ -103,7 +101,7 @@ fn derive_road_flow_counts_one_driving_trip_once_per_unique_road_point() {
 
     assert_eq!(
         derive_road_flow(&state),
-        BTreeMap::from([(repeated, 1), (other, 1)])
+        RoadFlow::from_iter([(repeated, 1), (other, 1)])
     );
 }
 
@@ -115,7 +113,7 @@ fn add_car_path_to_flow_counts_each_admitted_car_once_per_road_point() {
 
     add_car_path_to_flow(&mut flow, &road_path(&[shared, shared, other]));
 
-    assert_eq!(flow, BTreeMap::from([(shared, 1), (other, 1)]));
+    assert_eq!(flow, RoadFlow::from_iter([(shared, 1), (other, 1)]));
 }
 
 #[test]
@@ -165,7 +163,10 @@ fn non_driving_trips_and_buses_do_not_contribute_to_flow() {
         parked_position: None,
     });
 
-    assert_eq!(derive_road_flow(&state), BTreeMap::from([(car_point, 1)]));
+    assert_eq!(
+        derive_road_flow(&state),
+        RoadFlow::from_iter([(car_point, 1)])
+    );
 }
 
 #[test]
@@ -180,8 +181,8 @@ fn two_driving_cars_sharing_a_point_produce_flow_two() {
         ),
     ]);
 
-    assert_eq!(derive_road_flow(&state).get(&shared), Some(&2));
-    assert_eq!(derive_road_flow(&state).get(&point(6, 5)), Some(&1));
+    assert_eq!(derive_road_flow(&state).cars(shared), 2);
+    assert_eq!(derive_road_flow(&state).cars(point(6, 5)), 1);
 }
 
 fn blank_snapshot(width: u8, height: u8) -> caelum_core::GameSnapshot {
@@ -201,6 +202,7 @@ fn blank_snapshot(width: u8, height: u8) -> caelum_core::GameSnapshot {
                 road_connections: Vec::new(),
                 road_structure_id: None,
                 avenue_side: None,
+                bus_lane: false,
             })
         })
         .collect();
@@ -329,7 +331,7 @@ fn effective_road_path_seconds_uses_current_flow_per_transition() {
     let candidate_path = road_path(&[repeated, repeated, other]);
 
     let flow = derive_road_flow(&state);
-    assert_eq!(flow.get(&repeated), Some(&4));
+    assert_eq!(flow.cars(repeated), 4);
     assert_eq!(effective_road_path_seconds(&flow, &candidate_path), 3.0);
 }
 

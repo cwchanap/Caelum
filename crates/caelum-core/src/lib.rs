@@ -27,6 +27,7 @@ pub(crate) mod avenues;
 pub(crate) mod build_undo;
 pub mod building_catalog;
 pub mod buildings;
+pub(crate) mod bus_lanes;
 pub mod clock;
 pub mod commute;
 pub(crate) mod cost_policy;

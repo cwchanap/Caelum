@@ -1,10 +1,12 @@
 import type {
+  GameMap,
   GameState,
   PathGeometry,
   RouteLegPath,
   TripPosition,
   Vehicle,
 } from "../../domain/types";
+import { ROAD_DIRECTION_OFFSET } from "../../domain/types";
 import type { UiState } from "../../ui/uiState";
 import { tileCenter, tileSize } from "../boardTransform";
 import { colors } from "../colors";
@@ -16,6 +18,7 @@ import {
   VEHICLE_MIN_SCREEN_LENGTH_PX,
   VEHICLE_MIN_SCREEN_WIDTH_PX,
 } from "../gameplayRenderer";
+import { BUS_LANE_CENTER_PX, hasBusLane } from "./mapBatch";
 import { parseColor, withAlpha, type Rgba } from "./primitives";
 import {
   corridorsFor,
@@ -145,7 +148,13 @@ function latestSample(
           ).translatePoint(vehicle.parkedPosition);
     return { point: tileCenter(point), angle: null };
   }
-  return sampleStep(vehicle, step.geometry, vehicle.stepProgress, corridors);
+  return sampleStep(
+    state,
+    vehicle,
+    step.geometry,
+    vehicle.stepProgress,
+    corridors,
+  );
 }
 
 /** Terminal/road-access anchor for a zero-step terminal reversal: the bus
@@ -399,7 +408,13 @@ function sameStepSample(
   const progress =
     previousVehicle.stepProgress +
     (latestVehicle.stepProgress - previousVehicle.stepProgress) * alpha;
-  return sampleStep(latestVehicle, latestStep.geometry, progress, corridors);
+  return sampleStep(
+    latestState,
+    latestVehicle,
+    latestStep.geometry,
+    progress,
+    corridors,
+  );
 }
 
 /** One adjacent step forward on the same itinerary path: interpolate through
@@ -439,6 +454,7 @@ function adjacentStepSample(
     const progress =
       1 - (remainingPrevious - target) / previousStep.travelSeconds;
     return sampleStep(
+      latestState,
       latestVehicle,
       previousStep.geometry,
       progress,
@@ -446,14 +462,31 @@ function adjacentStepSample(
     );
   }
   const progress = (target - remainingPrevious) / latestStep.travelSeconds;
-  return sampleStep(latestVehicle, latestStep.geometry, progress, corridors);
+  return sampleStep(
+    latestState,
+    latestVehicle,
+    latestStep.geometry,
+    progress,
+    corridors,
+  );
 }
 
 function validSeconds(travelSeconds: number): boolean {
   return Number.isFinite(travelSeconds) && travelSeconds > 0;
 }
 
+/** How far a bus in the tile's bus lane drives from the middle of the tile. */
+function busLaneShift(map: GameMap, at: TripPosition): TripPosition {
+  const tile = map.tiles[at.y * map.width + at.x];
+  if (tile?.avenueSide === undefined || !hasBusLane(tile)) {
+    return { x: 0, y: 0 };
+  }
+  const side = ROAD_DIRECTION_OFFSET[tile.avenueSide];
+  return { x: -side.x * BUS_LANE_CENTER_PX, y: -side.y * BUS_LANE_CENTER_PX };
+}
+
 function sampleStep(
+  state: GameState,
   vehicle: Vehicle,
   geometry: PathGeometry,
   progress: number,
@@ -466,8 +499,16 @@ function sampleStep(
     corridors,
   ).geometry;
   const sample = pointAndTangentAt(presented, clamped);
+  const point = tileCenter(sample.point);
+  // A bus moves over into the bus lane, and back, on the way between tiles.
+  if (vehicle.mode === "bus" && geometry.kind !== "arc") {
+    const from = busLaneShift(state.map, geometry.from);
+    const to = busLaneShift(state.map, geometry.to);
+    point.x += from.x + (to.x - from.x) * clamped;
+    point.y += from.y + (to.y - from.y) * clamped;
+  }
   return {
-    point: tileCenter(sample.point),
+    point,
     angle: Math.atan2(sample.tangent.y, sample.tangent.x),
   };
 }

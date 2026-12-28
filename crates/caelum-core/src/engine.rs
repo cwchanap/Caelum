@@ -107,6 +107,7 @@ fn tile_layer_changed(before: &GameSnapshot, after: &GameSnapshot, point: &Point
                 || before.road_connections != after.road_connections
                 || before.road_structure_id != after.road_structure_id
                 || before.avenue_side != after.avenue_side
+                || before.bus_lane != after.bus_lane
         }
         _ => before != after,
     }
@@ -434,7 +435,8 @@ impl GameEngine {
                     .all(|(new, prev)| new.road_connections == prev.road_connections
                         && new.one_way == prev.one_way
                         && new.road_structure_id == prev.road_structure_id
-                        && new.avenue_side == prev.avenue_side),
+                        && new.avenue_side == prev.avenue_side
+                        && new.bus_lane == prev.bus_lane),
             "tick modified road fields without recompiling topology"
         );
         let shell_changed = next != self.snapshot;

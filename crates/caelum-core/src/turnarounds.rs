@@ -810,6 +810,19 @@ mod random_cities {
             derived, map,
             "re-deriving ports, avenue sides and junction controls must change nothing"
         );
+        // (4) Only avenues have bus lanes, and never in one direction only.
+        for tile in map.tiles.iter().filter(|tile| tile.bus_lane) {
+            let point = Point {
+                x: tile.x,
+                y: tile.y,
+            };
+            let side = tile.avenue_side.expect("only an avenue has a bus lane");
+            let other_half = map.tile(offset(point, side)).expect("the other half");
+            assert!(
+                other_half.bus_lane || other_half.road_structure_id.is_some(),
+                "one side only at {point:?}"
+            );
+        }
     }
 
     /// Seeded random building (brief Risks table / ruling R3): ten cities,
@@ -888,7 +901,8 @@ mod random_cities {
                     let preset = match rng.below(4) {
                         0 => RoadPreset::TwoWay,
                         1 => RoadPreset::OneWay,
-                        _ => RoadPreset::DualBidirectional,
+                        2 => RoadPreset::DualBidirectional,
+                        _ => RoadPreset::DualBus,
                     };
                     if rng.below(2) == 0 {
                         let x0 = 2 + rng.below(19) as i32;

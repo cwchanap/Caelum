@@ -64,6 +64,16 @@ pub fn apply_road_mutation(
     if let RoadMutation::PlaceRoundabout { origin, size } = mutation {
         return crate::roundabouts::place_roundabout(state, *origin, *size);
     }
+    let followed = match mutation {
+        RoadMutation::LayRoadLine { points, preset } if preset.is_avenue() => {
+            Some(RoadMutation::LayRoadLine {
+                points: follow_avenue(&state.map, points),
+                preset: *preset,
+            })
+        }
+        _ => None,
+    };
+    let mutation = followed.as_ref().unwrap_or(mutation);
     // Track is not a road change (D1): it never runs the sequence below, in
     // the preview or on release. The engine commits track through `transit::`
     // directly, so the preview returns before the road steps too.
@@ -108,7 +118,7 @@ pub fn apply_road_mutation(
         }
     }
     let mut tile_report = RoadTileReport::default();
-    let (cost, mut reused_one_way_tiles) = apply_linear_tiles_in_order(
+    let (mut cost, mut reused_one_way_tiles) = apply_linear_tiles_in_order(
         &baseline,
         &mut candidate,
         mutation,
@@ -116,8 +126,8 @@ pub fn apply_road_mutation(
         contact,
     )?;
     let RoadTileReport {
-        changed_tiles,
-        skipped_tiles,
+        mut changed_tiles,
+        mut skipped_tiles,
         blocked_tiles,
         unaffordable_tiles,
     } = tile_report;
@@ -131,7 +141,7 @@ pub fn apply_road_mutation(
             cost,
         });
     }
-    if avenue.is_some() {
+    if let Some(plan) = &avenue {
         // The preflight already refused every blocked tile, so a leftover
         // here is a logic regression; keep the all-or-nothing promise anyway.
         if let Some(point) = blocked_tiles.first() {
@@ -143,6 +153,10 @@ pub fn apply_road_mutation(
         reused_one_way_tiles.retain(|(point, direction)| {
             crate::avenues::is_paired_lane(&baseline.map, *point, *direction)
         });
+        let marked = crate::bus_lanes::mark_stroke(&mut candidate.map, &plan.rows, plan.bus_lanes);
+        changed_tiles.extend(marked);
+        deduplicate_points(&mut changed_tiles);
+        skipped_tiles.retain(|point| !changed_tiles.contains(point));
     }
     // A stroke that leaves the plain lanes untouched authored nothing. Check
     // before finalization: restoring turnarounds can change open ends outside
@@ -197,6 +211,7 @@ pub fn apply_road_mutation(
         }
         // Money is the last cause: the whole worked-out stroke is priced
         // once, after the map is known, not tile by tile while authoring.
+        cost += crate::bus_lanes::added_cost(&state.map, &candidate.map, &plan.rows);
         let authorized = CostPolicy::from_snapshot(&baseline)
             .quote(cost, candidate.budget)
             .authorize()?;
@@ -430,7 +445,7 @@ fn lay_road_line(
 
     let forward = line_direction(points);
     let dual_direction = canonical_line_direction(points);
-    if preset == RoadPreset::DualBidirectional {
+    if preset.is_avenue() {
         if let Some(direction) = dual_direction {
             if reverse_lane_offset_overflows(points, direction) {
                 return Err(GameplayRejection::at(
@@ -443,11 +458,11 @@ fn lay_road_line(
     let direction = match preset {
         RoadPreset::TwoWay => None,
         RoadPreset::OneWay => forward,
-        RoadPreset::DualBidirectional => dual_direction,
+        RoadPreset::DualBidirectional | RoadPreset::DualBus => dual_direction,
     };
     let axis_direction = axis_resolved_stroke_direction(points);
     let axis_resolved = axis_direction.is_some();
-    let reverse_points = if preset == RoadPreset::DualBidirectional {
+    let reverse_points = if preset.is_avenue() {
         dual_direction.map(|canonical| reverse_lane_points(points, canonical))
     } else {
         None
@@ -881,7 +896,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
     let direction = match preset {
         RoadPreset::TwoWay => None,
         RoadPreset::OneWay => line_direction(points),
-        RoadPreset::DualBidirectional => canonical_line_direction(points),
+        RoadPreset::DualBidirectional | RoadPreset::DualBus => canonical_line_direction(points),
     };
     for point in points {
         if let Some(tile) = map.tile_mut(*point) {
@@ -894,7 +909,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
     }
     connect_authored_sequence(map, points);
 
-    if preset == RoadPreset::DualBidirectional {
+    if preset.is_avenue() {
         if let Some(direction) = direction {
             let reverse_points = reverse_lane_points(points, direction);
             for point in &reverse_points {
@@ -1194,6 +1209,9 @@ pub(crate) fn restore_unowned_lane_directions(
     map: &mut GameMap,
     candidate_points: &HashSet<Point>,
 ) {
+    // Written after the walk, so that no tile reads one that is itself coming
+    // back.
+    let mut restored = Vec::new();
     for point in candidate_points.iter().copied() {
         let Some(tile) = map.tile(point) else {
             continue;
@@ -1213,12 +1231,16 @@ pub(crate) fn restore_unowned_lane_directions(
             }
         }
         if inferred.len() == 1 {
-            // `tile` was fetched above; skip defensively if it vanished between
-            // the read and this write (should be impossible, but a panic here
-            // would poison the Tauri Mutex).
-            if let Some(tile) = map.tile_mut(point) {
-                tile.one_way = inferred.first().copied();
+            if let Some(direction) = inferred.first().copied() {
+                let bus_lane = crate::bus_lanes::comes_back(map, point, direction);
+                restored.push((point, direction, bus_lane));
             }
+        }
+    }
+    for (point, direction, bus_lane) in restored {
+        if let Some(tile) = map.tile_mut(point) {
+            tile.one_way = Some(direction);
+            tile.bus_lane = bus_lane;
         }
     }
 }
@@ -1586,12 +1608,42 @@ fn has_axis(connections: &[Heading], horizontal: bool) -> bool {
         .any(|heading| horizontal == matches!(heading, Heading::East | Heading::West))
 }
 
-pub(crate) fn road_line_footprint(points: &[Point], preset: RoadPreset) -> Vec<Point> {
+/// The row an avenue stroke is laid from. A drag along the far side of an avenue
+/// follows that avenue instead of starting a second row beside it (CAELUM-75),
+/// so it moves over to the near side.
+fn follow_avenue(map: &GameMap, points: &[Point]) -> Vec<Point> {
+    if stroke_direction_overflows(points) || axis_resolved_stroke_direction(points).is_none() {
+        return points.to_vec();
+    }
+    let Some(direction) = canonical_line_direction(points) else {
+        return points.to_vec();
+    };
+    let near_side = opposite(oncoming_side(direction));
+    let sides = crate::avenues::derive_avenue_sides(map);
+    if points
+        .iter()
+        .any(|point| sides.get(point) == Some(&near_side))
+    {
+        points
+            .iter()
+            .map(|&point| offset(point, near_side))
+            .collect()
+    } else {
+        points.to_vec()
+    }
+}
+
+pub(crate) fn road_line_footprint(
+    map: &GameMap,
+    points: &[Point],
+    preset: RoadPreset,
+) -> Vec<Point> {
     let mut footprint = points.to_vec();
-    if preset == RoadPreset::DualBidirectional {
-        if let Some(direction) = canonical_line_direction(points) {
-            if !reverse_lane_offset_overflows(points, direction) {
-                footprint.extend(reverse_lane_points(points, direction));
+    if preset.is_avenue() {
+        footprint = follow_avenue(map, points);
+        if let Some(direction) = canonical_line_direction(&footprint) {
+            if !reverse_lane_offset_overflows(&footprint, direction) {
+                footprint.extend(reverse_lane_points(&footprint, direction));
             }
         }
     }
@@ -1652,6 +1704,10 @@ fn is_valid_road_placement(state: &GameSnapshot, point: Point) -> bool {
 /// step read, and the taken-over tiles the finished map must keep as avenue
 /// or junction.
 struct AvenueStrokePlan {
+    /// The stroke's two rows, tile for tile across from each other.
+    rows: [Vec<Point>; 2],
+    /// Whether the stroke puts bus lanes on its tiles or takes them out.
+    bus_lanes: bool,
     /// The row arrows taken-over streets carry before authoring. Kept as
     /// point overrides so the contact check needs no cloned widened map.
     arrow_overrides: HashMap<Point, Heading>,
@@ -1672,7 +1728,7 @@ fn avenue_stroke_plan(
     let RoadMutation::LayRoadLine { points, preset } = mutation else {
         return Ok(None);
     };
-    if *preset != RoadPreset::DualBidirectional {
+    if !preset.is_avenue() {
         return Ok(None);
     }
     // The direction helpers below subtract consecutive stroke coordinates;
@@ -1798,6 +1854,8 @@ fn avenue_stroke_plan(
     }
 
     Ok(Some(AvenueStrokePlan {
+        rows: [points.clone(), reverse_points],
+        bus_lanes: *preset == RoadPreset::DualBus,
         arrow_overrides,
         taken_over,
     }))
