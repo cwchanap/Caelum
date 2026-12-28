@@ -16,7 +16,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 17,
+      "schemaVersion": 18,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -570,7 +570,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 17,
+      "schemaVersion": 18,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -2266,7 +2266,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 17,
+      "schemaVersion": 18,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0

@@ -1,7 +1,7 @@
 # CAELUM-74 implementation plan — riders count the real wait, and stops take time
 
 **Goal:** buying another bus wins riders, and every extra stop costs a line some time.
-**Ticket:** [CAELUM-74](https://app.plane.so/cwchanap/browse/CAELUM-74/) (HPA-950) · **Design:** [spec](../specs/2026-12-26-caelum-74-real-wait-stop-time-design.md) · **Base:** `3796f98`
+**Ticket:** [CAELUM-74](https://app.plane.so/cwchanap/browse/CAELUM-74/) (HPA-950) · **Design:** [spec](../specs/2026-12-26-caelum-74-real-wait-stop-time-design.md) · **Base:** `49346e47` (rebased; originally `3796f98`)
 
 One PR: `crates/caelum-core`, one line in the Lines panel with its data, and the docs. No new dependency, art or sound. Both hosts pick the change up from the core.
 
@@ -12,8 +12,8 @@ One PR: `crates/caelum-core`, one line in the Lines panel with its data, and the
 Movement, wait accounting and the placement of new vehicles land together. A new vehicle is often placed in the middle of a leg, and the save check refuses it there without its finished stand.
 
 - [ ] `transit.rs`: the two stop times in one place, and one helper that says how long a leg starts with a stand.
-- [ ] `model.rs`: the time a vehicle has stood, on `Vehicle`. Schema 17 in Rust and TypeScript, no migration. In TypeScript only the saved vehicle, `RustVehicle` in `src/runtime/backend/types.ts`, gets the field.
-- [ ] Store namespaces: move `CITY_DIRECTORY` in `src-tauri/src/city_store.rs` to `cities-v12`, and `DEFAULT_DATABASE_NAME`/`DATABASE_VERSION` in `src/persistence/indexedDbCitySaveStore.ts` to `caelum-city-saves-v12`/12. Update both stores' tests; schema-16 records stay in v11, unread and untouched.
+- [ ] `model.rs`: the time a vehicle has stood, on `Vehicle`. Schema 18 in Rust and TypeScript, because CAELUM-65 took schema 17 on main; no migration. In TypeScript only the saved vehicle, `RustVehicle` in `src/runtime/backend/types.ts`, gets the field.
+- [ ] Store namespaces: move `CITY_DIRECTORY` in `src-tauri/src/city_store.rs` to `cities-v13`, and `DEFAULT_DATABASE_NAME`/`DATABASE_VERSION` in `src/persistence/indexedDbCitySaveStore.ts` to `caelum-city-saves-v13`/13. Update both stores' tests; schema-17 records stay in v12, unread and untouched.
 - [ ] `persistence/entities.rs`: the save check accepts a value from zero to the stand of the vehicle's own leg, and only the full stand when the vehicle is past the start of the leg. It reuses the existing "progress out of range" error.
 - [ ] `transit.rs`: the vehicle stands before a service leg. People get off on arrival. They get on only at the moment the stand ends, and the boarding check at the start of `tick_vehicles` is deleted. The stand is handled before the shortcut for legs without steps. The function that tells the tick where to split reports the end of a stand as well as an arrival. Give it a name that is still true.
 - [ ] `route_lifecycle.rs`: the places that put a vehicle back at the start of a leg share one reset, which also clears the time it has stood.

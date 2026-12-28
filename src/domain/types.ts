@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 17 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 18 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
