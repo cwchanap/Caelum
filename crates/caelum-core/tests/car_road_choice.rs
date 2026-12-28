@@ -8,6 +8,7 @@ use caelum_core::model::{
     ScheduledActivityKind, Sim, TransitPath,
 };
 use caelum_core::road_topology::RoadState;
+use caelum_core::traffic::derive_road_flow;
 use caelum_core::{
     GameEngine, GameIntent, RoadPreset, RouteChoiceBatchStats, SandboxCreationRequest,
 };
@@ -342,9 +343,8 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
     apply(&mut engine, GameIntent::SetPaused { paused: false });
     apply(&mut engine, GameIntent::SetSpeed { speed: 4 });
 
-    // How full the Traffic overlay shows the (upper, lower) road at its fullest,
-    // each morning.
-    let mut mornings = [(0.0f64, 0.0f64); 2];
+    // Cars on the (upper, lower) road at the busiest moment, each morning.
+    let mut mornings = [(0u16, 0u16); 2];
     loop {
         let frame = engine.tick(1.0).update.frame;
         let day = (frame.time / GAME_DAY_SECONDS) as usize;
@@ -354,12 +354,8 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
         if frame.time % GAME_DAY_SECONDS >= GAME_DAY_SECONDS / 2.0 {
             continue;
         }
-        let fullness = |y| {
-            let middle = point(26, y);
-            let row = frame.traffic_flow.iter().find(|row| row.point == middle);
-            row.map_or(0.0, |row| row.fullness)
-        };
-        let (upper, lower) = (fullness(8), fullness(16));
+        let flow = derive_road_flow(&engine.snapshot());
+        let (upper, lower) = (flow.cars(point(26, 8)), flow.cars(point(26, 16)));
         if upper + lower > mornings[day].0 + mornings[day].1 {
             mornings[day] = (upper, lower);
         }
@@ -367,7 +363,7 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
 
     for (upper, lower) in mornings {
         assert!(
-            upper.min(lower) > 0.0 && upper.max(lower) <= 2.0 * upper.min(lower),
+            upper.min(lower) > 0 && upper.max(lower) <= 2 * upper.min(lower),
             "both roads must share the rush: {mornings:?}"
         );
     }
