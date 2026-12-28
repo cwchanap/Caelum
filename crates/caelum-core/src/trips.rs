@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bevy_ecs::prelude::{Schedule, World};
 
@@ -334,8 +334,13 @@ fn advance_tick_substep(
     resolve_boarding_waits_before_vehicles(&mut next, flow, state.time);
 
     let vehicle_state = transit::tick_vehicles(&next, flow, delta_seconds);
-    let just_disembarked_trip_ids = just_disembarked_trip_ids(&next, &vehicle_state);
-    let just_boarded_trip_ids = just_boarded_trip_ids(&next, &vehicle_state);
+    let before_trips_by_id: HashMap<&str, &ActiveTrip> = next
+        .active_trips
+        .iter()
+        .map(|trip| (trip.id.as_str(), trip))
+        .collect();
+    let just_disembarked_trip_ids = just_disembarked_trip_ids(&before_trips_by_id, &vehicle_state);
+    let just_boarded_trip_ids = just_boarded_trip_ids(&before_trips_by_id, &vehicle_state);
     let (mut advanced, mut population_changed) = advance_active_trips_with_zero_delta_ids(
         &vehicle_state,
         flow,
@@ -528,32 +533,32 @@ fn advance_active_trips_with_zero_delta_ids(
 /// Trips that were Waiting at the start of the substep and boarded at its end
 /// (the moment a vehicle's stand ended). Riding trips were already aboard;
 /// Walking trips in this set boarded and immediately alighted (zero-step leg).
-fn just_boarded_trip_ids(before: &GameSnapshot, after: &GameSnapshot) -> HashSet<String> {
+fn just_boarded_trip_ids(
+    before: &HashMap<&str, &ActiveTrip>,
+    after: &GameSnapshot,
+) -> HashSet<String> {
     after
         .active_trips
         .iter()
         .filter(|trip| matches!(trip.status, TripStatus::Riding | TripStatus::Walking))
         .filter(|trip| {
             before
-                .active_trips
-                .iter()
-                .find(|candidate| candidate.id == trip.id)
+                .get(trip.id.as_str())
                 .is_some_and(|previous| previous.status == TripStatus::Waiting)
         })
         .map(|trip| trip.id.clone())
         .collect()
 }
 
-fn just_disembarked_trip_ids(before: &GameSnapshot, after: &GameSnapshot) -> HashSet<String> {
+fn just_disembarked_trip_ids(
+    before: &HashMap<&str, &ActiveTrip>,
+    after: &GameSnapshot,
+) -> HashSet<String> {
     after
         .active_trips
         .iter()
         .filter(|trip| {
-            let Some(previous) = before
-                .active_trips
-                .iter()
-                .find(|candidate| candidate.id == trip.id)
-            else {
+            let Some(previous) = before.get(trip.id.as_str()) else {
                 return false;
             };
 
