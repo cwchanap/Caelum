@@ -5,7 +5,7 @@
 
 use caelum_core::model::{GameSnapshot, Point, RouteLegStatus, ServicePattern, TransitMode};
 use caelum_core::model::{Heading, TransitPath};
-use caelum_core::road::RoadMutation;
+use caelum_core::road::{author_scenario_road_line, RoadMutation};
 use caelum_core::road_topology::RoadTopology;
 use caelum_core::traffic::{
     bus_road_path_seconds, derive_road_flow, effective_road_path_seconds, RoadFlow,
@@ -189,6 +189,37 @@ fn a_tile_that_is_no_avenue_any_more_loses_its_lane() {
     );
     let snapshot = engine.snapshot();
     assert!(snapshot.map.tiles.iter().all(|tile| !tile.bus_lane));
+}
+
+/// Junction tiles get no bus lane and nobody pays for one there.
+#[test]
+fn lanes_across_a_junction_leave_it_out_and_cost_nothing_there() {
+    // Along an avenue with a crossing street, and as a new road over a street.
+    for (avenue_first, cost) in [(true, 11 * 100), (false, 11 * 300)] {
+        let mut engine = blank_engine();
+        if avenue_first {
+            lay(&mut engine, row(4..=25, 9), AVENUE);
+        }
+        lay(&mut engine, column(14, 3..=16), STREET);
+        assert_eq!(lay(&mut engine, row(8..=19, 9), BUS_AVENUE), cost);
+        let map = engine.snapshot().map;
+        for junction in [point(14, 8), point(14, 9)] {
+            let tile = map.tile(junction).unwrap();
+            assert!(tile.road_structure_id.is_some() && !tile.bus_lane);
+        }
+        for lane in [point(13, 8), point(13, 9), point(15, 8), point(15, 9)] {
+            assert!(map.tile(lane).unwrap().has_bus_lane(), "{lane:?}");
+        }
+    }
+}
+
+#[test]
+fn a_scenario_can_have_bus_lanes() {
+    let mut map = blank_engine().snapshot().map;
+    author_scenario_road_line(&mut map, &row(8..=12, 9), BUS_AVENUE);
+    for tile in both_rows(8..=12) {
+        assert!(map.tile(tile).unwrap().bus_lane, "{tile:?}");
+    }
 }
 
 /// A junction has no bus lane. When its street goes, the avenue is whole again.

@@ -898,6 +898,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
         RoadPreset::OneWay => line_direction(points),
         RoadPreset::DualBidirectional | RoadPreset::DualBus => canonical_line_direction(points),
     };
+    let bus_lanes = preset == RoadPreset::DualBus;
     for point in points {
         if let Some(tile) = map.tile_mut(*point) {
             if tile.kind == "road" {
@@ -905,6 +906,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
             } else {
                 initialize_road_tile(tile, direction);
             }
+            tile.bus_lane |= bus_lanes;
         }
     }
     connect_authored_sequence(map, points);
@@ -921,6 +923,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
                     } else {
                         initialize_road_tile(tile, Some(opposite(direction)));
                     }
+                    tile.bus_lane |= bus_lanes;
                 }
             }
             connect_authored_sequence(map, &reverse_points);
@@ -1619,11 +1622,11 @@ fn follow_avenue(map: &GameMap, points: &[Point]) -> Vec<Point> {
         return points.to_vec();
     };
     let near_side = opposite(oncoming_side(direction));
-    let sides = crate::avenues::derive_avenue_sides(map);
-    if points
-        .iter()
-        .any(|point| sides.get(point) == Some(&near_side))
-    {
+    let on_far_side = |point: &Point| {
+        map.tile(*point)
+            .is_some_and(|tile| tile.avenue_side == Some(near_side))
+    };
+    if points.iter().any(on_far_side) {
         points
             .iter()
             .map(|&point| offset(point, near_side))

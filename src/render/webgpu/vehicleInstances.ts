@@ -503,12 +503,16 @@ function sampleStep(
   // lane has no room for lines side by side, so there it takes the place of the
   // line's own offset.
   if (vehicle.mode === "bus" && geometry.kind !== "arc") {
-    const middle = tileCenter(pointAndTangentAt(geometry, clamped).point);
-    const own = { x: point.x - middle.x, y: point.y - middle.y };
-    const from = busLaneShift(state.map, geometry.from) ?? own;
-    const to = busLaneShift(state.map, geometry.to) ?? own;
-    point.x = middle.x + from.x + (to.x - from.x) * clamped;
-    point.y = middle.y + from.y + (to.y - from.y) * clamped;
+    const fromShift = busLaneShift(state.map, geometry.from);
+    const toShift = busLaneShift(state.map, geometry.to);
+    if (fromShift !== null || toShift !== null) {
+      const middle = tileCenter(pointAndTangentAt(geometry, clamped).point);
+      const own = { x: point.x - middle.x, y: point.y - middle.y };
+      const from = fromShift ?? own;
+      const to = toShift ?? own;
+      point.x = middle.x + from.x + (to.x - from.x) * clamped;
+      point.y = middle.y + from.y + (to.y - from.y) * clamped;
+    }
   }
   return {
     point,
