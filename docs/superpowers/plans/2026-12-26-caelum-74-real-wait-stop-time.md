@@ -87,6 +87,7 @@ An agent runs all checks through automated suites and browser MCP tools, on the 
 1. **Core flow (Rust, through `GameEngine`):** a medium map with a ring road, homes on one side, shops on the other, a bus loop with 8 stops, 60 commuters and 2 buses. Run one game day and keep that state. From it, run the second day twice: once after buying 2 more buses, once without. The run with 4 buses has more bus trips and fewer car trips than the run with 2. On main both runs are equal.
    - A trip counts once, when its ID with the second day in it first appears, by the way the person chose: car, or a plan with a bus.
    - The test ticks in steps shorter than the shortest trip, because finished trips disappear from the city. Before the day ends it checks that it saw as many IDs as the city's own trip counter gave out.
+   - Done in `crates/caelum-core/tests/real_wait_acceptance.rs`.
 2. **Standing vehicles (browser MCP, real WASM):** build a bus loop with 4 stops and deploy one bus at 1× speed. Move time with the runtime's own tick and pause, as `tests/e2e/routes.spec.ts` does, not by waiting. Take three captures: right after deploying, 1 s later, and half a second after the stand ends (2.5 s for a bus, 3.5 s for a train). The first two show it at the same place beside the stop, the third further on.
    - With each capture, read the city's time and the same vehicle's position in its leg. The second must still be inside the stand, and the third past it.
    - The first leg must have road under it, so not two stops on one road tile. Repeat with a train.
