@@ -32,6 +32,7 @@ fn road_step(position: Point, travel_seconds: f64) -> RoadPathStep {
             to: TripPosition::from((position.x + 1, position.y)),
         },
         travel_seconds,
+        junction_wait: None,
     }
 }
 

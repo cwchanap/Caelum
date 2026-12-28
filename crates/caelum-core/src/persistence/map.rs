@@ -22,7 +22,7 @@ pub(super) fn validate_shell_rules_map_and_compile(
     validate_scalar_state(snapshot)?;
     validate_rules(snapshot)?;
     validate_map(snapshot)?;
-    refresh_derived_tile_fields(snapshot);
+    refresh_derived_map_fields(snapshot);
     RoadTopology::compile(&snapshot.map).map_err(PersistenceError::from)
 }
 
@@ -40,15 +40,16 @@ pub(super) fn normalize_shell(snapshot: &mut GameSnapshot) {
     }
 }
 
-/// Re-derive tile fields computed from the finished lanes (CAELUM-72 D1:
-/// `avenue_side`; a wrong, missing, or invalid value in a file is replaced
+/// Re-derive the map fields computed from the finished lanes (CAELUM-72 D1:
+/// `avenue_side`, and each junction's `control` from it; a wrong, missing, or invalid value in a file is replaced
 /// by the one the lanes give, so it needs no validation error). Runs only
 /// after `validate_map` has proven row-major in-bounds coordinates — the
 /// pair walk would otherwise pay the linear `GameMap::tile` fallback on
 /// every lookup of a malformed grid — and before topology compilation,
 /// which reads the field for driving time.
-pub(super) fn refresh_derived_tile_fields(snapshot: &mut GameSnapshot) {
+pub(super) fn refresh_derived_map_fields(snapshot: &mut GameSnapshot) {
     crate::avenues::refresh_avenue_sides(&mut snapshot.map);
+    crate::junctions::refresh_junction_controls(&mut snapshot.map);
 }
 
 fn validate_scalar_state(snapshot: &GameSnapshot) -> PersistenceResult<()> {

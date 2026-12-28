@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 18;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 19;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -389,6 +389,18 @@ pub struct RoadPort {
     pub direction: Option<PortDirection>,
 }
 
+/// Who waits at a junction (CAELUM-73).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JunctionControl {
+    /// Nobody: only streets meet, or it is a bend.
+    None,
+    /// Every lane that is not an avenue.
+    GiveWay,
+    /// Every lane.
+    Lights,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RoadStructure {
@@ -396,6 +408,9 @@ pub enum RoadStructure {
         id: String,
         footprint: Vec<Point>,
         ports: Vec<RoadPort>,
+        /// Worked out from the roads that meet after every road change and
+        /// again on load, like [`Tile::avenue_side`]; never set by hand.
+        control: JunctionControl,
     },
     Roundabout {
         id: String,
@@ -620,7 +635,20 @@ pub struct RoadPathStep {
     pub leaving_heading: Heading,
     pub movement: MovementKind,
     pub geometry: PathGeometry,
+    /// Time on empty roads, `junction_wait` included.
     pub travel_seconds: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub junction_wait: Option<JunctionWait>,
+}
+
+/// The part of a junction crossing that is waiting (CAELUM-73).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JunctionWait {
+    /// The wait while `lanes` have room. It grows with the fullest of them.
+    pub millis: u32,
+    /// The last tile before the junction of each lane the vehicle waits for.
+    pub lanes: Vec<Point>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -53,7 +53,7 @@ import {
   type Camera,
 } from "../../src/render/boardTransform";
 import {
-  buildDirectionArrows,
+  buildRoadSigns,
   buildMapBatch,
 } from "../../src/render/webgpu/mapBatch";
 import { parseColor } from "../../src/render/webgpu/primitives";
@@ -78,7 +78,7 @@ vi.mock("../../src/render/webgpu/mapBatch", async (importOriginal) => {
     ...mod,
     buildMapBatch: vi.fn(mod.buildMapBatch),
     // Spied only to assert when the host does (not) re-tessellate arrows.
-    buildDirectionArrows: vi.fn(mod.buildDirectionArrows),
+    buildRoadSigns: vi.fn(mod.buildRoadSigns),
   };
 });
 
@@ -4187,8 +4187,7 @@ describe("createGameHost frame contents", () => {
         metroLines: [...state.transit.metroLines, metroLine],
       },
     };
-    const arrowCallsBeforeMetro =
-      vi.mocked(buildDirectionArrows).mock.calls.length;
+    const arrowCallsBeforeMetro = vi.mocked(buildRoadSigns).mock.calls.length;
     fx.setState(stateWithMetro);
     fx.setUi({ activeTool: "inspect", selectedRouteId: "metro-001" });
     fx.fireFrame(50);
@@ -4199,7 +4198,7 @@ describe("createGameHost frame contents", () => {
     expect(
       Array.from(metroSelected.overSprites![0]!.shapeTriangleCounts ?? []),
     ).toEqual([2, 2, 2, 2, 2, 2]);
-    expect(vi.mocked(buildDirectionArrows).mock.calls.length).toBe(
+    expect(vi.mocked(buildRoadSigns).mock.calls.length).toBe(
       arrowCallsBeforeMetro,
     );
 

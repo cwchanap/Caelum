@@ -10,12 +10,12 @@ use caelum_core::building_catalog::{building_definition, BUILDINGS};
 use caelum_core::model::LegFailureReason;
 use caelum_core::model::SNAPSHOT_SCHEMA_VERSION;
 use caelum_core::model::{
-    ActiveTrip, BusStopKind, CitizenRoutine, DemandMultiplier, GameSnapshot, Heading, MetroLine,
-    MovementKind, PathGeometry, PlacedBuilding, Point, PrivateCarTrip, RoadPathStep, RoadPort,
-    RoadStructure, RoundaboutSize, Route, RouteLeg, RouteLegKind, RouteLegPath, RouteLegStatus,
-    RoutePlan, ScheduledActivity, ScheduledActivityKind, ServiceDirection, ServiceMetrics,
-    ServicePattern, Sim, Station, Stop, StopRoadAccess, Tile, TransitMode, TransitNodeStatus,
-    TransitPath, TripPosition, TripPurpose, TripStatus, Vehicle,
+    ActiveTrip, BusStopKind, CitizenRoutine, DemandMultiplier, GameSnapshot, Heading,
+    JunctionControl, MetroLine, MovementKind, PathGeometry, PlacedBuilding, Point, PrivateCarTrip,
+    RoadPathStep, RoadPort, RoadStructure, RoundaboutSize, Route, RouteLeg, RouteLegKind,
+    RouteLegPath, RouteLegStatus, RoutePlan, ScheduledActivity, ScheduledActivityKind,
+    ServiceDirection, ServiceMetrics, ServicePattern, Sim, Station, Stop, StopRoadAccess, Tile,
+    TransitMode, TransitNodeStatus, TransitPath, TripPosition, TripPurpose, TripStatus, Vehicle,
 };
 use caelum_core::rejection::{GameplayRejection, RejectionCode, RejectionContext};
 use caelum_core::road::RoadMutation;
@@ -111,6 +111,7 @@ fn movement_kind_serializes_to_camel_case_wire_strings() {
                 to: TripPosition { x: 1.0, y: 0.0 },
             },
             travel_seconds: 1.5,
+            junction_wait: None,
         };
         let value = serde_json::to_value(&step).expect("road path step should serialize");
         assert_eq!(
@@ -248,11 +249,11 @@ fn vehicle_wire_uses_tagged_path_cursor_without_legacy_progress() {
 #[test]
 fn snapshot_carries_the_authoritative_schema_version() {
     let snapshot = create_initial_snapshot();
-    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 18);
+    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 19);
     assert_eq!(snapshot.schema_version, SNAPSHOT_SCHEMA_VERSION);
     assert_eq!(
         serde_json::to_value(snapshot).unwrap()["schemaVersion"],
-        json!(18)
+        json!(19)
     );
 }
 
@@ -428,7 +429,7 @@ fn retire_service_vehicle_intent_is_line_id_only() {
 fn default_snapshot_serializes_standard_sandbox_rules() {
     let value = serde_json::to_value(create_initial_snapshot()).unwrap();
 
-    assert_eq!(value["schemaVersion"], json!(18));
+    assert_eq!(value["schemaVersion"], json!(19));
     assert_eq!(value["rules"]["economyPreset"], json!("standard"));
     assert_eq!(
         value["rules"]["sandbox"],
@@ -551,6 +552,7 @@ fn driving_trip_serializes_private_car_payload_with_road_path() {
                 to: (2, 1).into(),
             },
             travel_seconds: 2.5,
+            junction_wait: None,
         }],
         total_travel_seconds: 2.5,
     };
@@ -1324,6 +1326,7 @@ fn road_structures_use_stable_camel_case_wire_shapes() {
             edge: Heading::West,
             direction: None,
         }],
+        control: JunctionControl::GiveWay,
     };
     assert_eq!(
         serde_json::to_value(junction).unwrap(),
@@ -1335,7 +1338,8 @@ fn road_structures_use_stable_camel_case_wire_shapes() {
                 "id": "junction-1-port-4-5-west",
                 "point": { "x": 4, "y": 5 },
                 "edge": "west"
-            }]
+            }],
+            "control": "giveWay"
         })
     );
 

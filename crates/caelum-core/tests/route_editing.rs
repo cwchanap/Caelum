@@ -343,6 +343,7 @@ fn terminal_structure_topology(
                 direction: None,
             })
             .collect(),
+        control: caelum_core::model::JunctionControl::None,
     });
     RoadTopology::compile(&map).expect("fixture topology")
 }

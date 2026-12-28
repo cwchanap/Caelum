@@ -125,25 +125,24 @@ fn travelling_sim_without_next_activity_round_trips_through_save_and_restore() {
 }
 
 #[test]
-fn previous_schema_17_rejects_with_expected_current_actual_17() {
+fn previous_schema_18_rejects_with_expected_current_actual_18() {
     assert_eq!(
-        check_schema_version(17),
+        check_schema_version(18),
         Err(SnapshotLoadError::UnsupportedSchema {
             expected: SNAPSHOT_SCHEMA_VERSION,
-            actual: 17,
+            actual: 18,
         })
     );
 
     let mut snapshot = paused_snapshot();
-    snapshot.schema_version = 17;
+    snapshot.schema_version = 18;
     match GameEngine::from_snapshot(snapshot) {
         Err(SnapshotLoadError::UnsupportedSchema { expected, actual }) => {
             assert_eq!(expected, SNAPSHOT_SCHEMA_VERSION);
-            assert_eq!(expected, 18);
-            assert_eq!(actual, 17);
+            assert_eq!(actual, 18);
         }
-        Err(error) => panic!("schema 17 must be rejected as unsupported, got {error:?}"),
-        Ok(_) => panic!("schema 17 must be rejected"),
+        Err(error) => panic!("schema 18 must be rejected as unsupported, got {error:?}"),
+        Ok(_) => panic!("schema 18 must be rejected"),
     }
 }
 

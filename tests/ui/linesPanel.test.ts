@@ -519,6 +519,9 @@ describe("LinesPanel line workspace", () => {
 
     const card = screen.getByTestId("route-item-route-bus-001");
     expect(card).toHaveClass("route-item--selected");
+    expect(
+      within(card).getByTestId("route-meta-route-bus-001"),
+    ).toHaveTextContent("· 18 h round trip");
     const service = within(card).getByTestId("route-service-route-bus-001");
     expect(serviceValue(service, "Fleet")).toBe("0 buses");
     expect(service.querySelector(".route-fleet-cost")).toHaveTextContent(

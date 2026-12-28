@@ -60,7 +60,8 @@ pub(crate) enum UnstableNarrowingPolicy {
 /// a bend the change returned to a single axis, put turnarounds back wherever
 /// an open 2-Lane end now exists, record each roundabout's ports once from
 /// the finished map, and work the avenue sides out last from the finished
-/// lanes (CAELUM-72 D1). Road changes that are not strokes (roundabout
+/// lanes (CAELUM-72 D1), then who waits at each junction from those sides
+/// (CAELUM-73). Road changes that are not strokes (roundabout
 /// placement and removal) pass an empty `reused_one_way_tiles`, which skips
 /// step 5.
 pub(crate) fn finish_road_change(
@@ -106,6 +107,7 @@ pub(crate) fn finish_road_change(
     }
     crate::roundabouts::sync_roundabout_ports(map);
     crate::avenues::refresh_avenue_sides(map);
+    crate::junctions::refresh_junction_controls(map);
     Ok(())
 }
 
@@ -791,20 +793,22 @@ mod random_cities {
             &taken.narrowing_pairs,
         )
         .expect("putting end pieces back must apply to a valid city");
+        crate::junctions::refresh_junction_controls(&mut roundtrip);
         assert_eq!(
             roundtrip, map,
             "take-off + put-back must not change the map"
         );
         // (3) Recording the roundabout ports and re-deriving the avenue
-        // sides again changes nothing: both were recorded once, from the
+        // sides and junction controls again changes nothing: all were recorded once, from the
         // finished map — narrowings included, since the stored side is
         // derived, never authored.
         let mut derived = map.clone();
         crate::roundabouts::sync_roundabout_ports(&mut derived);
         crate::avenues::refresh_avenue_sides(&mut derived);
+        crate::junctions::refresh_junction_controls(&mut derived);
         assert_eq!(
             derived, map,
-            "re-deriving ports and avenue sides must change nothing"
+            "re-deriving ports, avenue sides and junction controls must change nothing"
         );
     }
 

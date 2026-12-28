@@ -6,8 +6,8 @@ use crate::cost_policy::CostPolicy;
 use crate::heading::{heading_between, offset, offset_components, opposite};
 use crate::intent::RoadPreset;
 use crate::model::{
-    track_conflicts_with_structure, GameMap, GameSnapshot, Heading, Point, RoadPort, RoadStructure,
-    RoundaboutSize, Tile,
+    track_conflicts_with_structure, GameMap, GameSnapshot, Heading, JunctionControl, Point,
+    RoadPort, RoadStructure, RoundaboutSize, Tile,
 };
 use crate::rejection::{BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
@@ -1139,6 +1139,8 @@ fn refresh_automatic_junctions(map: &mut GameMap) -> GameplayResult<()> {
                 id,
                 footprint,
                 ports,
+                // Depends on the avenue sides, which come last.
+                control: JunctionControl::None,
             });
         }
 

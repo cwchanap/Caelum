@@ -16,7 +16,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 18,
+      "schemaVersion": 19,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -570,7 +570,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 18,
+      "schemaVersion": 19,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -2151,6 +2151,7 @@
     ],
     "roadStructures": [
       {
+        "control": "lights",
         "footprint": [
           {
             "x": 14,
@@ -2266,7 +2267,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 18,
+      "schemaVersion": 19,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -3375,6 +3376,7 @@
     ],
     "roadStructures": [
       {
+        "control": "none",
         "footprint": [
           {
             "x": 14,

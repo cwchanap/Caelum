@@ -23,11 +23,13 @@ import {
   treeSpriteLayer,
 } from "./spriteLayers";
 import {
+  OPPOSITE_HEADING,
   ROAD_DIRECTION_OFFSET,
   ROUNDABOUT_DIMENSIONS,
 } from "../../domain/types";
 import { BOARD_FRAME_OUTSET_PX, tileSize } from "../boardTransform";
 import { areaColors, colors } from "../colors";
+import { drawJunctionSigns, drawStopLines } from "./junctionSigns";
 import {
   type Rgba,
   SolidGeometry,
@@ -787,13 +789,6 @@ const CORNER_DEFINITIONS: ReadonlyArray<{
     offset: { x: -1, y: 1 },
   },
 ];
-
-const OPPOSITE_HEADING: Record<Heading, Heading> = {
-  north: "south",
-  east: "west",
-  south: "north",
-  west: "east",
-};
 
 /** Corners where two internal carriageway joins meet and the diagonal tile
  *  participates in both opposing joins: only then do four carriageways share
@@ -2593,14 +2588,14 @@ function drawBoardFrame(g: SolidGeometry, map: GameMap): void {
   }
 }
 
-/** Structural one-way arrows as their own solid range, skipping any tile in
- *  the optional exclusion set ("x,y" tile keys). Camera moves and ticks never
+/** One-way arrows and junction signs as their own solid range. Arrows skip any
+ *  tile in the optional exclusion set ("x,y" tile keys). Camera moves and ticks never
  *  invalidate this geometry: it derives only from the committed map. */
-export function buildDirectionArrows(
+export function buildRoadSigns(
   state: GameState,
   excludeTileKeys?: ReadonlySet<string>,
 ): Float32Array<ArrayBuffer> {
-  const arrows = new SolidGeometry();
+  const signs = new SolidGeometry();
   for (const tile of state.map.tiles) {
     if (
       tile.kind === "road" &&
@@ -2618,7 +2613,7 @@ export function buildDirectionArrows(
         !tile.roadConnections.includes(tile.oneWay) ||
         !tile.roadConnections.includes(OPPOSITE_HEADING[tile.oneWay]);
       directionArrow(
-        arrows,
+        signs,
         tile,
         tile.oneWay,
         ONE_WAY_ARROW,
@@ -2627,7 +2622,8 @@ export function buildDirectionArrows(
       );
     }
   }
-  return arrows.toFloat32Array();
+  drawJunctionSigns(signs, state.map);
+  return signs.toFloat32Array();
 }
 
 /** Tile keys covered by the selected route's connected current road paths —
@@ -2657,8 +2653,8 @@ export function selectedRouteRoadTileKeys(
  * road silhouettes, vacant-lot perimeters, tree shadows, kerbs, roads,
  * automatic junctions, roundabouts, isolated-track indicators, and building
  * shadows. Trees, buildings and connected rails emit structural sprite rows.
- * One-way arrows emit as a separate solid range so the host can paint them
- * over the opaque rail art; transit-node markers are emitted separately above
+ * One-way arrows and junction signs emit as a separate solid range so the host
+ * can paint them over the opaque rail art, trees and buildings; transit-node markers are emitted separately above
  * routes by transitBatch.
  */
 export function buildMapBatch(
@@ -2666,7 +2662,7 @@ export function buildMapBatch(
   gridMode: GridMode = "normal",
 ): {
   vertices: Float32Array<ArrayBuffer>;
-  directionArrows: Float32Array<ArrayBuffer>;
+  roadSigns: Float32Array<ArrayBuffer>;
   sprites: Float32Array<ArrayBuffer>;
 } {
   const g = new SolidGeometry();
@@ -2856,6 +2852,7 @@ export function buildMapBatch(
       );
     }
   }
+  drawStopLines(g, state.map, ROAD_HALF_WIDTH - CURB_WIDTH);
   for (const structure of state.map.roadStructures) {
     if (structure.kind === "roundabout") {
       drawRoundabout(g, structure);
@@ -2882,7 +2879,7 @@ export function buildMapBatch(
 
   return {
     vertices: g.toFloat32Array(),
-    directionArrows: buildDirectionArrows(state),
+    roadSigns: buildRoadSigns(state),
     sprites: new Float32Array(sprites) as Float32Array<ArrayBuffer>,
   };
 }

@@ -630,6 +630,7 @@ fn movement_route_fixture(movement: MovementKind, movement_seconds: f64) -> Rout
                 to: (3 + index as i32, 5).into(),
             },
             travel_seconds,
+            junction_wait: None,
         })
         .collect();
     let total_travel_seconds = 1.25 + movement_seconds;
@@ -709,6 +710,7 @@ fn three_step_vehicle_fixture(durations: [f64; 3]) -> (GameSnapshot, String) {
                 to: (3 + index as i32, 5).into(),
             },
             travel_seconds: *travel_seconds,
+            junction_wait: None,
         })
         .collect();
     let total_travel_seconds = durations.iter().sum();

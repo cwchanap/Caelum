@@ -35,6 +35,7 @@ pub(crate) mod growth;
 pub mod heading;
 pub mod ids;
 pub mod intent;
+pub(crate) mod junctions;
 pub mod model;
 pub mod network;
 pub(crate) mod operating_cost;

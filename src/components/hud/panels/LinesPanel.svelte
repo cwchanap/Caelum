@@ -404,6 +404,10 @@
                 <span class="route-meta" data-testid={`route-meta-${route.id}`}>
                   {patternLabel(route.pattern)} · {route.stopCount}
                   {stopNoun(route.mode)}
+                  {#if route.service.roundTripSeconds !== null}
+                    · {formatClockDuration(route.service.roundTripSeconds)} round
+                    trip
+                  {/if}
                 </span>
                 {#if route.status.pausedAfterRepair}
                   <p class="route-status-note">Paused after repair</p>

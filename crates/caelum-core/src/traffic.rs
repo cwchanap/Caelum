@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::commute::WALK_SECONDS_PER_TILE;
 use crate::model::{
-    GameMap, GameSnapshot, Heading, Point, RoadPathStep, StopRoadAccess, TransitPath, TripStatus,
+    GameMap, GameSnapshot, Heading, JunctionWait, Point, RoadPathStep, StopRoadAccess, TransitPath,
+    TripStatus,
 };
 use crate::road_topology::RoadTopology;
 use crate::stop_access::derive_stop_access_for_footprint;
@@ -31,12 +32,32 @@ fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
     flow.get(&position).copied().unwrap_or(0)
 }
 
-/// A choosing car's time over one step, counting itself: the empty-road
-/// milliseconds times the [`road_load`], which is the time in quarter
-/// milliseconds. Whole numbers keep two equally quick roads exactly equal.
-fn car_step_cost(flow: &RoadFlow, position: Point, empty_millis: u32) -> u64 {
+/// The number of cars a junction wait grows with: those on the fullest of its
+/// lanes.
+fn cars_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
+    wait.lanes
+        .iter()
+        .map(|lane| cars_on(flow, *lane))
+        .max()
+        .unwrap_or(0)
+}
+
+/// A choosing car's time over one step, counting itself on the tile it drives
+/// over: the empty-road milliseconds times the [`road_load`], which is the time
+/// in quarter milliseconds. Whole numbers keep two equally quick roads exactly
+/// equal. A junction wait goes by the cars that are there already.
+fn car_step_cost(
+    flow: &RoadFlow,
+    position: Point,
+    empty_millis: u32,
+    wait: Option<&JunctionWait>,
+) -> u64 {
     let load = road_load(cars_on(flow, position).saturating_add(1));
-    u64::from(empty_millis) * u64::from(load)
+    let wait_millis = wait.map_or(0, |wait| wait.millis);
+    let wait_cost = wait.map_or(0, |wait| {
+        u64::from(wait.millis) * u64::from(road_load(cars_waited_for(flow, wait)))
+    });
+    u64::from(empty_millis.saturating_sub(wait_millis)) * u64::from(load) + wait_cost
 }
 
 /// [`car_step_cost`] over a stored path, which keeps empty-road seconds.
@@ -45,7 +66,12 @@ fn car_road_cost(flow: &RoadFlow, path: &TransitPath) -> u64 {
         .iter()
         .map(|step| {
             let empty_millis = (step.travel_seconds * 1_000.0).round() as u32;
-            car_step_cost(flow, step.position, empty_millis)
+            car_step_cost(
+                flow,
+                step.position,
+                empty_millis,
+                step.junction_wait.as_ref(),
+            )
         })
         .sum()
 }
@@ -194,10 +220,13 @@ impl PrivateCarPlanner {
         usual: TransitPath,
     ) -> (TransitPath, u64) {
         let usual_cost = car_road_cost(flow, &usual);
-        let has_room = usual
-            .road_steps()
-            .iter()
-            .all(|step| cars_on(flow, step.position) < ROAD_FLOW_CAPACITY);
+        let has_room = usual.road_steps().iter().all(|step| {
+            cars_on(flow, step.position) < ROAD_FLOW_CAPACITY
+                && step
+                    .junction_wait
+                    .as_ref()
+                    .is_none_or(|wait| cars_waited_for(flow, wait) <= ROAD_FLOW_CAPACITY)
+        });
         if has_room {
             return (usual, usual_cost);
         }
@@ -217,7 +246,14 @@ impl PrivateCarPlanner {
                 to_tile,
                 from_preferred,
                 to_preferred,
-                |position, transition| car_step_cost(flow, position, transition.travel_millis),
+                |position, transition| {
+                    car_step_cost(
+                        flow,
+                        position,
+                        transition.travel_millis,
+                        transition.junction_wait.as_ref(),
+                    )
+                },
             );
             // The two roads are often about equally quick just now, so a search
             // that only finds the usual one keeps the other one.
@@ -268,7 +304,13 @@ pub fn private_car_candidate(
 }
 
 pub fn effective_road_step_seconds(flow: &RoadFlow, step: &RoadPathStep) -> f64 {
-    step.travel_seconds * congestion_multiplier(cars_on(flow, step.position))
+    let driving = congestion_multiplier(cars_on(flow, step.position));
+    let Some(wait) = &step.junction_wait else {
+        return step.travel_seconds * driving;
+    };
+    let wait_seconds = f64::from(wait.millis) / 1_000.0;
+    (step.travel_seconds - wait_seconds) * driving
+        + wait_seconds * congestion_multiplier(cars_waited_for(flow, wait))
 }
 
 pub fn effective_road_path_seconds(flow: &RoadFlow, path: &TransitPath) -> f64 {
@@ -619,7 +661,12 @@ mod tests {
                 let transition = topology
                     .transition_for(from, step.leaving_heading)
                     .expect("the path is on the road");
-                car_step_cost(&flow, step.position, transition.travel_millis)
+                car_step_cost(
+                    &flow,
+                    step.position,
+                    transition.travel_millis,
+                    transition.junction_wait.as_ref(),
+                )
             })
             .sum();
 
@@ -644,6 +691,7 @@ mod tests {
                     to: Point { x: x + 1, y }.into(),
                 },
                 travel_seconds,
+                junction_wait: None,
             })
             .collect();
         TransitPath::Road {
@@ -689,5 +737,44 @@ mod tests {
             .candidate(&state, &topology, &flow, home, work)
             .expect("the trip has a car candidate");
         assert_eq!(quicker.path, other);
+    }
+
+    /// A give-way in the middle of the usual road, whose own tiles stay empty.
+    #[test]
+    fn a_long_wait_sends_the_car_over_the_other_road() {
+        let state = road_y5_fixture();
+        let topology = fixture_topology(&state);
+        let mut planner = PrivateCarPlanner::new(&state);
+        let (home, work) = (Point { x: 1, y: 4 }, Point { x: 7, y: 4 });
+        let trip = planner.trip(home, work).expect("both ends have a road");
+        let crossed_lane = Point { x: 3, y: 1 };
+        let mut usual = stored_path(5, &[1.25, 2.25, 1.25]);
+        if let TransitPath::Road { steps, .. } = &mut usual {
+            steps[1].junction_wait = Some(JunctionWait {
+                millis: 1_000,
+                lanes: vec![crossed_lane],
+            });
+        }
+        let other = stored_path(10, &[1.25, 1.25, 1.25, 1.25]);
+        planner.prepared_paths.insert(trip, Some(usual.clone()));
+        planner.other_roads.insert(
+            trip,
+            OtherRoad {
+                path: Some(other.clone()),
+                cars_since_search: 0,
+            },
+        );
+        let mut flow = RoadFlow::new();
+        let mut choose = |cars: u16| {
+            flow.insert(crossed_lane, cars);
+            planner
+                .candidate(&state, &topology, &flow, home, work)
+                .expect("the trip has a car candidate")
+                .path
+        };
+
+        assert_eq!(choose(4), usual, "the crossed lane has room");
+        // The wait grows from 1 s to 1.5 s, and the other road costs 0.25 s more.
+        assert_eq!(choose(6), other);
     }
 }

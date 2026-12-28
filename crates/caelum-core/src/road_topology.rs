@@ -5,8 +5,8 @@ use crate::heading::{
     canonical_headings, heading_key, heading_rank, offset, offset_components, opposite,
 };
 use crate::model::{
-    GameMap, Heading, LegFailureReason, MovementKind, PathGeometry, Point, RoadPathStep,
-    RoadStructure, Tile, TransitPath, TripPosition,
+    GameMap, Heading, JunctionWait, LegFailureReason, MovementKind, PathGeometry, Point,
+    RoadPathStep, RoadStructure, Tile, TransitPath, TripPosition,
 };
 use crate::rejection::{GameplayRejection, RejectionCode, RejectionContext};
 use crate::roundabouts::compile_roundabout_transitions;
@@ -17,6 +17,10 @@ pub const RIGHT_TURN_MILLIS: u32 = 500;
 pub const LEFT_TURN_MILLIS: u32 = 1_000;
 pub const U_TURN_MILLIS: u32 = 2_000;
 pub const ROUNDABOUT_ENTRY_MILLIS: u32 = 750;
+/// Waits at a junction on a quiet road (CAELUM-73). Traffic makes them up to
+/// three times longer, by the same rule as a road tile.
+pub const GIVE_WAY_MILLIS: u32 = 1_000;
+pub const LIGHTS_MILLIS: u32 = 3_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RoadState {
@@ -29,7 +33,9 @@ pub struct RoadTransition {
     pub to: RoadState,
     pub movement: MovementKind,
     pub geometry: PathGeometry,
+    /// Time on empty roads, `junction_wait` included.
     pub travel_millis: u32,
+    pub junction_wait: Option<JunctionWait>,
     pub stable_key: String,
 }
 
@@ -205,6 +211,7 @@ impl RoadTopology {
                         movement: transition.movement,
                         geometry,
                         travel_seconds,
+                        junction_wait: transition.junction_wait.clone(),
                     }],
                     total_travel_seconds: travel_seconds,
                 });
@@ -283,8 +290,9 @@ impl RoadTopology {
 
 impl RoadTransition {
     pub fn base_travel_millis(&self) -> u32 {
+        let wait_millis = self.junction_wait.as_ref().map_or(0, |wait| wait.millis);
         self.travel_millis
-            .saturating_sub(movement_extra_millis(self.movement))
+            .saturating_sub(movement_extra_millis(self.movement) + wait_millis)
     }
 }
 
@@ -362,6 +370,7 @@ fn compile_reciprocal_lane_transitions(map: &GameMap) -> Vec<CompiledTransition>
                         movement,
                         geometry: transition_geometry(position, incoming, destination, outgoing),
                         travel_millis: tile_step_millis(tile) + movement_extra_millis(movement),
+                        junction_wait: None,
                         stable_key: format!(
                             "ordinary:{},{}:{}>{}:{}",
                             position.x,
@@ -448,25 +457,14 @@ fn compile_automatic_junction_transitions(
     ports.sort_by(|left, right| {
         (left.point, left.edge, left.id.as_str()).cmp(&(right.point, right.edge, right.id.as_str()))
     });
+    let waits = crate::junctions::JunctionWaits::new(map, structure);
     for entry in &ports {
         let incoming = opposite(entry.edge);
-        let Some(entry_port_tile) = map.tile(entry.point) else {
+        let Some(entry_tile) = crate::junctions::incoming_lane(map, entry) else {
             continue;
         };
-        if entry_port_tile.kind != "road" || !entry_port_tile.road_connections.contains(&entry.edge)
-        {
-            continue;
-        }
-        let entry_outside = offset(entry.point, entry.edge);
-        let Some(entry_tile) = map.tile(entry_outside) else {
-            continue;
-        };
-        if entry_tile.kind != "road"
-            || !entry_tile.road_connections.contains(&opposite(entry.edge))
-            || !lane_accepts(entry_tile.one_way, incoming)
-        {
-            continue;
-        }
+        let junction_wait = waits.for_lane(entry_tile);
+        let wait_millis = junction_wait.as_ref().map_or(0, |wait| wait.millis);
 
         for exit in &ports {
             let outgoing = exit.edge;
@@ -514,7 +512,8 @@ fn compile_automatic_junction_transitions(
                         outgoing,
                         exit_outside,
                     ),
-                    travel_millis: base_millis + movement_extra_millis(movement),
+                    travel_millis: base_millis + movement_extra_millis(movement) + wait_millis,
+                    junction_wait: junction_wait.clone(),
                     stable_key: format!(
                         "structure:{}:{}>{}:{}:{}",
                         structure.id(),
@@ -844,6 +843,7 @@ fn build_road_path(
             movement: transition.movement,
             geometry: transition.geometry.clone(),
             travel_seconds: f64::from(transition.travel_millis) / 1_000.0,
+            junction_wait: transition.junction_wait.clone(),
         })
         .collect();
     TransitPath::Road {

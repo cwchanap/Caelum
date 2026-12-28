@@ -431,10 +431,10 @@ fn junction_tiles_take_the_time_of_the_road_the_vehicle_comes_from() {
         "junction crossed from the avenue keeps avenue time"
     );
     // The same junction entered from the street arm costs street time plus
-    // the right-turn extra: 1250 + 500.
+    // the right-turn extra and the quiet give-way: 1250 + 500 + 1000.
     assert_eq!(
         step_travel_millis(&topology, point(8, 6), Heading::South, Heading::West),
-        1_750,
+        2_750,
         "junction crossed from the street keeps street time"
     );
 }

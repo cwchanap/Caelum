@@ -27,6 +27,7 @@ fn one_step_road_path(position: Point, travel_seconds: f64) -> TransitPath {
                 to: TripPosition::from((position.x + 1, position.y)),
             },
             travel_seconds,
+            junction_wait: None,
         }],
         total_travel_seconds: travel_seconds,
     }

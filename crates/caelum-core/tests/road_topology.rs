@@ -114,6 +114,7 @@ fn automatic_junction(
         id: id.to_string(),
         footprint,
         ports,
+        control: caelum_core::model::JunctionControl::None,
     });
 }
 

@@ -844,6 +844,7 @@ mod tests {
                 to: TripPosition::from((position.x + 1, position.y)),
             },
             travel_seconds,
+            junction_wait: None,
         }
     }
 
