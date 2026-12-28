@@ -802,10 +802,19 @@ pub(crate) fn platform_assignments_for_route(
     assignments
 }
 
+/// Whether the vehicles still serve and drive the same way, however long it
+/// takes them.
 pub(crate) fn route_legs_structurally_equal(
     previous: &[RouteLegPath],
     candidate: &[RouteLegPath],
 ) -> bool {
+    let same_way = |previous: &Option<TransitPath>, candidate: &Option<TransitPath>| match (
+        previous, candidate,
+    ) {
+        (Some(previous), Some(candidate)) => previous.takes_same_way(candidate),
+        (None, None) => true,
+        _ => false,
+    };
     previous.len() == candidate.len()
         && previous.iter().zip(candidate).all(|(previous, candidate)| {
             previous.from_waypoint_id == candidate.from_waypoint_id
@@ -813,9 +822,8 @@ pub(crate) fn route_legs_structurally_equal(
                 && previous.direction == candidate.direction
                 && previous.kind == candidate.kind
                 && previous.status == candidate.status
-                && previous.current_path == candidate.current_path
-                && previous.last_valid_path == candidate.last_valid_path
-                && previous.estimated_seconds == candidate.estimated_seconds
+                && same_way(&previous.current_path, &candidate.current_path)
+                && same_way(&previous.last_valid_path, &candidate.last_valid_path)
         })
 }
 

@@ -345,8 +345,8 @@ Bus routes use deterministic weighted movement steps (straight, right, left, U-t
 **Who waits at a junction (CAELUM-73).** `junctions.rs` works it out from the
 roads that meet and stores it as the junction's `control`, right after the avenue
 sides and again on load. Avenue arms on both axes give `lights` (every lane waits
-3 s), avenue arms on one axis give `giveWay` (every other lane waits 1 s), and
-otherwise the control is `none`. A junction with only two sides is a bend and has
+3 s), avenue arms on one axis give `giveWay` (every street lane waits 1 s; a
+lane straight out of a roundabout doesn't), and otherwise the control is `none`. A junction with only two sides is a bend and has
 no wait. The wait is part of the crossing's step time, and the step also carries
 it separately as `junctionWait` with the lanes it waits for: `traffic.rs` makes it
 up to three times longer by the fullest of those lanes, with the same rule as a

@@ -699,6 +699,22 @@ impl TransitPathStepRef<'_> {
 }
 
 impl TransitPath {
+    /// Whether both paths take the same way. How long it takes may differ: a
+    /// road change elsewhere can change a speed or a wait at a junction.
+    pub(crate) fn takes_same_way(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Road { steps, .. }, Self::Road { steps: others, .. }) => {
+                let way = |step: &RoadPathStep| RoadPathStep {
+                    travel_seconds: 0.0,
+                    junction_wait: None,
+                    ..step.clone()
+                };
+                steps.iter().map(way).eq(others.iter().map(way))
+            }
+            _ => self == other,
+        }
+    }
+
     pub fn total_travel_seconds(&self) -> f64 {
         match self {
             Self::Road {

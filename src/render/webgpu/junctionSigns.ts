@@ -61,7 +61,13 @@ function waitingLanes(map: GameMap): WaitingLane[] {
       const heading = OPPOSITE_HEADING[edge];
       if (tile?.kind !== "road") continue;
       if (tile.oneWay != null && tile.oneWay !== heading) continue;
-      if (control === "giveWay" && tile.avenueSide != null) continue;
+      // Only streets give way: not the avenue, nor a lane out of a roundabout.
+      if (
+        control === "giveWay" &&
+        (tile.avenueSide != null || tile.roadStructureId != null)
+      ) {
+        continue;
+      }
       lanes.push({ tile, heading, control });
     }
   }
