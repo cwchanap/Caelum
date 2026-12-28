@@ -615,6 +615,22 @@ pub(crate) fn initial_vehicle(state: &GameSnapshot, mode: TransitMode, route_id:
 /// Vehicles travel along precomputed `leg.current_path` steps stored in the
 /// snapshot's route/metro-line legs — no live topology compilation is needed.
 pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) -> GameSnapshot {
+    tick_vehicles_inner(state, flow, delta_seconds, false)
+}
+
+pub(crate) fn settle_due_zero_time_vehicle_events(
+    state: &GameSnapshot,
+    flow: &RoadFlow,
+) -> GameSnapshot {
+    tick_vehicles_inner(state, flow, 0.0, true)
+}
+
+fn tick_vehicles_inner(
+    state: &GameSnapshot,
+    flow: &RoadFlow,
+    delta_seconds: f64,
+    process_due_zero_time_events: bool,
+) -> GameSnapshot {
     let mut active_trips = state.active_trips.clone();
     let mut occupied_passenger_ids: HashSet<String> = state
         .transit
@@ -667,6 +683,7 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
             &itinerary,
             flow,
             delta_seconds,
+            process_due_zero_time_events,
             |candidate, event| match event {
                 // Arrival: people get off at the stop the vehicle reached.
                 VehicleEvent::LegCompleted(completed_itinerary_index) => {
@@ -738,6 +755,35 @@ pub fn tick_vehicles(state: &GameSnapshot, flow: &RoadFlow, delta_seconds: f64) 
     next.active_trips = active_trips;
     next.transit.vehicles = vehicles;
     next
+}
+
+pub(crate) fn zero_time_vehicle_event_due(
+    state: &GameSnapshot,
+    flow: &RoadFlow,
+    vehicle: &Vehicle,
+) -> bool {
+    let Some(itinerary) = vehicle_itinerary(state, vehicle) else {
+        return false;
+    };
+    if itinerary.is_empty() {
+        return false;
+    }
+    let leg = &itinerary[vehicle.itinerary_index % itinerary.len()];
+    let Some(path) = leg.current_path.as_ref() else {
+        return false;
+    };
+    let stand_seconds = leg_stand_seconds(vehicle.mode, leg.kind);
+    let at_leg_start = vehicle.path_step_index == 0 && vehicle.step_progress == 0.0;
+    if at_leg_start && vehicle.stood_seconds < stand_seconds {
+        return false;
+    }
+    if path.step_count() == 0 {
+        return true;
+    }
+    let Some(step) = path.step(vehicle.path_step_index) else {
+        return false;
+    };
+    (1.0 - vehicle.step_progress).max(0.0) * vehicle_step_seconds(flow, vehicle.mode, step) <= 0.0
 }
 
 pub fn seconds_until_next_vehicle_event(
@@ -1387,6 +1433,7 @@ fn advance_vehicle_by_seconds<F>(
     itinerary: &[RouteLegPath],
     flow: &RoadFlow,
     mut remaining_seconds: f64,
+    process_due_zero_time_events: bool,
     mut on_vehicle_event: F,
 ) -> bool
 where
@@ -1401,7 +1448,7 @@ where
     let mut consecutive_zero_steps = 0;
     let mut completion_events_changed = false;
 
-    while remaining_seconds > 0.0 {
+    while remaining_seconds > 0.0 || process_due_zero_time_events {
         let original_itinerary_index = vehicle.itinerary_index;
         let itinerary_index = vehicle.itinerary_index % itinerary.len();
         let leg = &itinerary[itinerary_index];
@@ -1653,6 +1700,7 @@ fn trip_can_board(
     on_platform: &HashSet<String>,
 ) -> bool {
     if trip.status != TripStatus::Waiting
+        || trip.patience_remaining <= 0.0
         || occupied_passenger_ids.contains(&trip.id)
         || !on_platform.contains(&trip.id)
     {

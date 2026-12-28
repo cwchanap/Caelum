@@ -319,7 +319,16 @@ fn advance_tick_substep(
     world: &mut World,
 ) -> (GameSnapshot, bool) {
     let previous_day = state.day;
-    let mut next = state.clone();
+    let mut next = if state
+        .transit
+        .vehicles
+        .iter()
+        .any(|vehicle| transit::zero_time_vehicle_event_due(state, flow, vehicle))
+    {
+        transit::settle_due_zero_time_vehicle_events(state, flow)
+    } else {
+        state.clone()
+    };
     next.time += delta_seconds;
     sync_clock(&mut next);
     crate::operating_cost::apply_day_boundary_charge(&mut next, previous_day);
