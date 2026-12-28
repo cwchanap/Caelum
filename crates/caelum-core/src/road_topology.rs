@@ -126,7 +126,7 @@ impl RoadTopology {
     }
 
     /// [`Self::find_path_between_access_tiles`] for a car. The fastest path is
-    /// the one with the lowest total `step_cost`, given the tile a step leaves.
+    /// the one with the lowest total `step_cost`, given where a step starts.
     /// The returned path still stores empty-road times. It skips the lists that
     /// settle ties between equal paths for bus lines, which are most of the
     /// cost of a search on a large map.
@@ -137,7 +137,7 @@ impl RoadTopology {
         to_tile: Point,
         from_preferred: Option<Heading>,
         to_preferred: Option<Heading>,
-        step_cost: impl Fn(Point, &RoadTransition) -> u64,
+        step_cost: impl Fn(RoadState, &RoadTransition) -> u64,
     ) -> Option<TransitPath> {
         deterministic_access_tile_dijkstra(
             self,
@@ -272,7 +272,7 @@ impl RoadTopology {
             }
 
             for transition in self.transitions.get(&state).into_iter().flatten() {
-                let next_rank = rank.with_transition(state.position, transition, Ranking::Line);
+                let next_rank = rank.with_transition(state, transition, Ranking::Line);
                 let should_update = best
                     .get(&transition.to)
                     .is_none_or(|existing| next_rank < *existing);
@@ -563,10 +563,10 @@ enum Ranking<'a> {
     /// equal paths can reach a stop from different sides, and from one of them
     /// the bus may not be able to turn around, so this order must not change.
     Line,
-    /// Cars: the caller's cost of each step, given the tile it leaves, and then
+    /// Cars: the caller's cost of each step, given where it starts, and then
     /// the first path found. The search works in a fixed order, so the path
     /// does not depend on the order of the tiles in memory.
-    Car(&'a dyn Fn(Point, &RoadTransition) -> u64),
+    Car(&'a dyn Fn(RoadState, &RoadTransition) -> u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -598,7 +598,12 @@ impl PathRank {
         self
     }
 
-    fn with_transition(&self, from: Point, transition: &RoadTransition, ranking: Ranking) -> Self {
+    fn with_transition(
+        &self,
+        from: RoadState,
+        transition: &RoadTransition,
+        ranking: Ranking,
+    ) -> Self {
         let mut next = self.clone();
         next.movement_count += 1;
         match ranking {
@@ -617,7 +622,7 @@ impl PathRank {
 
     fn with_transition_to(
         &self,
-        from: Point,
+        from: RoadState,
         transition: &RoadTransition,
         to_tile: Point,
         to_preferred: Option<Heading>,
@@ -689,7 +694,7 @@ fn deterministic_dijkstra(
         }
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
-            let next_rank = rank.with_transition(state.position, transition, Ranking::Line);
+            let next_rank = rank.with_transition(state, transition, Ranking::Line);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);
@@ -755,7 +760,7 @@ fn deterministic_access_tile_dijkstra(
 
         for transition in topology.transitions.get(&state).into_iter().flatten() {
             let next_rank =
-                rank.with_transition_to(state.position, transition, to_tile, to_preferred, ranking);
+                rank.with_transition_to(state, transition, to_tile, to_preferred, ranking);
             let should_update = best
                 .get(&transition.to)
                 .is_none_or(|existing| next_rank < *existing);

@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::commute::WALK_SECONDS_PER_TILE;
+use crate::heading::{offset, opposite};
 use crate::model::{
     GameMap, GameSnapshot, Heading, JunctionWait, Point, RoadPathStep, StopRoadAccess, TransitPath,
     TripStatus,
 };
-use crate::road_topology::RoadTopology;
+use crate::road_topology::{RoadState, RoadTopology};
 use crate::stop_access::derive_stop_access_for_footprint;
 
 pub type RoadFlow = BTreeMap<Point, u16>;
@@ -35,27 +36,44 @@ fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
 /// The number of cars a junction wait grows with: those on the fullest of its
 /// lanes.
 fn cars_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
-    wait.lanes
-        .iter()
-        .map(|lane| cars_on(flow, *lane))
-        .max()
-        .unwrap_or(0)
+    fullest_lane(wait, |lane| cars_on(flow, lane))
 }
 
-/// A choosing car's time over one step, counting itself on the tile it drives
+/// [`cars_waited_for`] for a choosing car that enters the junction at `from`. At
+/// lights its own lane is one of those it waits for, and there it counts itself.
+fn cars_waited_for_with_self(flow: &RoadFlow, from: RoadState, wait: &JunctionWait) -> u16 {
+    let own_lane = offset(from.position, opposite(from.incoming_heading));
+    fullest_lane(wait, |lane| {
+        cars_on(flow, lane).saturating_add(u16::from(lane == own_lane))
+    })
+}
+
+fn fullest_lane(wait: &JunctionWait, cars: impl Fn(Point) -> u16) -> u16 {
+    wait.lanes.iter().copied().map(cars).max().unwrap_or(0)
+}
+
+/// Where a stored step starts, as the search sees it.
+fn step_start(step: &RoadPathStep) -> RoadState {
+    RoadState {
+        position: step.position,
+        incoming_heading: step.entering_heading,
+    }
+}
+
+/// A choosing car's time over one step, counting itself on the tiles it drives
 /// over: the empty-road milliseconds times the [`road_load`], which is the time
 /// in quarter milliseconds. Whole numbers keep two equally quick roads exactly
-/// equal. A junction wait goes by the cars that are there already.
+/// equal.
 fn car_step_cost(
     flow: &RoadFlow,
-    position: Point,
+    from: RoadState,
     empty_millis: u32,
     wait: Option<&JunctionWait>,
 ) -> u64 {
-    let load = road_load(cars_on(flow, position).saturating_add(1));
+    let load = road_load(cars_on(flow, from.position).saturating_add(1));
     let wait_millis = wait.map_or(0, |wait| wait.millis);
     let wait_cost = wait.map_or(0, |wait| {
-        u64::from(wait.millis) * u64::from(road_load(cars_waited_for(flow, wait)))
+        u64::from(wait.millis) * u64::from(road_load(cars_waited_for_with_self(flow, from, wait)))
     });
     u64::from(empty_millis.saturating_sub(wait_millis)) * u64::from(load) + wait_cost
 }
@@ -68,7 +86,7 @@ fn car_road_cost(flow: &RoadFlow, path: &TransitPath) -> u64 {
             let empty_millis = (step.travel_seconds * 1_000.0).round() as u32;
             car_step_cost(
                 flow,
-                step.position,
+                step_start(step),
                 empty_millis,
                 step.junction_wait.as_ref(),
             )
@@ -222,10 +240,9 @@ impl PrivateCarPlanner {
         let usual_cost = car_road_cost(flow, &usual);
         let has_room = usual.road_steps().iter().all(|step| {
             cars_on(flow, step.position) < ROAD_FLOW_CAPACITY
-                && step
-                    .junction_wait
-                    .as_ref()
-                    .is_none_or(|wait| cars_waited_for(flow, wait) <= ROAD_FLOW_CAPACITY)
+                && step.junction_wait.as_ref().is_none_or(|wait| {
+                    cars_waited_for_with_self(flow, step_start(step), wait) <= ROAD_FLOW_CAPACITY
+                })
         });
         if has_room {
             return (usual, usual_cost);
@@ -246,10 +263,10 @@ impl PrivateCarPlanner {
                 to_tile,
                 from_preferred,
                 to_preferred,
-                |position, transition| {
+                |from, transition| {
                     car_step_cost(
                         flow,
-                        position,
+                        from,
                         transition.travel_millis,
                         transition.junction_wait.as_ref(),
                     )
@@ -347,7 +364,6 @@ mod tests {
     use crate::intent::RoadPreset;
     use crate::model::{MovementKind, PathGeometry, PlacedBuilding};
     use crate::road::{apply_road_mutation, RoadMutation};
-    use crate::road_topology::{RoadState, RoadTopology};
     use crate::state::create_initial_snapshot;
 
     fn building(id: &str, tiles: &[Point]) -> PlacedBuilding {
@@ -623,28 +639,20 @@ mod tests {
         state
     }
 
-    #[test]
-    fn a_search_counts_a_path_as_its_time_in_traffic() {
-        let state = street_then_avenue();
-        let topology = fixture_topology(&state);
+    /// Checks that the search, the stored path and the time in traffic agree for
+    /// a car that is the fifth on every tile from `from` to `to`.
+    fn assert_a_search_counts_the_time_in_traffic(
+        state: &GameSnapshot,
+        from: Point,
+        to: Point,
+    ) -> TransitPath {
+        let topology = fixture_topology(state);
         let path = topology
-            .find_car_path(
-                &state.map,
-                Point { x: 2, y: 3 },
-                Point { x: 13, y: 3 },
-                None,
-                None,
-                |_, transition| u64::from(transition.travel_millis),
-            )
+            .find_car_path(&state.map, from, to, None, None, |_, transition| {
+                u64::from(transition.travel_millis)
+            })
             .expect("the roads connect");
-        for seconds in [0.8, 1.25] {
-            assert!(path
-                .road_steps()
-                .iter()
-                .any(|step| step.travel_seconds == seconds));
-        }
 
-        // Four cars on every tile, so the one choosing is the fifth.
         let flow: RoadFlow = path
             .road_steps()
             .iter()
@@ -654,16 +662,13 @@ mod tests {
             .road_steps()
             .iter()
             .map(|step| {
-                let from = RoadState {
-                    position: step.position,
-                    incoming_heading: step.entering_heading,
-                };
+                let from = step_start(step);
                 let transition = topology
                     .transition_for(from, step.leaving_heading)
                     .expect("the path is on the road");
                 car_step_cost(
                     &flow,
-                    step.position,
+                    from,
                     transition.travel_millis,
                     transition.junction_wait.as_ref(),
                 )
@@ -675,6 +680,38 @@ mod tests {
         add_car_path_to_flow(&mut with_car, &path);
         let seconds = effective_road_path_seconds(&with_car, &path);
         assert!((searched as f64 / 4_000.0 - seconds).abs() < 1e-9);
+        path
+    }
+
+    #[test]
+    fn a_search_counts_a_path_as_its_time_in_traffic() {
+        let path = assert_a_search_counts_the_time_in_traffic(
+            &street_then_avenue(),
+            Point { x: 2, y: 3 },
+            Point { x: 13, y: 3 },
+        );
+        for seconds in [0.8, 1.25] {
+            assert!(path
+                .road_steps()
+                .iter()
+                .any(|step| step.travel_seconds == seconds));
+        }
+    }
+
+    /// At lights the car also waits behind the cars on its own side, so it
+    /// counts itself there.
+    #[test]
+    fn a_search_counts_a_path_over_lights_as_its_time_in_traffic() {
+        // The starting map: two avenues that cross.
+        let path = assert_a_search_counts_the_time_in_traffic(
+            &create_initial_snapshot(),
+            Point { x: 8, y: 9 },
+            Point { x: 20, y: 9 },
+        );
+        assert!(path
+            .road_steps()
+            .iter()
+            .any(|step| step.junction_wait.is_some()));
     }
 
     fn stored_path(y: i32, seconds: &[f64]) -> TransitPath {
