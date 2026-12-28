@@ -475,12 +475,11 @@ function validSeconds(travelSeconds: number): boolean {
   return Number.isFinite(travelSeconds) && travelSeconds > 0;
 }
 
-/** How far a bus in the tile's bus lane drives from the middle of the tile. */
-function busLaneShift(map: GameMap, at: TripPosition): TripPosition {
+/** How far a bus in the tile's bus lane drives from the middle of the tile, or
+ *  null where there is no bus lane. */
+function busLaneShift(map: GameMap, at: TripPosition): TripPosition | null {
   const tile = map.tiles[at.y * map.width + at.x];
-  if (tile?.avenueSide === undefined || !hasBusLane(tile)) {
-    return { x: 0, y: 0 };
-  }
+  if (tile?.avenueSide === undefined || !hasBusLane(tile)) return null;
   const side = ROAD_DIRECTION_OFFSET[tile.avenueSide];
   return { x: -side.x * BUS_LANE_CENTER_PX, y: -side.y * BUS_LANE_CENTER_PX };
 }
@@ -500,12 +499,16 @@ function sampleStep(
   ).geometry;
   const sample = pointAndTangentAt(presented, clamped);
   const point = tileCenter(sample.point);
-  // A bus moves over into the bus lane, and back, on the way between tiles.
+  // A bus moves over into the bus lane, and back, on the way between tiles. The
+  // lane has no room for lines side by side, so there it takes the place of the
+  // line's own offset.
   if (vehicle.mode === "bus" && geometry.kind !== "arc") {
-    const from = busLaneShift(state.map, geometry.from);
-    const to = busLaneShift(state.map, geometry.to);
-    point.x += from.x + (to.x - from.x) * clamped;
-    point.y += from.y + (to.y - from.y) * clamped;
+    const middle = tileCenter(pointAndTangentAt(geometry, clamped).point);
+    const own = { x: point.x - middle.x, y: point.y - middle.y };
+    const from = busLaneShift(state.map, geometry.from) ?? own;
+    const to = busLaneShift(state.map, geometry.to) ?? own;
+    point.x = middle.x + from.x + (to.x - from.x) * clamped;
+    point.y = middle.y + from.y + (to.y - from.y) * clamped;
   }
   return {
     point,

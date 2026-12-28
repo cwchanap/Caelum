@@ -1808,10 +1808,10 @@ describe("bus lanes", () => {
     );
   }
 
-  function busY(vehicle: Vehicle): number {
+  function busY(vehicle: Vehicle, state = busLaneState(vehicle)): number {
     const { instances } = encodeVehicleInstances({
       previous: null,
-      latest: busLaneState(vehicle),
+      latest: state,
       ui: createUiState(),
       alpha: 1,
       paused: false,
@@ -1830,5 +1830,20 @@ describe("bus lanes", () => {
 
     expectNear(busY(busVehicle({ stepProgress: 0 })), middle);
     expectNear(busY(busVehicle({ stepProgress: 0.5 })), (middle + lane) / 2);
+  });
+
+  it("keeps the buses of lines that share the road in the middle of the lane", () => {
+    const middle = pixel({ x: 0, y: 3 }).y;
+    const shared = (vehicle: Vehicle): GameState => {
+      const state = busLaneState(vehicle);
+      const [route] = state.transit.routes;
+      const routes = [route, { ...route, id: "route-002", vehicleIds: [] }];
+      return { ...state, transit: { ...state.transit, routes } };
+    };
+    const inLane = busVehicle({ pathStepIndex: 1, stepProgress: 0.5 });
+    expectNear(busY(inLane, shared(inLane)), busY(inLane));
+    // Before the bus lane the bus still drives on its own line.
+    const before = busVehicle({ stepProgress: 0 });
+    expect(Math.abs(busY(before, shared(before)) - middle)).toBeGreaterThan(1);
   });
 });
