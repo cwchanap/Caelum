@@ -107,6 +107,20 @@ describe("junction signs", () => {
     expect(tilesWith(data, colors.trafficLight)).toEqual([]);
   });
 
+  it("puts no give-way sign beside a roundabout that touches the junction", () => {
+    const ring: Arm = {
+      x: 4,
+      y: 3,
+      side: "east",
+      oneWay: "west",
+      roadStructureId: "roundabout",
+    };
+    const map = mapWith("giveWay", [ring]);
+
+    expect(signs(map)).toHaveLength(0);
+    expect(lines(map)).toHaveLength(0);
+  });
+
   it("puts traffic lights only where vehicles come in", () => {
     const data = signs(
       mapWith("lights", [

@@ -102,7 +102,11 @@ impl JunctionWaits {
 
     pub(crate) fn for_lane(&self, lane: &Tile) -> Option<JunctionWait> {
         let millis = match self.control {
-            JunctionControl::GiveWay if !is_avenue(lane) => GIVE_WAY_MILLIS,
+            // A lane that comes straight out of a roundabout is no street
+            // either: it may well be the avenue going on.
+            JunctionControl::GiveWay if !is_avenue(lane) && lane.road_structure_id.is_none() => {
+                GIVE_WAY_MILLIS
+            }
             JunctionControl::Lights => LIGHTS_MILLIS,
             _ => return None,
         };

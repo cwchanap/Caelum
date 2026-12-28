@@ -8,9 +8,11 @@ use caelum_core::model::{
     GameSnapshot, Heading, JunctionControl, JunctionWait, Point, RoadPathStep, RoadStructure,
     RoundaboutSize, ServicePattern, TransitMode, TransitPath,
 };
+use caelum_core::preview::preview_road_mutation;
+use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::{RoadState, RoadTopology};
 use caelum_core::traffic::{effective_road_path_seconds, effective_road_step_seconds, RoadFlow};
-use caelum_core::{GameEngine, GameIntent, RoadPreset};
+use caelum_core::{GameEngine, GameIntent, RoadMutationPreviewRequest, RoadPreset};
 
 const STREET: RoadPreset = RoadPreset::TwoWay;
 const AVENUE: RoadPreset = RoadPreset::DualBidirectional;
@@ -61,6 +63,21 @@ fn controls(engine: &GameEngine) -> Vec<JunctionControl> {
             RoadStructure::Roundabout { .. } => None,
         })
         .collect()
+}
+
+/// A bus line between two new stops, there and back.
+fn add_line(engine: &mut GameEngine, stops: [Point; 2]) {
+    for point in stops {
+        dispatch(engine, GameIntent::AddBusStop { point });
+    }
+    dispatch(
+        engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Shuttle,
+            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
+        },
+    );
 }
 
 /// The wait of a vehicle that enters the junction at `position` and goes
@@ -245,22 +262,7 @@ fn a_quiet_roundabout_beats_quiet_lights_until_its_ring_fills_up() {
 #[test]
 fn widening_the_road_it_crosses_makes_a_line_take_longer() {
     let mut engine = crossing(STREET, STREET);
-    for y in [3, 15] {
-        dispatch(
-            &mut engine,
-            GameIntent::AddBusStop {
-                point: point(13, y),
-            },
-        );
-    }
-    dispatch(
-        &mut engine,
-        GameIntent::CreateRoute {
-            mode: TransitMode::Bus,
-            pattern: ServicePattern::Shuttle,
-            waypoint_ids: vec!["stop-001".to_string(), "stop-002".to_string()],
-        },
-    );
+    add_line(&mut engine, [point(13, 3), point(13, 15)]);
     let round_trip = |engine: &GameEngine| -> f64 {
         engine.snapshot().transit.routes[0]
             .legs
@@ -290,4 +292,56 @@ fn a_saved_city_gets_its_junctions_worked_out_again() {
     let restored = GameEngine::from_snapshot(saved).expect("the city loads");
 
     assert_eq!(controls(&restored), [JunctionControl::GiveWay]);
+}
+
+/// The line's buses wait for one more lane but drive the same way.
+#[test]
+fn a_street_that_joins_the_lights_does_not_reroute_a_line() {
+    let mut engine = blank_grid_engine();
+    along_row(&mut engine, AVENUE);
+    lay(&mut engine, (2..=9).map(|y| point(14, y)).collect(), AVENUE);
+    assert_eq!(controls(&engine), [JunctionControl::Lights]);
+    add_line(&mut engine, [point(7, 10), point(22, 10)]);
+    let before = engine.snapshot().transit.routes[0].clone();
+
+    let mutation = RoadMutation::LayRoadLine {
+        points: (9..=16).map(|y| point(14, y)).collect(),
+        preset: STREET,
+    };
+    let preview = preview_road_mutation(
+        &engine.snapshot(),
+        RoadMutationPreviewRequest {
+            mutation,
+            generation: 1,
+        },
+    );
+    lay(
+        &mut engine,
+        (9..=16).map(|y| point(14, y)).collect(),
+        STREET,
+    );
+
+    let after = engine.snapshot().transit.routes[0].clone();
+    assert_ne!(after.legs, before.legs, "the wait has one more lane");
+    assert_eq!(preview.route_impacts, []);
+    assert_eq!(after.revision, before.revision);
+}
+
+#[test]
+fn an_avenue_does_not_give_way_where_it_leaves_a_roundabout() {
+    let mut engine = crossing(AVENUE, STREET);
+    dispatch(
+        &mut engine,
+        GameIntent::PlaceRoundabout {
+            origin: point(15, 8),
+            size: RoundaboutSize::Compact2x2,
+        },
+    );
+
+    assert_eq!(controls(&engine), [JunctionControl::GiveWay]);
+    assert_eq!(wait_at(&engine, point(14, 8), Heading::West), None);
+    assert_eq!(
+        wait_at(&engine, point(14, 8), Heading::South).map(|wait| wait.millis),
+        Some(1_000)
+    );
 }
