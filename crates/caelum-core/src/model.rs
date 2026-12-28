@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 19;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -538,6 +538,20 @@ pub struct Tile {
     /// replaced on load; malformed values use serde's ordinary validation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avenue_side: Option<Heading>,
+    /// The player paid for bus lanes here (CAELUM-75). Set and cleared by
+    /// avenue strokes, and dropped where the tile stops being an avenue. An
+    /// avenue's end piece keeps it, so that a longer avenue has its lanes there
+    /// too; [`Tile::has_bus_lane`] says whether there is one now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bus_lane: bool,
+}
+
+impl Tile {
+    /// Whether the outer lane is for buses. An avenue's two-way end pieces have
+    /// no bus lane.
+    pub fn has_bus_lane(&self) -> bool {
+        self.bus_lane && self.one_way.is_some()
+    }
 }
 
 /// Track may cross an ordinary unowned road tile, but never a tile owned by a

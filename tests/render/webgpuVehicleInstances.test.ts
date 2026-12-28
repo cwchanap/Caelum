@@ -36,6 +36,7 @@ import {
 import { parseColor } from "../../src/render/webgpu/primitives";
 import { buildRenderScaleState } from "../helpers/renderScaleState";
 import { createTestGameState } from "../helpers/gameState";
+import { withRoadSpecs } from "../helpers/mapFixtures";
 
 const EPSILON = 1e-4;
 
@@ -1785,5 +1786,49 @@ describe("metro terminal reversal", () => {
 
     // No terminal station to anchor on -> the vehicle stays invisible.
     expect(instances).toHaveLength(0);
+  });
+});
+
+describe("bus lanes", () => {
+  /** An eastbound avenue half on row 3 with a bus lane on tiles 2 and 3. */
+  function busLaneState(vehicle: Vehicle): GameState {
+    const steps = [
+      lineStep({ x: 1, y: 3 }, { x: 2, y: 3 }),
+      lineStep({ x: 2, y: 3 }, { x: 3, y: 3 }),
+    ];
+    return withRoadSpecs(
+      stateWithVehicles(legWithSteps(steps), [vehicle]),
+      [1, 2, 3].map((x) => ({
+        point: { x, y: 3 },
+        connections: ["west", "east"],
+        avenueSide: "north",
+        oneWay: "east",
+        busLane: x >= 2,
+      })),
+    );
+  }
+
+  function busY(vehicle: Vehicle): number {
+    const { instances } = encodeVehicleInstances({
+      previous: null,
+      latest: busLaneState(vehicle),
+      ui: createUiState(),
+      alpha: 1,
+      paused: false,
+      cssPxPerWorldPx: 2,
+      viewport: FULL_MAP,
+    });
+    return instancesOf(instances)[0][1];
+  }
+
+  it("drives a bus in the outer lane and moves it over on the way there", () => {
+    const middle = pixel({ x: 0, y: 3 }).y;
+    const lane = busY(busVehicle({ pathStepIndex: 1, stepProgress: 0.5 }));
+    // The outer lane of a half whose other half is to the north is the south.
+    expect(lane - middle).toBeGreaterThan(4);
+    expect(lane + VEHICLE_HALF_WIDTH).toBeLessThan(middle + tileSize / 2);
+
+    expectNear(busY(busVehicle({ stepProgress: 0 })), middle);
+    expectNear(busY(busVehicle({ stepProgress: 0.5 })), (middle + lane) / 2);
   });
 });

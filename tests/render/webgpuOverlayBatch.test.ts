@@ -306,10 +306,10 @@ describe("buildOverlayRanges data overlays", () => {
     );
   });
 
-  it("scales traffic alpha by flow", () => {
+  it("paints a road as strongly as it is full", () => {
     const state = {
       ...createTestGameState(),
-      trafficFlow: [{ point: { x: 5, y: 5 }, flow: 6 }],
+      trafficFlow: [{ point: { x: 5, y: 5 }, fullness: 0.5 }],
     };
     const { underRoutes } = buildOverlayRanges(state, {
       ...createUiState(),
@@ -3086,5 +3086,55 @@ describe("buildOverlayRanges route handles", () => {
     // The unresolvable waypoint emits no geometry — identical to omitting it.
     expect(withGhost.length).toBe(withoutGhost.length);
     expect(hasVertexNear(withGhost, colors.badgeBackground, 80, 80)).toBe(true);
+  });
+});
+
+describe("bus lane preview", () => {
+  it("tints the avenue tiles that will get or lose a bus lane", () => {
+    const lane = (x: number, busLane: boolean) => ({
+      point: { x, y: 6 },
+      connections: ["west" as const, "east" as const],
+      avenueSide: "south" as const,
+      oneWay: "west" as const,
+      busLane,
+    });
+    // x=5 has its lane already, x=6 gets one and x=7 loses one.
+    const state = withRoadSpecs(createTestGameState(), [
+      lane(5, true),
+      lane(6, false),
+      lane(7, true),
+    ]);
+    const points = [5, 6, 7].map((x) => ({ x, y: 6 }));
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "road",
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: { type: "layRoadLine", points, preset: "dualBus" },
+        changedTiles: points,
+        skippedTiles: [],
+        authoredTiles: points.map((point) => ({
+          point,
+          oneWay: "west",
+          roadConnections: ["west", "east"],
+          avenueSide: "south",
+          ...(point.x === 7 ? {} : { busLane: true }),
+        })),
+        generatedStructures: [],
+        cost: 100,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    });
+
+    const tinted = points.map(({ x, y }) =>
+      coversPoint(underRoutes, colors.previewValid, {
+        x: x * 32 + 16,
+        y: y * 32 + 16,
+      }),
+    );
+    expect(tinted).toEqual([false, true, true]);
   });
 });

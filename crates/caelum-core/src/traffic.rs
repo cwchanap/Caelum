@@ -9,12 +9,86 @@ use crate::model::{
 use crate::road_topology::{RoadState, RoadTopology};
 use crate::stop_access::derive_stop_access_for_footprint;
 
-pub type RoadFlow = BTreeMap<Point, u16>;
-
 pub const CAR_ACCESS_SECONDS: f64 = 120.0;
+/// The load a tile carries before it slows down: four cars, or two beside a bus
+/// lane.
 pub const ROAD_FLOW_CAPACITY: u16 = 4;
-/// Cars on a tile past which it gets no slower: three times its empty-road time.
+/// The load past which a tile gets no slower: three times its empty-road time.
 pub const MAX_ROAD_LOAD: u16 = 12;
+/// What one car adds to the load of a tile with a bus lane, where cars have half
+/// the room.
+const CAR_LOAD_BESIDE_BUS_LANE: u16 = 2;
+
+/// The cars on every road tile, and the tiles where buses have their own lane.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoadFlow {
+    cars: BTreeMap<Point, u16>,
+    bus_lanes: BTreeSet<Point>,
+}
+
+impl RoadFlow {
+    /// No cars and no bus lanes.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The empty roads of `map`.
+    pub fn empty_roads(map: &GameMap) -> Self {
+        Self {
+            cars: BTreeMap::new(),
+            bus_lanes: map
+                .tiles
+                .iter()
+                .filter(|tile| tile.has_bus_lane())
+                .map(|tile| Point {
+                    x: tile.x,
+                    y: tile.y,
+                })
+                .collect(),
+        }
+    }
+
+    /// Put exactly `cars` cars on a tile.
+    pub fn insert(&mut self, position: Point, cars: u16) {
+        self.cars.insert(position, cars);
+    }
+
+    pub fn cars(&self, position: Point) -> u16 {
+        self.cars.get(&position).copied().unwrap_or(0)
+    }
+
+    /// Every tile with cars and how full it is for its own room: 1.0 is a tile
+    /// that gets no slower.
+    pub fn fullness(&self) -> impl Iterator<Item = (Point, f64)> + '_ {
+        self.cars.keys().map(|&position| {
+            let load = self.load(position, 0).min(MAX_ROAD_LOAD);
+            (position, f64::from(load) / f64::from(MAX_ROAD_LOAD))
+        })
+    }
+
+    /// The load of the cars on a tile and `more_cars` on top of them.
+    fn load(&self, position: Point, more_cars: u16) -> u16 {
+        let cars = self.cars(position).saturating_add(more_cars);
+        if self.has_bus_lane(position) {
+            cars.saturating_mul(CAR_LOAD_BESIDE_BUS_LANE)
+        } else {
+            cars
+        }
+    }
+
+    fn has_bus_lane(&self, position: Point) -> bool {
+        self.bus_lanes.contains(&position)
+    }
+}
+
+impl FromIterator<(Point, u16)> for RoadFlow {
+    fn from_iter<T: IntoIterator<Item = (Point, u16)>>(cars: T) -> Self {
+        Self {
+            cars: cars.into_iter().collect(),
+            bus_lanes: BTreeSet::new(),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrivateCarCandidate {
@@ -22,34 +96,27 @@ pub struct PrivateCarCandidate {
     pub estimated_seconds: f64,
 }
 
-/// The one congestion rule: the number by which `cars` on a tile slow it down,
+/// The one congestion rule: the number by which the load of a tile slows it down,
 /// from [`ROAD_FLOW_CAPACITY`] (there is room) up to [`MAX_ROAD_LOAD`]. A tile takes
 /// its empty-road time times this number over the capacity.
-fn road_load(cars: u16) -> u16 {
-    cars.clamp(ROAD_FLOW_CAPACITY, MAX_ROAD_LOAD)
+fn road_load(load: u16) -> u16 {
+    load.clamp(ROAD_FLOW_CAPACITY, MAX_ROAD_LOAD)
 }
 
-fn cars_on(flow: &RoadFlow, position: Point) -> u16 {
-    flow.get(&position).copied().unwrap_or(0)
+/// The load a junction wait grows with: that of the fullest of its lanes.
+fn load_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
+    fullest_lane(wait, |lane| flow.load(lane, 0))
 }
 
-/// The number of cars a junction wait grows with: those on the fullest of its
-/// lanes.
-fn cars_waited_for(flow: &RoadFlow, wait: &JunctionWait) -> u16 {
-    fullest_lane(wait, |lane| cars_on(flow, lane))
-}
-
-/// [`cars_waited_for`] for a choosing car that enters the junction at `from`. At
+/// [`load_waited_for`] for a choosing car that enters the junction at `from`. At
 /// lights its own lane is one of those it waits for, and there it counts itself.
-fn cars_waited_for_with_self(flow: &RoadFlow, from: RoadState, wait: &JunctionWait) -> u16 {
+fn load_waited_for_with_self(flow: &RoadFlow, from: RoadState, wait: &JunctionWait) -> u16 {
     let own_lane = offset(from.position, opposite(from.incoming_heading));
-    fullest_lane(wait, |lane| {
-        cars_on(flow, lane).saturating_add(u16::from(lane == own_lane))
-    })
+    fullest_lane(wait, |lane| flow.load(lane, u16::from(lane == own_lane)))
 }
 
-fn fullest_lane(wait: &JunctionWait, cars: impl Fn(Point) -> u16) -> u16 {
-    wait.lanes.iter().copied().map(cars).max().unwrap_or(0)
+fn fullest_lane(wait: &JunctionWait, load: impl Fn(Point) -> u16) -> u16 {
+    wait.lanes.iter().copied().map(load).max().unwrap_or(0)
 }
 
 /// Where a stored step starts, as the search sees it.
@@ -70,10 +137,10 @@ fn car_step_cost(
     empty_millis: u32,
     wait: Option<&JunctionWait>,
 ) -> u64 {
-    let load = road_load(cars_on(flow, from.position).saturating_add(1));
+    let load = road_load(flow.load(from.position, 1));
     let wait_millis = wait.map_or(0, |wait| wait.millis);
     let wait_cost = wait.map_or(0, |wait| {
-        u64::from(wait.millis) * u64::from(road_load(cars_waited_for_with_self(flow, from, wait)))
+        u64::from(wait.millis) * u64::from(road_load(load_waited_for_with_self(flow, from, wait)))
     });
     u64::from(empty_millis.saturating_sub(wait_millis)) * u64::from(load) + wait_cost
 }
@@ -94,12 +161,12 @@ fn car_road_cost(flow: &RoadFlow, path: &TransitPath) -> u64 {
         .sum()
 }
 
-pub fn congestion_multiplier(flow: u16) -> f64 {
-    f64::from(road_load(flow)) / f64::from(ROAD_FLOW_CAPACITY)
+pub fn congestion_multiplier(load: u16) -> f64 {
+    f64::from(road_load(load)) / f64::from(ROAD_FLOW_CAPACITY)
 }
 
 pub fn derive_road_flow(state: &GameSnapshot) -> RoadFlow {
-    let mut flow = RoadFlow::new();
+    let mut flow = RoadFlow::empty_roads(&state.map);
     for trip in &state.active_trips {
         if trip.status != TripStatus::Driving {
             continue;
@@ -114,7 +181,7 @@ pub fn derive_road_flow(state: &GameSnapshot) -> RoadFlow {
 
 pub fn add_car_path_to_flow(flow: &mut RoadFlow, path: &TransitPath) {
     for point in road_path_points(path) {
-        let count = flow.entry(point).or_insert(0u16);
+        let count = flow.cars.entry(point).or_insert(0u16);
         *count = (*count).saturating_add(1);
     }
 }
@@ -239,9 +306,9 @@ impl PrivateCarPlanner {
     ) -> (TransitPath, u64) {
         let usual_cost = car_road_cost(flow, &usual);
         let has_room = usual.road_steps().iter().all(|step| {
-            cars_on(flow, step.position) < ROAD_FLOW_CAPACITY
+            flow.load(step.position, 1) <= ROAD_FLOW_CAPACITY
                 && step.junction_wait.as_ref().is_none_or(|wait| {
-                    cars_waited_for_with_self(flow, step_start(step), wait) <= ROAD_FLOW_CAPACITY
+                    load_waited_for_with_self(flow, step_start(step), wait) <= ROAD_FLOW_CAPACITY
                 })
         });
         if has_room {
@@ -320,17 +387,42 @@ pub fn private_car_candidate(
     PrivateCarPlanner::new(state).candidate(state, road_topology, flow, origin, destination)
 }
 
+/// A car's time over one step in traffic.
 pub fn effective_road_step_seconds(flow: &RoadFlow, step: &RoadPathStep) -> f64 {
-    let driving = congestion_multiplier(cars_on(flow, step.position));
+    let driving = congestion_multiplier(flow.load(step.position, 0));
+    road_step_seconds(flow, step, driving)
+}
+
+/// A bus's time over one step in traffic. A bus lane takes it past the cars, but
+/// at a junction it waits like everyone else.
+pub fn bus_road_step_seconds(flow: &RoadFlow, step: &RoadPathStep) -> f64 {
+    if flow.has_bus_lane(step.position) {
+        road_step_seconds(flow, step, 1.0)
+    } else {
+        effective_road_step_seconds(flow, step)
+    }
+}
+
+fn road_step_seconds(flow: &RoadFlow, step: &RoadPathStep, driving: f64) -> f64 {
     let Some(wait) = &step.junction_wait else {
         return step.travel_seconds * driving;
     };
     let wait_seconds = f64::from(wait.millis) / 1_000.0;
     (step.travel_seconds - wait_seconds) * driving
-        + wait_seconds * congestion_multiplier(cars_waited_for(flow, wait))
+        + wait_seconds * congestion_multiplier(load_waited_for(flow, wait))
 }
 
+/// [`effective_road_step_seconds`] over a whole path.
 pub fn effective_road_path_seconds(flow: &RoadFlow, path: &TransitPath) -> f64 {
+    road_path_seconds(path, |step| effective_road_step_seconds(flow, step))
+}
+
+/// [`bus_road_step_seconds`] over a whole path.
+pub fn bus_road_path_seconds(flow: &RoadFlow, path: &TransitPath) -> f64 {
+    road_path_seconds(path, |step| bus_road_step_seconds(flow, step))
+}
+
+fn road_path_seconds(path: &TransitPath, step_seconds: impl Fn(&RoadPathStep) -> f64) -> f64 {
     match path {
         // An empty road path is a synthetic terminal/reversal path: it keeps
         // its stored total duration instead of collapsing to a free 0.0.
@@ -341,10 +433,7 @@ pub fn effective_road_path_seconds(flow: &RoadFlow, path: &TransitPath) -> f64 {
             if steps.is_empty() {
                 *total_travel_seconds
             } else {
-                steps
-                    .iter()
-                    .map(|step| effective_road_step_seconds(flow, step))
-                    .sum()
+                steps.iter().map(step_seconds).sum()
             }
         }
         TransitPath::Track {

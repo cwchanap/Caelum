@@ -43,7 +43,7 @@
   const GROUP_TIPS: Partial<Record<BuildGroup, GroupTipPart[]>> = {
     roads: [
       { text: "Build on the map. Pick another road here or press " },
-      { text: "1–5", strong: true },
+      { text: "1–6", strong: true },
       { text: ". " },
       { text: "Esc", strong: true },
       { text: " stops placing." },

@@ -914,7 +914,7 @@ for (const viewport of desktopViewports) {
     // Overlay tiles carry their meaning text straight from the catalog.
     await expect(
       dataPanel.getByText(
-        "Darker red means more private-car traffic on this road.",
+        "Darker red means private cars fill more of this road's room.",
       ),
     ).toBeVisible();
     await dataPanel
@@ -1889,7 +1889,7 @@ for (const viewport of buildGridViewports) {
     const panel = page.getByTestId("panel-build");
 
     const expectedItems = {
-      roads: 5,
+      roads: 6,
       transit: 4,
       zones: 6,
       buildings: 11,

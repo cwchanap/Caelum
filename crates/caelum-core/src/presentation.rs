@@ -192,7 +192,9 @@ pub struct WaitingLocationPresentation {
 #[serde(rename_all = "camelCase")]
 pub struct TrafficFlowPresentation {
     pub point: Point,
-    pub flow: u16,
+    /// How full the tile is for its own room, from 0 to 1: at 1 it gets no
+    /// slower.
+    pub fullness: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -362,14 +364,14 @@ fn project_frame(snapshot: &GameSnapshot, population: &PopulationAggregates) -> 
 
 fn traffic_flow(snapshot: &GameSnapshot) -> Vec<TrafficFlowPresentation> {
     let mut rows = derive_road_flow(snapshot)
-        .into_iter()
+        .fullness()
         .filter(|(point, _)| {
             snapshot
                 .map
                 .tile(*point)
                 .is_some_and(|tile| tile.kind == "road")
         })
-        .map(|(point, flow)| TrafficFlowPresentation { point, flow })
+        .map(|(point, fullness)| TrafficFlowPresentation { point, fullness })
         .collect::<Vec<_>>();
     rows.sort_by_key(|row| (row.point.y, row.point.x));
     rows
@@ -758,11 +760,11 @@ mod tests {
             vec![
                 TrafficFlowPresentation {
                     point: Point::from((3, 2)),
-                    flow: 1,
+                    fullness: 1.0 / 12.0,
                 },
                 TrafficFlowPresentation {
                     point: Point::from((2, 3)),
-                    flow: 1,
+                    fullness: 1.0 / 12.0,
                 },
             ]
         );

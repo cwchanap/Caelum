@@ -476,7 +476,7 @@ fn leg_travel_seconds(flow: &RoadFlow, mode: TransitMode, leg: &RouteLegPath) ->
         .as_ref()
         .map(|path| match (mode, path) {
             (TransitMode::Bus, TransitPath::Road { .. }) => {
-                crate::traffic::effective_road_path_seconds(flow, path)
+                crate::traffic::bus_road_path_seconds(flow, path)
             }
             (_, path) => path.total_travel_seconds(),
         })

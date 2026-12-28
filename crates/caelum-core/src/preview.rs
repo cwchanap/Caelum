@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{dispatch_context, RoutingContext};
 use crate::model::{
-    GameSnapshot, Heading, MovementKind, Point, RoadStructure, RouteLegPath, RouteLegStatus,
-    ServicePattern, TransitMode, TransitNodeStatus,
+    GameMap, GameSnapshot, Heading, MovementKind, Point, RoadStructure, RouteLegPath,
+    RouteLegStatus, ServicePattern, TransitMode, TransitNodeStatus,
 };
 use crate::network::{
     resolve_route_legs, resolve_route_legs_with_diagnostic_cache, OneWayDiagnosticCache,
@@ -114,6 +114,8 @@ pub struct AuthoredRoadTilePreview {
     pub road_connections: Vec<Heading>,
     pub road_structure_id: Option<String>,
     pub avenue_side: Option<Heading>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bus_lane: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -318,6 +320,7 @@ pub fn preview_road_mutation(
                         road_connections: tile.road_connections.clone(),
                         road_structure_id: tile.road_structure_id.clone(),
                         avenue_side: tile.avenue_side,
+                        bus_lane: tile.has_bus_lane(),
                     })
             })
             .collect(),
@@ -689,13 +692,15 @@ fn classify_route_impact(
     Some(RouteImpactKind::Rerouted)
 }
 
-fn attempted_mutation_tiles(mutation: &RoadMutation) -> Vec<Point> {
+fn attempted_mutation_tiles(map: &GameMap, mutation: &RoadMutation) -> Vec<Point> {
     match mutation {
         RoadMutation::LayRoad { point }
         | RoadMutation::CycleRoadDirection { point }
         | RoadMutation::RemoveAtTile { point }
         | RoadMutation::LayTrack { point } => vec![*point],
-        RoadMutation::LayRoadLine { points, preset } => road::road_line_footprint(points, *preset),
+        RoadMutation::LayRoadLine { points, preset } => {
+            road::road_line_footprint(map, points, *preset)
+        }
         RoadMutation::RemoveAtTiles { points } | RoadMutation::LayTrackLine { points } => {
             points.clone()
         }
@@ -723,7 +728,7 @@ fn rejected_road_preview(
         // Keep the attempted point/line so the host can render invalid feedback
         // and anchor the badge (empty tiles suppress the hover fallback).
         _ => (
-            attempted_mutation_tiles(mutation),
+            attempted_mutation_tiles(&snapshot.map, mutation),
             Vec::new(),
             if rejection.code == RejectionCode::InsufficientBudget {
                 rejection.context.required_budget.unwrap_or(0)

@@ -1791,7 +1791,7 @@ mod tests {
     #[test]
     fn a_search_charges_the_tile_a_car_leaves() {
         let (state, topology, home, workplace) = two_road_fixture();
-        let flow = traffic::RoadFlow::from([(Point { x: 6, y: 8 }, 4)]);
+        let flow = traffic::RoadFlow::from_iter([(Point { x: 6, y: 8 }, 4)]);
         let car = traffic::private_car_candidate(&state, &topology, &flow, home, workplace)
             .expect("fixture OD has a car candidate");
         assert!(!goes_north(&car.path));

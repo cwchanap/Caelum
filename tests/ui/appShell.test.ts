@@ -2643,7 +2643,7 @@ describe("App command shell", () => {
 
     await fireEvent.click(screen.getByTestId("command-destination-build"));
     await fireEvent.click(screen.getByTestId("command-plate-roads"));
-    await fireEvent.keyDown(window, { key: "4" });
+    await fireEvent.keyDown(window, { key: "5" });
 
     expect(runtime.armRoundabout).toHaveBeenCalledWith("compact2x2");
   });
@@ -2703,7 +2703,7 @@ describe("App command shell", () => {
 
     await fireEvent.click(screen.getByTestId("command-destination-build"));
     await fireEvent.click(screen.getByTestId("command-plate-roads"));
-    await fireEvent.keyDown(window, { key: "4", shiftKey: true });
+    await fireEvent.keyDown(window, { key: "5", shiftKey: true });
 
     expect(runtime.armRoundabout).toHaveBeenCalledWith("compact2x2");
     expect(runtime.setRoadPreset).not.toHaveBeenCalled();

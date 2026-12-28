@@ -342,9 +342,9 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
     apply(&mut engine, GameIntent::SetPaused { paused: false });
     apply(&mut engine, GameIntent::SetSpeed { speed: 4 });
 
-    // The most cars the Traffic overlay shows on the (upper, lower) road at
-    // once, each morning.
-    let mut mornings = [(0u16, 0u16); 2];
+    // How full the Traffic overlay shows the (upper, lower) road at its fullest,
+    // each morning.
+    let mut mornings = [(0.0f64, 0.0f64); 2];
     loop {
         let frame = engine.tick(1.0).update.frame;
         let day = (frame.time / GAME_DAY_SECONDS) as usize;
@@ -354,12 +354,12 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
         if frame.time % GAME_DAY_SECONDS >= GAME_DAY_SECONDS / 2.0 {
             continue;
         }
-        let cars = |y| {
+        let fullness = |y| {
             let middle = point(26, y);
             let row = frame.traffic_flow.iter().find(|row| row.point == middle);
-            row.map_or(0, |row| row.flow)
+            row.map_or(0.0, |row| row.fullness)
         };
-        let (upper, lower) = (cars(8), cars(16));
+        let (upper, lower) = (fullness(8), fullness(16));
         if upper + lower > mornings[day].0 + mornings[day].1 {
             mornings[day] = (upper, lower);
         }
@@ -367,7 +367,7 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
 
     for (upper, lower) in mornings {
         assert!(
-            upper.min(lower) > 0 && upper.max(lower) <= 2 * upper.min(lower),
+            upper.min(lower) > 0.0 && upper.max(lower) <= 2.0 * upper.min(lower),
             "both roads must share the rush: {mornings:?}"
         );
     }

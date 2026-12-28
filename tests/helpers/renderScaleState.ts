@@ -123,7 +123,7 @@ function withPresentationRows(state: GameState): GameState {
     })),
     trafficFlow: ROAD_ROW.map((point, index) => ({
       point,
-      flow: (index % 12) + 1,
+      fullness: ((index % 12) + 1) / 12,
     })),
     platformOccupancy: [
       ...state.transit.stops,

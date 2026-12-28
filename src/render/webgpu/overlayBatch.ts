@@ -46,6 +46,7 @@ import {
   drawNarrowingCutKerb,
   drawRoadReusePatch,
   drawRoadSilhouette,
+  hasBusLane,
   narrowingCutCorner,
   narrowingCutPoints,
   roadCornerFills,
@@ -60,7 +61,6 @@ import {
   CROWDING_FULL_ALPHA,
   CROWDING_HALF_ALPHA,
   demandAlpha,
-  trafficAlpha,
 } from "../overlayAlpha";
 
 const previewStrokeInset = 2;
@@ -251,7 +251,7 @@ function drawDataOverlays(
 
   if (ui.activeOverlay === "traffic") {
     for (const row of state.trafficFlow) {
-      fillTile(g, row.point, withAlpha(TRAFFIC, trafficAlpha(row.flow)));
+      fillTile(g, row.point, withAlpha(TRAFFIC, row.fullness));
     }
   }
 
@@ -985,6 +985,15 @@ function drawRoadMutationPreview(
               terrainFillAt(state.map, point),
             );
           }
+        }
+        // Bus lanes come or go on asphalt that stays: tint what will change.
+        if (
+          authored !== undefined &&
+          (authored.busLane === true) !== hasBusLane(liveTile)
+        ) {
+          fillTile(g, point, PREVIEW_VALID);
+          strokeTile(g, point, PREVIEW_VALID_STROKE);
+          continue;
         }
         // Roundabout stamps are existing construction: only the new port
         // opening is patched, with no reuse outline over the stamp.

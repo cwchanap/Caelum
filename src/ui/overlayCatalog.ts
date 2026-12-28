@@ -3,10 +3,7 @@ import { colors } from "../render/colors";
 import {
   CROWDING_FULL_ALPHA,
   CROWDING_HALF_ALPHA,
-  MAX_CONGESTION_MULTIPLIER,
-  ROAD_FLOW_CAPACITY,
   demandAlpha,
-  trafficAlpha,
 } from "../render/overlayAlpha";
 
 type OverlayDescriptor = {
@@ -22,8 +19,6 @@ type OverlayDescriptor = {
 function overlaySwatch(base: string, alpha: number): string {
   return `color-mix(in srgb, ${base} ${alpha * 100}%, transparent)`;
 }
-
-const TRAFFIC_FULL_FLOW = ROAD_FLOW_CAPACITY * MAX_CONGESTION_MULTIPLIER;
 
 export const OVERLAY_CATALOG = {
   coverage: {
@@ -54,9 +49,9 @@ export const OVERLAY_CATALOG = {
   },
   traffic: {
     label: "Traffic",
-    legendText: "Darker red means more private-car traffic on this road.",
+    legendText: "Darker red means private cars fill more of this road's room.",
     swatches: [0.25, 0.5, 0.75, 1].map((fraction) =>
-      overlaySwatch(colors.traffic, trafficAlpha(TRAFFIC_FULL_FLOW * fraction)),
+      overlaySwatch(colors.traffic, fraction),
     ),
     swatchBackground: colors.road,
   },

@@ -65,6 +65,7 @@ export interface RoadSpec {
   connections: Heading[];
   avenueSide?: Heading;
   oneWay?: Heading;
+  busLane?: boolean;
 }
 
 /** Direct tile specs for avenue fixtures: `withRoads` derives connections
@@ -86,6 +87,7 @@ export function withRoadSpecs(state: GameState, specs: RoadSpec[]): GameState {
           roadConnections: spec.connections,
           avenueSide: spec.avenueSide,
           oneWay: spec.oneWay,
+          busLane: spec.busLane,
         };
       }),
     },

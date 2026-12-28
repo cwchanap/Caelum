@@ -79,12 +79,16 @@ const buildingCost = (building: BuildingType): BuildItemCost => ({
  *  this one constant so the two can never drift apart. */
 export const STREET_TILE_COST = 100;
 
+/** Per-tile price of adding bus lanes to an avenue that is there already. */
+export const BUS_LANES_TILE_COST = 100;
+
 /** Road type names shared by the Build items and the cursor chip, which says
  *  what a stroke will build rather than which preset is armed. */
 export const ROAD_TYPE_NAMES: Record<RoadPreset, string> = {
   twoWay: "Street",
   oneWay: "One-way street",
   dualBidirectional: "Avenue",
+  dualBus: "Avenue + bus lanes",
 };
 
 /** How many tiles a stroke of each road type covers side by side. */
@@ -92,6 +96,7 @@ export const ROAD_WIDTH_TILES: Record<RoadPreset, number> = {
   twoWay: 1,
   oneWay: 1,
   dualBidirectional: 2,
+  dualBus: 2,
 };
 
 const buildingItem = (building: BuildingType): BuildMenuItem => ({
@@ -177,6 +182,15 @@ export const BUILD_GROUPS: BuildMenuGroup[] = [
               "Main road with two lanes each way. Traffic moves about 1.6 times as fast as on a street. Drag along a street to widen it.",
             cost: { amount: 200, unit: "perTile" },
             action: { kind: "road", roadPreset: "dualBidirectional" },
+          },
+          {
+            id: "road-dualBus",
+            label: ROAD_TYPE_NAMES.dualBus,
+            description: `Avenue with a bus lane each way. Buses skip the traffic; cars have half the room. Drag along an avenue to add the lanes for $${BUS_LANES_TILE_COST}/tile.`,
+            creativeDescription:
+              "Avenue with a bus lane each way. Buses skip the traffic; cars have half the room. Drag along an avenue to add the lanes.",
+            cost: { amount: 300, unit: "perTile" },
+            action: { kind: "road", roadPreset: "dualBus" },
           },
           {
             id: "compactRoundabout",

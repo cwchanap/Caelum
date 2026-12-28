@@ -394,6 +394,7 @@ fn blank_map(size: SandboxMapSize) -> GameMap {
                 road_connections: Vec::new(),
                 road_structure_id: None,
                 avenue_side: None,
+                bus_lane: false,
             })
         })
         .collect();

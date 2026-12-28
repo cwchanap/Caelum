@@ -11,6 +11,7 @@ export const colors = {
   roadCurb: "#9aa7ad",
   roadAvenueLine: "#f1c84b",
   roadLaneLine: "#e8ecee",
+  roadBusLane: "#b5503c",
   roundaboutIsland: "#71847a",
   track: "#33302b",
   oneWayArrow: "#e8eef0",

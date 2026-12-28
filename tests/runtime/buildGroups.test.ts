@@ -4,6 +4,7 @@ import { AREA_KINDS } from "../../src/domain/catalog/areas";
 import { BUILDING_CATALOG } from "../../src/domain/catalog/buildings";
 import {
   BUILD_GROUPS,
+  BUS_LANES_TILE_COST,
   type BuildMenuGroup,
   itemDescription,
 } from "../../src/domain/catalog/buildGroups";
@@ -68,6 +69,7 @@ describe("BUILD_GROUPS", () => {
       "road-twoWay",
       "road-oneWay",
       "road-dual",
+      "road-dualBus",
       "compactRoundabout",
       "standardRoundabout",
     ]);
@@ -149,6 +151,8 @@ describe("BUILD_GROUPS", () => {
 
   it("pins the nominal non-building hints against the Rust cost constants", () => {
     const road = coreCost("transit.rs", "ROAD_COST");
+    const busLanes = coreCost("bus_lanes.rs", "BUS_LANES_COST");
+    expect(BUS_LANES_TILE_COST).toBe(busLanes);
     const track = coreCost("transit.rs", "TRACK_COST");
     const compact = coreCost("roundabouts.rs", "COMPACT_ROUNDABOUT_COST");
     const standard = coreCost("roundabouts.rs", "STANDARD_ROUNDABOUT_COST");
@@ -164,6 +168,11 @@ describe("BUILD_GROUPS", () => {
     // A dual stroke tile can need both lanes, so its nominal hint is two tiles.
     expect(item("road-dual").cost).toEqual({
       amount: road * 2,
+      unit: "perTile",
+    });
+    // Bus lanes add their own price to the avenue's two lanes.
+    expect(item("road-dualBus").cost).toEqual({
+      amount: road * 2 + busLanes,
       unit: "perTile",
     });
     expect(item("track").cost).toEqual({

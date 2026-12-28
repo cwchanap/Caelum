@@ -52,7 +52,7 @@ struct LaneMark {
 
 /// Recompute `avenue_side` for every tile of the map. Junction and
 /// roundabout tiles, non-road tiles and tiles with no derived side all end
-/// up with `None`.
+/// up with `None`, and lose their bus lane with it.
 pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
     let sides = derive_avenue_sides(map);
     for tile in &mut map.tiles {
@@ -61,6 +61,7 @@ pub(crate) fn refresh_avenue_sides(map: &mut GameMap) {
             y: tile.y,
         };
         tile.avenue_side = sides.get(&point).copied();
+        tile.bus_lane &= tile.avenue_side.is_some();
     }
 }
 

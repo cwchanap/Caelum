@@ -19,7 +19,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v19 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v20 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -86,15 +86,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 19`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 20`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v19 content,
+supplying any other malformed schema-v20 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-19—including every older schema; development saves are disposable and are
+20—including every older schema; development saves are disposable and are
 cleared rather than migrated.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
@@ -170,7 +170,7 @@ no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v14` IndexedDB database (version `14`), one `cities` object
+`caelum-city-saves-v15` IndexedDB database (version `15`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -184,7 +184,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v14/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v15/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -215,7 +215,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v14/city-<hex-id>.json
+       -> <app_data_dir>/cities-v15/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 
@@ -362,9 +362,18 @@ Every `RoadFlow` change is a car departure or arrival boundary. Private-car
 arrival timestamps are frozen at departure.
 Bus runtime road-step time consumes one borrowed `RoadFlow` while preserving
 fractional `step_progress`.
-Stored route and car paths keep empty-road step times. Rust projects the cars on
-each road tile into `frame.trafficFlow`, and TypeScript renders those counts as
-the Traffic overlay.
+Stored route and car paths keep empty-road step times. Rust projects how full
+each road tile is for its own room, 0 to 1, into `frame.trafficFlow`, and
+TypeScript renders that as the Traffic overlay.
+
+**Bus lanes (CAELUM-75).** `Tile.bus_lane` is a paid mark on avenue tiles, not a
+road type of its own: `bus_lanes.rs` sets and clears it along an avenue stroke,
+always on both halves, and `avenues.rs` drops it where a tile stops being an
+avenue. `Tile::has_bus_lane` is the one place that says whether the tile has the
+lane now: end pieces keep the mark without a lane, so an avenue made longer has
+its lanes there too, and junction tiles have none. A car takes up twice the room
+on such a tile, so it is full with two cars instead of four; a bus keeps its
+empty-road time there but still waits at junctions.
 
 **One place for road time (CAELUM-71).** `traffic.rs` turns the cars on a tile
 into the number that slows it down, from 4 (room) to 12 (the cap). Vehicles and
