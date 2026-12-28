@@ -411,6 +411,10 @@ pub enum RoadStructure {
         /// Worked out from the roads that meet after every road change and
         /// again on load, like [`Tile::avenue_side`]; never set by hand.
         control: JunctionControl,
+        /// The ports where vehicles come in and wait, for the renderers.
+        /// Worked out together with `control`.
+        #[serde(rename = "waitingPortIds")]
+        waiting_port_ids: Vec<String>,
     },
     Roundabout {
         id: String,

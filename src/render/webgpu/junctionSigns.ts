@@ -45,30 +45,21 @@ function tileAt(map: GameMap, { x, y }: Point): Tile | undefined {
   return map.tiles[y * map.width + x];
 }
 
-/** Rust says who waits; this only finds the lanes that lead in. */
+/** Rust says which lanes wait; this only looks up their tiles. */
 function waitingLanes(map: GameMap): WaitingLane[] {
   const lanes: WaitingLane[] = [];
   for (const structure of map.roadStructures) {
     if (structure.kind !== "automaticJunction") continue;
-    const { control } = structure;
+    const { control, ports, waitingPortIds } = structure;
     if (control === "none") continue;
-    for (const { point, edge } of structure.ports) {
+    for (const { id, point, edge } of ports) {
+      if (!waitingPortIds.includes(id)) continue;
       const offset = ROAD_DIRECTION_OFFSET[edge];
       const tile = tileAt(map, {
         x: point.x + offset.x,
         y: point.y + offset.y,
       });
-      const heading = OPPOSITE_HEADING[edge];
-      if (tile?.kind !== "road") continue;
-      if (tile.oneWay != null && tile.oneWay !== heading) continue;
-      // Only streets give way: not the avenue, nor a lane out of a roundabout.
-      if (
-        control === "giveWay" &&
-        (tile.avenueSide != null || tile.roadStructureId != null)
-      ) {
-        continue;
-      }
-      lanes.push({ tile, heading, control });
+      if (tile) lanes.push({ tile, heading: OPPOSITE_HEADING[edge], control });
     }
   }
   return lanes;

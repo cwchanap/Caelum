@@ -981,6 +981,7 @@ describe("buildMapBatch road layer", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-1",
       footprint: [{ x: 6, y: 5 }],
       ports: [
@@ -1041,6 +1042,7 @@ describe("buildMapBatch road layer", () => {
     const structure: RoadStructure = {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-missing-diagonal",
       footprint,
       ports: [
@@ -1082,6 +1084,7 @@ describe("buildMapBatch road layer", () => {
     const structure: RoadStructure = {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-2x2",
       footprint,
       ports: portDefs.map((port, index) => ({
@@ -2060,6 +2063,7 @@ describe("buildMapBatch avenues", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-avenue",
       footprint: [{ x: 8, y: 8 }],
       // No south port: that edge opens only through the avenue lane's
@@ -2124,6 +2128,7 @@ describe("buildMapBatch avenues", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-upper-half",
       footprint: [{ x: 11, y: 8 }],
       ports: [
@@ -2135,6 +2140,7 @@ describe("buildMapBatch avenues", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-lower-half",
       footprint: [{ x: 16, y: 9 }],
       ports: [
@@ -2197,6 +2203,7 @@ describe("buildMapBatch avenues", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-both-rows",
       footprint: [
         { x: 11, y: 8 },
@@ -2272,6 +2279,7 @@ describe("buildMapBatch avenues", () => {
     state = withJunction(state, {
       kind: "automaticJunction",
       control: "none",
+      waitingPortIds: [],
       id: "junction-shadow-row",
       footprint: [
         { x: 10, y: 8 },

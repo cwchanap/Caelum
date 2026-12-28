@@ -115,6 +115,7 @@ fn automatic_junction(
         footprint,
         ports,
         control: caelum_core::model::JunctionControl::None,
+        waiting_port_ids: Vec::new(),
     });
 }
 

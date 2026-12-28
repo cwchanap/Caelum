@@ -2237,6 +2237,12 @@
               "y": 9
             }
           }
+        ],
+        "waitingPortIds": [
+          "junction-14,8;14,9;15,8;15,9-14,8:north;14,8:west;14,9:south;14,9:west;15,8:north;15,8:east;15,9:east;15,9:south-port-14-8-north",
+          "junction-14,8;14,9;15,8;15,9-14,8:north;14,8:west;14,9:south;14,9:west;15,8:north;15,8:east;15,9:east;15,9:south-port-14-9-west",
+          "junction-14,8;14,9;15,8;15,9-14,8:north;14,8:west;14,9:south;14,9:west;15,8:north;15,8:east;15,9:east;15,9:south-port-15-8-east",
+          "junction-14,8;14,9;15,8;15,9-14,8:north;14,8:west;14,9:south;14,9:west;15,8:north;15,8:east;15,9:east;15,9:south-port-15-9-south"
         ]
       }
     ],
@@ -3418,7 +3424,8 @@
               "y": 8
             }
           }
-        ]
+        ],
+        "waitingPortIds": []
       }
     ],
     "rules": {

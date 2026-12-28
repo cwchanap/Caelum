@@ -1668,6 +1668,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
         {
           kind: "automaticJunction" as const,
           control: "none" as const,
+          waitingPortIds: [],
           id: "jx-1",
           footprint: [{ x: 6, y: 5 }],
           ports: [
@@ -1755,6 +1756,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
           {
             kind: "automaticJunction" as const,
             control: "none" as const,
+            waitingPortIds: [],
             id: "jx-live",
             footprint: [{ x: 6, y: 5 }],
             ports: [
@@ -1807,6 +1809,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
           {
             kind: "automaticJunction" as const,
             control: "none" as const,
+            waitingPortIds: [],
             id: "jx-cross",
             footprint: [{ x: 6, y: 5 }],
             ports: [
@@ -2486,6 +2489,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
           {
             kind: "automaticJunction" as const,
             control: "none" as const,
+            waitingPortIds: [],
             id: "jx-1",
             footprint: [{ x: 8, y: 8 }],
             ports: [
@@ -2536,6 +2540,7 @@ describe("buildOverlayRanges placement and mutation previews", () => {
           {
             kind: "automaticJunction" as const,
             control: "none" as const,
+            waitingPortIds: [],
             id: "jx-1",
             footprint: [{ x: 3, y: 3 }],
             ports: [

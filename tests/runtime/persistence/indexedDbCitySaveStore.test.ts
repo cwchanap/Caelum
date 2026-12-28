@@ -44,7 +44,7 @@ describe("IndexedDbCitySaveStore persistence", () => {
         templateId: summary.templateId,
       },
       savedAt: summary.savedAt,
-      snapshot: { schemaVersion: 17 },
+      snapshot: { schemaVersion: 18 },
     };
     const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v13", 13);
     const legacyDatabase = await new Promise<IDBDatabase>((resolve, reject) => {

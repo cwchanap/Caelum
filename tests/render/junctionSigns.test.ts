@@ -16,11 +16,13 @@ import { SolidGeometry, parseColor } from "../../src/render/webgpu/primitives";
 const SIZE = 8;
 const ROAD_EDGE = 10;
 
-/** A road tile outside the junction, and the side of the junction it is on. */
+/** A road tile outside the junction, the side of the junction it is on, and
+ *  whether Rust says its vehicles wait. */
 interface Arm extends Partial<Tile> {
   x: number;
   y: number;
   side: Heading;
+  waits: boolean;
 }
 
 function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
@@ -31,11 +33,14 @@ function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
     kind: "empty",
     roadConnections: [],
   }));
-  const ports = arms.map(({ side, ...lane }) => {
+  const waitingPortIds: string[] = [];
+  const ports = arms.map(({ side, waits, ...lane }) => {
     Object.assign(tiles[lane.y * SIZE + lane.x]!, { kind: "road", ...lane });
     const out = ROAD_DIRECTION_OFFSET[side];
     const point = { x: lane.x - out.x, y: lane.y - out.y };
-    return { id: `${point.x}-${point.y}-${side}`, point, edge: side };
+    const id = `${point.x}-${point.y}-${side}`;
+    if (waits) waitingPortIds.push(id);
+    return { id, point, edge: side };
   });
   return {
     width: SIZE,
@@ -45,6 +50,7 @@ function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
       {
         kind: "automaticJunction",
         control,
+        waitingPortIds,
         id: "junction",
         footprint: ports.map((port) => port.point),
         ports,
@@ -53,17 +59,19 @@ function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
   };
 }
 
-/** An avenue along rows 3 and 4 that crosses a street in column 3. */
+/** A street in column 3 that gives way to an avenue along rows 3 and 4. */
 const STREET_ARMS: Arm[] = [
-  { x: 3, y: 2, side: "north" },
-  { x: 3, y: 5, side: "south" },
+  { x: 3, y: 2, side: "north", waits: true },
+  { x: 3, y: 5, side: "south", waits: true },
 ];
-const AVENUE_ARMS: Arm[] = [
-  { x: 2, y: 3, side: "west", oneWay: "west", avenueSide: "south" },
-  { x: 2, y: 4, side: "west", oneWay: "east", avenueSide: "north" },
-  { x: 4, y: 3, side: "east", oneWay: "west", avenueSide: "south" },
-  { x: 4, y: 4, side: "east", oneWay: "east", avenueSide: "north" },
-];
+const AVENUE_ARM: Arm = {
+  x: 2,
+  y: 4,
+  side: "west",
+  oneWay: "east",
+  avenueSide: "north",
+  waits: false,
+};
 
 function draw(paint: (g: SolidGeometry) => void): Float32Array {
   const g = new SolidGeometry();
@@ -99,50 +107,35 @@ function bounds(data: Float32Array): number[] {
 }
 
 describe("junction signs", () => {
-  it("puts a give-way sign to the right of each street arm and none on the avenue", () => {
-    const data = signs(mapWith("giveWay", [...STREET_ARMS, ...AVENUE_ARMS]));
+  it("puts a give-way sign to the right of the lanes that wait", () => {
+    const data = signs(mapWith("giveWay", [...STREET_ARMS, AVENUE_ARM]));
 
     // Southbound drivers have the west on their right, northbound the east.
     expect(tilesWith(data, colors.giveWaySign)).toEqual(["2,2", "4,5"]);
     expect(tilesWith(data, colors.trafficLight)).toEqual([]);
   });
 
-  it("puts no give-way sign beside a roundabout that touches the junction", () => {
-    const ring: Arm = {
-      x: 4,
-      y: 3,
-      side: "east",
-      oneWay: "west",
-      roadStructureId: "roundabout",
-    };
-    const map = mapWith("giveWay", [ring]);
-
-    expect(signs(map)).toHaveLength(0);
-    expect(lines(map)).toHaveLength(0);
-  });
-
-  it("puts traffic lights only where vehicles come in", () => {
+  it("puts traffic lights to the right of the lanes that wait", () => {
     const data = signs(
       mapWith("lights", [
-        ...AVENUE_ARMS,
-        { x: 3, y: 2, side: "north", oneWay: "north" },
-        { x: 3, y: 5, side: "south", oneWay: "north" },
+        { ...AVENUE_ARM, waits: true },
+        { x: 4, y: 3, side: "east", oneWay: "west", waits: true },
+        { x: 3, y: 2, side: "north", oneWay: "north", waits: false },
       ]),
     );
 
-    // Eastbound, westbound and northbound; the northern street only leaves.
-    expect(tilesWith(data, colors.trafficLight)).toEqual(["2,5", "4,2", "4,5"]);
+    expect(tilesWith(data, colors.trafficLight)).toEqual(["2,5", "4,2"]);
     expect(tilesWith(data, colors.giveWaySign)).toEqual([]);
   });
 
   it("draws nothing where nobody waits", () => {
-    const map = mapWith("none", [...STREET_ARMS, ...AVENUE_ARMS]);
+    const map = mapWith("none", [AVENUE_ARM]);
 
     expect(signs(map)).toHaveLength(0);
     expect(lines(map)).toHaveLength(0);
   });
 
-  it("draws the stop line across the side of the road that drives in", () => {
+  it("draws a street's stop line across the side that drives in", () => {
     const [left, top, right, bottom] = bounds(
       lines(mapWith("giveWay", [STREET_ARMS[0]!])),
     );
@@ -152,5 +145,18 @@ describe("junction signs", () => {
     expect(right).toBeLessThan(112);
     expect(top).toBeGreaterThan(90);
     expect(bottom).toBeLessThan(96);
+  });
+
+  it("draws an avenue's stop line up to the double yellow", () => {
+    const [left, top, right, bottom] = bounds(
+      lines(mapWith("lights", [{ ...AVENUE_ARM, waits: true }])),
+    );
+
+    // Tile (2,4) ends at x 96 and spans y 128 to 160; the other half is north.
+    expect(left).toBeGreaterThan(90);
+    expect(right).toBeLessThan(96);
+    expect(top).toBeGreaterThan(128);
+    expect(top).toBeLessThan(134);
+    expect(bottom).toBeCloseTo(144 + ROAD_EDGE);
   });
 });
