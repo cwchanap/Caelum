@@ -942,6 +942,73 @@ fn a_road_edit_leaves_a_standing_bus_at_its_stop_with_its_stood_time() {
     );
 }
 
+/// Cutting the road between two stops can leave both on one road tile, so the
+/// leg a bus is driving loses all its steps. The bus goes back to the leg's
+/// start; a cursor into the old path would make the city unloadable.
+#[test]
+fn a_road_edit_that_empties_a_leg_under_a_moving_bus_still_saves_and_loads() {
+    let mut engine = sandbox_engine();
+    for intent in [
+        GameIntent::LayRoadLine {
+            points: (5..=12).map(|y| Point { x: 2, y }).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+        // Placed before the y=5 road exists, so it reaches the road at (2,6).
+        GameIntent::AddBusStop {
+            point: Point { x: 3, y: 6 },
+        },
+        GameIntent::LayRoadLine {
+            points: (2..=12).map(|x| Point { x, y: 5 }).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+        GameIntent::AddBusStop {
+            point: Point { x: 3, y: 4 },
+        },
+        GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec!["stop-002".to_string(), "stop-001".to_string()],
+        },
+        GameIntent::AssignVehicle {
+            mode: "bus".to_string(),
+            line_id: "route-001".to_string(),
+        },
+    ] {
+        let result = engine.dispatch(intent);
+        assert!(result.applied, "{result:?}");
+    }
+    let mut engine = unpaused(engine);
+    engine.tick(4.0);
+    assert_eq!(
+        engine.snapshot().transit.vehicles[0].path_step_index,
+        1,
+        "the bus must be past the first step for this test to say anything"
+    );
+
+    let removed = engine.dispatch(GameIntent::RemoveAtTile {
+        point: Point { x: 2, y: 6 },
+    });
+    assert!(removed.applied, "{removed:?}");
+
+    let after = engine.snapshot();
+    assert_eq!(
+        after.transit.routes[0].legs[0]
+            .current_path
+            .as_ref()
+            .map(|path| path.step_count()),
+        Some(0),
+        "the edit must leave leg 0 without steps for this test to say anything"
+    );
+    if let Err(error) = GameEngine::from_snapshot(engine.snapshot_for_save()) {
+        panic!("the edited city must load: {error:?}");
+    }
+    let bus = &after.transit.vehicles[0];
+    assert_eq!(bus.itinerary_index, 0);
+    assert_eq!(bus.path_step_index, 0);
+    assert_eq!(bus.step_progress, 0.0);
+    assert_eq!(bus.stood_seconds, 0.0, "the leg's stand starts over");
+}
+
 /// A metro shuttle whose service legs detour along y=6 between the stations
 /// (2,4) and (12,4), with one train assigned. Laying the direct track along
 /// y=4 later replaces the detour path with an all-eastbound one.

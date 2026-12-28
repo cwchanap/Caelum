@@ -957,7 +957,7 @@ fn project_line_vehicles(
         ) else {
             continue;
         };
-        if previous_path == candidate_path || candidate_path.step_count() == 0 {
+        if previous_path == candidate_path {
             continue;
         }
         // A vehicle at the very start of its leg stays there when the path
@@ -975,6 +975,7 @@ fn project_line_vehicles(
             // The edit put a moving vehicle back at the start of its leg: the
             // leg's stand starts over (D1), like every other rebase to a leg
             // start. A vehicle already standing at the start was kept above.
+            // A new path with no steps projects here too.
             reset_vehicle_to_leg_start(vehicle);
             continue;
         }
