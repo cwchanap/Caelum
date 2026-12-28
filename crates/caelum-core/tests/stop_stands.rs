@@ -1313,6 +1313,148 @@ fn a_passenger_alighting_from_an_arrival_due_now_walks_for_the_whole_tick() {
     );
 }
 
+/// A due-now arrival can turn a rider into a transfer waiter at the same
+/// station. Settling that arrival only after the next substep boundary has
+/// been chosen leaves the rider's patience boundary invisible: one 3 s tick
+/// then boards the 3 s connecting departure, while three 1 s ticks abandon
+/// the rider after their 1 s of patience. Both divisions must abandon the
+/// transfer after exactly 1 s.
+#[test]
+fn a_due_now_arrival_exposes_a_shared_station_transfer_patience_boundary() {
+    let engine = metro_detour_engine();
+    let flow = RoadFlow::new();
+    let moved = tick_vehicles(
+        &engine.snapshot(),
+        &flow,
+        METRO_STOP_STAND_SECONDS + 13.5 * 0.625,
+    );
+    assert_eq!(moved.transit.vehicles[0].path_step_index, 13);
+    let mut engine = GameEngine::from_snapshot(moved).expect("a moving train loads");
+
+    // Project the first train onto its arrival endpoint at the shared
+    // station, then extend that station into a second shuttle. The new train
+    // is fresh, so its first 3 s stand is the connecting departure.
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: direct_track_points(),
+    });
+    assert!(laid.applied, "{laid:?}");
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: (12..=21).map(|x| Point { x, y: 4 }).collect(),
+    });
+    assert!(laid.applied, "{laid:?}");
+    let added = engine.dispatch(GameIntent::AddMetroStation {
+        point: Point { x: 21, y: 4 },
+    });
+    assert!(added.applied, "{added:?}");
+    let created = engine.dispatch(GameIntent::CreateRoute {
+        mode: TransitMode::Metro,
+        pattern: ServicePattern::Shuttle,
+        waypoint_ids: vec!["station-002".to_string(), "station-003".to_string()],
+    });
+    assert!(created.applied, "{created:?}");
+    let assigned = engine.dispatch(GameIntent::AssignVehicle {
+        mode: "metro".to_string(),
+        line_id: "metro-002".to_string(),
+    });
+    assert!(assigned.applied, "{assigned:?}");
+
+    let after = engine.snapshot();
+    assert_eq!(after.transit.vehicles[0].path_step_index, 9);
+    assert_eq!(after.transit.vehicles[0].step_progress, 1.0);
+    let connecting_train = after
+        .transit
+        .vehicles
+        .iter()
+        .find(|vehicle| vehicle.line_id == "metro-002")
+        .expect("the connecting train exists");
+    assert_eq!(connecting_train.stood_seconds, 0.0);
+
+    let boarding_stop = Point { x: 2, y: 4 };
+    let shared_station = Point { x: 12, y: 4 };
+    let outer_station = Point { x: 21, y: 4 };
+    let run = |pieces: usize| -> caelum_core::GameSnapshot {
+        let mut state = after.clone();
+        state.sims = vec![rider_sim("sim-001", shared_station)];
+        let mut rider = waiting_rider(
+            "trip-001",
+            "sim-001",
+            TransitMode::Metro,
+            "metro-001",
+            boarding_stop,
+            0,
+            0,
+            shared_station,
+            WAIT_PATIENCE_SECONDS,
+            ServiceDirection::Outbound,
+        );
+        rider.destination = outer_station;
+        rider.position = boarding_stop.into();
+        rider.status = TripStatus::Riding;
+        rider.patience_remaining = 1.0;
+        rider.route_plan = Some(plan(vec![
+            transit_leg(
+                TransitMode::Metro,
+                "metro-001",
+                boarding_stop,
+                shared_station,
+                0,
+                0,
+                ServiceDirection::Outbound,
+            ),
+            walk_leg(shared_station, shared_station),
+            transit_leg(
+                TransitMode::Metro,
+                "metro-002",
+                shared_station,
+                outer_station,
+                0,
+                0,
+                ServiceDirection::Outbound,
+            ),
+        ]));
+        state.active_trips = vec![rider];
+        state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
+        let mut engine = unpaused(GameEngine::from_snapshot(state).expect("the rider loads"));
+        for _ in 0..pieces {
+            engine.tick(METRO_STOP_STAND_SECONDS / pieces as f64);
+        }
+        engine.snapshot()
+    };
+
+    let coarse = run(1);
+    let fine = run(3);
+    let connecting_passengers = |snapshot: &caelum_core::GameSnapshot| {
+        snapshot
+            .transit
+            .vehicles
+            .iter()
+            .find(|vehicle| vehicle.line_id == "metro-002")
+            .expect("the connecting train exists")
+            .passenger_ids
+            .clone()
+    };
+    assert_eq!(
+        connecting_passengers(&coarse),
+        connecting_passengers(&fine),
+        "the transfer boards under neither granularity"
+    );
+    assert!(
+        connecting_passengers(&fine).is_empty(),
+        "the expired transfer is not aboard the connecting train"
+    );
+    assert!(
+        coarse.active_trips.is_empty() && fine.active_trips.is_empty(),
+        "both runs abandon the transfer when patience expires"
+    );
+    assert_eq!(coarse.metrics.unserved_trips, fine.metrics.unserved_trips);
+    assert_eq!(fine.metrics.unserved_trips, 1);
+    assert_eq!(
+        coarse.metrics.total_wait_seconds, fine.metrics.total_wait_seconds,
+        "long and short ticks agree on the wait charged before abandonment"
+    );
+    assert_eq!(fine.metrics.total_wait_seconds, 1.0);
+}
+
 #[test]
 fn a_route_edit_keeps_a_waiting_rider_boarding_at_the_departure_regardless_of_tick_size() {
     // The rider waits at stop-001 for the leg to stop-002, which the edit

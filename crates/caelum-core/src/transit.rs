@@ -680,7 +680,7 @@ fn tick_vehicles_inner(
         next_vehicle.parked_position = None;
         let completion_events_changed = advance_vehicle_by_seconds(
             &mut next_vehicle,
-            &itinerary,
+            itinerary,
             flow,
             delta_seconds,
             process_due_zero_time_events,
@@ -1289,7 +1289,7 @@ fn plan_references_line_from(
 type AssignedLineData<'a> = (
     &'a HashMap<String, Point>,
     &'a HashMap<String, Point>,
-    Vec<RouteLegPath>,
+    &'a [RouteLegPath],
 );
 
 /// Pre-computed route-independent stop/station position maps shared across all
@@ -1361,7 +1361,7 @@ impl TickPositionMaps {
 /// Look up the route/line assigned to `vehicle` and return its service legs if
 /// the line is operational. This is the per-vehicle part of `assigned_line_data`
 /// that cannot be hoisted out of the vehicle loop.
-fn vehicle_itinerary(state: &GameSnapshot, vehicle: &Vehicle) -> Option<Vec<RouteLegPath>> {
+fn vehicle_itinerary<'a>(state: &'a GameSnapshot, vehicle: &Vehicle) -> Option<&'a [RouteLegPath]> {
     if vehicle.mode == TransitMode::Bus {
         let route = state
             .transit
@@ -1371,7 +1371,7 @@ fn vehicle_itinerary(state: &GameSnapshot, vehicle: &Vehicle) -> Option<Vec<Rout
         if !is_route_operational(route.active, &route.legs) {
             return None;
         }
-        Some(route.legs.clone())
+        Some(route.legs.as_slice())
     } else {
         let line = state
             .transit
@@ -1381,7 +1381,7 @@ fn vehicle_itinerary(state: &GameSnapshot, vehicle: &Vehicle) -> Option<Vec<Rout
         if !is_route_operational(line.active, &line.legs) {
             return None;
         }
-        Some(line.legs.clone())
+        Some(line.legs.as_slice())
     }
 }
 
