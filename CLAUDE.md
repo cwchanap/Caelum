@@ -141,7 +141,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt    --all --check
 ```
 
-CI (`.github/workflows/ci.yml`) gates on: TS check+lint+build, TS unit coverage, Playwright, Rust fmt+clippy+build, Rust test. `lint-staged` runs eslint/prettier and Rust fmt/clippy on commit.
+CI (`.github/workflows/ci.yml`) gates on: TS check+lint+build, TS unit coverage, Playwright, Rust fmt+clippy+build, Rust test. Playwright and the Windows Tauri build run on pushes to `main` and manual runs only, not on pull requests. `lint-staged` runs eslint/prettier and Rust fmt/clippy on commit.
 
 ## Architecture
 

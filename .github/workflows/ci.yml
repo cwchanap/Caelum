@@ -6,12 +6,14 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push to main gets its own group, so a later push never cancels or replaces its heavy tests.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -97,7 +99,8 @@ jobs:
           use_oidc: true
 
   playwright-test:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    # Heavy: runs on every push to main and on manual runs, not on pull requests.
+    if: ${{ github.event_name != 'pull_request' }}
     name: Playwright test
     # Pin the image: ubuntu-latest is migrating to 26.04, which Playwright
     # 1.59.1 cannot install Chromium for ("does not support chromium on
@@ -261,7 +264,8 @@ jobs:
           use_oidc: true
 
   tauri-build:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    # Heavy: runs on every push to main and on manual runs, not on pull requests.
+    if: ${{ github.event_name != 'pull_request' }}
     name: Tauri build (Windows)
     runs-on: windows-latest
     steps:
