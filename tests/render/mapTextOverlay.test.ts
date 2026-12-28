@@ -1717,6 +1717,7 @@ describe("selectMapTextOverlayItems", () => {
             roadStructures: [
               {
                 kind: "automaticJunction",
+                control: "none",
                 id: "junction-1",
                 footprint: junctionFootprint,
                 ports: [],

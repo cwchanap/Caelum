@@ -18,7 +18,7 @@ import {
   TREE_MIN_RADIUS,
   TREE_RADIUS_SPAN,
   TRACK_PIECES,
-  buildDirectionArrows,
+  buildRoadSigns,
   buildMapBatch,
   drawRoadSilhouette,
   gridModeForTool,
@@ -980,6 +980,7 @@ describe("buildMapBatch road layer", () => {
     ]);
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-1",
       footprint: [{ x: 6, y: 5 }],
       ports: [
@@ -1039,6 +1040,7 @@ describe("buildMapBatch road layer", () => {
     ];
     const structure: RoadStructure = {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-missing-diagonal",
       footprint,
       ports: [
@@ -1079,6 +1081,7 @@ describe("buildMapBatch road layer", () => {
     ];
     const structure: RoadStructure = {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-2x2",
       footprint,
       ports: portDefs.map((port, index) => ({
@@ -1424,7 +1427,7 @@ describe("buildMapBatch one-way layer", () => {
     const batch = buildMapBatch(state);
 
     expect(verticesOfColor(batch.vertices, colors.oneWayArrow)).toHaveLength(0);
-    const arrows = batch.directionArrows;
+    const arrows = batch.roadSigns;
     const head = 32 / 6;
     // Shaft quad from tail (264,272) to tip (280,272), corners ±1 off axis.
     expect(hasVertexNear(arrows, colors.oneWayArrow, 264, 271)).toBe(true);
@@ -1487,14 +1490,14 @@ describe("buildMapBatch one-way layer", () => {
     };
 
     // Default scene output stays unfiltered.
-    const full = buildMapBatch(state).directionArrows;
+    const full = buildMapBatch(state).roadSigns;
     expect(hasVertexNear(full, colors.oneWayArrow, 264, 271)).toBe(true);
     expect(hasVertexNear(full, colors.oneWayArrow, 120, 111)).toBe(true);
 
     // Selecting the bus route excludes only its own path tiles.
     const keys = selectedRouteRoadTileKeys(state, "route-001");
     expect([...keys]).toEqual(["8,8"]);
-    const filtered = buildDirectionArrows(state, keys);
+    const filtered = buildRoadSigns(state, keys);
     expect(hasVertexNear(filtered, colors.oneWayArrow, 264, 271)).toBe(false);
     expect(hasVertexNear(filtered, colors.oneWayArrow, 280, 273)).toBe(false);
     expect(hasVertexNear(filtered, colors.oneWayArrow, 120, 111)).toBe(true);
@@ -1502,7 +1505,7 @@ describe("buildMapBatch one-way layer", () => {
     // A metro (or unknown) selection never filters road arrows.
     const metroKeys = selectedRouteRoadTileKeys(state, "metro-001");
     expect(metroKeys.size).toBe(0);
-    const unfiltered = buildDirectionArrows(state, metroKeys);
+    const unfiltered = buildRoadSigns(state, metroKeys);
     expect(hasVertexNear(unfiltered, colors.oneWayArrow, 264, 271)).toBe(true);
     expect(hasVertexNear(unfiltered, colors.oneWayArrow, 120, 111)).toBe(true);
   });
@@ -1623,7 +1626,7 @@ describe("buildMapBatch avenues", () => {
       { point: { x: 3, y: 3 }, connections: ["west", "east"], oneWay: "east" },
     ]);
     const batch = buildMapBatch(state);
-    const arrows = verticesOfColor(batch.directionArrows, colors.oneWayArrow);
+    const arrows = verticesOfColor(batch.roadSigns, colors.oneWayArrow);
 
     // The one-way street keeps its arrow; no avenue lane emits one.
     expect(
@@ -1876,7 +1879,7 @@ describe("buildMapBatch avenues", () => {
       { point: { x: 6, y: 8 }, connections: ["west", "east"], oneWay: "east" },
       { point: { x: 7, y: 8 }, connections: ["west"], oneWay: "east" },
     ]);
-    const arrows = buildDirectionArrows(state);
+    const arrows = buildRoadSigns(state);
 
     // End tile (centre x=240): the shaft still ends near the asphalt end...
     expect(coversPoint(arrows, colors.oneWayArrow, { x: 244.5, y: 272 })).toBe(
@@ -2056,6 +2059,7 @@ describe("buildMapBatch avenues", () => {
     ]);
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-avenue",
       footprint: [{ x: 8, y: 8 }],
       // No south port: that edge opens only through the avenue lane's
@@ -2119,6 +2123,7 @@ describe("buildMapBatch avenues", () => {
     ]);
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-upper-half",
       footprint: [{ x: 11, y: 8 }],
       ports: [
@@ -2129,6 +2134,7 @@ describe("buildMapBatch avenues", () => {
     });
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-lower-half",
       footprint: [{ x: 16, y: 9 }],
       ports: [
@@ -2190,6 +2196,7 @@ describe("buildMapBatch avenues", () => {
     ];
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-both-rows",
       footprint: [
         { x: 11, y: 8 },
@@ -2264,6 +2271,7 @@ describe("buildMapBatch avenues", () => {
     ]);
     state = withJunction(state, {
       kind: "automaticJunction",
+      control: "none",
       id: "junction-shadow-row",
       footprint: [
         { x: 10, y: 8 },

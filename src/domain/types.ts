@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 18 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 19 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
@@ -110,12 +110,18 @@ export interface RoadPort {
   direction?: PortDirection;
 }
 
+/** Who waits at a junction: nobody, every lane that is not an avenue, or
+ *  every lane. */
+export type JunctionControl = "none" | "giveWay" | "lights";
+
 export type RoadStructure =
   | {
       kind: "automaticJunction";
       id: string;
       footprint: Point[];
       ports: RoadPort[];
+      /** Derived by Rust from the roads that meet (CAELUM-73). */
+      control: JunctionControl;
     }
   | {
       kind: "roundabout";
@@ -201,6 +207,13 @@ export interface GameplayRejection {
 }
 
 /** Unit direction vector for each road arrow (canonical direction -> vector). */
+export const OPPOSITE_HEADING: Record<Heading, Heading> = {
+  north: "south",
+  east: "west",
+  south: "north",
+  west: "east",
+};
+
 export const ROAD_DIRECTION_OFFSET: Record<RoadDirection, Point> = {
   north: { x: 0, y: -1 },
   east: { x: 1, y: 0 },
@@ -310,7 +323,10 @@ export interface RoadPathStep {
   leavingHeading: Heading;
   movement: MovementKind;
   geometry: PathGeometry;
+  /** Time on empty roads, `junctionWait` included. */
   travelSeconds: number;
+  /** The part that is waiting at a junction, and the lanes waited for. */
+  junctionWait?: { millis: number; lanes: Point[] };
 }
 
 export interface TrackPathStep {

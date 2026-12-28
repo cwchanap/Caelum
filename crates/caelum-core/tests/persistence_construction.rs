@@ -35,6 +35,7 @@ fn driving_path() -> TransitPath {
                 to: (2, 1).into(),
             },
             travel_seconds: 2.5,
+            junction_wait: None,
         }],
         total_travel_seconds: 2.5,
     }

@@ -28,7 +28,7 @@ import {
 } from "../render/webgpu/primitives";
 import {
   type GridMode,
-  buildDirectionArrows,
+  buildRoadSigns,
   buildMapBatch,
   gridModeForUi,
   selectedRouteRoadTileKeys,
@@ -158,7 +158,7 @@ interface SceneBatch {
   key: string;
   map: GameMap;
   vertices: Float32Array<ArrayBuffer>;
-  directionArrows: Float32Array<ArrayBuffer>;
+  roadSigns: Float32Array<ArrayBuffer>;
   sprites: Float32Array<ArrayBuffer>;
 }
 
@@ -426,7 +426,7 @@ export function createGameHostWithRenderer(
     filteredArrowsCache = {
       key,
       preview,
-      arrows: exclude.size === 0 ? null : buildDirectionArrows(state, exclude),
+      arrows: exclude.size === 0 ? null : buildRoadSigns(state, exclude),
     };
     return filteredArrowsCache.arrows ?? sceneArrows;
   };
@@ -676,7 +676,7 @@ export function createGameHostWithRenderer(
       latest,
       ui,
       revision,
-      scene.directionArrows,
+      scene.roadSigns,
     );
     const { instances, vehicleIds } = encodeVehicleInstances({
       previous,

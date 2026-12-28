@@ -75,7 +75,7 @@ pub(crate) fn normalize_snapshot_for_save(snapshot: &mut GameSnapshot, topology:
     map::normalize_shell(snapshot);
     // Engine maps are shape-valid by construction, so the derived-side pass
     // stays linear; it re-asserts the field the same way load does.
-    map::refresh_derived_tile_fields(snapshot);
+    map::refresh_derived_map_fields(snapshot);
     normalize_derived_fields(snapshot, topology);
 }
 

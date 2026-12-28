@@ -131,6 +131,7 @@ fn automatic_junction(
         id: id.to_string(),
         footprint,
         ports,
+        control: caelum_core::model::JunctionControl::None,
     });
 }
 
@@ -153,6 +154,7 @@ fn compile_roundabout_transitions_rejects_non_roundabout_structure() {
         id: "bogus-junction".to_string(),
         footprint: vec![point(1, 1)],
         ports: Vec::new(),
+        control: caelum_core::model::JunctionControl::None,
     };
 
     let error = compile_roundabout_transitions(&junction)

@@ -10,7 +10,7 @@ use caelum_core::model::SandboxTemplateId;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
-const CITY_DIRECTORY: &str = "cities-v13";
+const CITY_DIRECTORY: &str = "cities-v14";
 const CITY_PREFIX: &str = "city-";
 const CITY_SUFFIX: &str = ".json";
 const TEMP_SUFFIX: &str = ".tmp";
@@ -684,23 +684,23 @@ mod tests {
     }
 
     #[test]
-    fn from_app_uses_app_data_schema_v13_cities_child() {
+    fn from_app_uses_app_data_schema_v14_cities_child() {
         let app = tauri::test::mock_app();
         let expected = app
             .handle()
             .path()
             .app_data_dir()
             .expect("app data dir")
-            .join("cities-v13");
+            .join("cities-v14");
 
         let store = CityFileStore::from_app(app.handle()).expect("store path");
         assert_eq!(store.root, expected);
     }
 
     #[test]
-    fn schema_v13_store_ignores_the_prior_cities_directory() {
+    fn schema_v14_store_ignores_the_prior_cities_directory() {
         let temp = tempdir().expect("temp dir");
-        let legacy = CityFileStore::new(temp.path().join("cities-v12"));
+        let legacy = CityFileStore::new(temp.path().join("cities-v13"));
         legacy
             .create_city(record("legacy", "Legacy"))
             .expect("seed legacy");

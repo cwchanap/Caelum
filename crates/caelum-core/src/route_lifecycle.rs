@@ -1260,6 +1260,7 @@ mod tests {
                     to: TripPosition { x: 4.0, y: 0.0 },
                 },
                 travel_seconds: 1.0,
+                junction_wait: None,
             }],
             total_travel_seconds: 1.0,
         };
@@ -1333,6 +1334,7 @@ mod tests {
                         to: TripPosition { x: 8.0, y: 5.0 },
                     },
                     travel_seconds: 4.0,
+                    junction_wait: None,
                 }],
                 total_travel_seconds: 4.0,
             }),

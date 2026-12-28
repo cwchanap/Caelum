@@ -166,6 +166,7 @@ fn compile_rejects_an_automatic_junction_structure_with_unsafe_port_mapping() {
         id: "automatic-junction:1,1".to_string(),
         footprint: vec![point(1, 1)],
         ports: Vec::new(),
+        control: caelum_core::model::JunctionControl::None,
     };
     let error = compile_roundabout_transitions(&structure)
         .expect_err("automatic junction is not a roundabout");

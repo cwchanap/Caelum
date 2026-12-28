@@ -482,6 +482,7 @@ mod tests {
                                 to: TripPosition::from(*point),
                             },
                             travel_seconds: 1.0,
+                            junction_wait: None,
                         })
                         .collect(),
                     total_travel_seconds: 1.0,

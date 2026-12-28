@@ -34,8 +34,8 @@ const summary = {
 defineCitySaveStoreContract("IndexedDbCitySaveStore", () => createStore());
 
 describe("IndexedDbCitySaveStore persistence", () => {
-  it("uses a fresh v13 namespace instead of reading the prior v12 database", async () => {
-    // A v12-era record (schema v17) must stay unread and untouched.
+  it("uses a fresh v14 namespace instead of reading the prior v13 database", async () => {
+    // A v13-era record (schema v18) must stay unread and untouched.
     const legacyRecord = {
       city: {
         id: summary.id,
@@ -46,7 +46,7 @@ describe("IndexedDbCitySaveStore persistence", () => {
       savedAt: summary.savedAt,
       snapshot: { schemaVersion: 17 },
     };
-    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v12", 12);
+    const legacyRequest = fakeIndexedDB.open("caelum-city-saves-v13", 13);
     const legacyDatabase = await new Promise<IDBDatabase>((resolve, reject) => {
       legacyRequest.onupgradeneeded = () => {
         legacyRequest.result.createObjectStore("cities");
@@ -67,16 +67,16 @@ describe("IndexedDbCitySaveStore persistence", () => {
     const store = createIndexedDbCitySaveStore({ indexedDB: fakeIndexedDB });
     expect(await expectCitySaveStoreOk(store.listCities())).toEqual([]);
 
-    // The default adapter opened the v13 database at version 13 (literal
+    // The default adapter opened the v14 database at version 14 (literal
     // values, so a constant regression on either side fails here).
     expect(await fakeIndexedDB.databases()).toContainEqual({
-      name: "caelum-city-saves-v13",
-      version: 13,
+      name: "caelum-city-saves-v14",
+      version: 14,
     });
 
-    // The legacy v12 record is still present in its own database.
+    // The legacy v13 record is still present in its own database.
     const legacyReopened = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = fakeIndexedDB.open("caelum-city-saves-v12", 12);
+      const request = fakeIndexedDB.open("caelum-city-saves-v13", 13);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

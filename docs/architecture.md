@@ -19,7 +19,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v18 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v19 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -86,15 +86,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 18`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 19`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v18 content,
+supplying any other malformed schema-v19 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-18—including every older schema; development saves are disposable and are
+19—including every older schema; development saves are disposable and are
 cleared rather than migrated.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
@@ -170,7 +170,7 @@ no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v13` IndexedDB database (version `13`), one `cities` object
+`caelum-city-saves-v14` IndexedDB database (version `14`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -184,7 +184,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v13/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v14/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -215,7 +215,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v13/city-<hex-id>.json
+       -> <app_data_dir>/cities-v14/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 
@@ -342,6 +342,17 @@ Road types follow from the lanes, not a stored kind: a two-way tile is a street,
 
 Bus routes use deterministic weighted movement steps (straight, right, left, U-turn, roundabout entry/circulation/exit); metro routes continue to use deterministic track paths. The same Rust-provided step durations drive previews, trip estimates, and vehicle movement.
 
+**Who waits at a junction (CAELUM-73).** `junctions.rs` works it out from the
+roads that meet and stores it as the junction's `control`, right after the avenue
+sides and again on load. Avenue arms on both axes give `lights` (every lane waits
+3 s), avenue arms on one axis give `giveWay` (every other lane waits 1 s), and
+otherwise the control is `none`. A junction with only two sides is a bend and has
+no wait. The wait is part of the crossing's step time, and the step also carries
+it separately as `junctionWait` with the lanes it waits for: `traffic.rs` makes it
+up to three times longer by the fullest of those lanes, with the same rule as a
+road tile. The renderers draw the signs and stop lines from `control` and never
+work it out again.
+
 Private cars are active commute-trip payloads, not vehicle entities.
 `CAR_ACCESS_SECONDS` is one fixed generalized car access cost; walking remains
 the shared 20-second-per-tile cost.
@@ -362,7 +373,8 @@ time in quarter milliseconds, a whole number, so equally quick roads tie exactly
 
 **How cars pick their road (CAELUM-71).** A trip is the access tile and preferred
 heading at both ends. Its usual road is the fastest one when empty, and a car
-takes it while it has room everywhere. Once a tile on it is full, the car planner
+takes it while it has room everywhere. Once a tile on it, or a lane it waits for
+at a junction, is full, the car planner
 searches for the fastest road in current traffic and takes the quicker of the
 two, keeping the usual road on a tie. The choice against walking or transit uses
 the time of the road the car would really take, and a car that has set off keeps

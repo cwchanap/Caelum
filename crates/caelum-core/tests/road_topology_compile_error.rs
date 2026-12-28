@@ -9,6 +9,7 @@ fn roundabout_compiler_reports_a_focused_error_with_the_candidate_footprint() {
         id: "junction-unsafe".to_string(),
         footprint: footprint.clone(),
         ports: Vec::new(),
+        control: caelum_core::model::JunctionControl::None,
     };
 
     assert_eq!(

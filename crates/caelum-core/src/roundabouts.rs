@@ -901,6 +901,7 @@ fn circulation_edges(
                         to: midpoint(current, next),
                     },
                     travel_millis: BUS_TILE_MILLIS,
+                    junction_wait: None,
                     stable_key: format!(
                         "{id}:circulation:{},{}>{},{}",
                         current.x, current.y, next.x, next.y
@@ -936,6 +937,7 @@ fn entry_transition(
                 to: midpoint(port.point, next),
             },
             travel_millis: BUS_TILE_MILLIS + ROUNDABOUT_ENTRY_MILLIS,
+            junction_wait: None,
             stable_key: format!("{id}:entry:{}", port.id),
         },
     ))
@@ -967,6 +969,7 @@ fn exit_transition(
                 to: TripPosition::from(destination),
             },
             travel_millis: BUS_TILE_MILLIS,
+            junction_wait: None,
             stable_key: format!("{id}:exit:{}", port.id),
         },
     ))

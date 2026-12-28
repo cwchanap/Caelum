@@ -1,4 +1,5 @@
 import {
+  OPPOSITE_HEADING,
   ROAD_DIRECTION_OFFSET,
   samePoint,
   type BlockedTileReason,
@@ -57,13 +58,6 @@ const CANONICAL_HEADINGS: readonly Heading[] = [
   "south",
   "west",
 ];
-
-const OPPOSITE_HEADING: Record<Heading, Heading> = {
-  north: "south",
-  east: "west",
-  south: "north",
-  west: "east",
-};
 
 /** `road::reciprocal_connection`: the neighbour across `heading` is a road
  *  whose authored edges include the way back. Structure ids on the neighbour
