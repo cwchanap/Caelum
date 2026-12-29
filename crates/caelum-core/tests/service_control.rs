@@ -108,6 +108,7 @@ fn even_headway_loop_engine() -> GameEngine {
         economy_preset: "standard".to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("medium blank-grid fixture should construct");
     let road = engine.dispatch(GameIntent::LayRoadLine {

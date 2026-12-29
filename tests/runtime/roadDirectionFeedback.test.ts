@@ -13,6 +13,7 @@ describe("road direction feedback with the real core", () => {
     const city = await backend.buildSandboxSnapshot({
       templateId: "blankGrid",
       mapSize: "small",
+      drivingSide: "right",
       economyPreset: "standard",
       startingCapital: 120_000,
       demandMultiplier: 1,

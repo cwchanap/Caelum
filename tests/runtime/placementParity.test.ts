@@ -37,6 +37,7 @@ describe("placement validation parity with caelum-core", () => {
     const city = await backend.buildSandboxSnapshot({
       templateId: "blankGrid",
       mapSize: "small",
+      drivingSide: "right",
       economyPreset: "standard",
       // Sized so the fixture's real construction spend leaves every geometry
       // probe affordable (the station probes need the $25k catalog price) yet
@@ -286,6 +287,7 @@ describe("placement validation parity with caelum-core", () => {
     const city = await backend.buildSandboxSnapshot({
       templateId: "blankGrid",
       mapSize: "small",
+      drivingSide: "right",
       economyPreset: "creative",
       startingCapital: 0,
       demandMultiplier: 1,
@@ -351,6 +353,7 @@ describe("placement validation parity with caelum-core", () => {
     const city = await backend.buildSandboxSnapshot({
       templateId: "westEnd",
       mapSize: "medium",
+      drivingSide: "right",
       economyPreset: "creative",
       startingCapital: 0,
       demandMultiplier: 1,

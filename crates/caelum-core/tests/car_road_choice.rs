@@ -69,6 +69,7 @@ fn city(lower_y: Option<i32>) -> GameEngine {
         economy_preset: "standard".to_string(),
         starting_capital: Some(1_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("fixture city must construct");
     lay(&mut engine, point(1, 8), point(6, 8));
@@ -304,6 +305,7 @@ fn both_roads_of_a_played_city_carry_the_morning_rush() {
         economy_preset: "standard".to_string(),
         starting_capital: Some(1_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("fixture city must construct");
     for (from, to) in [

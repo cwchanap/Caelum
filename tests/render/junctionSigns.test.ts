@@ -45,6 +45,7 @@ function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
   return {
     width: SIZE,
     height: SIZE,
+    drivingSide: "right" as const,
     tiles,
     roadStructures: [
       {

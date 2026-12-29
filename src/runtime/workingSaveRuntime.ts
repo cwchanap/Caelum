@@ -7,6 +7,7 @@ import type {
 } from "../persistence/citySaveStore";
 import { citySaveStoreError } from "../persistence/citySaveStore";
 import type {
+  DrivingSide,
   EconomyPreset,
   SandboxMapSize,
   SandboxTemplateId,
@@ -40,6 +41,7 @@ export interface NewCityRequest {
   economyPreset: EconomyPreset;
   templateId: SandboxTemplateId;
   mapSize: SandboxMapSize;
+  drivingSide: DrivingSide;
 }
 
 // Mirror the current hidden values from `canonical_default_request()` in
@@ -445,6 +447,7 @@ export function createWorkingSaveRuntime(
       const candidate = await host.backend.buildSandboxSnapshot({
         templateId: request.templateId,
         mapSize: request.mapSize,
+        drivingSide: request.drivingSide,
         economyPreset: request.economyPreset,
         startingCapital: NEW_CITY_STARTING_CAPITAL,
         demandMultiplier: NEW_CITY_DEMAND_MULTIPLIER,

@@ -1,8 +1,8 @@
 #![allow(deprecated)]
 
 use caelum_core::model::{
-    GameMap, Heading, LegFailureReason, MovementKind, PathGeometry, Point, RoadStructure,
-    RoundaboutSize, Tile, TransitPath, TripPosition,
+    DrivingSide, GameMap, Heading, LegFailureReason, MovementKind, PathGeometry, Point,
+    RoadStructure, RoundaboutSize, Tile, TransitPath, TripPosition,
 };
 use caelum_core::road_topology::{RoadState, RoadTopology};
 use caelum_core::roundabouts::{roundabout_structure_id, roundabout_template};
@@ -32,6 +32,7 @@ fn blank_map(width: u8, height: u8) -> GameMap {
     GameMap {
         width,
         height,
+        driving_side: DrivingSide::Right,
         tiles,
         road_structures: Vec::new(),
     }

@@ -1,4 +1,5 @@
 import type {
+  DrivingSide,
   EconomyPreset,
   SandboxMapSize,
   SandboxTemplateId,
@@ -20,8 +21,10 @@ export const NEW_CITY_DEFAULTS = {
   economyPreset: "standard",
   templateId: "crossroads",
   mapSize: "small",
+  drivingSide: "right",
 } as const satisfies {
   economyPreset: EconomyPreset;
   templateId: SandboxTemplateId;
   mapSize: SandboxMapSize;
+  drivingSide: DrivingSide;
 };

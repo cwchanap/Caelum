@@ -25,6 +25,7 @@ fn request(
         economy_preset: economy_preset.to_string(),
         starting_capital: Some(starting_capital),
         demand_multiplier: Some(demand_multiplier),
+        driving_side: "right".to_string(),
     }
 }
 

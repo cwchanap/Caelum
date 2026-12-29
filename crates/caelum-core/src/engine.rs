@@ -344,7 +344,11 @@ impl GameEngine {
     }
 
     pub fn reset(&mut self) -> Result<PresentationUpdate, SandboxResetError> {
-        let candidate = sandbox_candidate_from_persisted_rules(&self.snapshot.rules)?;
+        // The rules don't carry the side; the current map does (CAELUM-70 D1).
+        let candidate = sandbox_candidate_from_persisted_rules(
+            &self.snapshot.rules,
+            self.snapshot.map.driving_side,
+        )?;
         *self = Self::from_parts(candidate.snapshot, candidate.road_topology);
         Ok(self.presentation())
     }

@@ -412,6 +412,7 @@ export interface RoadMutationPreviewResponse {
 export interface SandboxCreationRequest {
   templateId: string;
   mapSize: string;
+  drivingSide: string;
   economyPreset: string;
   startingCapital: number;
   demandMultiplier: number;
@@ -420,6 +421,7 @@ export interface SandboxCreationRequest {
 export type SandboxCreationErrorCode =
   | "unknownTemplateId"
   | "unknownMapSize"
+  | "unknownDrivingSide"
   | "unknownEconomyPreset"
   | "invalidStartingCapital"
   | "invalidDemandMultiplier"

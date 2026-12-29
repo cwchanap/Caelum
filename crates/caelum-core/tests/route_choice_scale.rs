@@ -253,6 +253,7 @@ fn grid_rush_hour_snapshot() -> GameSnapshot {
         economy_preset: "standard".to_string(),
         starting_capital: Some(1_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("grid fixture must construct");
     let mut apply = |intent: GameIntent| {

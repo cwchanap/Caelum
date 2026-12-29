@@ -333,6 +333,7 @@ describe("runtime working-save integration", () => {
         name: "New City",
         economyPreset: "standard",
         templateId: "crossroads",
+        drivingSide: "right",
         mapSize: "small",
       }),
     ).resolves.toEqual({
@@ -363,6 +364,7 @@ describe("runtime working-save integration", () => {
         name: "Template City",
         economyPreset: "standard",
         templateId: "smallTown",
+        drivingSide: "right",
         mapSize: "small",
       }),
     ).resolves.toMatchObject({ ok: true, value: { templateId: "smallTown" } });
@@ -420,6 +422,7 @@ describe("runtime working-save integration", () => {
         name: "New City",
         economyPreset: "standard",
         templateId: "crossroads",
+        drivingSide: "right",
         mapSize: "small",
       }),
     ).resolves.toMatchObject({
@@ -449,6 +452,7 @@ describe("runtime working-save integration", () => {
         name: "New City",
         economyPreset: "standard",
         templateId: "crossroads",
+        drivingSide: "right",
         mapSize: "small",
       }),
     ).resolves.toEqual({
@@ -475,6 +479,7 @@ describe("runtime working-save integration", () => {
         name: "New City",
         economyPreset: "standard",
         templateId: "crossroads",
+        drivingSide: "right",
         mapSize: "small",
       }),
     ).resolves.toEqual({

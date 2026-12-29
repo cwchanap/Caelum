@@ -55,6 +55,7 @@ pub fn mixed_peak_snapshot(count: usize, bus_route_count: usize) -> GameSnapshot
         economy_preset: "standard".to_string(),
         starting_capital: Some(1_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("route-choice fixture must construct");
 

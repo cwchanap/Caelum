@@ -311,7 +311,7 @@ mod tests {
     use tauri::Manager;
     use tauri::{ipc::InvokeBody, test::MockRuntime, webview::InvokeRequest};
 
-    fn invoke_city_store(
+    fn invoke_command(
         webview: &tauri::WebviewWindow<MockRuntime>,
         command: &str,
         body: Value,
@@ -448,7 +448,7 @@ mod tests {
             "snapshot": { "revision": 1 }
         });
         assert_eq!(
-            invoke_city_store(&webview, "city_store_create", json!({ "record": record }))
+            invoke_command(&webview, "city_store_create", json!({ "record": record }))
                 .expect("create IPC succeeds"),
             json!({
                 "id": "city-ipc",
@@ -459,7 +459,7 @@ mod tests {
             })
         );
 
-        invoke_city_store(
+        invoke_command(
             &webview,
             "city_store_update",
             json!({
@@ -473,17 +473,78 @@ mod tests {
         .expect("update IPC succeeds");
 
         let listed =
-            invoke_city_store(&webview, "city_store_list", json!({})).expect("list IPC succeeds");
+            invoke_command(&webview, "city_store_list", json!({})).expect("list IPC succeeds");
         assert_eq!(listed.as_array().expect("summary array").len(), 1);
-        let loaded = invoke_city_store(&webview, "city_store_read", json!({ "id": "city-ipc" }))
+        let loaded = invoke_command(&webview, "city_store_read", json!({ "id": "city-ipc" }))
             .expect("read IPC succeeds");
         assert_eq!(loaded["savedAt"], "2026-08-11T20:00:00.000Z");
         assert_eq!(loaded["snapshot"], json!({ "revision": 2 }));
         assert!(root.join("city-636974792d697063.json").is_file());
 
         assert_eq!(
-            invoke_city_store(&webview, "city_store_read", json!({ "id": "missing" })),
+            invoke_command(&webview, "city_store_read", json!({ "id": "missing" })),
             Err(json!({ "code": "notFound" }))
         );
+    }
+
+    #[test]
+    fn left_side_sandbox_round_trips_the_full_ipc_path() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let app = with_commands(tauri::test::mock_builder())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app builds");
+        assert!(app.manage(Mutex::new(OwnedEngine {
+            engine: GameEngine::new(),
+            runtime_epoch: 0,
+        })));
+        assert!(app.manage(city_store::TestCityStoreRoot(temp.path().join("cities"))));
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview builds");
+
+        let built = invoke_command(
+            &webview,
+            "game_build_sandbox_snapshot",
+            json!({ "request": {
+                "templateId": "crossroads",
+                "mapSize": "small",
+                "drivingSide": "left",
+                "economyPreset": "standard",
+                "startingCapital": 120_000,
+                "demandMultiplier": 1
+            } }),
+        )
+        .expect("sandbox build IPC succeeds");
+        assert_eq!(built["map"]["drivingSide"], "left");
+
+        invoke_command(
+            &webview,
+            "city_store_create",
+            json!({ "record": {
+                "city": {
+                    "id": "city-left",
+                    "name": "Left City",
+                    "createdAt": "2026-12-28T10:00:00.000Z",
+                    "templateId": "crossroads"
+                },
+                "savedAt": "2026-12-28T10:00:00.000Z",
+                "snapshot": built
+            } }),
+        )
+        .expect("city store create IPC succeeds");
+        let loaded = invoke_command(&webview, "city_store_read", json!({ "id": "city-left" }))
+            .expect("city store read IPC succeeds");
+        assert_eq!(loaded["snapshot"]["map"]["drivingSide"], "left");
+
+        let restored = invoke_command(
+            &webview,
+            "game_restore_snapshot",
+            json!({
+                "snapshot": loaded["snapshot"],
+                "runtimeEpoch": 0,
+            }),
+        )
+        .expect("restore IPC succeeds");
+        assert_eq!(restored["scene"]["map"]["drivingSide"], "left");
     }
 }

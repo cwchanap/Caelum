@@ -1594,6 +1594,7 @@ fn small_town_normal_move_in_staffs_office_supermarket_and_factory() {
         economy_preset: "standard".to_string(),
         starting_capital: Some(f64::from(caelum_core::DEFAULT_STARTING_CAPITAL)),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("small town template must remain valid");
     let mut engine = GameEngine::from_snapshot(snapshot).expect("small town engine loads");
