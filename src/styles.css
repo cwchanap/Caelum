@@ -3299,6 +3299,22 @@ body {
   gap: 0.5rem;
 }
 
+/* Up to 800 px high (1024x768, 1280x720) the fourth group would push the
+   actions below the fold: Create and Cancel share one row in equal halves
+   (a lone Create keeps the full width) and the gaps tighten, as in the
+   1280x720 mockup. Above 800 px the stacked full-width layout stays. */
+@media (max-height: 800px) {
+  .new-city-form {
+    gap: 6px;
+  }
+
+  .new-city-actions {
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+  }
+}
+
 /* The mockup's tall full-width primary CTA. The enabled fill uses the
    darkened accent so the raised label clears AA (the plain --accent pair
    sits just under it); the border keeps the accent hue. */
@@ -3358,6 +3374,14 @@ body {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-sunk);
+}
+
+/* A left-side city mirrors the Crossroads art top to bottom — the crossing
+   sits off-centre vertically, not horizontally — while keeping the crop
+   above; 1-tile streets look the same on both sides, so nothing else
+   flips. The data attribute is set only on the two Crossroads pictures. */
+.new-city-card img[data-flipped] {
+  transform: scaleY(-1);
 }
 
 .new-city-caption {

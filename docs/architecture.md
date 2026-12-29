@@ -19,7 +19,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v20 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v21 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -86,15 +86,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 20`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 21`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v20 content,
+supplying any other malformed schema-v21 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-20—including every older schema; development saves are disposable and are
+21—including every older schema; development saves are disposable and are
 cleared rather than migrated.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
@@ -170,7 +170,7 @@ no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v15` IndexedDB database (version `15`), one `cities` object
+`caelum-city-saves-v16` IndexedDB database (version `16`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -184,7 +184,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v15/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v16/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -215,7 +215,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v15/city-<hex-id>.json
+       -> <app_data_dir>/cities-v16/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 
@@ -338,6 +338,8 @@ promise remains a fatal `backendError`.
 
 Road occupancy is not connectivity. Rust serializes reciprocal tile-edge connections plus stable automatic-junction/roundabout structures. `GameEngine` compiles those authored facts into a non-serialized heading-state `RoadTopology` and commits a candidate snapshot/topology together.
 
+The map stores the city's driving side, `driving_side` right or left, chosen at New City and fixed for the city's life (West End, traced from real streets, is always right). One function, `heading::oncoming_side(direction, driving_side)`, decides the oncoming side; lanes, avenue ends, row arrows, turn times, U-turns and the roundabout ring order all follow from it, and `RoadTopology` keeps the side it was compiled from.
+
 Road types follow from the lanes, not a stored kind: a two-way tile is a street, an unpaired one-way tile is a one-way street, and paired one-way lanes are an avenue whose `avenue_side` Rust derives from the finished map after every road change. Two cases keep that classification honest: an avenue's two-way end pieces — turnarounds and narrowings — count as avenue, and a one-way lane whose pair position a junction or roundabout shadows still counts when it leads to a paired lane or a recognised end piece along its own lane. Avenue ends get turnarounds and narrowings derived from the lanes the same way — after every road change one shared sequence takes every end piece off, applies the change, rebuilds automatic junctions, and puts them back wherever an open end now exists, and the Crossroads template runs the same step instead of stamping its own bends. An avenue stroke along one line is all or nothing: dragging the Avenue tool along a street takes that row over for free and charges only the new lane row, but the whole stroke is refused — map and budget untouched — when any tile of either row cannot be built (a stop in the way, too little money, outside the map, or no room to narrow). Automatic junctions accept road strokes — their tiles count as existing road, reused uncharged, with only the stroke's edges added; this reverses HPA-982's refusal on purpose, while roundabout tiles still refuse strokes.
 
 Bus routes use deterministic weighted movement steps (straight, right, left, U-turn, roundabout entry/circulation/exit); metro routes continue to use deterministic track paths. The same Rust-provided step durations drive previews, trip estimates, and vehicle movement.
@@ -409,7 +411,7 @@ Every service leg starts with a stand at its first stop — a bus stands 2 s and
 
 ### Road structures
 
-Roundabouts are Rust-owned fixed counterclockwise 2x2/3x3 stamps. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — an avenue end attaches only when both lanes meet a port position, both lanes or neither.
+Roundabouts are Rust-owned 2x2/3x3 stamps whose ring order follows the driving side: counterclockwise on a right-side map, clockwise on a left-side one. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — an avenue end attaches only when both lanes meet a port position, both lanes or neither.
 
 ## Area zoning layer
 

@@ -655,10 +655,13 @@ describe("App command shell", () => {
     );
     const sizeGroup = within(screen.getByRole("group", { name: "Map size" }));
     const economyGroup = within(screen.getByRole("group", { name: "Economy" }));
+    const drivingGroup = within(
+      screen.getByRole("group", { name: "Drive on the" }),
+    );
 
-    // Defaults: Crossroads, Small, Standard. The visible template/size/
-    // economy detail notes are part of the radio's accessible name (no
-    // aria-hidden), so screen readers hear the descriptions too.
+    // Defaults: Crossroads, Small, Standard, Right. The visible template/
+    // size/economy/driving detail notes are part of the radio's accessible
+    // name (no aria-hidden), so screen readers hear the descriptions too.
     expect(
       templateGroup.getByRole("radio", { name: /^Crossroads/ }),
     ).toBeChecked();
@@ -666,6 +669,12 @@ describe("App command shell", () => {
     expect(
       economyGroup.getByRole("radio", { name: "Standard Money matters" }),
     ).toBeChecked();
+    expect(
+      drivingGroup.getByRole("radio", { name: "Right Like Vancouver" }),
+    ).toBeChecked();
+    expect(
+      drivingGroup.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    ).not.toBeChecked();
 
     await fireEvent.input(screen.getByLabelText("City name"), {
       target: { value: "  Maple Junction  " },
@@ -690,6 +699,147 @@ describe("App command shell", () => {
       templateId: "smallTown",
       mapSize: "large",
       drivingSide: "right",
+    });
+  });
+
+  it("sends a picked left side and flips only the Crossroads pictures", async () => {
+    const { runtime } = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime } });
+
+    const templateGroup = within(
+      await screen.findByRole("group", { name: "Template" }),
+    );
+    // Right is the default, so nothing is mirrored yet.
+    const crossroadsImg = templateGroup
+      .getByRole("radio", { name: /^Crossroads/ })
+      .closest("label")
+      ?.querySelector("img");
+    const preview = screen.getByTestId("new-city-preview");
+    expect(crossroadsImg).not.toHaveAttribute("data-flipped");
+    expect(preview).not.toHaveAttribute("data-flipped");
+
+    await fireEvent.input(screen.getByLabelText("City name"), {
+      target: { value: "Shibuya" },
+    });
+    await fireEvent.click(
+      within(screen.getByRole("group", { name: "Drive on the" })).getByRole(
+        "radio",
+        { name: "Left Like Tokyo or London" },
+      ),
+    );
+
+    // Only the Crossroads art mirrors top to bottom: the other templates'
+    // 1-tile streets look the same on both sides, and the preview only
+    // mirrors while Crossroads is the chosen template.
+    expect(crossroadsImg).toHaveAttribute("data-flipped");
+    expect(preview).toHaveAttribute("data-flipped");
+    const blankGridImg = templateGroup
+      .getByRole("radio", { name: /^Blank Grid/ })
+      .closest("label")
+      ?.querySelector("img");
+    expect(blankGridImg).not.toHaveAttribute("data-flipped");
+    await fireEvent.click(
+      templateGroup.getByRole("radio", { name: /^Blank Grid/ }),
+    );
+    expect(preview).not.toHaveAttribute("data-flipped");
+    expect(crossroadsImg).toHaveAttribute("data-flipped");
+    await fireEvent.click(
+      templateGroup.getByRole("radio", { name: /^Crossroads/ }),
+    );
+    expect(preview).toHaveAttribute("data-flipped");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
+    expect(runtime.persistence.createCity).toHaveBeenCalledWith({
+      name: "Shibuya",
+      economyPreset: "standard",
+      templateId: "crossroads",
+      mapSize: "small",
+      drivingSide: "left",
+    });
+  });
+
+  it("hides the driving-side group for West End and sends right", async () => {
+    const { runtime } = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.input(await screen.findByLabelText("City name"), {
+      target: { value: "Davie Village" },
+    });
+    const templateGroup = within(
+      screen.getByRole("group", { name: "Template" }),
+    );
+    await fireEvent.click(
+      within(screen.getByRole("group", { name: "Drive on the" })).getByRole(
+        "radio",
+        { name: "Left Like Tokyo or London" },
+      ),
+    );
+    await fireEvent.click(
+      templateGroup.getByRole("radio", { name: /^West End, Vancouver/ }),
+    );
+    // The group leaves the DOM for West End entirely, not just disabled:
+    // its traced streets drive on the right like the real ones.
+    expect(screen.queryByRole("group", { name: "Drive on the" })).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
+    expect(runtime.persistence.createCity).toHaveBeenCalledWith({
+      name: "Davie Village",
+      economyPreset: "standard",
+      templateId: "westEnd",
+      mapSize: "medium",
+      drivingSide: "right",
+    });
+  });
+
+  it("restores the earlier driving-side pick with another template", async () => {
+    const { runtime } = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime } });
+
+    await fireEvent.input(await screen.findByLabelText("City name"), {
+      target: { value: "Davie Village" },
+    });
+    const templateGroup = within(
+      screen.getByRole("group", { name: "Template" }),
+    );
+    await fireEvent.click(
+      within(screen.getByRole("group", { name: "Drive on the" })).getByRole(
+        "radio",
+        { name: "Left Like Tokyo or London" },
+      ),
+    );
+    await fireEvent.click(
+      templateGroup.getByRole("radio", { name: /^West End, Vancouver/ }),
+    );
+    expect(screen.queryByRole("group", { name: "Drive on the" })).toBeNull();
+
+    // The player's own pick returns with another template, as map size does.
+    await fireEvent.click(
+      templateGroup.getByRole("radio", { name: /^Small Town/ }),
+    );
+    const restored = within(
+      screen.getByRole("group", { name: "Drive on the" }),
+    );
+    expect(
+      restored.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    ).toBeChecked();
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Create city\b/i }),
+    );
+    expect(runtime.persistence.createCity).toHaveBeenLastCalledWith({
+      name: "Davie Village",
+      economyPreset: "standard",
+      templateId: "smallTown",
+      mapSize: "small",
+      drivingSide: "left",
     });
   });
 

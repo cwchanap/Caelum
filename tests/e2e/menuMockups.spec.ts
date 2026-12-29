@@ -68,6 +68,7 @@ test.describe("New City reference composition", () => {
         Template: 4,
         "Map size": 3,
         Economy: 2,
+        "Drive on the": 2,
       };
       for (const [group, count] of Object.entries(groupCounts)) {
         await expect(
@@ -76,19 +77,20 @@ test.describe("New City reference composition", () => {
             .locator("input[type='radio']"),
         ).toHaveCount(count, { timeout: 5000 });
       }
-      // Every required control, not just the first radio: all nine radios,
-      // the name field and both action buttons must sit inside the viewport
-      // and inside every clipping container.
+      // Every required control, not just the first radio: all eleven
+      // radios, the name field and the action button must sit inside the
+      // viewport and inside every clipping container.
       await assertCompositionFits(page, [
         { selector: "[data-testid='new-city-screen']", count: 1 },
         { selector: "[data-testid='new-city-preview']", count: 1 },
         { selector: "input[name='template']", count: 4 },
         { selector: "input[name='mapSize']", count: 3 },
         { selector: "input[name='economy']", count: 2 },
+        { selector: "input[name='drivingSide']", count: 2 },
         // The radios are visually hidden; their card labels are the visible
         // controls and must also fit the composition.
         { selector: ".choice-tile--template", count: 4 },
-        { selector: ".choice-tile", count: 9 },
+        { selector: ".choice-tile", count: 11 },
         { selector: "input[autocomplete='off']", count: 1 },
         { selector: "button[type='submit']", count: 1 },
         // The standalone screen renders only Create; Cancel exists solely in
@@ -169,24 +171,30 @@ test.describe("New City reference composition", () => {
     });
   }
 
-  // When New City is opened over gameplay both actions exist; at the V1
-  // acceptance viewport both must still be inside the card and viewport.
-  test("keeps Create and Cancel in bounds at 1280x720 from gameplay", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await createDefaultCity(page, "New City Actions");
-    await openCommandDestination(page, "city");
-    await page
-      .getByTestId("panel-city")
-      .getByRole("button", { name: "New City", exact: true })
-      .click();
-    await expect(page.getByTestId("new-city-screen")).toBeVisible();
-    await assertCompositionFits(page, [
-      { selector: ".choice-tile", count: 9 },
-      { selector: ".new-city-actions button", count: 2 },
-    ]);
-  });
+  // When New City is opened over gameplay both actions exist; below the
+  // 800 px row breakpoint (1024x768, 1280x720) they share one row and all
+  // eleven tiles must still sit inside the card and viewport.
+  for (const viewport of [
+    { width: 1024, height: 768 },
+    { width: 1280, height: 720 },
+  ]) {
+    test(`keeps Create and Cancel in bounds at ${viewport.width}x${viewport.height} from gameplay`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await createDefaultCity(page, "New City Actions");
+      await openCommandDestination(page, "city");
+      await page
+        .getByTestId("panel-city")
+        .getByRole("button", { name: "New City", exact: true })
+        .click();
+      await expect(page.getByTestId("new-city-screen")).toBeVisible();
+      await assertCompositionFits(page, [
+        { selector: ".choice-tile", count: 11 },
+        { selector: ".new-city-actions button", count: 2 },
+      ]);
+    });
+  }
 
   // Below the card's fit threshold the form column must scroll internally
   // (never overflow the card or document) and every action stays reachable.
