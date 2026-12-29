@@ -11,7 +11,9 @@
 
 mod common;
 
-use caelum_core::model::{GameSnapshot, Heading, Point, RoadStructure, RoundaboutSize};
+use caelum_core::model::{
+    DrivingSide, GameSnapshot, Heading, Point, RoadStructure, RoundaboutSize,
+};
 use caelum_core::road::RoadMutation;
 use caelum_core::road_topology::{RoadState, RoadTopology};
 use caelum_core::roundabouts::compile_roundabout_transitions;
@@ -463,7 +465,7 @@ fn roundabout_transitions_keep_street_time() {
         .iter()
         .find(|structure| matches!(structure, RoadStructure::Roundabout { .. }))
         .expect("fixture roundabout exists");
-    let transitions = compile_roundabout_transitions(structure)
+    let transitions = compile_roundabout_transitions(structure, DrivingSide::Right)
         .expect("fixture roundabout transitions should compile");
     assert!(!transitions.is_empty(), "fixture must emit transitions");
     for (state, transition) in &transitions {

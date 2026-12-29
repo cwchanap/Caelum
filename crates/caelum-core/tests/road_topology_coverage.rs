@@ -162,7 +162,7 @@ fn compile_roundabout_transitions_rejects_non_roundabout_structure() {
         waiting_port_ids: Vec::new(),
     };
 
-    let error = compile_roundabout_transitions(&junction)
+    let error = compile_roundabout_transitions(&junction, DrivingSide::Right)
         .expect_err("AutomaticJunction must not compile as a roundabout");
     assert!(matches!(
         error,

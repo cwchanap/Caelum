@@ -5,9 +5,9 @@
 //! drops the mark where a tile stops being one. What the mark does to traffic
 //! is in [`crate::traffic`].
 
-use crate::heading::{offset, opposite};
+use crate::heading::{offset, oncoming_side, opposite};
 use crate::model::{GameMap, Heading, Point};
-use crate::road::{oncoming_side, same_axis};
+use crate::road::same_axis;
 
 /// The price of the bus lanes on one tile of avenue, both sides together.
 pub const BUS_LANES_COST: i32 = 100;
@@ -48,7 +48,7 @@ pub(crate) fn added_cost(before: &GameMap, after: &GameMap, rows: &[Vec<Point>; 
 /// `direction`, has the bus lane of the avenue around it. The other half of the
 /// avenue decides, and without one the lane on both sides of the tile.
 pub(crate) fn comes_back(map: &GameMap, point: Point, direction: Heading) -> bool {
-    if let Some(other_half) = map.tile(offset(point, oncoming_side(direction))) {
+    if let Some(other_half) = map.tile(offset(point, oncoming_side(direction, map.driving_side))) {
         if other_half.one_way == Some(opposite(direction)) {
             return other_half.bus_lane;
         }

@@ -1,4 +1,4 @@
-use caelum_core::model::{Point, RoadStructure};
+use caelum_core::model::{DrivingSide, Point, RoadStructure};
 use caelum_core::road_topology::RoadTopologyCompileError;
 use caelum_core::roundabouts::compile_roundabout_transitions;
 
@@ -14,7 +14,7 @@ fn roundabout_compiler_reports_a_focused_error_with_the_candidate_footprint() {
     };
 
     assert_eq!(
-        compile_roundabout_transitions(&structure).unwrap_err(),
+        compile_roundabout_transitions(&structure, DrivingSide::Right).unwrap_err(),
         RoadTopologyCompileError::UnsafeRoundaboutPortMapping {
             structure_id: "junction-unsafe".to_string(),
             footprint,

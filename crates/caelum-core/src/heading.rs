@@ -1,4 +1,4 @@
-use crate::model::{Heading, Point};
+use crate::model::{DrivingSide, Heading, Point};
 
 /// Returns the cardinal heading opposite to `heading`.
 pub fn opposite(heading: Heading) -> Heading {
@@ -7,6 +7,26 @@ pub fn opposite(heading: Heading) -> Heading {
         Heading::East => Heading::West,
         Heading::South => Heading::North,
         Heading::West => Heading::East,
+    }
+}
+
+/// The side a lane's oncoming traffic runs on: the driver's left under
+/// right-hand traffic, the driver's right under left-hand traffic. Every
+/// lane rule asks this one function (CAELUM-70 D2).
+pub(crate) fn oncoming_side(direction: Heading, driving_side: DrivingSide) -> Heading {
+    match driving_side {
+        DrivingSide::Right => match direction {
+            Heading::North => Heading::West,
+            Heading::East => Heading::North,
+            Heading::South => Heading::East,
+            Heading::West => Heading::South,
+        },
+        DrivingSide::Left => match direction {
+            Heading::North => Heading::East,
+            Heading::East => Heading::South,
+            Heading::South => Heading::West,
+            Heading::West => Heading::North,
+        },
     }
 }
 

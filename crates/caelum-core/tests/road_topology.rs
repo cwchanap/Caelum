@@ -4,7 +4,9 @@ use caelum_core::model::{
     DrivingSide, GameMap, Heading, LegFailureReason, MovementKind, PathGeometry, Point,
     RoadStructure, RoundaboutSize, Tile, TransitPath, TripPosition,
 };
-use caelum_core::road_topology::{RoadState, RoadTopology};
+use caelum_core::road_topology::{
+    RoadState, RoadTopology, BUS_TILE_MILLIS, CROSS_TURN_MILLIS, NEAR_TURN_MILLIS,
+};
 use caelum_core::roundabouts::{roundabout_structure_id, roundabout_template};
 
 fn point(x: i32, y: i32) -> Point {
@@ -122,7 +124,12 @@ fn automatic_junction(
 }
 
 fn four_way_topology() -> RoadTopology {
+    four_way_topology_on(DrivingSide::Right)
+}
+
+fn four_way_topology_on(driving_side: DrivingSide) -> RoadTopology {
     let mut map = blank_map(7, 7);
+    map.driving_side = driving_side;
     let center = point(3, 3);
     for neighbor in [point(3, 2), point(4, 3), point(3, 4), point(2, 3)] {
         connect(&mut map, center, neighbor);
@@ -166,6 +173,37 @@ fn classifies_all_ordinary_junction_movements() {
                 .movement,
             expected
         );
+    }
+}
+
+/// CAELUM-70 D2: on the left the turn towards the oncoming side is the right
+/// turn, so the costs swap — the right turn crosses traffic (1 s) and the
+/// left turn keeps to the near side (0.5 s). One junction tile crossing adds
+/// the approach road's tile rate on top of either.
+#[test]
+fn left_side_junction_swaps_the_turn_costs() {
+    let topology = four_way_topology_on(DrivingSide::Left);
+    let cases = [
+        (
+            Heading::North,
+            Heading::East,
+            MovementKind::RightTurn,
+            BUS_TILE_MILLIS + CROSS_TURN_MILLIS,
+        ),
+        (
+            Heading::North,
+            Heading::West,
+            MovementKind::LeftTurn,
+            BUS_TILE_MILLIS + NEAR_TURN_MILLIS,
+        ),
+    ];
+
+    for (incoming, outgoing, expected_movement, expected_millis) in cases {
+        let transition = topology
+            .transition_for(junction_state(incoming), outgoing)
+            .unwrap();
+        assert_eq!(transition.movement, expected_movement);
+        assert_eq!(transition.travel_millis, expected_millis);
     }
 }
 
@@ -683,6 +721,39 @@ fn l_t_cross_and_uturn_paths_report_their_actual_movement_steps() {
     }
 }
 
+/// CAELUM-70 D2: the U-turn curve swings to the oncoming side. On the left
+/// that is the driver's right, so an eastbound U-turn bows south where the
+/// right-side map bows north (control (2.5, 2.0)).
+#[test]
+fn left_side_road_uturn_bows_to_the_oncoming_side() {
+    let mut map = blank_map(6, 6);
+    map.driving_side = DrivingSide::Left;
+    let entry = point(2, 3);
+    let exit = point(2, 2);
+    corridor(&mut map, &[point(1, 3), entry], Some(Heading::East));
+    corridor(&mut map, &[exit, point(1, 2)], Some(Heading::West));
+    automatic_junction(
+        &mut map,
+        "uturn-left",
+        vec![entry, exit],
+        &[(entry, Heading::West), (exit, Heading::West)],
+    );
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let path = topology
+        .find_path_between_access_tiles(&map, point(1, 3), point(1, 2), None, None)
+        .unwrap();
+    let step = path
+        .road_steps()
+        .iter()
+        .find(|step| step.movement == MovementKind::UTurn)
+        .unwrap();
+    let PathGeometry::QuadraticBezier { control, .. } = &step.geometry else {
+        panic!("the U-turn is a curve");
+    };
+    assert_eq!((control.x, control.y), (2.5, 4.0));
+}
+
 #[test]
 fn right_and_left_turn_geometry_is_a_straight_line_between_tile_centres() {
     for (fixture, movement) in [
@@ -875,7 +946,7 @@ fn structure_transition_keys_are_stable_when_authored_order_changes() {
 #[test]
 fn fixed_roundabout_transitions_connect_compatible_external_lanes() {
     let mut map = blank_map(9, 9);
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let id = roundabout_structure_id(template.size, template.origin);
     for position in &template.footprint {
         road(&mut map, *position, None);
@@ -991,6 +1062,32 @@ fn terminal_reversal_on_bidirectional_road_returns_in_place_uturn() {
     }
 }
 
+/// CAELUM-70 D2: the in-place U-turn at a line's last stop swings to the
+/// oncoming side too — on the left, south of the terminal where the right
+/// side bows north (control (2.5, 2.0)).
+#[test]
+fn left_side_terminal_reversal_uturn_bows_to_the_oncoming_side() {
+    let mut map = blank_map(8, 6);
+    map.driving_side = DrivingSide::Left;
+    corridor(&mut map, &[point(1, 3), point(2, 3), point(3, 3)], None);
+    let topology = RoadTopology::compile(&map).unwrap();
+
+    let path = topology
+        .find_terminal_reversal(point(2, 3), Heading::East, Heading::West)
+        .expect("bidirectional road should support terminal reversal");
+    let steps = path.road_steps();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].movement, MovementKind::UTurn);
+    match &steps[0].geometry {
+        PathGeometry::QuadraticBezier { from, control, to } => {
+            assert_eq!((from.x, from.y), (2.0, 3.0));
+            assert_eq!((control.x, control.y), (2.5, 4.0));
+            assert_eq!((to.x, to.y), (2.0, 3.0));
+        }
+        other => panic!("expected in-place quadratic U-turn, got {other:?}"),
+    }
+}
+
 #[test]
 fn terminal_reversal_at_one_sided_terminal_returns_in_place_uturn() {
     let mut map = blank_map(8, 6);
@@ -1011,7 +1108,7 @@ fn terminal_reversal_at_one_sided_terminal_returns_in_place_uturn() {
 #[test]
 fn terminal_reversal_through_roundabout_finds_multi_step_path() {
     let mut map = blank_map(9, 9);
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let id = roundabout_structure_id(template.size, template.origin);
     for position in &template.footprint {
         road(&mut map, *position, None);
@@ -1119,7 +1216,7 @@ fn terminal_reversal_reports_no_legal_turnaround_when_both_headings_exist_but_do
 #[test]
 fn terminal_reversal_dijkstra_finds_multi_step_roundabout_path() {
     let mut map = blank_map(9, 9);
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let id = roundabout_structure_id(template.size, template.origin);
     for position in &template.footprint {
         road(&mut map, *position, None);
@@ -1250,7 +1347,7 @@ fn terminal_reversal_finds_paths_longer_than_former_step_cap() {
 #[test]
 fn terminal_reversal_uturn_shortcut_is_cheaper_than_roundabout_reversal() {
     let mut map = blank_map(9, 9);
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let id = roundabout_structure_id(template.size, template.origin);
     for position in &template.footprint {
         road(&mut map, *position, None);
@@ -1448,7 +1545,7 @@ fn curve_cross_fixture() -> CurveCrossFixture {
 /// asserted points cover junction tiles and adjoining lane tiles only. The
 /// per-step duration is pinned: the curve changes the step's shape, never
 /// its travel time (three junction tiles at BUS_TILE_MILLIS plus
-/// LEFT_TURN_MILLIS).
+/// CROSS_TURN_MILLIS).
 #[test]
 fn all_four_left_turns_curve_through_the_junction_meeting_tile() {
     let fixture = curve_cross_fixture();
@@ -1723,7 +1820,7 @@ fn wide_junction_fixture() -> WideJunctionFixture {
 /// the corner between its ports, the left turn still curves through the
 /// tile where the entry lane (row 2) and the exit lane (column 4) meet —
 /// junction tile (4,2) — as one quadratic curve. Travel time is pinned:
-/// four junction tiles at BUS_TILE_MILLIS plus LEFT_TURN_MILLIS.
+/// four junction tiles at BUS_TILE_MILLIS plus CROSS_TURN_MILLIS.
 #[test]
 fn wider_junction_left_turn_curves_through_the_lane_intersection() {
     let fixture = wide_junction_fixture();
@@ -1771,7 +1868,7 @@ fn wider_junction_left_turn_curves_through_the_lane_intersection() {
 /// measured against the exit lane tile the curve ends at — not the exit
 /// port — so the quarter turn still curves: one quadratic from the entry
 /// port around the meeting tile to the exit lane tile. Travel time is
-/// pinned: two junction tiles at BUS_TILE_MILLIS plus LEFT_TURN_MILLIS.
+/// pinned: two junction tiles at BUS_TILE_MILLIS plus CROSS_TURN_MILLIS.
 #[test]
 fn left_turn_curves_when_the_lanes_meet_at_the_exit_port() {
     let mut map = blank_map(5, 3);
