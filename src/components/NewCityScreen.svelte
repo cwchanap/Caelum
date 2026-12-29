@@ -6,6 +6,7 @@
   import westEndArt from "../assets/sunny-diorama/templates/westEnd.webp";
   import { duplicateCityNameHint } from "../domain/cityName";
   import type {
+    DrivingSide,
     EconomyPreset,
     SandboxMapSize,
     SandboxTemplateId,
@@ -31,11 +32,18 @@
   let economyPreset = $state<EconomyPreset>(NEW_CITY_DEFAULTS.economyPreset);
   let templateId = $state<SandboxTemplateId>(NEW_CITY_DEFAULTS.templateId);
   let pickedMapSize = $state<SandboxMapSize>(NEW_CITY_DEFAULTS.mapSize);
+  let pickedDrivingSide = $state<DrivingSide>(NEW_CITY_DEFAULTS.drivingSide);
   // West End is traced from real streets, so it comes in one size. The
   // player's own pick returns when they choose another template.
   const sizeLocked = $derived(templateId === "westEnd");
   const mapSize = $derived<SandboxMapSize>(
     sizeLocked ? "medium" : pickedMapSize,
+  );
+  // West End's traced streets are real-world right-side roads, so the
+  // choice is hidden there and the side is fixed; the player's own pick
+  // returns when they choose another template.
+  const drivingSide = $derived<DrivingSide>(
+    templateId === "westEnd" ? "right" : pickedDrivingSide,
   );
   const mapSizeIds = Object.keys(MAP_SIZES) as SandboxMapSize[];
   // Radio tiles are ordered Blank Grid, Crossroads, Small Town, West End so native
@@ -75,6 +83,10 @@
     { id: "standard", label: "Standard", note: "Money matters" },
     { id: "creative", label: "Creative", note: "Build for free" },
   ];
+  const drivingChoices: { id: DrivingSide; label: string; note: string }[] = [
+    { id: "right", label: "Right", note: "Like Vancouver" },
+    { id: "left", label: "Left", note: "Like Tokyo or London" },
+  ];
   const previewArt = $derived(
     templateChoices.find((choice) => choice.id === templateId)?.art ??
       crossroadsArt,
@@ -108,7 +120,7 @@
       economyPreset,
       templateId,
       mapSize,
-      drivingSide: NEW_CITY_DEFAULTS.drivingSide,
+      drivingSide,
     });
   }
 </script>
@@ -158,7 +170,14 @@
                   value={choice.id}
                   bind:group={templateId}
                 />
-                <img src={choice.art} alt="" />
+                <img
+                  src={choice.art}
+                  alt=""
+                  data-flipped={choice.id === "crossroads" &&
+                  drivingSide === "left"
+                    ? "true"
+                    : undefined}
+                />
                 <span>{choice.label}</span>
                 <span class="choice-detail">{choice.note}</span>
               </label>
@@ -206,6 +225,26 @@
           </div>
         </fieldset>
 
+        {#if templateId !== "westEnd"}
+          <fieldset class="choice-group">
+            <legend>Drive on the</legend>
+            <div class="choice-tiles">
+              {#each drivingChoices as choice (choice.id)}
+                <label class="choice-tile">
+                  <input
+                    type="radio"
+                    name="drivingSide"
+                    value={choice.id}
+                    bind:group={pickedDrivingSide}
+                  />
+                  <span>{choice.label}</span>
+                  <span class="choice-detail">{choice.note}</span>
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+        {/if}
+
         {#if error !== null}
           <p class="new-city-error" role="alert">{error}</p>
         {/if}
@@ -226,7 +265,14 @@
       </div>
 
       <div class="new-city-preview">
-        <img data-testid="new-city-preview" src={previewArt} alt="" />
+        <img
+          data-testid="new-city-preview"
+          src={previewArt}
+          alt=""
+          data-flipped={templateId === "crossroads" && drivingSide === "left"
+            ? "true"
+            : undefined}
+        />
         <p class="new-city-caption" data-testid="new-city-caption">
           {previewCaption}
         </p>
