@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ROAD_DIRECTION_OFFSET,
+  type DrivingSide,
   type GameMap,
   type Heading,
   type JunctionControl,
@@ -25,7 +26,11 @@ interface Arm extends Partial<Tile> {
   waits: boolean;
 }
 
-function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
+function mapWith(
+  control: JunctionControl,
+  arms: Arm[],
+  drivingSide: DrivingSide = "right",
+): GameMap {
   const tiles: Tile[] = Array.from({ length: SIZE * SIZE }, (_, index) => ({
     id: `tile-${index}`,
     x: index % SIZE,
@@ -45,7 +50,7 @@ function mapWith(control: JunctionControl, arms: Arm[]): GameMap {
   return {
     width: SIZE,
     height: SIZE,
-    drivingSide: "right" as const,
+    drivingSide,
     tiles,
     roadStructures: [
       {
@@ -72,6 +77,16 @@ const AVENUE_ARM: Arm = {
   oneWay: "east",
   avenueSide: "north",
   waits: false,
+};
+/** The same south-row avenue lane, as a left-side city stores it: westbound,
+ *  with the double yellow still on its north. */
+const LEFT_AVENUE_ARM: Arm = {
+  x: 2,
+  y: 4,
+  side: "east",
+  oneWay: "west",
+  avenueSide: "north",
+  waits: true,
 };
 
 function draw(paint: (g: SolidGeometry) => void): Float32Array {
@@ -159,5 +174,57 @@ describe("junction signs", () => {
     expect(top).toBeGreaterThan(128);
     expect(top).toBeLessThan(134);
     expect(bottom).toBeCloseTo(144 + ROAD_EDGE);
+  });
+
+  it("puts a give-way sign on the other side of a street on the left", () => {
+    const data = signs(mapWith("giveWay", STREET_ARMS, "left"));
+
+    // The southbound sign now sits east of its lane, the northbound's west.
+    expect(tilesWith(data, colors.giveWaySign)).toEqual(["2,5", "4,2"]);
+    expect(tilesWith(data, colors.trafficLight)).toEqual([]);
+  });
+
+  it("puts a give-way sign on the other side of an avenue lane on the left", () => {
+    const [, , , rightBottom] = bounds(
+      signs(mapWith("giveWay", [LEFT_AVENUE_ARM])),
+    );
+    const [, leftTop] = bounds(
+      signs(mapWith("giveWay", [LEFT_AVENUE_ARM], "left")),
+    );
+
+    // Tile (2,4) spans y 128 to 160; its middle is y 144. The same westbound
+    // lane's sign crosses it: north of the middle on the right, south on
+    // the left.
+    expect(rightBottom).toBeLessThan(144);
+    expect(leftTop).toBeGreaterThan(144);
+  });
+
+  it("draws a stop line on the other side of a street on the left", () => {
+    const [left, top, right, bottom] = bounds(
+      lines(mapWith("lights", [STREET_ARMS[0]!], "left")),
+    );
+
+    // Tile (3,2) spans x 96 to 128 and ends at y 96; its middle is x 112.
+    // The line spans 112 + 3 to 112 + 10, the mirror of the right side.
+    expect(left).toBeGreaterThan(112);
+    expect(right).toBeCloseTo(112 + ROAD_EDGE);
+    expect(top).toBeGreaterThan(90);
+    expect(bottom).toBeLessThan(96);
+  });
+
+  it("draws an avenue's stop line on the other side on the left", () => {
+    const [rightLeft, rightTop, rightRight, rightBottom] = bounds(
+      lines(mapWith("lights", [LEFT_AVENUE_ARM])),
+    );
+    const [left, top, right, bottom] = bounds(
+      lines(mapWith("lights", [LEFT_AVENUE_ARM], "left")),
+    );
+
+    // Tile (2,4) spans y 128 to 160; its middle is y 144. The x bounds stay
+    // and the y bounds mirror the right-side ones about the middle.
+    expect(left).toBeCloseTo(rightLeft);
+    expect(right).toBeCloseTo(rightRight);
+    expect(top).toBeCloseTo(288 - rightBottom);
+    expect(bottom).toBeCloseTo(288 - rightTop);
   });
 });

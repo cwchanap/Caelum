@@ -2290,8 +2290,10 @@ export function tileOpenHeadings(
   return { open, corners, mode: "structure" };
 }
 
-/** Counterclockwise circulation arcs and the protected-island dot derived
- *  only from the serialized size/origin; never invents gameplay edges. */
+/** Circulation arcs and the protected-island dot derived only from the
+ *  serialized size/origin; never invents gameplay edges. The arcs form a
+ *  plain ring — which way traffic circulates follows the map's driving
+ *  side, not this drawing. */
 function roundaboutVisualTemplate(
   structure: Extract<
     GameState["map"]["roadStructures"][number],

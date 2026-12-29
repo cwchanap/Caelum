@@ -1,6 +1,7 @@
 import {
   OPPOSITE_HEADING,
   ROAD_DIRECTION_OFFSET,
+  type DrivingSide,
   type GameMap,
   type Heading,
   type JunctionControl,
@@ -65,16 +66,20 @@ function waitingLanes(map: GameMap): WaitingLane[] {
   return lanes;
 }
 
-/** The point `ahead` of the tile's middle and to the driver's `right`. */
+/** The point `ahead` of the tile's middle and `right` to the driver's right;
+ *  a left-side map lands the same driver-relative offset on the other
+ *  physical side. */
 function besideLane(
   { tile, heading }: WaitingLane,
   ahead: number,
   right: number,
+  drivingSide: DrivingSide,
 ): Point {
   const forward = ROAD_DIRECTION_OFFSET[heading];
+  const offset = drivingSide === "left" ? -right : right;
   return {
-    x: (tile.x + 0.5) * tileSize + forward.x * ahead - forward.y * right,
-    y: (tile.y + 0.5) * tileSize + forward.y * ahead + forward.x * right,
+    x: (tile.x + 0.5) * tileSize + forward.x * ahead - forward.y * offset,
+    y: (tile.y + 0.5) * tileSize + forward.y * ahead + forward.x * offset,
   };
 }
 
@@ -95,8 +100,8 @@ export function drawStopLines(
         : oneWay != null
           ? -roadEdge
           : CENTRE_LINE_CLEARANCE;
-    const from = besideLane(lane, ahead, left);
-    const to = besideLane(lane, ahead, roadEdge);
+    const from = besideLane(lane, ahead, left, map.drivingSide);
+    const to = besideLane(lane, ahead, roadEdge, map.drivingSide);
     if (lane.control === "lights") {
       g.thickLine(from, to, STOP_LINE_WIDTH, STOP_LINE);
     } else {
@@ -116,7 +121,7 @@ export function drawStopLines(
  *  way the lane runs. */
 export function drawJunctionSigns(g: SolidGeometry, map: GameMap): void {
   for (const lane of waitingLanes(map)) {
-    const at = besideLane(lane, SIGN_AHEAD, SIGN_OFFSET);
+    const at = besideLane(lane, SIGN_AHEAD, SIGN_OFFSET, map.drivingSide);
     if (lane.control === "lights") {
       drawTrafficLight(g, at);
     } else {
