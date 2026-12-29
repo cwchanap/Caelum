@@ -3044,9 +3044,9 @@ body {
   background-position: center;
 }
 
-/* The stacked full-width actions cost one button row more than the old
-   single row; the card keeps every field, tile and both actions inside
-   the 720p acceptance viewport by carrying slightly tighter padding. */
+/* Up to 800 px high the actions share one button row instead of stacking;
+   the card keeps every field, tile and both actions inside the 720p
+   acceptance viewport by carrying slightly tighter padding. */
 .new-city-card {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);

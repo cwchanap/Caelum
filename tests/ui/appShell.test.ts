@@ -774,12 +774,18 @@ describe("App command shell", () => {
     const templateGroup = within(
       screen.getByRole("group", { name: "Template" }),
     );
-    await fireEvent.click(
-      within(screen.getByRole("group", { name: "Drive on the" })).getByRole(
-        "radio",
-        { name: "Left Like Tokyo or London" },
-      ),
+    const drivingGroup = within(
+      screen.getByRole("group", { name: "Drive on the" }),
     );
+    await fireEvent.click(
+      drivingGroup.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    );
+    // The Left pick is the active choice before West End hides the group,
+    // so the right-side payload below passes because West End replaced it,
+    // not because Right was the radio group's default.
+    expect(
+      drivingGroup.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    ).toBeChecked();
     await fireEvent.click(
       templateGroup.getByRole("radio", { name: /^West End, Vancouver/ }),
     );

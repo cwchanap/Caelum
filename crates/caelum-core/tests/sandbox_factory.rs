@@ -1,5 +1,5 @@
 use caelum_core::model::{
-    DemandMultiplier, EconomyPreset, Heading, MovementKind, Point, SandboxMapSize,
+    DemandMultiplier, DrivingSide, EconomyPreset, Heading, MovementKind, Point, SandboxMapSize,
     SandboxTemplateId, StartingCapital,
 };
 use caelum_core::road_topology::{RoadState, RoadTopology};
@@ -24,6 +24,28 @@ fn identical_requests_produce_equal_complete_snapshots() {
         let first = create_sandbox_snapshot(request(template)).unwrap();
         let second = create_sandbox_snapshot(request(template)).unwrap();
         assert_eq!(first, second);
+    }
+}
+
+/// CAELUM-70 acceptance 1: Blank Grid, Crossroads and Small Town build on
+/// both sides in every size. The right-side half goes through the same
+/// `request` helper the pre-existing template tests use, so its snapshots
+/// are the pre-existing right-side behavior by construction.
+#[test]
+fn blank_grid_crossroads_and_small_town_build_on_both_sides_in_every_size() {
+    for template_id in ["blankGrid", "crossroads", "smallTown"] {
+        for map_size in ["small", "medium", "large"] {
+            let mut right = request(template_id);
+            right.map_size = map_size.to_string();
+            let right = create_sandbox_snapshot(right).unwrap();
+            assert_eq!(right.map.driving_side, DrivingSide::Right);
+
+            let mut left = request(template_id);
+            left.map_size = map_size.to_string();
+            left.driving_side = "left".to_string();
+            let left = create_sandbox_snapshot(left).unwrap();
+            assert_eq!(left.map.driving_side, DrivingSide::Left);
+        }
     }
 }
 
