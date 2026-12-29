@@ -55,7 +55,7 @@ Who waits at a junction and how long does not depend on the side. The stored `av
 Trial: all four rules are needed, and no fifth one was found.
 
 - 150 random cities were built with 3,300 strokes, roundabouts and demolitions, once as they are and once mirrored on the left side. They held avenues, bus lanes, narrow ends, 257 roundabouts and 643 junctions with signs or lights.
-- Every answer and price, every tile and every junction matched. So did all 109,339 driving steps, in time, wait and curve. Of 33,166 sampled trips, the 10,525 with a way through took the same time, and the rest had no way on either side.
+- Every answer and price, every tile and every junction matched. So did all 109,339 driving steps, in time, wait and curve. Of 33,166 sampled trips between two road tiles, with and without a preferred heading, the 10,525 with a way through took the same time, and the rest had no way on either side.
 - Leaving out any one of the four rules made steps differ.
 
 ## D3 — Building feels the same
@@ -95,6 +95,7 @@ Trial: Crossroads builds on the left side in all three sizes. In the small one, 
 
 ## Known limits
 
+- **Mirrored travel times hold from road tile to road tile, not from stop to stop.** A stop between two streets uses the first one it finds in the order north, east, south, west. That order is not mirrored, so the stop in the mirrored city can use the other street, and a line that opens in one city may not open in the other. The trial copy showed this with two unconnected streets. This is how stops work today, and a player never compares two mirrored cities, so it stays.
 - **On 1-tile streets the side doesn't show,** because vehicles drive down the middle. The ticket says so too.
 - **Equal routes can be chosen differently.** When two ways take exactly the same time, the game picks by compass direction. A mirrored city can then pick the other one. Travel times are the same, but traffic can spread differently over a day.
 - **The Crossroads picture still shows the old road style,** with grass between the lanes. It is older than this ticket and needs an art ticket of its own.
