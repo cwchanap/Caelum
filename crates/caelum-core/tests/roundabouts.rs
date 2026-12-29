@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use caelum_core::model::{
-    EconomyPreset, GameSnapshot, Heading, MovementKind, PathGeometry, Point, PortDirection,
-    RoadPort, RoadStructure, RoundaboutSize, RouteLegStatus, ServicePattern, TransitMode,
-    TransitPath, TripPosition,
+    DrivingSide, EconomyPreset, GameSnapshot, Heading, MovementKind, PathGeometry, Point,
+    PortDirection, RoadPort, RoadStructure, RoundaboutSize, RouteLegStatus, ServicePattern,
+    TransitMode, TransitPath, TripPosition,
 };
 use caelum_core::preview::{RoadMutationPreviewRequest, RoutePreviewRequest};
 use caelum_core::road::RoadMutation;
-use caelum_core::road_topology::{RoadState, RoadTransition};
+use caelum_core::road_topology::{RoadState, RoadTransition, BUS_TILE_MILLIS};
 use caelum_core::roundabouts::{
     compile_roundabout_transitions, roundabout_structure_id, roundabout_template,
     RoundaboutTemplate, COMPACT_ROUNDABOUT_COST, STANDARD_ROUNDABOUT_COST,
@@ -74,10 +74,13 @@ impl CompiledTemplateTopology {
     }
 }
 
-fn compile_template_topology(template: &RoundaboutTemplate) -> CompiledTemplateTopology {
+fn compile_template_topology(
+    template: &RoundaboutTemplate,
+    driving_side: DrivingSide,
+) -> CompiledTemplateTopology {
     let structure = structure_from_template(template, template.port_slots.clone());
     CompiledTemplateTopology {
-        transitions: compile_roundabout_transitions(&structure).unwrap(),
+        transitions: compile_roundabout_transitions(&structure, driving_side).unwrap(),
     }
 }
 
@@ -149,13 +152,12 @@ impl ApproachFixture {
 
 fn ring_neighbors(template: &RoundaboutTemplate, position: Point) -> (Point, Point) {
     let index = template
-        .counterclockwise_ring
+        .ring
         .iter()
         .position(|candidate| *candidate == position)
         .unwrap();
-    let previous = template.counterclockwise_ring
-        [(index + template.counterclockwise_ring.len() - 1) % template.counterclockwise_ring.len()];
-    let next = template.counterclockwise_ring[(index + 1) % template.counterclockwise_ring.len()];
+    let previous = template.ring[(index + template.ring.len() - 1) % template.ring.len()];
+    let next = template.ring[(index + 1) % template.ring.len()];
     (previous, next)
 }
 
@@ -170,7 +172,7 @@ fn expected_outbound(template: &RoundaboutTemplate, port: &RoadPort) -> bool {
 }
 
 fn approach_fixture(size: RoundaboutSize) -> ApproachFixture {
-    let template = roundabout_template(size, point(4, 4));
+    let template = roundabout_template(size, point(4, 4), DrivingSide::Right);
     let inbound_ports: Vec<_> = template
         .port_slots
         .iter()
@@ -198,7 +200,7 @@ fn approach_fixture(size: RoundaboutSize) -> ApproachFixture {
         .collect();
     let structure = structure_from_template(&template, captured_ports);
     ApproachFixture {
-        transitions: compile_roundabout_transitions(&structure).unwrap(),
+        transitions: compile_roundabout_transitions(&structure, DrivingSide::Right).unwrap(),
         inbound_ports,
         outbound_ports,
         minimum_uturn_circulation_steps: match size {
@@ -228,7 +230,7 @@ impl DualLaneFixture {
 }
 
 fn dual_lane_roundabout_fixture() -> DualLaneFixture {
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let inbound_port = template
         .port_slots
         .iter()
@@ -246,17 +248,18 @@ fn dual_lane_roundabout_fixture() -> DualLaneFixture {
     DualLaneFixture {
         inbound_port,
         outbound_port,
-        compiled: compile_roundabout_transitions(&structure).unwrap(),
+        compiled: compile_roundabout_transitions(&structure, DrivingSide::Right).unwrap(),
     }
 }
 
 #[test]
 fn compact_and_standard_templates_have_exact_owned_footprints() {
-    let compact = roundabout_template(RoundaboutSize::Compact2x2, point(5, 6));
+    let compact = roundabout_template(RoundaboutSize::Compact2x2, point(5, 6), DrivingSide::Right);
     assert_eq!(compact.footprint, points(&[(5, 6), (6, 6), (5, 7), (6, 7)]));
     assert!(compact.protected_island.is_empty());
 
-    let standard = roundabout_template(RoundaboutSize::Standard3x3, point(5, 6));
+    let standard =
+        roundabout_template(RoundaboutSize::Standard3x3, point(5, 6), DrivingSide::Right);
     assert_eq!(standard.footprint.len(), 9);
     assert_eq!(standard.protected_island, vec![point(6, 7)]);
     assert_eq!(standard.circulation_tiles.len(), 8);
@@ -265,17 +268,46 @@ fn compact_and_standard_templates_have_exact_owned_footprints() {
 #[test]
 fn every_ring_edge_is_counterclockwise_and_no_reverse_edge_exists() {
     for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
-        let template = roundabout_template(size, point(4, 4));
-        let topology = compile_template_topology(&template);
-        for pair in template.counterclockwise_ring.windows(2) {
+        let template = roundabout_template(size, point(4, 4), DrivingSide::Right);
+        let topology = compile_template_topology(&template, DrivingSide::Right);
+        for pair in template.ring.windows(2) {
             assert!(topology.has_circulation(pair[0], pair[1]));
             assert!(!topology.has_circulation(pair[1], pair[0]));
         }
-        let last = *template.counterclockwise_ring.last().unwrap();
-        let first = template.counterclockwise_ring[0];
+        let last = *template.ring.last().unwrap();
+        let first = template.ring[0];
         assert!(topology.has_circulation(last, first));
         assert!(!topology.has_circulation(first, last));
     }
+}
+
+/// CAELUM-70 D2: on the left the ring is driven in the opposite order. The
+/// compiled transitions follow the template's ring either way, and the left
+/// compact ring runs clockwise — its first two steps go north, then east
+/// (the right-side ring starts south, then west).
+#[test]
+fn left_side_roundabout_circulates_clockwise() {
+    for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {
+        let template = roundabout_template(size, point(4, 4), DrivingSide::Left);
+        let topology = compile_template_topology(&template, DrivingSide::Left);
+        for pair in template.ring.windows(2) {
+            assert!(topology.has_circulation(pair[0], pair[1]));
+            assert!(!topology.has_circulation(pair[1], pair[0]));
+        }
+        let last = *template.ring.last().unwrap();
+        let first = template.ring[0];
+        assert!(topology.has_circulation(last, first));
+        assert!(!topology.has_circulation(first, last));
+    }
+    let compact = roundabout_template(RoundaboutSize::Compact2x2, point(4, 4), DrivingSide::Left);
+    assert_eq!(
+        heading_between(compact.ring[0], compact.ring[1]),
+        Heading::North
+    );
+    assert_eq!(
+        heading_between(compact.ring[1], compact.ring[2]),
+        Heading::East
+    );
 }
 
 #[test]
@@ -311,7 +343,9 @@ fn paired_lanes_use_separate_ports_and_only_entry_adds_delay() {
     assert_ne!(fixture.inbound_port.id, fixture.outbound_port.id);
     let transitions = fixture.transitions();
     for transition in transitions {
-        let extra = transition.travel_millis - transition.base_travel_millis();
+        // Every roundabout transition carries one tile of street time; what
+        // is left is the movement's extra.
+        let extra = transition.travel_millis - BUS_TILE_MILLIS;
         match transition.movement {
             MovementKind::RoundaboutEntry => assert_eq!(extra, 750),
             MovementKind::RoundaboutCirculation | MovementKind::RoundaboutExit => {
@@ -324,7 +358,7 @@ fn paired_lanes_use_separate_ports_and_only_entry_adds_delay() {
 
 #[test]
 fn ids_ports_and_prices_are_canonical() {
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(5, 6));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(5, 6), DrivingSide::Right);
     assert_eq!(
         roundabout_structure_id(template.size, template.origin),
         "roundabout:compact2x2:5,6"
@@ -893,7 +927,7 @@ fn preview_matches_roundabout_cost_footprint_ports_and_structure() {
     assert_eq!(response.cost, 2_000);
     assert_eq!(
         response.changed_tiles,
-        roundabout_template(RoundaboutSize::Standard3x3, point(5, 4)).footprint
+        roundabout_template(RoundaboutSize::Standard3x3, point(5, 4), DrivingSide::Right).footprint
     );
     assert_eq!(response.generated_structures.len(), 1);
     assert_eq!(
@@ -955,7 +989,8 @@ fn blocked_roundabout_preview_keeps_attempted_geometry_and_cost_without_mutation
     dispatch(&mut engine, GameIntent::LayTrack { point: point(5, 5) });
     let before = engine.snapshot();
     let topology = engine.road_topology_for_test().clone();
-    let template = roundabout_template(RoundaboutSize::Standard3x3, point(5, 5));
+    let template =
+        roundabout_template(RoundaboutSize::Standard3x3, point(5, 5), DrivingSide::Right);
 
     let response = engine.preview_road_mutation(RoadMutationPreviewRequest {
         generation: 42,
@@ -991,7 +1026,8 @@ fn blocked_roundabout_preview_keeps_attempted_geometry_and_cost_without_mutation
 fn out_of_bounds_roundabout_preview_keeps_full_off_map_footprint_and_anchor() {
     let engine = GameEngine::new();
     let before = engine.snapshot();
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(-1, 0));
+    let template =
+        roundabout_template(RoundaboutSize::Compact2x2, point(-1, 0), DrivingSide::Right);
 
     let response = engine.preview_road_mutation(RoadMutationPreviewRequest {
         generation: 43,
@@ -1022,7 +1058,8 @@ fn unsafe_port_preview_keeps_relevant_boundary_port_and_attempted_structure() {
     let mut snapshot = engine.snapshot();
     snapshot.map.tile_mut(point(4, 5)).unwrap().one_way = Some(Heading::North);
     let before = snapshot.clone();
-    let template = roundabout_template(RoundaboutSize::Standard3x3, point(5, 4));
+    let template =
+        roundabout_template(RoundaboutSize::Standard3x3, point(5, 4), DrivingSide::Right);
 
     let response = caelum_core::preview::preview_road_mutation(
         &snapshot,
@@ -1372,7 +1409,8 @@ fn perpendicular_one_way_boundary_lane_rejects_with_the_complete_footprint() {
     let mut snapshot = engine.snapshot();
     snapshot.map.tile_mut(point(4, 5)).unwrap().one_way = Some(Heading::North);
     let before = snapshot.clone();
-    let template = roundabout_template(RoundaboutSize::Standard3x3, point(5, 4));
+    let template =
+        roundabout_template(RoundaboutSize::Standard3x3, point(5, 4), DrivingSide::Right);
 
     let rejection = match caelum_core::roundabouts::place_roundabout(
         &snapshot,

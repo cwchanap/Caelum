@@ -5,8 +5,8 @@ use crate::heading::{
     canonical_headings, heading_between, heading_key, heading_rank, offset, opposite,
 };
 use crate::model::{
-    GameMap, GameSnapshot, Heading, MovementKind, PathGeometry, Point, PortDirection, RoadPort,
-    RoadStructure, RoundaboutSize, Tile, TripPosition,
+    DrivingSide, GameMap, GameSnapshot, Heading, MovementKind, PathGeometry, Point, PortDirection,
+    RoadPort, RoadStructure, RoundaboutSize, Tile, TripPosition,
 };
 use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode, RejectionContext};
 use crate::road::RoadMutationResult;
@@ -37,14 +37,20 @@ pub struct RoundaboutTemplate {
     pub footprint: Vec<Point>,
     pub circulation_tiles: Vec<Point>,
     pub protected_island: Vec<Point>,
-    pub counterclockwise_ring: Vec<Point>,
+    /// The ring in driving order: counterclockwise on a right-side map,
+    /// clockwise on a left-side one (CAELUM-70 D2).
+    pub ring: Vec<Point>,
     pub port_slots: Vec<RoadPort>,
 }
 
-pub fn roundabout_template(size: RoundaboutSize, origin: Point) -> RoundaboutTemplate {
+pub fn roundabout_template(
+    size: RoundaboutSize,
+    origin: Point,
+    driving_side: DrivingSide,
+) -> RoundaboutTemplate {
     match size {
-        RoundaboutSize::Compact2x2 => compact_template(origin),
-        RoundaboutSize::Standard3x3 => standard_template(origin),
+        RoundaboutSize::Compact2x2 => compact_template(origin, driving_side),
+        RoundaboutSize::Standard3x3 => standard_template(origin, driving_side),
     }
 }
 
@@ -79,7 +85,7 @@ pub fn attempted_roundabout_structure(
     size: RoundaboutSize,
 ) -> Option<RoadStructure> {
     validate_roundabout_origin(origin, size).ok()?;
-    let template = roundabout_template(size, origin);
+    let template = roundabout_template(size, origin, map.driving_side);
     let ports = attempted_boundary_connections(map, &template);
     Some(RoadStructure::Roundabout {
         id: roundabout_structure_id(size, origin),
@@ -98,7 +104,7 @@ pub fn place_roundabout(
     // Host-sent origins near i32 extremes overflow while building the footprint
     // template; reject before any arithmetic in `translate`.
     validate_roundabout_origin(origin, size)?;
-    let template = roundabout_template(size, origin);
+    let template = roundabout_template(size, origin, state.map.driving_side);
     validate_bounds(&state.map, &template.footprint)?;
     // D1 step 1: occupancy, overlap, and port capture read the plain-lane
     // view, never the stored turnaround form — the same split the stroke
@@ -539,7 +545,7 @@ pub fn attach_road_end_at_roundabout(map: &mut GameMap, approach: Point, heading
         RoadStructure::Roundabout { size, origin, .. } => (*size, *origin),
         RoadStructure::AutomaticJunction { .. } => return,
     };
-    let template = roundabout_template(size, origin);
+    let template = roundabout_template(size, origin, map.driving_side);
     attach_end_at_port_slot(map, &template, approach, heading, true);
 }
 
@@ -560,7 +566,7 @@ fn attach_approach_to_roundabout(map: &mut GameMap, approach: Point, heading: He
         RoadStructure::Roundabout { size, origin, .. } => (*size, *origin),
         RoadStructure::AutomaticJunction { .. } => return,
     };
-    let template = roundabout_template(size, origin);
+    let template = roundabout_template(size, origin, map.driving_side);
     if !template
         .port_slots
         .iter()
@@ -601,7 +607,7 @@ pub fn sync_roundabout_ports(map: &mut GameMap) {
             RoadStructure::Roundabout {
                 id, origin, size, ..
             } => {
-                let template = roundabout_template(*size, *origin);
+                let template = roundabout_template(*size, *origin, map.driving_side);
                 Some((id.clone(), recapture_boundary_ports(map, &template)))
             }
             RoadStructure::AutomaticJunction { .. } => None,
@@ -714,9 +720,10 @@ fn unsafe_topology_template_mapping(template: &RoundaboutTemplate) -> RoadTopolo
 
 pub fn compile_roundabout_transitions(
     structure: &RoadStructure,
+    driving_side: DrivingSide,
 ) -> Result<Vec<(RoadState, RoadTransition)>, RoadTopologyCompileError> {
     let parts = roundabout_parts(structure)?;
-    let template = roundabout_template(parts.size, parts.origin);
+    let template = roundabout_template(parts.size, parts.origin, driving_side);
     let mut transitions = circulation_edges(parts.id, &template)?;
     for port in parts.captured_ports {
         let Some(canonical_port) = template
@@ -747,17 +754,25 @@ pub fn compile_roundabout_transitions(
     Ok(transitions)
 }
 
-fn compact_template(origin: Point) -> RoundaboutTemplate {
-    build_template(RoundaboutSize::Compact2x2, origin, 2, COMPACT_RING, None)
+fn compact_template(origin: Point, driving_side: DrivingSide) -> RoundaboutTemplate {
+    build_template(
+        RoundaboutSize::Compact2x2,
+        origin,
+        2,
+        COMPACT_RING,
+        None,
+        driving_side,
+    )
 }
 
-fn standard_template(origin: Point) -> RoundaboutTemplate {
+fn standard_template(origin: Point, driving_side: DrivingSide) -> RoundaboutTemplate {
     build_template(
         RoundaboutSize::Standard3x3,
         origin,
         3,
         STANDARD_RING,
         Some((1, 1)),
+        driving_side,
     )
 }
 
@@ -767,6 +782,7 @@ fn build_template(
     width: i32,
     ring: &[(i32, i32)],
     protected_offset: Option<(i32, i32)>,
+    driving_side: DrivingSide,
 ) -> RoundaboutTemplate {
     let footprint: Vec<_> = (0..width)
         .flat_map(|y| (0..width).map(move |x| translate(origin, (x, y))))
@@ -780,19 +796,25 @@ fn build_template(
         .copied()
         .filter(|point| !protected_island.contains(point))
         .collect();
-    let counterclockwise_ring: Vec<_> = ring
+    // The stamps are laid out counterclockwise; on the left the ring is
+    // driven the other way round (CAELUM-70 D2).
+    let ring: Vec<_> = ring
         .iter()
         .copied()
         .map(|offset| translate(origin, offset))
         .collect();
-    let port_slots = boundary_port_slots(size, origin, width, &counterclockwise_ring);
+    let ring = match driving_side {
+        DrivingSide::Right => ring,
+        DrivingSide::Left => ring.into_iter().rev().collect(),
+    };
+    let port_slots = boundary_port_slots(size, origin, width, &ring);
     RoundaboutTemplate {
         size,
         origin,
         footprint,
         circulation_tiles,
         protected_island,
-        counterclockwise_ring,
+        ring,
         port_slots,
     }
 }
@@ -874,7 +896,7 @@ fn circulation_edges(
     id: &str,
     template: &RoundaboutTemplate,
 ) -> Result<Vec<(RoadState, RoadTransition)>, RoadTopologyCompileError> {
-    let ring = &template.counterclockwise_ring;
+    let ring = &template.ring;
     (0..ring.len())
         .map(|index| {
             let previous = ring[(index + ring.len() - 1) % ring.len()];
@@ -1027,7 +1049,7 @@ fn ring_neighbors(
     template: &RoundaboutTemplate,
     point: Point,
 ) -> Result<(Point, Point), RoadTopologyCompileError> {
-    let ring = &template.counterclockwise_ring;
+    let ring = &template.ring;
     let index = ring
         .iter()
         .position(|candidate| *candidate == point)

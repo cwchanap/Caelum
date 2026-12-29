@@ -3,11 +3,11 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::cost_policy::CostPolicy;
-use crate::heading::{heading_between, offset, offset_components, opposite};
+use crate::heading::{heading_between, offset, offset_components, oncoming_side, opposite};
 use crate::intent::RoadPreset;
 use crate::model::{
-    track_conflicts_with_structure, GameMap, GameSnapshot, Heading, JunctionControl, Point,
-    RoadPort, RoadStructure, RoundaboutSize, Tile,
+    track_conflicts_with_structure, DrivingSide, GameMap, GameSnapshot, Heading, JunctionControl,
+    Point, RoadPort, RoadStructure, RoundaboutSize, Tile,
 };
 use crate::rejection::{BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
@@ -444,10 +444,13 @@ fn lay_road_line(
     }
 
     let forward = line_direction(points);
-    let dual_direction = canonical_line_direction(points);
+    // D3: the drag's own row carries the side-swapped arrow, so the reverse
+    // row lands where it always did and only the arrows swap.
+    let dual_direction = canonical_line_direction(points)
+        .map(|direction| stroke_row_arrow(direction, original.map.driving_side));
     if preset.is_avenue() {
         if let Some(direction) = dual_direction {
-            if reverse_lane_offset_overflows(points, direction) {
+            if reverse_lane_offset_overflows(points, direction, original.map.driving_side) {
                 return Err(GameplayRejection::at(
                     RejectionCode::InvalidRoadStroke,
                     points[0],
@@ -463,7 +466,8 @@ fn lay_road_line(
     let axis_direction = axis_resolved_stroke_direction(points);
     let axis_resolved = axis_direction.is_some();
     let reverse_points = if preset.is_avenue() {
-        dual_direction.map(|canonical| reverse_lane_points(points, canonical))
+        dual_direction
+            .map(|canonical| reverse_lane_points(points, canonical, original.map.driving_side))
     } else {
         None
     };
@@ -893,10 +897,14 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
     if points.is_empty() {
         return;
     }
+    let driving_side = map.driving_side;
+    // D3: a dual stroke's own row carries the side-swapped arrow, so the
+    // reverse row lands where it always did and only the arrows swap.
     let direction = match preset {
         RoadPreset::TwoWay => None,
         RoadPreset::OneWay => line_direction(points),
-        RoadPreset::DualBidirectional | RoadPreset::DualBus => canonical_line_direction(points),
+        RoadPreset::DualBidirectional | RoadPreset::DualBus => canonical_line_direction(points)
+            .map(|direction| stroke_row_arrow(direction, driving_side)),
     };
     let bus_lanes = preset == RoadPreset::DualBus;
     for point in points {
@@ -913,7 +921,7 @@ pub fn author_scenario_road_line(map: &mut GameMap, points: &[Point], preset: Ro
 
     if preset.is_avenue() {
         if let Some(direction) = direction {
-            let reverse_points = reverse_lane_points(points, direction);
+            let reverse_points = reverse_lane_points(points, direction, driving_side);
             for point in &reverse_points {
                 if let Some(tile) = map.tile_mut(*point) {
                     if tile.kind == "road" {
@@ -1531,13 +1539,12 @@ fn stroke_direction_overflows(points: &[Point]) -> bool {
     })
 }
 
-fn reverse_lane_offset_overflows(points: &[Point], direction: Heading) -> bool {
-    let (offset_x, offset_y) = match direction {
-        Heading::North => (-1, 0),
-        Heading::East => (0, -1),
-        Heading::South => (1, 0),
-        Heading::West => (0, 1),
-    };
+fn reverse_lane_offset_overflows(
+    points: &[Point],
+    direction: Heading,
+    driving_side: DrivingSide,
+) -> bool {
+    let (offset_x, offset_y) = offset_components(oncoming_side(direction, driving_side));
     points.iter().any(|point| {
         point.x.checked_add(offset_x).is_none() || point.y.checked_add(offset_y).is_none()
     })
@@ -1618,10 +1625,14 @@ fn follow_avenue(map: &GameMap, points: &[Point]) -> Vec<Point> {
     if stroke_direction_overflows(points) || axis_resolved_stroke_direction(points).is_none() {
         return points.to_vec();
     }
-    let Some(direction) = canonical_line_direction(points) else {
+    // D3: the drag's row arrow swaps with the side, so the avenue's near side
+    // — and with it the row the drag follows — stays where it is.
+    let Some(direction) = canonical_line_direction(points)
+        .map(|direction| stroke_row_arrow(direction, map.driving_side))
+    else {
         return points.to_vec();
     };
-    let near_side = opposite(oncoming_side(direction));
+    let near_side = opposite(oncoming_side(direction, map.driving_side));
     // A junction tile has no side of its own. It is on the side of the lane that
     // leaves the junction along the drag.
     let is_far_side = |point: Point, way: Heading| {
@@ -1655,9 +1666,11 @@ pub(crate) fn road_line_footprint(
     let mut footprint = points.to_vec();
     if preset.is_avenue() {
         footprint = follow_avenue(map, points);
-        if let Some(direction) = canonical_line_direction(&footprint) {
-            if !reverse_lane_offset_overflows(&footprint, direction) {
-                footprint.extend(reverse_lane_points(&footprint, direction));
+        if let Some(direction) = canonical_line_direction(&footprint)
+            .map(|direction| stroke_row_arrow(direction, map.driving_side))
+        {
+            if !reverse_lane_offset_overflows(&footprint, direction, map.driving_side) {
+                footprint.extend(reverse_lane_points(&footprint, direction, map.driving_side));
             }
         }
     }
@@ -1665,20 +1678,22 @@ pub(crate) fn road_line_footprint(
     footprint
 }
 
-/// The side a lane's oncoming traffic runs on: the driver's left for the
-/// right-hand traffic CAELUM roads use. This is the single-point form of
-/// [`reverse_lane_points`]' row offset.
-pub(crate) fn oncoming_side(direction: Heading) -> Heading {
-    match direction {
-        Heading::North => Heading::West,
-        Heading::East => Heading::North,
-        Heading::South => Heading::East,
-        Heading::West => Heading::South,
+/// D3: the arrow of a drag's own row swaps with the driving side, so the
+/// second row — placed on the arrow's oncoming side — stays where it is and
+/// only the two rows' arrows swap.
+fn stroke_row_arrow(direction: Heading, driving_side: DrivingSide) -> Heading {
+    match driving_side {
+        DrivingSide::Right => direction,
+        DrivingSide::Left => opposite(direction),
     }
 }
 
-pub(crate) fn reverse_lane_points(points: &[Point], direction: Heading) -> Vec<Point> {
-    let (offset_x, offset_y) = offset_components(oncoming_side(direction));
+pub(crate) fn reverse_lane_points(
+    points: &[Point],
+    direction: Heading,
+    driving_side: DrivingSide,
+) -> Vec<Point> {
+    let (offset_x, offset_y) = offset_components(oncoming_side(direction, driving_side));
     // Callers validate reverse_lane_offset_overflows first; checked_add is a
     // defensive belt so host-sent extremes never panic in debug builds.
     points
@@ -1755,15 +1770,17 @@ fn avenue_stroke_plan(
     let Some(axis) = axis_resolved_stroke_direction(points) else {
         return Ok(None);
     };
-    let Some(canonical) = canonical_line_direction(points) else {
+    let Some(canonical) = canonical_line_direction(points)
+        .map(|direction| stroke_row_arrow(direction, state.map.driving_side))
+    else {
         return Ok(None);
     };
-    if reverse_lane_offset_overflows(points, canonical) {
+    if reverse_lane_offset_overflows(points, canonical, state.map.driving_side) {
         // `lay_road_line` rejects this stroke as InvalidRoadStroke; leave the
         // plan out so that rejection keeps its own code and point.
         return Ok(None);
     }
-    let reverse_points = reverse_lane_points(points, canonical);
+    let reverse_points = reverse_lane_points(points, canonical, state.map.driving_side);
     let reverse_direction = opposite(canonical);
 
     // Cause 1 — outside the map — ahead of every other refusal.

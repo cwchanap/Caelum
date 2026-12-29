@@ -2,19 +2,23 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use crate::heading::{
-    canonical_headings, heading_key, heading_rank, offset, offset_components, opposite,
+    canonical_headings, heading_key, heading_rank, offset, offset_components, oncoming_side,
+    opposite,
 };
 use crate::model::{
-    GameMap, Heading, JunctionWait, LegFailureReason, MovementKind, PathGeometry, Point,
-    RoadPathStep, RoadStructure, Tile, TransitPath, TripPosition,
+    DrivingSide, GameMap, Heading, JunctionWait, LegFailureReason, MovementKind, PathGeometry,
+    Point, RoadPathStep, RoadStructure, Tile, TransitPath, TripPosition,
 };
 use crate::rejection::{GameplayRejection, RejectionCode, RejectionContext};
 use crate::roundabouts::compile_roundabout_transitions;
 
 pub const BUS_TILE_MILLIS: u32 = 1_250;
 pub const AVENUE_TILE_MILLIS: u32 = 800;
-pub const RIGHT_TURN_MILLIS: u32 = 500;
-pub const LEFT_TURN_MILLIS: u32 = 1_000;
+/// The turn that keeps to the near side of the road and the one that crosses
+/// the oncoming side; which movement kind is which follows the driving side
+/// (CAELUM-70 D2).
+pub const NEAR_TURN_MILLIS: u32 = 500;
+pub const CROSS_TURN_MILLIS: u32 = 1_000;
 pub const U_TURN_MILLIS: u32 = 2_000;
 pub const ROUNDABOUT_ENTRY_MILLIS: u32 = 750;
 /// Waits at a junction on a quiet road (CAELUM-73). Traffic makes them up to
@@ -43,6 +47,10 @@ pub struct RoadTransition {
 pub struct RoadTopology {
     transitions: BTreeMap<RoadState, Vec<RoadTransition>>,
     end_piece_tiles: BTreeSet<Point>,
+    /// The side of the map this topology was compiled from: the U-turn at a
+    /// line's terminal end swings by it (`find_terminal_reversal` has no
+    /// map of its own).
+    driving_side: DrivingSide,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +90,7 @@ impl RoadTopology {
         Self {
             transitions: BTreeMap::new(),
             end_piece_tiles: BTreeSet::new(),
+            driving_side: DrivingSide::Right,
         }
     }
 
@@ -94,6 +103,7 @@ impl RoadTopology {
                 .into_iter()
                 .flat_map(|piece| [piece.a, piece.b])
                 .collect(),
+            driving_side: map.driving_side,
         })
     }
 
@@ -195,7 +205,7 @@ impl RoadTopology {
             if direct_terminal_turn {
                 let travel_seconds = f64::from(transition.travel_millis) / 1_000.0;
                 let geometry = if transition.movement == MovementKind::UTurn {
-                    in_place_uturn_geometry(terminal, previous_exit_heading)
+                    in_place_uturn_geometry(terminal, previous_exit_heading, self.driving_side)
                 } else {
                     in_place_quarter_turn_geometry(
                         terminal,
@@ -288,21 +298,23 @@ impl RoadTopology {
     }
 }
 
-impl RoadTransition {
-    pub fn base_travel_millis(&self) -> u32 {
-        let wait_millis = self.junction_wait.as_ref().map_or(0, |wait| wait.millis);
-        self.travel_millis
-            .saturating_sub(movement_extra_millis(self.movement) + wait_millis)
-    }
-}
-
-pub fn movement_extra_millis(movement: MovementKind) -> u32 {
+fn movement_extra_millis(movement: MovementKind, driving_side: DrivingSide) -> u32 {
+    // The turn towards the oncoming side crosses traffic; the other keeps to
+    // the near side. On the right the left turn crosses, on the left the
+    // right turn does (CAELUM-70 D2).
+    let turn = |crosses_traffic: bool| {
+        if crosses_traffic {
+            CROSS_TURN_MILLIS
+        } else {
+            NEAR_TURN_MILLIS
+        }
+    };
     match movement {
         MovementKind::Straight
         | MovementKind::RoundaboutCirculation
         | MovementKind::RoundaboutExit => 0,
-        MovementKind::RightTurn => RIGHT_TURN_MILLIS,
-        MovementKind::LeftTurn => LEFT_TURN_MILLIS,
+        MovementKind::RightTurn => turn(driving_side == DrivingSide::Left),
+        MovementKind::LeftTurn => turn(driving_side == DrivingSide::Right),
         MovementKind::UTurn => U_TURN_MILLIS,
         MovementKind::RoundaboutEntry => ROUNDABOUT_ENTRY_MILLIS,
     }
@@ -368,8 +380,15 @@ fn compile_reciprocal_lane_transitions(map: &GameMap) -> Vec<CompiledTransition>
                             incoming_heading: outgoing,
                         },
                         movement,
-                        geometry: transition_geometry(position, incoming, destination, outgoing),
-                        travel_millis: tile_step_millis(tile) + movement_extra_millis(movement),
+                        geometry: transition_geometry(
+                            position,
+                            incoming,
+                            destination,
+                            outgoing,
+                            map.driving_side,
+                        ),
+                        travel_millis: tile_step_millis(tile)
+                            + movement_extra_millis(movement, map.driving_side),
                         junction_wait: None,
                         stable_key: format!(
                             "ordinary:{},{}:{}>{}:{}",
@@ -441,7 +460,7 @@ fn compile_structure_transitions(
                     footprint: footprint.clone(),
                     ports: current_ports,
                 };
-                compiled.extend(compile_roundabout_transitions(&filtered)?);
+                compiled.extend(compile_roundabout_transitions(&filtered, map.driving_side)?);
             }
         }
     }
@@ -511,8 +530,11 @@ fn compile_automatic_junction_transitions(
                         exit.point,
                         outgoing,
                         exit_outside,
+                        map.driving_side,
                     ),
-                    travel_millis: base_millis + movement_extra_millis(movement) + wait_millis,
+                    travel_millis: base_millis
+                        + movement_extra_millis(movement, map.driving_side)
+                        + wait_millis,
                     junction_wait: junction_wait.clone(),
                     stable_key: format!(
                         "structure:{}:{}>{}:{}:{}",
@@ -876,10 +898,11 @@ fn junction_transition_geometry(
     exit_point: Point,
     outgoing: Heading,
     exit_outside: Point,
+    driving_side: DrivingSide,
 ) -> PathGeometry {
     let movement = classify_movement(incoming, outgoing);
     let RoadStructure::AutomaticJunction { footprint, .. } = structure else {
-        return transition_geometry(entry_point, incoming, exit_outside, outgoing);
+        return transition_geometry(entry_point, incoming, exit_outside, outgoing, driving_side);
     };
     let horizontal_incoming = matches!(incoming, Heading::East | Heading::West);
     let meeting = if horizontal_incoming {
@@ -910,7 +933,7 @@ fn junction_transition_geometry(
             to: TripPosition::from(exit_outside),
         }
     } else {
-        transition_geometry(entry_point, incoming, exit_outside, outgoing)
+        transition_geometry(entry_point, incoming, exit_outside, outgoing, driving_side)
     }
 }
 
@@ -919,6 +942,7 @@ fn transition_geometry(
     incoming: Heading,
     to: Point,
     outgoing: Heading,
+    driving_side: DrivingSide,
 ) -> PathGeometry {
     let movement = classify_movement(incoming, outgoing);
     let from_position = TripPosition::from(from);
@@ -935,19 +959,19 @@ fn transition_geometry(
             to: to_position,
         },
         MovementKind::UTurn => {
-            // The control point bows the curve to the LEFT of the incoming
-            // heading. `(dy, -dx)` is the left perpendicular of the incoming
-            // direction `(dx, dy)` in screen coordinates (+x east, +y south),
-            // and the `+ 0.5 * (dx, dy)` term nudges it half a tile forward so
+            // The curve bows toward the oncoming side: the driver's left on a
+            // right-side map, the driver's right on a left-side one (CAELUM-70
+            // D2). The `+ 0.5 * (dx, dy)` term nudges it half a tile forward so
             // the bezier apex sits ahead of `from` rather than directly beside
-            // it. This keeps every U-turn curve on the same side regardless of
+            // it, keeping every U-turn curve on the same side regardless of
             // heading.
             let (dx, dy) = offset_components(incoming);
+            let (bow_x, bow_y) = offset_components(oncoming_side(incoming, driving_side));
             PathGeometry::QuadraticBezier {
                 from: from_position,
                 control: TripPosition {
-                    x: f64::from(from.x + dy) + f64::from(dx) * 0.5,
-                    y: f64::from(from.y - dx) + f64::from(dy) * 0.5,
+                    x: f64::from(from.x + bow_x) + f64::from(dx) * 0.5,
+                    y: f64::from(from.y + bow_y) + f64::from(dy) * 0.5,
                 },
                 to: to_position,
             }
@@ -955,17 +979,22 @@ fn transition_geometry(
     }
 }
 
-/// Terminal-reversal U-turn that stays on the terminal tile. Same left-bow
-/// control as ordinary U-turns, but both endpoints are the terminal so vehicle
+/// Terminal-reversal U-turn that stays on the terminal tile. Same oncoming-side
+/// bow as ordinary U-turns, but both endpoints are the terminal so vehicle
 /// progress ends where the next service leg begins.
-fn in_place_uturn_geometry(terminal: Point, incoming: Heading) -> PathGeometry {
+fn in_place_uturn_geometry(
+    terminal: Point,
+    incoming: Heading,
+    driving_side: DrivingSide,
+) -> PathGeometry {
     let (dx, dy) = offset_components(incoming);
+    let (bow_x, bow_y) = offset_components(oncoming_side(incoming, driving_side));
     let at = TripPosition::from(terminal);
     PathGeometry::QuadraticBezier {
         from: at.clone(),
         control: TripPosition {
-            x: f64::from(terminal.x + dy) + f64::from(dx) * 0.5,
-            y: f64::from(terminal.y - dx) + f64::from(dy) * 0.5,
+            x: f64::from(terminal.x + bow_x) + f64::from(dx) * 0.5,
+            y: f64::from(terminal.y + bow_y) + f64::from(dy) * 0.5,
         },
         to: at,
     }

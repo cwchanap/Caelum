@@ -22,8 +22,13 @@ fn point(x: i32, y: i32) -> Point {
 }
 
 fn blank_grid_engine() -> GameEngine {
+    blank_grid_engine_on("right")
+}
+
+fn blank_grid_engine_on(driving_side: &str) -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
     request.template_id = "blankGrid".to_string();
+    request.driving_side = driving_side.to_string();
     GameEngine::from_sandbox_request(request).expect("blank grid builds")
 }
 
@@ -46,7 +51,11 @@ fn along_column(engine: &mut GameEngine, preset: RoadPreset) {
 
 /// A road along the row and one along the column that cross.
 fn crossing(row: RoadPreset, column: RoadPreset) -> GameEngine {
-    let mut engine = blank_grid_engine();
+    crossing_on(row, column, "right")
+}
+
+fn crossing_on(row: RoadPreset, column: RoadPreset, driving_side: &str) -> GameEngine {
+    let mut engine = blank_grid_engine_on(driving_side);
     along_row(&mut engine, row);
     along_column(&mut engine, column);
     engine
@@ -157,6 +166,32 @@ fn a_street_gives_way_to_an_avenue_and_the_avenue_never_waits() {
     assert_eq!(wait_at(&engine, point(14, 9), Heading::North), wait);
     assert_eq!(wait_at(&engine, point(14, 9), Heading::East), None);
     assert_eq!(wait_at(&engine, point(14, 8), Heading::West), None);
+    let street = [
+        (point(14, 8), Heading::North),
+        (point(14, 9), Heading::South),
+    ];
+    assert_eq!(signed_lanes(&engine), street);
+}
+
+/// CAELUM-70 D2/D3: the side swaps the avenue's arrows, not who waits. The
+/// street column still gives way, the avenue never waits, and the waited-for
+/// lanes are where the swapped arrows now come in: on the left the avenue
+/// along row 9 runs west on row 9 and east on row 8, so they enter from
+/// (15, 9) and (13, 8) instead of (13, 9) and (15, 8).
+#[test]
+fn a_street_gives_way_to_an_avenue_on_the_left_side_too() {
+    let engine = crossing_on(AVENUE, STREET, "left");
+
+    assert_eq!(controls(&engine), [JunctionControl::GiveWay]);
+    let wait = Some(JunctionWait {
+        millis: 1_000,
+        lanes: vec![point(13, 8), point(15, 9)],
+    });
+    assert_eq!(wait_at(&engine, point(14, 8), Heading::South), wait);
+    assert_eq!(wait_at(&engine, point(14, 9), Heading::North), wait);
+    // The avenue lanes enter from the other sides now, and never wait.
+    assert_eq!(wait_at(&engine, point(14, 8), Heading::East), None);
+    assert_eq!(wait_at(&engine, point(14, 9), Heading::West), None);
     let street = [
         (point(14, 8), Heading::North),
         (point(14, 9), Heading::South),

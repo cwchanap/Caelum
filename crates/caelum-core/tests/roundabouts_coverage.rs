@@ -20,7 +20,7 @@
 //! helpers can never trigger the error. They are intentionally left uncovered.
 
 use caelum_core::model::{
-    GameMap, Heading, Point, PortDirection, RoadPort, RoadStructure, RoundaboutSize,
+    DrivingSide, GameMap, Heading, Point, PortDirection, RoadPort, RoadStructure, RoundaboutSize,
 };
 use caelum_core::road_topology::{RoadTopology, RoadTopologyCompileError};
 use caelum_core::roundabouts::{
@@ -125,7 +125,7 @@ fn compile_skips_a_captured_port_that_is_not_a_template_slot() {
     // A roundabout structure carrying a port whose (point, edge) is not among
     // the template's `port_slots` hits the `continue` at line 618. The bogus
     // port is dropped and only circulation transitions are emitted.
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(5, 5));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(5, 5), DrivingSide::Right);
     let structure = RoadStructure::Roundabout {
         id: roundabout_structure_id(RoundaboutSize::Compact2x2, point(5, 5)),
         origin: point(5, 5),
@@ -138,7 +138,8 @@ fn compile_skips_a_captured_port_that_is_not_a_template_slot() {
             direction: Some(PortDirection::TwoWay),
         }],
     };
-    let transitions = compile_roundabout_transitions(&structure).expect("bogus port is skipped");
+    let transitions = compile_roundabout_transitions(&structure, DrivingSide::Right)
+        .expect("bogus port is skipped");
     // No entry/exit transitions reference the bogus port; circulation edges
     // equal the ring length.
     let circulation = transitions
@@ -150,7 +151,7 @@ fn compile_skips_a_captured_port_that_is_not_a_template_slot() {
         .count();
     assert_eq!(
         circulation,
-        template.counterclockwise_ring.len(),
+        template.ring.len(),
         "circulation ring should be intact"
     );
     assert!(transitions
@@ -169,7 +170,7 @@ fn compile_rejects_an_automatic_junction_structure_with_unsafe_port_mapping() {
         control: caelum_core::model::JunctionControl::None,
         waiting_port_ids: Vec::new(),
     };
-    let error = compile_roundabout_transitions(&structure)
+    let error = compile_roundabout_transitions(&structure, DrivingSide::Right)
         .expect_err("automatic junction is not a roundabout");
     assert!(matches!(
         error,
@@ -293,7 +294,7 @@ fn bogus_port_compile_still_emits_valid_circulation_for_a_real_roundabout() {
     // Sanity: a roundabout whose ports are all template slots compiles fully,
     // and a roundabout with a mix of one valid and one bogus port keeps the
     // valid port's entry/exit while dropping the bogus one (line 618).
-    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3));
+    let template = roundabout_template(RoundaboutSize::Compact2x2, point(3, 3), DrivingSide::Right);
     let valid_slot = template.port_slots[0].clone();
     let bogus = RoadPort {
         id: "bogus".to_string(),
@@ -308,7 +309,8 @@ fn bogus_port_compile_still_emits_valid_circulation_for_a_real_roundabout() {
         footprint: template.footprint.clone(),
         ports: vec![valid_slot.clone(), bogus],
     };
-    let transitions = compile_roundabout_transitions(&structure).expect("compiles");
+    let transitions =
+        compile_roundabout_transitions(&structure, DrivingSide::Right).expect("compiles");
     // The valid slot's port id appears on an entry or exit transition.
     assert!(transitions
         .iter()

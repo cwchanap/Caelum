@@ -19,9 +19,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::heading::{canonical_headings, heading_between, offset, opposite};
+use crate::heading::{canonical_headings, heading_between, offset, oncoming_side, opposite};
 use crate::model::{GameMap, Heading, Point};
-use crate::road::{oncoming_side, reciprocal_connection, same_axis};
+use crate::road::{reciprocal_connection, same_axis};
 
 /// What the tile on a lane's oncoming side turns out to be.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,7 +135,7 @@ fn derive_lane_derivation(map: &GameMap) -> LaneDerivation {
         let Some(direction) = tile.one_way else {
             continue;
         };
-        let side = oncoming_side(direction);
+        let side = oncoming_side(direction, map.driving_side);
         let partner = offset(point, side);
         let oncoming = classify_oncoming(map, partner, direction);
         if oncoming == OncomingSide::Lane {
@@ -230,7 +230,7 @@ pub(crate) fn is_paired_lane(map: &GameMap, point: Point, direction: Heading) ->
     {
         return false;
     }
-    let partner = offset(point, oncoming_side(direction));
+    let partner = offset(point, oncoming_side(direction, map.driving_side));
     classify_oncoming(map, partner, direction) == OncomingSide::Lane
 }
 
@@ -302,7 +302,7 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
         return None;
     };
     // Side by side, opposite directions, oncoming lane on the driver's left.
-    let partner = offset(end_tile, oncoming_side(direction));
+    let partner = offset(end_tile, oncoming_side(direction, map.driving_side));
     // The same opposite-arrow recognition the avenue refresh uses: the
     // oncoming-side position must classify as a paired lane.
     if classify_oncoming(map, partner, direction) != OncomingSide::Lane {
@@ -439,8 +439,8 @@ pub(crate) fn avenue_end_facts(
     let mut arrows = None;
     for arrow_first in [behind, forward] {
         let arrow_second = opposite(arrow_first);
-        if offset(first, oncoming_side(arrow_first)) != second
-            || offset(second, oncoming_side(arrow_second)) != first
+        if offset(first, oncoming_side(arrow_first, map.driving_side)) != second
+            || offset(second, oncoming_side(arrow_second, map.driving_side)) != first
         {
             continue;
         }
@@ -635,7 +635,7 @@ pub(crate) fn stored_turnaround_from(map: &GameMap, a: Point) -> Option<StoredEn
             || partner_behind_heading != behind_heading
             || through_lane_tile(map, a, behind_heading, arrow_at_a).is_none()
             || through_lane_tile(map, b, partner_behind_heading, arrow_at_b).is_none()
-            || offset(a, oncoming_side(arrow_at_a)) != b
+            || offset(a, oncoming_side(arrow_at_a, map.driving_side)) != b
         {
             continue;
         }
