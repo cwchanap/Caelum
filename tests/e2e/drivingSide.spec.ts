@@ -108,9 +108,10 @@ interface StrokeRecord {
   delta: number;
 }
 
-/** The three acceptance strokes east of the crossing: a second avenue
- *  across the first one, a street that joins an avenue, and a roundabout at
- *  the end of a road. */
+/** The four acceptance strokes east of the crossing: a second avenue
+ *  across the first one, a street that joins an avenue, a road end east of
+ *  that street, and a roundabout on the road end. The roundabout is its own
+ *  record so a refused street is not hidden by the roundabout's cost. */
 async function recordStrokes(page: Page): Promise<StrokeRecord[]> {
   const records: StrokeRecord[] = [];
   records.push({
@@ -129,7 +130,10 @@ async function recordStrokes(page: Page): Promise<StrokeRecord[]> {
     delta: await applyStroke(page, async (canvas) => {
       await selectBuildLeaf(page, "roads", "road-twoWay");
       await dragMapTiles(page, canvas, { x: 22, y: 12 }, { x: 24, y: 12 });
-      await drainGameplayQueue(page);
+    }),
+  });
+  records.push({
+    delta: await applyStroke(page, async (canvas) => {
       await selectBuildLeaf(page, "roads", "compactRoundabout");
       await clickMapTile(canvas, { x: 24, y: 12 });
     }),
@@ -385,9 +389,32 @@ test("a left-side city runs both lines as listed, prices like the right, and rel
   }
   await saveAndRunLine(page, 2, 2);
 
-  // -- The three strokes, drawn in the left city first.
+  // -- The four strokes, drawn in the left city first, with the setup's
+  // joins pinned before the right-side comparison: parity must not pass if
+  // the street silently failed to join the avenue or the roundabout failed
+  // to attach to the road end.
   const leftRecords = await recordStrokes(page);
   const leftTiles = await strokeRegionTiles(page);
+  // The street tile (19, 3) connects east into the avenue end piece at
+  // (20, 3).
+  expect(
+    leftTiles.find((tile) => tile.position.x === 19 && tile.position.y === 3)
+      ?.connections,
+  ).toContain("east");
+  const leftRoundabout = (
+    await runtimeSnapshot(page)
+  ).state.map.roadStructures.find(
+    (structure) =>
+      structure.kind === "roundabout" &&
+      structure.origin.x === 24 &&
+      structure.origin.y === 12,
+  );
+  expect(leftRoundabout?.footprint).toContainEqual({ x: 24, y: 12 });
+  // A port's point is a footprint tile and its edge points at the attached
+  // road: this port joins the ring to the road end at (23, 12).
+  expect(leftRoundabout?.ports).toContainEqual(
+    expect.objectContaining({ point: { x: 24, y: 12 }, edge: "west" }),
+  );
 
   // -- The same strokes in a right-side city: same applied answers, same
   // prices, same tiles (only the arrows reverse).
@@ -416,9 +443,11 @@ test("a left-side city runs both lines as listed, prices like the right, and rel
     .poll(async () => (await runtimeSnapshot(page)).state.paused)
     .toBe(false);
 
-  // Advance through the runtime tick seam in bounded 30-game-second chunks
-  // until each vehicle has been on its second leg and back on the first —
-  // a completed round. Legs stay connected throughout.
+  // Advance through the runtime tick seam in bounded 10-game-second chunks
+  // — clear of the Ring's ~27 s round period, so a step-duration change
+  // cannot alias the sampler into the cap — until each vehicle has been on
+  // its second leg and back on the first: a completed round. Legs stay
+  // connected throughout.
   const tracked = new Map<
     string,
     { sawSecondLeg: boolean; roundDone: boolean }
@@ -460,8 +489,8 @@ test("a left-side city runs both lines as listed, prices like the right, and rel
       allRoundsDone &&= track.roundDone;
     }
     if (allRoundsDone) break;
-    await seamTick(30);
-    ticked += 30;
+    await seamTick(10);
+    ticked += 10;
   }
   expect(
     allRoundsDone,
@@ -520,7 +549,7 @@ test("a left-side city runs both lines as listed, prices like the right, and rel
   expect(loaded.state.transit.stops).toHaveLength(4);
   for (const route of loaded.state.transit.routes) {
     expect(route.stopIds).toHaveLength(2);
-    expect(route.vehicleIds.length).toBeGreaterThan(0);
+    expect(route.vehicleIds).toHaveLength(1);
     expect(route.pathBroken).toBe(false);
     expect(route.legs.map((leg) => leg.status)).toEqual([
       "connected",
