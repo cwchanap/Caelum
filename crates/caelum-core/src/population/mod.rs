@@ -53,6 +53,7 @@ mod tests {
             economy_preset: "standard".to_string(),
             starting_capital: Some(f64::from(crate::DEFAULT_STARTING_CAPITAL)),
             demand_multiplier: Some(1.0),
+            driving_side: "right".to_string(),
         })
         .expect("small town template must remain valid");
         snapshot.day = 5;
@@ -253,6 +254,7 @@ mod tests {
             economy_preset: "standard".to_string(),
             starting_capital: Some(f64::from(crate::DEFAULT_STARTING_CAPITAL)),
             demand_multiplier: Some(1.0),
+            driving_side: "right".to_string(),
         })
         .expect("small town template must remain valid");
         snapshot.buildings.clear();

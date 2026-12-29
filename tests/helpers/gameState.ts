@@ -46,7 +46,7 @@ function createEmptyMap(
       });
     }
   }
-  return { width, height, tiles, roadStructures: [] };
+  return { width, height, drivingSide: "right", tiles, roadStructures: [] };
 }
 
 /** Test-only rectangular board for renderer/scale fixtures that must exceed

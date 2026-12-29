@@ -82,6 +82,7 @@ describe("buildMapBatch on an actual Small Town snapshot", () => {
       economyPreset: "standard",
       templateId: "smallTown",
       mapSize: "small",
+      drivingSide: "right",
       startingCapital: 120_000,
       demandMultiplier: 1,
     });

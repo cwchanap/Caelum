@@ -689,6 +689,7 @@ describe("App command shell", () => {
       economyPreset: "creative",
       templateId: "smallTown",
       mapSize: "large",
+      drivingSide: "right",
     });
   });
 
@@ -727,6 +728,7 @@ describe("App command shell", () => {
       economyPreset: "standard",
       templateId: "westEnd",
       mapSize: "medium",
+      drivingSide: "right",
     });
   });
 
@@ -1044,6 +1046,7 @@ describe("App command shell", () => {
       economyPreset: "standard",
       templateId: "crossroads",
       mapSize: "small",
+      drivingSide: "right",
     });
     expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();

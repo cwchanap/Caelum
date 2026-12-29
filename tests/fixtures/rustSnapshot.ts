@@ -66,6 +66,7 @@ export function createRustSnapshot(
     map: {
       width: MAP_SIZES.small.width,
       height: MAP_SIZES.small.height,
+      drivingSide: "right",
       tiles: createEmptyTiles(),
       roadStructures: [],
     },

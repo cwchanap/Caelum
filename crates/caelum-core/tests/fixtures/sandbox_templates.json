@@ -16,7 +16,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 20,
+      "schemaVersion": 21,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -25,6 +25,7 @@
       "height": 18,
       "width": 28
     },
+    "drivingSide": "right",
     "entityIds": {
       "activeTrips": [],
       "buildings": [],
@@ -570,7 +571,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 20,
+      "schemaVersion": 21,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -579,6 +580,7 @@
       "height": 18,
       "width": 28
     },
+    "drivingSide": "right",
     "entityIds": {
       "activeTrips": [],
       "buildings": [],
@@ -2273,7 +2275,7 @@
       },
       "nextTripSequence": 1,
       "paused": true,
-      "schemaVersion": 20,
+      "schemaVersion": 21,
       "speed": 1,
       "time": 0.0,
       "tripSequenceDay": 0
@@ -2282,6 +2284,7 @@
       "height": 18,
       "width": 28
     },
+    "drivingSide": "right",
     "entityIds": {
       "activeTrips": [],
       "buildings": [

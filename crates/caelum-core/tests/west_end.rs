@@ -19,6 +19,7 @@ fn request(map_size: &str, economy_preset: &str) -> SandboxCreationRequest {
         economy_preset: economy_preset.to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     }
 }
 

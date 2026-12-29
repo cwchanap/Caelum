@@ -190,6 +190,7 @@ fn bus_fractional_progress_fixture() -> (GameSnapshot, f64) {
         economy_preset: "standard".to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("blank-grid fixture should construct");
     road_line(&mut engine, 3, 3, 24);

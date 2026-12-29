@@ -1497,6 +1497,7 @@ fn crossroads_east_arm_bus_loop_resolves_both_service_legs_without_extra_roads()
         economy_preset: "creative".to_string(),
         starting_capital: Some(0.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .unwrap();
     let mut engine = GameEngine::from_snapshot(snapshot).unwrap();

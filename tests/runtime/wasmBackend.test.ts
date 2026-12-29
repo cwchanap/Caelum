@@ -6,6 +6,7 @@ import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
 const request = {
   templateId: "blankGrid",
   mapSize: "small",
+  drivingSide: "right",
   economyPreset: "standard",
   startingCapital: 120_000,
   demandMultiplier: 1,

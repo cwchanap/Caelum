@@ -70,6 +70,7 @@ fn blank_engine() -> GameEngine {
         economy_preset: "standard".to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("blank-grid fixture should construct")
 }
@@ -618,6 +619,7 @@ fn a_trip_with_a_change_counts_the_wait_of_both_lines() {
         economy_preset: "standard".to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("blank-grid fixture should construct");
     road_line(&mut engine, 5, 1, 23);
@@ -691,6 +693,7 @@ fn a_person_who_drives_with_two_buses_takes_the_bus_with_four() {
         economy_preset: "standard".to_string(),
         starting_capital: Some(1_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("large blank-grid fixture should construct");
     road_line(&mut engine, 5, 0, 83);

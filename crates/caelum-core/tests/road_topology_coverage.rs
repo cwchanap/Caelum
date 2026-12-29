@@ -22,7 +22,8 @@
 //! Roundabout transitions build their geometry directly in `roundabouts.rs`.
 
 use caelum_core::model::{
-    GameMap, Heading, LegFailureReason, Point, RoadPort, RoadStructure, Tile, TransitPath,
+    DrivingSide, GameMap, Heading, LegFailureReason, Point, RoadPort, RoadStructure, Tile,
+    TransitPath,
 };
 use caelum_core::rejection::{GameplayRejection, RejectionCode};
 use caelum_core::road_topology::{RoadTopology, RoadTopologyCompileError};
@@ -58,6 +59,7 @@ fn blank_map(width: u8, height: u8) -> GameMap {
     GameMap {
         width,
         height,
+        driving_side: DrivingSide::Right,
         tiles,
         road_structures: Vec::new(),
     }

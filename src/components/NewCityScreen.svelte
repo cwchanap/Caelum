@@ -103,7 +103,13 @@
   function submit(event: SubmitEvent): void {
     event.preventDefault();
     if (!canCreate) return;
-    onCreate({ name: trimmedName, economyPreset, templateId, mapSize });
+    onCreate({
+      name: trimmedName,
+      economyPreset,
+      templateId,
+      mapSize,
+      drivingSide: NEW_CITY_DEFAULTS.drivingSide,
+    });
   }
 </script>
 

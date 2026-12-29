@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 20 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 21 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
@@ -7,6 +7,7 @@ export type SandboxTemplateId =
   | "smallTown"
   | "westEnd";
 export type SandboxMapSize = "small" | "medium" | "large";
+export type DrivingSide = "right" | "left";
 
 export interface GameRules {
   economyPreset: EconomyPreset;
@@ -251,6 +252,7 @@ export interface Tile extends Point {
 export interface GameMap {
   width: number;
   height: number;
+  drivingSide: DrivingSide;
   tiles: Tile[];
   roadStructures: RoadStructure[];
 }

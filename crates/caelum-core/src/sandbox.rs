@@ -4,9 +4,9 @@ use crate::clock::{clock_minutes, day_index};
 use crate::ids::tile_id;
 use crate::intent::RoadPreset;
 use crate::model::{
-    DemandMultiplier, EconomyPreset, GameMap, GameRules, GameSnapshot, Heading, Metrics,
-    MovementKind, Point, SandboxMapSize, SandboxSettings, SandboxTemplateId, StartingCapital, Tile,
-    TransitNetwork, SNAPSHOT_SCHEMA_VERSION,
+    DemandMultiplier, DrivingSide, EconomyPreset, GameMap, GameRules, GameSnapshot, Heading,
+    Metrics, MovementKind, Point, SandboxMapSize, SandboxSettings, SandboxTemplateId,
+    StartingCapital, Tile, TransitNetwork, SNAPSHOT_SCHEMA_VERSION,
 };
 use crate::road::{author_scenario_road_line, junction_id};
 use crate::road_topology::{RoadState, RoadTopology};
@@ -20,6 +20,7 @@ pub const DEFAULT_STARTING_CAPITAL: i32 = 120_000;
 pub struct SandboxCreationRequest {
     pub template_id: String,
     pub map_size: String,
+    pub driving_side: String,
     pub economy_preset: String,
     pub starting_capital: Option<f64>,
     pub demand_multiplier: Option<f64>,
@@ -29,6 +30,7 @@ pub struct SandboxCreationRequest {
 pub struct ValidatedSandboxCreationRequest {
     pub template_id: SandboxTemplateId,
     pub map_size: SandboxMapSize,
+    pub driving_side: DrivingSide,
     pub economy_preset: EconomyPreset,
     pub starting_capital: StartingCapital,
     pub demand_multiplier: DemandMultiplier,
@@ -39,6 +41,7 @@ pub struct ValidatedSandboxCreationRequest {
 pub enum SandboxCreationErrorCode {
     UnknownTemplateId,
     UnknownMapSize,
+    UnknownDrivingSide,
     UnknownEconomyPreset,
     InvalidStartingCapital,
     InvalidDemandMultiplier,
@@ -122,6 +125,7 @@ pub fn canonical_default_request() -> SandboxCreationRequest {
     SandboxCreationRequest {
         template_id: "crossroads".to_string(),
         map_size: "small".to_string(),
+        driving_side: "right".to_string(),
         economy_preset: "standard".to_string(),
         starting_capital: Some(f64::from(DEFAULT_STARTING_CAPITAL)),
         demand_multiplier: Some(1.0),
@@ -144,6 +148,27 @@ fn sandbox_settings_from_validated(validated: &ValidatedSandboxCreationRequest) 
     }
 }
 
+pub(crate) fn sandbox_candidate_from_persisted_rules(
+    rules: &GameRules,
+    driving_side: DrivingSide,
+) -> Result<SandboxCandidate, SandboxResetError> {
+    let request = SandboxCreationRequest {
+        template_id: rules.sandbox.template_id.as_str().to_string(),
+        map_size: map_size_id(rules.sandbox.map_size).to_string(),
+        driving_side: driving_side_id(driving_side).to_string(),
+        economy_preset: match rules.economy_preset {
+            EconomyPreset::Standard => "standard",
+            EconomyPreset::Creative => "creative",
+        }
+        .to_string(),
+        starting_capital: Some(f64::from(rules.sandbox.starting_capital.value())),
+        demand_multiplier: Some(rules.sandbox.demand_multiplier.value()),
+    };
+
+    create_sandbox_candidate(request)
+        .map_err(|error| sandbox_reset_error_from_creation_error(error, rules))
+}
+
 pub fn validate_request(
     request: SandboxCreationRequest,
 ) -> Result<ValidatedSandboxCreationRequest, SandboxCreationError> {
@@ -158,6 +183,18 @@ pub fn validate_request(
         error.context.template_id = Some(template_id.as_str().to_string());
         return Err(error);
     }
+    let driving_side = parse_driving_side(&request.driving_side)?;
+    // The West End is traced from Vancouver, so it always drives on the
+    // right — refused like the wrong map size above (CAELUM-70 D1).
+    if template_id == SandboxTemplateId::WestEnd && driving_side != DrivingSide::Right {
+        let mut error = creation_error(
+            SandboxCreationErrorCode::UnknownDrivingSide,
+            "drivingSide",
+            &request.driving_side,
+        );
+        error.context.template_id = Some(template_id.as_str().to_string());
+        return Err(error);
+    }
     let economy_preset = parse_economy_preset(&request.economy_preset)?;
     let starting_capital = parse_starting_capital(request.starting_capital)?;
     let demand_multiplier = parse_demand_multiplier(request.demand_multiplier)?;
@@ -165,6 +202,7 @@ pub fn validate_request(
     Ok(ValidatedSandboxCreationRequest {
         template_id,
         map_size,
+        driving_side,
         economy_preset,
         starting_capital,
         demand_multiplier,
@@ -192,13 +230,13 @@ pub(crate) fn create_sandbox_candidate(
     let validated = validate_request(request)?;
     let (map, road_topology) = match validated.template_id {
         SandboxTemplateId::BlankGrid => {
-            let map = blank_map(validated.map_size);
+            let map = blank_map(validated.map_size, validated.driving_side);
             let topology = RoadTopology::compile(&map)
                 .map_err(|_| template_invariant_error(SandboxTemplateId::BlankGrid))?;
             (map, topology)
         }
         SandboxTemplateId::Crossroads => {
-            let mut map = blank_map(validated.map_size);
+            let mut map = blank_map(validated.map_size, validated.driving_side);
             let (width, height) = validated.map_size.dimensions();
             let center = crossroads_junction_origin(&map);
             author_scenario_road_line(
@@ -262,7 +300,7 @@ fn create_small_town_candidate(
     validated: ValidatedSandboxCreationRequest,
 ) -> Result<SandboxCandidate, SandboxCreationError> {
     let fail = || template_invariant_error(SandboxTemplateId::SmallTown);
-    let mut map = blank_map(validated.map_size);
+    let mut map = blank_map(validated.map_size, validated.driving_side);
     // The town is authored on the Small map and centered on larger maps.
     let offset = centered_layout_offset(&map);
     let at = |x: i32, y: i32| Point {
@@ -326,7 +364,7 @@ fn create_west_end_candidate(
     validated: ValidatedSandboxCreationRequest,
 ) -> Result<SandboxCandidate, SandboxCreationError> {
     let fail = || template_invariant_error(SandboxTemplateId::WestEnd);
-    let mut map = blank_map(validated.map_size);
+    let mut map = blank_map(validated.map_size, validated.driving_side);
     west_end::author_map(&mut map);
     crate::turnarounds::finish_road_change(
         &mut map,
@@ -360,26 +398,7 @@ pub(crate) fn map_names(template_id: SandboxTemplateId) -> Vec<MapName> {
     }
 }
 
-pub(crate) fn sandbox_candidate_from_persisted_rules(
-    rules: &GameRules,
-) -> Result<SandboxCandidate, SandboxResetError> {
-    let request = SandboxCreationRequest {
-        template_id: rules.sandbox.template_id.as_str().to_string(),
-        map_size: map_size_id(rules.sandbox.map_size).to_string(),
-        economy_preset: match rules.economy_preset {
-            EconomyPreset::Standard => "standard",
-            EconomyPreset::Creative => "creative",
-        }
-        .to_string(),
-        starting_capital: Some(f64::from(rules.sandbox.starting_capital.value())),
-        demand_multiplier: Some(rules.sandbox.demand_multiplier.value()),
-    };
-
-    create_sandbox_candidate(request)
-        .map_err(|error| sandbox_reset_error_from_creation_error(error, rules))
-}
-
-fn blank_map(size: SandboxMapSize) -> GameMap {
+fn blank_map(size: SandboxMapSize, driving_side: DrivingSide) -> GameMap {
     let (width, height) = size.dimensions();
     let tiles = (0..i32::from(height))
         .flat_map(|y| {
@@ -401,6 +420,7 @@ fn blank_map(size: SandboxMapSize) -> GameMap {
     GameMap {
         width,
         height,
+        driving_side,
         tiles,
         road_structures: Vec::new(),
     }
@@ -615,11 +635,30 @@ fn parse_map_size(value: &str) -> Result<SandboxMapSize, SandboxCreationError> {
     }
 }
 
+fn parse_driving_side(value: &str) -> Result<DrivingSide, SandboxCreationError> {
+    match value {
+        "right" => Ok(DrivingSide::Right),
+        "left" => Ok(DrivingSide::Left),
+        _ => Err(creation_error(
+            SandboxCreationErrorCode::UnknownDrivingSide,
+            "drivingSide",
+            value,
+        )),
+    }
+}
+
 fn map_size_id(size: SandboxMapSize) -> &'static str {
     match size {
         SandboxMapSize::Small => "small",
         SandboxMapSize::Medium => "medium",
         SandboxMapSize::Large => "large",
+    }
+}
+
+fn driving_side_id(side: DrivingSide) -> &'static str {
+    match side {
+        DrivingSide::Right => "right",
+        DrivingSide::Left => "left",
     }
 }
 
@@ -719,6 +758,7 @@ mod tests {
         SandboxCreationRequest {
             template_id: "crossroads".to_string(),
             map_size: "small".to_string(),
+            driving_side: "right".to_string(),
             economy_preset: "standard".to_string(),
             starting_capital: Some(120_000.0),
             demand_multiplier: Some(1.0),
@@ -735,6 +775,11 @@ mod tests {
             ),
             ("mapSize", "huge", SandboxCreationErrorCode::UnknownMapSize),
             (
+                "drivingSide",
+                "up",
+                SandboxCreationErrorCode::UnknownDrivingSide,
+            ),
+            (
                 "economyPreset",
                 "unknown",
                 SandboxCreationErrorCode::UnknownEconomyPreset,
@@ -746,6 +791,7 @@ mod tests {
             match field {
                 "templateId" => request.template_id = attempted.to_string(),
                 "mapSize" => request.map_size = attempted.to_string(),
+                "drivingSide" => request.driving_side = attempted.to_string(),
                 "economyPreset" => request.economy_preset = attempted.to_string(),
                 _ => unreachable!(),
             }

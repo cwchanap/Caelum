@@ -1,4 +1,4 @@
-use caelum_core::model::{EconomyPreset, Point, ServicePattern, TransitMode};
+use caelum_core::model::{DrivingSide, EconomyPreset, Point, ServicePattern, TransitMode};
 use caelum_core::{GameEngine, GameIntent, RoadPreset, SandboxCreationRequest};
 
 fn assert_savable(engine: &mut GameEngine, label: &str) {
@@ -162,6 +162,31 @@ fn restored_engine_has_identical_future_results_and_topology() {
     }
 }
 
+/// A left-side city keeps its side through the whole persistence chain: the
+/// save snapshot serializes it, restore rebuilds the map with it, and reset —
+/// which takes the side from the current map, not from the rules — rebuilds
+/// the same side (CAELUM-70 D1).
+#[test]
+fn left_side_city_keeps_its_side_through_save_load_and_reset() {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        template_id: "blankGrid".to_string(),
+        map_size: "small".to_string(),
+        economy_preset: "standard".to_string(),
+        starting_capital: Some(120_000.0),
+        demand_multiplier: Some(1.0),
+        driving_side: "left".to_string(),
+    })
+    .expect("left-side Blank Grid request should construct");
+    assert_eq!(engine.snapshot().map.driving_side, DrivingSide::Left);
+
+    let mut restored = GameEngine::from_snapshot(engine.snapshot_for_save())
+        .expect("left-side city should restore");
+    assert_eq!(restored.snapshot().map.driving_side, DrivingSide::Left);
+
+    restored.reset().expect("reset succeeds");
+    assert_eq!(restored.snapshot().map.driving_side, DrivingSide::Left);
+}
+
 #[test]
 fn restored_creative_snapshot_immediately_applies_nominal_road_cost_without_deduction() {
     let mut direct = GameEngine::from_sandbox_request(SandboxCreationRequest {
@@ -170,6 +195,7 @@ fn restored_creative_snapshot_immediately_applies_nominal_road_cost_without_dedu
         economy_preset: "creative".to_string(),
         starting_capital: Some(0.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("Creative Blank Grid request should construct directly");
     let snapshot = direct.snapshot();

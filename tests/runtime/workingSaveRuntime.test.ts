@@ -46,6 +46,7 @@ const NEW_CITY_REQUEST = {
   economyPreset: "standard",
   templateId: "blankGrid",
   mapSize: "small",
+  drivingSide: "right",
 } as const;
 
 function backendStub(): GameBackend {
@@ -1241,12 +1242,14 @@ describe("working save runtime new cities", () => {
       economyPreset: "creative",
       templateId: "blankGrid",
       mapSize: "small",
+      drivingSide: "right",
     });
 
     expect(fixture.backend.sandboxRequests).toEqual([
       {
         templateId: "blankGrid",
         mapSize: "small",
+        drivingSide: "right",
         economyPreset: "creative",
         startingCapital: 120_000,
         demandMultiplier: 1,

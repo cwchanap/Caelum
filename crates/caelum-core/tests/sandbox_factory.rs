@@ -14,6 +14,7 @@ fn request(template_id: &str) -> SandboxCreationRequest {
         economy_preset: "creative".to_string(),
         starting_capital: Some(0.0),
         demand_multiplier: Some(1.5),
+        driving_side: "right".to_string(),
     }
 }
 
@@ -172,6 +173,7 @@ fn valid_settings_change_rules_and_budget_without_changing_template_content() {
             economy_preset: "standard".to_string(),
             starting_capital: Some(120_000.0),
             demand_multiplier: Some(1.0),
+            driving_side: "right".to_string(),
         })
         .unwrap();
 
@@ -182,6 +184,7 @@ fn valid_settings_change_rules_and_budget_without_changing_template_content() {
                 economy_preset: economy.to_string(),
                 starting_capital: Some(f64::from(starting_capital)),
                 demand_multiplier: Some(demand_multiplier),
+                driving_side: "right".to_string(),
             };
             let first = create_sandbox_snapshot(settings_request.clone()).unwrap();
             let second = create_sandbox_snapshot(settings_request).unwrap();
@@ -605,6 +608,7 @@ fn template_review(template_id: &str) -> Value {
         economy_preset: "standard".to_string(),
         starting_capital: Some(120_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .unwrap();
     let snapshot_json = serde_json::to_value(&snapshot).unwrap();
@@ -629,6 +633,7 @@ fn template_review(template_id: &str) -> Value {
             "width": snapshot.map.width,
             "height": snapshot.map.height,
         },
+        "drivingSide": snapshot.map.driving_side,
         "orderedTileIds": snapshot
             .map
             .tiles

@@ -56,6 +56,7 @@ fn request(template_id: &str, starting_capital: f64) -> SandboxCreationRequest {
         economy_preset: "standard".to_string(),
         starting_capital: Some(starting_capital),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     }
 }
 
@@ -158,6 +159,23 @@ fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
         SandboxCreationErrorCode::InvalidDemandMultiplier
     );
     assert_eq!(null_demand.context.attempted_value.as_deref(), Some("null"));
+}
+
+/// The West End is traced from Vancouver, so it always drives on the right;
+/// `validate_request` refuses the left side the same way it refuses a wrong
+/// map size, naming the template in the context (CAELUM-70 D1).
+#[test]
+fn validate_request_refuses_a_left_side_west_end() {
+    let mut req = request("westEnd", 0.0);
+    req.map_size = "medium".to_string();
+    req.driving_side = "left".to_string();
+
+    let error = validate_request(req).unwrap_err();
+
+    assert_eq!(error.code, SandboxCreationErrorCode::UnknownDrivingSide);
+    assert_eq!(error.context.field.as_deref(), Some("drivingSide"));
+    assert_eq!(error.context.attempted_value.as_deref(), Some("left"));
+    assert_eq!(error.context.template_id.as_deref(), Some("westEnd"));
 }
 
 /// `validate_request` accepts a canonical default request end-to-end, covering

@@ -38,6 +38,7 @@ fn ring_city_snapshot() -> caelum_core::GameSnapshot {
         economy_preset: "standard".to_string(),
         starting_capital: Some(2_000_000.0),
         demand_multiplier: Some(1.0),
+        driving_side: "right".to_string(),
     })
     .expect("ring-city fixture must construct");
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 20;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 21;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +52,16 @@ impl SandboxMapSize {
             Self::Large => (84, 54),
         }
     }
+}
+
+/// Side of the road traffic keeps. Saved on the map (CAELUM-70 D1): the road
+/// rules read it from there, and reset rebuilds the city with the side the
+/// current map already carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrivingSide {
+    Right,
+    Left,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -466,6 +476,7 @@ impl RoadStructure {
 pub struct GameMap {
     pub width: u8,
     pub height: u8,
+    pub driving_side: DrivingSide,
     pub tiles: Vec<Tile>,
     pub road_structures: Vec<RoadStructure>,
 }
