@@ -23,9 +23,14 @@ Not in scope: changing the side of an existing city, a border between two sides,
 
 ## D1 — The map stores the side
 
-`GameMap` gets a required `driving_side`, `right` or `left`. Every road rule already receives the map, and so does the renderer, so nothing else has to carry the side.
+`GameMap` gets a required `driving_side`, `right` or `left`. The renderer and most road rules already receive the map. Two places don't, and get the side from it:
 
-- It is the only copy. Reset builds the city again from its rules, which don't know the side, so reset takes it from the current map.
+- `RoadTopology` is built from the map and then used without it. It keeps the side it was built with, because it draws the U-turn at the end of a line itself.
+- `roundabout_template` and `compile_roundabout_transitions` take the side as an input. Their callers have the map.
+
+The rest of the decision:
+
+- The map holds the only saved copy. Reset builds the city again from its rules, which don't know the side, so reset takes it from the current map.
 - The request for a new city names the side, and Rust checks it like the other choices, with one new error code for an unknown side.
 - The West End always drives on the right. Rust refuses that map with the left side, in the same way it refuses the wrong map size.
 - The schema goes from 20 to 21. The browser store moves to `caelum-city-saves-v16` and the native one to `cities-v16`. Older records stay where they are, unread.
@@ -34,7 +39,7 @@ Rejected: keeping the side in the sandbox rules next to the map size. The road r
 
 ## D2 — One function knows the side
 
-Today one function, `oncoming_side`, says on which side of a lane the traffic comes towards you. It takes the driving side as a second input and moves to a small module of its own, `driving_side.rs`. Almost everything follows from its answer:
+Today one function, `oncoming_side`, says on which side of a lane the traffic comes towards you. It takes the driving side as a second input and moves to `heading.rs`, next to `opposite`. Almost everything follows from its answer:
 
 | Rule | How it follows |
 | --- | --- |
@@ -43,7 +48,7 @@ Today one function, `oncoming_side`, says on which side of a lane the traffic co
 | U-turns | The curve swings to the oncoming side. |
 | Roundabouts | The ring is driven in the opposite order. |
 
-A left turn is still called a left turn on both sides. Only its time changes.
+A left turn is still called a left turn on both sides. Only its time changes. So the two turn times are named after what the turn does, `NEAR_TURN_MILLIS` and `CROSS_TURN_MILLIS`, instead of right and left.
 
 Who waits at a junction and how long does not depend on the side. The stored `avenue_side` is worked out from the lanes as before.
 
@@ -76,13 +81,15 @@ The ring of a roundabout has no arrows in the game, on either side. The white ar
 - In a left-side city the Crossroads picture is flipped, both the small and the large one. The other maps have only 1-tile streets, which look the same on both sides, so their pictures stay.
 - **The picture is flipped top to bottom, not sideways.** The crossing is not in the middle of the map from left to right, but it is from top to bottom. A sideways flip, as in the ticket's mockup, would show the north-south road two tiles away from where the city has it.
 
-The fourth group makes the form taller. Trial: at 1280 × 720 it no longer fits when Cancel is there, and an existing test requires that it does. So in windows up to 800 px high, Create and Cancel share one row and the gaps shrink from 8 to 6 px. With that, everything fits without scrolling at 1024 × 768, 1280 × 720 and 1440 × 900, with and without a name.
+The fourth group makes the form taller. Trial: at 1280 × 720 it no longer fits when Cancel is there, and an existing test requires that it does. So in windows up to 800 px high, Create and Cancel share one row in equal halves and the gaps shrink from 8 to 6 px. Without Cancel, as on first launch, Create keeps the full width. With that, everything fits without scrolling at 1024 × 768, 1280 × 720 and 1440 × 900, with and without a name.
 
 ![The same screen at 1280 × 720](../assets/2026-12-28-caelum-70-new-city-1280x720.png)
 
 ## D6 — The Crossroads map
 
-The four lanes lie on the same tiles and are drawn in the opposite direction. The check that runs after building the map expects the turns of the chosen side.
+Today the template draws four one-way lanes and gives each its direction by hand. It draws two avenues instead, one per axis, with the function it already uses to place roads. That function already follows the side, so the four lanes lie on the same tiles and run in the opposite direction, and the template needs no rule of its own. Only the check that runs after building the map expects the turns of the chosen side.
+
+Trial: with two avenues, the whole city is identical to the one from four lanes, on both sides and in all three sizes.
 
 Trial: Crossroads builds on the left side in all three sizes. In the small one, a first bus line with two stops opens and its bus keeps running. The two legs take the same times as on the right, swapped. Small Town is the same map on both sides.
 
