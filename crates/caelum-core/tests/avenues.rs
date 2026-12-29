@@ -31,6 +31,37 @@ fn blank_engine() -> GameEngine {
         .expect("blank grid fixture request should remain valid")
 }
 
+fn side_engine(side: DrivingSide) -> GameEngine {
+    let mut request = caelum_core::canonical_default_request();
+    request.template_id = "blankGrid".to_string();
+    request.driving_side = match side {
+        DrivingSide::Right => "right",
+        DrivingSide::Left => "left",
+    }
+    .to_string();
+    let mut engine = GameEngine::from_sandbox_request(request)
+        .expect("blank grid fixture request should remain valid");
+    engine.set_budget_for_test(500_000);
+    engine
+}
+
+fn lane_arrow(engine: &GameEngine, point: Point) -> Option<Heading> {
+    engine
+        .snapshot()
+        .map
+        .tile(point)
+        .expect("fixture tile exists")
+        .one_way
+}
+
+fn tile_is_road(engine: &GameEngine, point: Point) -> bool {
+    engine
+        .snapshot()
+        .map
+        .tile(point)
+        .is_some_and(|tile| tile.kind == "road")
+}
+
 fn lay(engine: &mut GameEngine, points: Vec<Point>, preset: RoadPreset) {
     let result = engine.dispatch(GameIntent::LayRoadLine { points, preset });
     assert!(result.applied, "fixture stroke should apply: {result:?}");
@@ -614,4 +645,161 @@ fn a_load_compiles_driving_time_from_re_derived_sides() {
         "the load-time topology must price the re-derived avenue lane, not \
          the wrong stored field — compile runs after derivation"
     );
+}
+
+/// CAELUM-70 D3: the same drags cover the same tiles for the same price on
+/// both sides. The applied/refused answers match, the stored avenue sides are
+/// the same, and only the two rows' arrows swap. A roundabout refuses the
+/// same stroke on either side, for the same budget afterwards.
+#[test]
+fn the_same_drags_cover_the_same_tiles_at_the_same_price_on_both_sides() {
+    let mut right = side_engine(DrivingSide::Right);
+    let mut left = side_engine(DrivingSide::Left);
+
+    let drags = vec![
+        GameIntent::LayRoadLine {
+            points: (4..=12).map(|x| point(x, 7)).collect(),
+            preset: RoadPreset::DualBidirectional,
+        },
+        GameIntent::LayRoadLine {
+            points: (2..=15).map(|y| point(8, y)).collect(),
+            preset: RoadPreset::DualBidirectional,
+        },
+        GameIntent::LayRoadLine {
+            points: (16..=24).map(|x| point(x, 11)).collect(),
+            preset: RoadPreset::DualBus,
+        },
+    ];
+    for drag in &drags {
+        let right_answer = right.dispatch(drag.clone());
+        let left_answer = left.dispatch(drag.clone());
+        assert!(
+            right_answer.applied,
+            "fixture drag should apply on the right: {right_answer:?}"
+        );
+        assert_eq!(
+            right_answer.applied, left_answer.applied,
+            "the same drag must get the same answer on both sides: {drag:?}"
+        );
+    }
+    assert_eq!(
+        right.snapshot().budget,
+        left.snapshot().budget,
+        "the same drags must cost the same on both sides"
+    );
+
+    // A structure blocks the same stroke on both sides, again for the same
+    // price.
+    for engine in [&mut right, &mut left] {
+        let placed = engine.dispatch(GameIntent::PlaceRoundabout {
+            origin: point(20, 14),
+            size: RoundaboutSize::Compact2x2,
+        });
+        assert!(
+            placed.applied,
+            "fixture roundabout should apply: {placed:?}"
+        );
+    }
+    let blocked_points = (18..=22).map(|x| point(x, 14)).collect();
+    let blocked = GameIntent::LayRoadLine {
+        points: blocked_points,
+        preset: RoadPreset::DualBidirectional,
+    };
+    let right_refused = right.dispatch(blocked.clone());
+    let left_refused = left.dispatch(blocked);
+    assert!(
+        !right_refused.applied,
+        "the roundabout should refuse the stroke on the right: {right_refused:?}"
+    );
+    assert_eq!(
+        right_refused.applied, left_refused.applied,
+        "the same refused drag must get the same answer on both sides"
+    );
+    assert_eq!(
+        right.snapshot().budget,
+        left.snapshot().budget,
+        "refusals must not charge on either side"
+    );
+
+    // Same tiles, swapped arrows, same stored avenue sides. The four tiles
+    // where the two avenues cross become a junction on both sides: no arrows,
+    // no avenue sides, just the shared junction id presence.
+    for x in 4..=12 {
+        assert!(tile_is_road(&right, point(x, 7)) && tile_is_road(&left, point(x, 7)));
+        assert!(tile_is_road(&right, point(x, 6)) && tile_is_road(&left, point(x, 6)));
+        if x == 8 || x == 9 {
+            for engine in [&right, &left] {
+                let snapshot = engine.snapshot();
+                for y in [6, 7] {
+                    let tile = snapshot.map.tile(point(x, y)).unwrap();
+                    assert_eq!(tile.one_way, None, "junction tile carries no arrow");
+                    assert!(tile.road_structure_id.is_some());
+                }
+            }
+            continue;
+        }
+        if x == 4 || x == 12 {
+            // The open ends are derived two-way turnaround pieces: no arrows,
+            // the same on both sides.
+            assert_eq!(lane_arrow(&right, point(x, 7)), None);
+            assert_eq!(lane_arrow(&left, point(x, 7)), None);
+            assert_eq!(lane_arrow(&right, point(x, 6)), None);
+            assert_eq!(lane_arrow(&left, point(x, 6)), None);
+        } else {
+            assert_eq!(lane_arrow(&right, point(x, 7)), Some(Heading::East));
+            assert_eq!(lane_arrow(&left, point(x, 7)), Some(Heading::West));
+            assert_eq!(lane_arrow(&right, point(x, 6)), Some(Heading::West));
+            assert_eq!(lane_arrow(&left, point(x, 6)), Some(Heading::East));
+        }
+        assert_eq!(avenue_side(&right, point(x, 7)), Some(Heading::North));
+        assert_eq!(avenue_side(&left, point(x, 7)), Some(Heading::North));
+        assert_eq!(avenue_side(&right, point(x, 6)), Some(Heading::South));
+        assert_eq!(avenue_side(&left, point(x, 6)), Some(Heading::South));
+    }
+    for y in 2..=15 {
+        if y == 6 || y == 7 {
+            continue;
+        }
+        assert!(tile_is_road(&right, point(8, y)) && tile_is_road(&left, point(8, y)));
+        assert!(tile_is_road(&right, point(9, y)) && tile_is_road(&left, point(9, y)));
+        if y == 2 || y == 15 {
+            assert_eq!(lane_arrow(&right, point(8, y)), None);
+            assert_eq!(lane_arrow(&left, point(8, y)), None);
+            assert_eq!(lane_arrow(&right, point(9, y)), None);
+            assert_eq!(lane_arrow(&left, point(9, y)), None);
+        } else {
+            assert_eq!(lane_arrow(&right, point(8, y)), Some(Heading::South));
+            assert_eq!(lane_arrow(&left, point(8, y)), Some(Heading::North));
+            assert_eq!(lane_arrow(&right, point(9, y)), Some(Heading::North));
+            assert_eq!(lane_arrow(&left, point(9, y)), Some(Heading::South));
+        }
+        assert_eq!(avenue_side(&right, point(8, y)), Some(Heading::East));
+        assert_eq!(avenue_side(&left, point(8, y)), Some(Heading::East));
+        assert_eq!(avenue_side(&right, point(9, y)), Some(Heading::West));
+        assert_eq!(avenue_side(&left, point(9, y)), Some(Heading::West));
+    }
+    for x in 16..=24 {
+        if x == 16 || x == 24 {
+            assert_eq!(lane_arrow(&right, point(x, 11)), None);
+            assert_eq!(lane_arrow(&left, point(x, 11)), None);
+            assert_eq!(lane_arrow(&right, point(x, 10)), None);
+            assert_eq!(lane_arrow(&left, point(x, 10)), None);
+            continue;
+        }
+        assert_eq!(
+            lane_arrow(&right, point(x, 11)),
+            Some(Heading::East),
+            "bus drag row arrow on the right at {x:?}"
+        );
+        assert_eq!(lane_arrow(&left, point(x, 11)), Some(Heading::West));
+        assert_eq!(lane_arrow(&right, point(x, 10)), Some(Heading::West));
+        assert_eq!(lane_arrow(&left, point(x, 10)), Some(Heading::East));
+        for engine in [&right, &left] {
+            let snapshot = engine.snapshot();
+            let tile = snapshot.map.tile(point(x, 11)).unwrap();
+            assert!(tile.bus_lane, "bus lane mark must follow by itself");
+            let reverse = snapshot.map.tile(point(x, 10)).unwrap();
+            assert!(reverse.bus_lane);
+        }
+    }
 }

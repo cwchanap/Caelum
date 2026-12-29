@@ -1532,3 +1532,160 @@ fn crossroads_east_arm_bus_loop_resolves_both_service_legs_without_extra_roads()
         route.legs
     );
 }
+
+/// Where the bus is now, for any step geometry the fixture paths use.
+fn bus_world_position(state: &GameSnapshot, vehicle: &Vehicle) -> TripPosition {
+    let route = &state.transit.routes[0];
+    let leg = &route.legs[vehicle.itinerary_index % route.legs.len()];
+    let path = leg.current_path.as_ref().expect("connected fixture path");
+    let step = path
+        .step(vehicle.path_step_index)
+        .expect("fixture path step");
+    let t = vehicle.step_progress;
+    match step {
+        caelum_core::model::TransitPathStepRef::Road(step) => match &step.geometry {
+            caelum_core::model::PathGeometry::Line { from, to } => TripPosition {
+                x: from.x + (to.x - from.x) * t,
+                y: from.y + (to.y - from.y) * t,
+            },
+            caelum_core::model::PathGeometry::QuadraticBezier { from, control, to } => {
+                TripPosition {
+                    x: (1.0 - t) * (1.0 - t) * from.x
+                        + 2.0 * (1.0 - t) * t * control.x
+                        + t * t * to.x,
+                    y: (1.0 - t) * (1.0 - t) * from.y
+                        + 2.0 * (1.0 - t) * t * control.y
+                        + t * t * to.y,
+                }
+            }
+        },
+        caelum_core::model::TransitPathStepRef::Track(_) => unreachable!("bus fixture"),
+    }
+}
+
+fn crossroads_engine(driving_side: &str) -> GameEngine {
+    let snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+        template_id: "crossroads".to_string(),
+        map_size: "small".to_string(),
+        economy_preset: "creative".to_string(),
+        starting_capital: Some(0.0),
+        demand_multiplier: Some(1.0),
+        driving_side: driving_side.to_string(),
+    })
+    .unwrap();
+    GameEngine::from_snapshot(snapshot).unwrap()
+}
+
+/// CAELUM-70 D6: a left-side Crossroads opens its first bus line and the bus
+/// keeps running. The left map is the right map flipped top to bottom, so the
+/// two legs resolve with the right side's times swapped, and vehicle-001
+/// completes a full round: both stops visited, back standing at stop-001's
+/// road access, with no leg failing along the way.
+#[test]
+fn left_side_crossroads_first_bus_loop_completes_a_round() {
+    let mut left = crossroads_engine("left");
+    let mut right = crossroads_engine("right");
+    for engine in [&mut left, &mut right] {
+        for stop_point in [point(20, 7), point(20, 10)] {
+            let added = engine.dispatch(GameIntent::AddBusStop { point: stop_point });
+            assert!(added.applied, "stop {stop_point:?} should apply: {added:?}");
+        }
+        let created = engine.dispatch(GameIntent::CreateRoute {
+            mode: TransitMode::Bus,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: ids(&["stop-001", "stop-002"]),
+        });
+        assert!(created.applied, "loop should save: {created:?}");
+    }
+
+    let leg_seconds = |engine: &GameEngine| -> Vec<f64> {
+        engine.snapshot().transit.routes[0]
+            .legs
+            .iter()
+            .map(|leg| {
+                leg.estimated_seconds
+                    .unwrap_or_else(|| panic!("connected leg must carry its planned time"))
+            })
+            .collect()
+    };
+    let assert_connected = |engine: &GameEngine, when: &str| {
+        let route = &engine.snapshot().transit.routes[0];
+        assert_eq!(route.legs.len(), 2, "{when}");
+        for leg in &route.legs {
+            assert_eq!(leg.status, RouteLegStatus::Connected, "{when}");
+            assert_eq!(leg.failure_reason, None, "{when}");
+        }
+    };
+    assert_connected(&left, "left legs must resolve");
+    assert_connected(&right, "right legs must resolve");
+    let left_seconds = leg_seconds(&left);
+    let right_seconds = leg_seconds(&right);
+    assert!(
+        (left_seconds[0] - right_seconds[1]).abs() < 1e-9
+            && (left_seconds[1] - right_seconds[0]).abs() < 1e-9,
+        "the left legs' times must be the right legs' times swapped: \
+         left {left_seconds:?} right {right_seconds:?}"
+    );
+
+    let deployed = left.dispatch(GameIntent::DeployInitialFleet {
+        line_id: "route-001".to_string(),
+    });
+    assert!(
+        deployed.applied,
+        "the first fleet should deploy: {deployed:?}"
+    );
+    let vehicle_id = left.snapshot().transit.routes[0].vehicle_ids[0].clone();
+    let stop_access = |engine: &GameEngine, stop_id: &str| {
+        let snapshot = engine.snapshot();
+        let stop = snapshot
+            .transit
+            .stops
+            .iter()
+            .find(|stop| stop.id == stop_id)
+            .unwrap_or_else(|| panic!("{stop_id} present"));
+        TripPosition::from(
+            stop.road_access
+                .as_ref()
+                .unwrap_or_else(|| panic!("{stop_id} keeps its road access"))
+                .road_point,
+        )
+    };
+    let first_stop_access = stop_access(&left, "stop-001");
+    let second_stop_access = stop_access(&left, "stop-002");
+    assert!(
+        left.dispatch(GameIntent::SetPaused { paused: false })
+            .applied
+    );
+
+    // A completed round: the bus reached the second stop and then is back at
+    // the first stop (each leg starts with a 2 s stand at its first stop, so
+    // 0.5 s ticks sample every stand; the projected world position sits
+    // exactly on the road access while the bus stands there).
+    let mut visited_second_stop = false;
+    let near =
+        |a: &TripPosition, b: &TripPosition| (a.x - b.x).abs() < 0.25 && (a.y - b.y).abs() < 0.25;
+    for tick in 0..600 {
+        left.tick(0.5);
+        let snapshot = left.snapshot();
+        assert_connected(
+            &left,
+            &format!("tick {tick}: no leg may fail while the bus runs"),
+        );
+        let Some(vehicle) = snapshot
+            .transit
+            .vehicles
+            .iter()
+            .find(|vehicle| vehicle.id == vehicle_id)
+        else {
+            continue;
+        };
+        let position = bus_world_position(&snapshot, vehicle);
+        if near(&position, &second_stop_access) {
+            visited_second_stop = true;
+        }
+        if visited_second_stop && near(&position, &first_stop_access) {
+            return;
+        }
+    }
+    panic!("the left-side bus never completed a round");
+}

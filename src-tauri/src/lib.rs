@@ -546,5 +546,18 @@ mod tests {
         )
         .expect("restore IPC succeeds");
         assert_eq!(restored["scene"]["map"]["drivingSide"], "left");
+
+        // CAELUM-70: the restored scene carries the left-side lane arrows.
+        // The west arm's north-row lane runs east here; the right-side
+        // Crossroads runs it west. Tile 14,8 is a junction tile (no arrow),
+        // so the check reads the lane further out on the same arm.
+        let tiles = restored["scene"]["map"]["tiles"]
+            .as_array()
+            .expect("restored scene carries the map tiles");
+        let west_arm_lane = tiles
+            .iter()
+            .find(|tile| tile["x"] == 12 && tile["y"] == 8)
+            .expect("Crossroads tile 12,8 in the restored scene");
+        assert_eq!(west_arm_lane["oneWay"], "east");
     }
 }

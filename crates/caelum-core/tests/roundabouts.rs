@@ -284,7 +284,7 @@ fn every_ring_edge_is_counterclockwise_and_no_reverse_edge_exists() {
 /// CAELUM-70 D2: on the left the ring is driven in the opposite order. The
 /// compiled transitions follow the template's ring either way, and the left
 /// compact ring runs clockwise — its first two steps go north, then east
-/// (the right-side ring starts south, then west).
+/// (the right-side ring starts north, then west).
 #[test]
 fn left_side_roundabout_circulates_clockwise() {
     for size in [RoundaboutSize::Compact2x2, RoundaboutSize::Standard3x3] {

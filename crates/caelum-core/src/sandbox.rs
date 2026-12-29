@@ -239,35 +239,26 @@ pub(crate) fn create_sandbox_candidate(
             let mut map = blank_map(validated.map_size, validated.driving_side);
             let (width, height) = validated.map_size.dimensions();
             let center = crossroads_junction_origin(&map);
-            author_scenario_road_line(
-                &mut map,
-                &(0..i32::from(width))
-                    .rev()
-                    .map(|x| Point { x, y: center.y })
-                    .collect::<Vec<_>>(),
-                RoadPreset::OneWay,
-            );
+            // Two avenue drags instead of four hand-directed lanes: the
+            // stroke's own row arrow follows the driving side (D3), so the
+            // four lanes stay on these tiles and run the way the map's side
+            // drives — eastbound along `center.y + 1`, westbound along
+            // `center.y`, southbound along `center.x` and northbound along
+            // `center.x + 1` on a right-side map, with the mirrored arrows
+            // on a left-side one (CAELUM-70 D6).
             author_scenario_road_line(
                 &mut map,
                 &(0..i32::from(width))
                     .map(|x| Point { x, y: center.y + 1 })
                     .collect::<Vec<_>>(),
-                RoadPreset::OneWay,
+                RoadPreset::DualBidirectional,
             );
             author_scenario_road_line(
                 &mut map,
                 &(0..i32::from(height))
                     .map(|y| Point { x: center.x, y })
                     .collect::<Vec<_>>(),
-                RoadPreset::OneWay,
-            );
-            author_scenario_road_line(
-                &mut map,
-                &(0..i32::from(height))
-                    .rev()
-                    .map(|y| Point { x: center.x + 1, y })
-                    .collect::<Vec<_>>(),
-                RoadPreset::OneWay,
+                RoadPreset::DualBidirectional,
             );
             // The paired one-way lanes form open 2-Lane ends at the four map
             // edges; the shared rule bends them, so a returning Loop needs no
@@ -494,52 +485,106 @@ fn validate_crossroads_candidate(
         }
     }
 
-    let required = [
-        (
-            RoadState {
-                position: at(0, 0),
-                incoming_heading: Heading::South,
-            },
-            [
-                (Heading::South, MovementKind::Straight),
-                (Heading::West, MovementKind::RightTurn),
-                (Heading::East, MovementKind::LeftTurn),
-            ],
-        ),
-        (
-            RoadState {
-                position: at(1, 0),
-                incoming_heading: Heading::West,
-            },
-            [
-                (Heading::West, MovementKind::Straight),
-                (Heading::North, MovementKind::RightTurn),
-                (Heading::South, MovementKind::LeftTurn),
-            ],
-        ),
-        (
-            RoadState {
-                position: at(1, 1),
-                incoming_heading: Heading::North,
-            },
-            [
-                (Heading::North, MovementKind::Straight),
-                (Heading::East, MovementKind::RightTurn),
-                (Heading::West, MovementKind::LeftTurn),
-            ],
-        ),
-        (
-            RoadState {
-                position: at(0, 1),
-                incoming_heading: Heading::East,
-            },
-            [
-                (Heading::East, MovementKind::Straight),
-                (Heading::South, MovementKind::RightTurn),
-                (Heading::North, MovementKind::LeftTurn),
-            ],
-        ),
-    ];
+    // The four lanes point with the map's driving side, so every entry's
+    // compass turns flip with it (D6): the mirrored table names the opposite
+    // incoming and outgoing headings with Right/Left swapped and Straight
+    // kept. On the left each arm enters the junction through the port its
+    // right-side twin exits (the lanes swap rows), which puts the mirrored
+    // entries one port tile over along their lane.
+    let required = match map.driving_side {
+        DrivingSide::Right => [
+            (
+                RoadState {
+                    position: at(0, 0),
+                    incoming_heading: Heading::South,
+                },
+                [
+                    (Heading::South, MovementKind::Straight),
+                    (Heading::West, MovementKind::RightTurn),
+                    (Heading::East, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(1, 0),
+                    incoming_heading: Heading::West,
+                },
+                [
+                    (Heading::West, MovementKind::Straight),
+                    (Heading::North, MovementKind::RightTurn),
+                    (Heading::South, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(1, 1),
+                    incoming_heading: Heading::North,
+                },
+                [
+                    (Heading::North, MovementKind::Straight),
+                    (Heading::East, MovementKind::RightTurn),
+                    (Heading::West, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(0, 1),
+                    incoming_heading: Heading::East,
+                },
+                [
+                    (Heading::East, MovementKind::Straight),
+                    (Heading::South, MovementKind::RightTurn),
+                    (Heading::North, MovementKind::LeftTurn),
+                ],
+            ),
+        ],
+        DrivingSide::Left => [
+            (
+                RoadState {
+                    position: at(0, 0),
+                    incoming_heading: Heading::East,
+                },
+                [
+                    (Heading::East, MovementKind::Straight),
+                    (Heading::South, MovementKind::RightTurn),
+                    (Heading::North, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(1, 0),
+                    incoming_heading: Heading::South,
+                },
+                [
+                    (Heading::South, MovementKind::Straight),
+                    (Heading::West, MovementKind::RightTurn),
+                    (Heading::East, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(1, 1),
+                    incoming_heading: Heading::West,
+                },
+                [
+                    (Heading::West, MovementKind::Straight),
+                    (Heading::North, MovementKind::RightTurn),
+                    (Heading::South, MovementKind::LeftTurn),
+                ],
+            ),
+            (
+                RoadState {
+                    position: at(0, 1),
+                    incoming_heading: Heading::North,
+                },
+                [
+                    (Heading::North, MovementKind::Straight),
+                    (Heading::East, MovementKind::RightTurn),
+                    (Heading::West, MovementKind::LeftTurn),
+                ],
+            ),
+        ],
+    };
     for (entry, movements) in required {
         for (outgoing, expected_movement) in movements {
             if !topology
