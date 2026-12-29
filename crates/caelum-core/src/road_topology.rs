@@ -1182,16 +1182,16 @@ mod driving_side_mirror_tests {
     }
 
     fn mirror_engine(side: &str) -> GameEngine {
-        let mut request = SandboxCreationRequest {
+        // Standard economy is load-bearing: creative charges nothing, which
+        // would make the equal-budget mirror comparison vacuous.
+        let request = SandboxCreationRequest {
             template_id: "blankGrid".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),
-            starting_capital: Some(120_000.0),
+            starting_capital: Some(0.0),
             demand_multiplier: Some(1.0),
             driving_side: side.to_string(),
         };
-        request.economy_preset = "creative".to_string();
-        request.starting_capital = Some(0.0);
         let mut engine =
             GameEngine::from_sandbox_request(request).expect("mirror rig request should build");
         engine.set_budget_for_test(500_000);
@@ -1349,7 +1349,9 @@ mod driving_side_mirror_tests {
                 _ => {
                     let start = point(1 + rng.below(22) as i32, 1 + rng.below(14) as i32);
                     intents.push(GameIntent::PaintAreaRectangle {
-                        area: format!("zone-{step}"),
+                        area: crate::areas::AREAS
+                            [(step % crate::areas::AREAS.len() as u64) as usize]
+                            .to_string(),
                         start,
                         end: Point {
                             x: start.x + 1 + rng.below(3) as i32,
@@ -1364,6 +1366,7 @@ mod driving_side_mirror_tests {
 
     struct MirrorCounts {
         applied: usize,
+        zones: usize,
         junction_controls: Vec<crate::model::JunctionControl>,
         roundabouts: usize,
         states: usize,
@@ -1372,13 +1375,41 @@ mod driving_side_mirror_tests {
         trips_with_way: usize,
     }
 
+    /// The right structure's ports, mirrored, must equal the left structure's
+    /// own ports: same mirrored points, edges and one-way directions.
+    fn assert_ports_mirrored(
+        context: &str,
+        ports: &[crate::model::RoadPort],
+        mirrored_ports: &[crate::model::RoadPort],
+    ) {
+        let mut mirrored_port_keys: Vec<_> = ports
+            .iter()
+            .map(|port| {
+                (
+                    mirror_point(port.point),
+                    mirror_heading(port.edge),
+                    port.direction,
+                )
+            })
+            .collect();
+        mirrored_port_keys.sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
+        let mut port_keys: Vec<_> = mirrored_ports
+            .iter()
+            .map(|port| (port.point, port.edge, port.direction))
+            .collect();
+        port_keys.sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
+        assert_eq!(mirrored_port_keys, port_keys, "{context}");
+    }
+
     /// Build the same intent list once on the right and mirrored on the left,
     /// and require the answers, prices, tiles, structures, full driving-step
     /// set and sampled road-to-road trips to match.
     fn assert_city_mirrors(label: &str, intents: &[GameIntent], trip_count: usize) -> MirrorCounts {
         let mut right = mirror_engine("right");
         let mut left = mirror_engine("left");
+        let budget_override = right.snapshot().budget;
         let mut applied = 0usize;
+        let mut zones = 0usize;
         for intent in intents {
             let right_answer = right.dispatch(intent.clone());
             let left_answer = left.dispatch(mirror_intent(intent));
@@ -1391,12 +1422,21 @@ mod driving_side_mirror_tests {
             );
             if right_answer.applied {
                 applied += 1;
+                if matches!(intent, GameIntent::PaintAreaRectangle { .. }) {
+                    zones += 1;
+                }
             }
         }
+        let right_budget = right.snapshot().budget;
         assert_eq!(
-            right.snapshot().budget,
+            right_budget,
             left.snapshot().budget,
             "{label}: the mirrored city must cost the same"
+        );
+        assert_ne!(
+            right_budget, budget_override,
+            "{label}: the standard economy must deduct something; the budget must \
+             not still be the {budget_override} test override"
         );
 
         let right_snapshot = right.snapshot();
@@ -1520,29 +1560,7 @@ mod driving_side_mirror_tests {
                     },
                 ) => {
                     assert_eq!(control, mirrored_control, "{}", context("junction control"));
-                    let mut mirrored_port_keys: Vec<_> = ports
-                        .iter()
-                        .map(|port| {
-                            (
-                                mirror_point(port.point),
-                                mirror_heading(port.edge),
-                                port.direction,
-                            )
-                        })
-                        .collect();
-                    mirrored_port_keys
-                        .sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
-                    let mut port_keys: Vec<_> = mirrored_ports
-                        .iter()
-                        .map(|port| (port.point, port.edge, port.direction))
-                        .collect();
-                    port_keys.sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
-                    assert_eq!(
-                        mirrored_port_keys,
-                        port_keys,
-                        "{}",
-                        context("junction ports")
-                    );
+                    assert_ports_mirrored(&context("junction ports"), ports, mirrored_ports);
                     let waiting_of = |ids: &[String], port_list: &[crate::model::RoadPort]| {
                         ids.iter()
                             .map(|id| {
@@ -1573,29 +1591,7 @@ mod driving_side_mirror_tests {
                     },
                 ) => {
                     assert_eq!(size, mirrored_size, "{}", context("roundabout size"));
-                    let mut mirrored_port_keys: Vec<_> = ports
-                        .iter()
-                        .map(|port| {
-                            (
-                                mirror_point(port.point),
-                                mirror_heading(port.edge),
-                                port.direction,
-                            )
-                        })
-                        .collect();
-                    mirrored_port_keys
-                        .sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
-                    let mut port_keys: Vec<_> = mirrored_ports
-                        .iter()
-                        .map(|port| (port.point, port.edge, port.direction))
-                        .collect();
-                    port_keys.sort_by_key(|(point, edge, _)| (*point, heading_rank(*edge)));
-                    assert_eq!(
-                        mirrored_port_keys,
-                        port_keys,
-                        "{}",
-                        context("roundabout ports")
-                    );
+                    assert_ports_mirrored(&context("roundabout ports"), ports, mirrored_ports);
                 }
                 _ => panic!("{}", context("structure kinds must match")),
             }
@@ -1777,13 +1773,14 @@ mod driving_side_mirror_tests {
         }
 
         eprintln!(
-            "{label}: {applied} intents applied, junction controls {junction_controls:?}, \
-             {roundabouts} roundabouts, {states_compared} states, \
+            "{label}: {applied} intents applied ({zones} zones painted), junction controls \
+             {junction_controls:?}, {roundabouts} roundabouts, {states_compared} states, \
              {transitions_compared} driving steps, {trips} trips \
              ({trips_with_way} with a way) mirrored"
         );
         MirrorCounts {
             applied,
+            zones,
             junction_controls,
             roundabouts,
             states: states_compared,
@@ -1830,6 +1827,7 @@ mod driving_side_mirror_tests {
         let mut transitions = 0usize;
         let mut trips = 0usize;
         let mut trips_with_way = 0usize;
+        let mut zones = 0usize;
         for seed in 1..=RANDOM_CITIES {
             let counts = assert_city_mirrors(
                 &format!("random city {seed}"),
@@ -1840,11 +1838,12 @@ mod driving_side_mirror_tests {
             transitions += counts.transitions;
             trips += counts.trips;
             trips_with_way += counts.trips_with_way;
+            zones += counts.zones;
         }
         assert!(transitions > 1_000, "random rig compared too few steps");
         eprintln!(
             "random cities total: {states} states, {transitions} driving steps, \
-             {trips} trips ({trips_with_way} with a way)"
+             {trips} trips ({trips_with_way} with a way), {zones} zones painted"
         );
     }
 }
