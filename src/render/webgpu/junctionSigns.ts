@@ -117,8 +117,8 @@ export function drawStopLines(
   }
 }
 
-/** One sign to the right of every lane that waits. Signs stay upright, whatever
- *  way the lane runs. */
+/** One sign on the driver's side of every lane that waits. Signs stay upright,
+ *  whatever way the lane runs. */
 export function drawJunctionSigns(g: SolidGeometry, map: GameMap): void {
   for (const lane of waitingLanes(map)) {
     const at = besideLane(lane, SIGN_AHEAD, SIGN_OFFSET, map.drivingSide);
