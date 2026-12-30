@@ -668,7 +668,7 @@ fn assert_city_mirrors(label: &str, intents: &[GameIntent], trip_count: usize) -
         let from = road_positions[from_index];
         let to = road_positions[to_index];
         let from_preferred = (index % 2 == 0).then(|| headings[rng.below(4) as usize]);
-        let to_preferred = (index % 4 == 1).then(|| headings[rng.below(4) as usize]);
+        let to_preferred = (index % 4 < 2).then(|| headings[rng.below(4) as usize]);
         let right_path = right_topology.find_path_between_access_tiles(
             &right_snapshot.map,
             from,
