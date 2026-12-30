@@ -485,11 +485,11 @@ fn validate_crossroads_candidate(
         }
     }
 
-    // The four lanes point with the map's driving side. On the left each arm
-    // enters the junction through the port its right-side twin exits (the lanes
-    // swap rows), which puts the mirrored entries one port tile over along
-    // their lane. The movements themselves do not swap: a right turn is still
-    // the turn to the driver's right.
+    // The four lanes point with the map's driving side. On the left the two
+    // lanes of each arm swap rows/columns, so each lane enters where the
+    // opposing lane exits on a right-side map — one tile across from its
+    // right-side entry. The movements themselves do not swap: a right turn is
+    // still the turn to the driver's right.
     let entries = match map.driving_side {
         DrivingSide::Right => [at(1, 1), at(0, 1), at(0, 0), at(1, 0)],
         DrivingSide::Left => [at(0, 1), at(0, 0), at(1, 0), at(1, 1)],

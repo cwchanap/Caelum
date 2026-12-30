@@ -466,7 +466,7 @@ fn lay_road_line(
     let axis_resolved = axis_direction.is_some();
     let reverse_points = if preset.is_avenue() {
         dual_direction
-            .map(|canonical| reverse_lane_points(points, canonical, original.map.driving_side))
+            .map(|row_arrow| reverse_lane_points(points, row_arrow, original.map.driving_side))
     } else {
         None
     };
@@ -1763,16 +1763,16 @@ fn avenue_stroke_plan(
     let Some(axis) = axis_resolved_stroke_direction(points) else {
         return Ok(None);
     };
-    let Some(canonical) = avenue_row_arrow(points, state.map.driving_side) else {
+    let Some(row_arrow) = avenue_row_arrow(points, state.map.driving_side) else {
         return Ok(None);
     };
-    if reverse_lane_offset_overflows(points, canonical, state.map.driving_side) {
+    if reverse_lane_offset_overflows(points, row_arrow, state.map.driving_side) {
         // `lay_road_line` rejects this stroke as InvalidRoadStroke; leave the
         // plan out so that rejection keeps its own code and point.
         return Ok(None);
     }
-    let reverse_points = reverse_lane_points(points, canonical, state.map.driving_side);
-    let reverse_direction = opposite(canonical);
+    let reverse_points = reverse_lane_points(points, row_arrow, state.map.driving_side);
+    let reverse_direction = opposite(row_arrow);
 
     // Cause 1 — outside the map — ahead of every other refusal.
     let mut footprint = points.clone();
@@ -1799,7 +1799,7 @@ fn avenue_stroke_plan(
     let mut assignments = Vec::new();
     let mut row_has_street = [false, false];
     for (row_index, (row_points, row_direction)) in [
-        (points.as_slice(), canonical),
+        (points.as_slice(), row_arrow),
         (reverse_points.as_slice(), reverse_direction),
     ]
     .into_iter()
@@ -1854,7 +1854,7 @@ fn avenue_stroke_plan(
         arrow_overrides: Some(&arrow_overrides),
     };
     for (row_points, row_direction) in [
-        (points.as_slice(), canonical),
+        (points.as_slice(), row_arrow),
         (reverse_points.as_slice(), reverse_direction),
     ] {
         for point in row_points {

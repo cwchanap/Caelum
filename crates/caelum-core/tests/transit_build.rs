@@ -2520,7 +2520,7 @@ fn lay_road_line_one_way_duplicate_points_yield_no_direction() {
 
 #[test]
 fn lay_road_line_dual_bidirectional_duplicate_points_yield_no_reverse_lane() {
-    // Two identical points: canonical_line_direction hits its final `else` arm
+    // Two identical points: avenue_row_arrow hits its final `else` arm
     // and returns None, so DualBidirectional places no reverse carriageway —
     // only a single two-way forward tile.
     let mut engine = GameEngine::new();
@@ -2538,7 +2538,7 @@ fn lay_road_line_dual_bidirectional_duplicate_points_yield_no_reverse_lane() {
         .expect("forward tile exists");
     assert_eq!(forward.kind, "road");
     assert_eq!(forward.one_way, None);
-    // canonical_line_direction returned None, so no reverse carriageway was
+    // avenue_row_arrow returned None, so no reverse carriageway was
     // computed: the reverse-lane offset tile (1,0) is not a road.
     let snapshot = engine.snapshot();
     let reverse_offset = snapshot
