@@ -280,8 +280,9 @@ fn classify_oncoming(map: &GameMap, partner: Point, direction: Heading) -> Oncom
 
 /// The two lane tiles of the 2-Lane road ending side by side at `end_tile`:
 /// D1's recognition conditions only — the tiles sit side by side pointing in
-/// opposite directions with the oncoming lane on the driver's left, both
-/// lane bodies extend the same way, and neither tile has any other
+/// opposite directions with the oncoming lane on the oncoming side, which
+/// the map's driving side picks (CAELUM-70), both lane bodies extend the
+/// same way, and neither tile has any other
 /// connection or belongs to a structure. Unlike `open_end_pair` in
 /// `turnarounds.rs` this does
 /// not require the tile behind each end to be an ordinary through tile, so a
@@ -301,7 +302,8 @@ pub(crate) fn lane_pair(map: &GameMap, end_tile: Point) -> Option<(Point, Point)
     let [behind_heading] = tile.road_connections.as_slice() else {
         return None;
     };
-    // Side by side, opposite directions, oncoming lane on the driver's left.
+    // Side by side, opposite directions, oncoming lane on the oncoming side
+    // the map's driving side picks.
     let partner = offset(end_tile, oncoming_side(direction, map.driving_side));
     // The same opposite-arrow recognition the avenue refresh uses: the
     // oncoming-side position must classify as a paired lane.
@@ -569,7 +571,8 @@ pub(crate) fn through_lane_tile(
 /// Recognize the stored turnaround form anchored at two-way tile `a`: both
 /// tiles carry exactly the edge to each other and the edge to their through
 /// tiles, and restoring the through tiles' arrows yields opposite lane arrows
-/// side by side with the oncoming lane on the driver's left — the form
+/// side by side with the oncoming lane on the oncoming side the map's
+/// driving side picks — the form
 /// `put_turnarounds_back` and the Crossroads template author. Also read
 /// by the avenue derivation, which marks each recognised pair as an
 /// avenue's two-way end piece.

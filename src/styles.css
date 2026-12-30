@@ -3377,9 +3377,11 @@ body {
 }
 
 /* A left-side city mirrors the Crossroads art top to bottom — the crossing
-   sits off-centre vertically, not horizontally — while keeping the crop
-   above; 1-tile streets look the same on both sides, so nothing else
-   flips. The data attribute is set only on the two Crossroads pictures. */
+   is not in the middle from left to right, but it is from top to bottom
+   (D5) — which is why the flip is top to bottom, not sideways — while
+   keeping the crop above; 1-tile streets look the same on both sides, so
+   nothing else flips. The data attribute is set only on the two
+   Crossroads pictures. */
 .new-city-card img[data-flipped] {
   transform: scaleY(-1);
 }

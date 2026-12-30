@@ -887,8 +887,9 @@ fn build_road_path(
 /// lane tile the curve ends at along `outgoing`, and on the junction
 /// footprint. On uneven junctions
 /// the lanes meet off the asphalt and the turn keeps its straight line;
-/// right turns on a 2-Lane cross meet at their own entry port tile, so
-/// they stay straight; one-tile junctions hold the meeting tile under the
+/// near-side turns (right turns on the right side, left turns on the left
+/// side) on a 2-Lane cross meet at their own entry port tile, so they
+/// stay straight; one-tile junctions hold the meeting tile under the
 /// ports; and a junction U-turn is not a quarter turn, so it keeps its
 /// usual bow.
 fn junction_transition_geometry(
