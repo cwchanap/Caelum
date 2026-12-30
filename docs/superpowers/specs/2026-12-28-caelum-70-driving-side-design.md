@@ -74,7 +74,7 @@ The ring of a roundabout has no arrows in the game, on either side. The white ar
 
 ## D5 — New City
 
-![New City with the left side chosen, 1440 × 900](../assets/2026-12-28-caelum-70-new-city-1440x900.png)
+![New City with the left side chosen, 1440 × 900](../assets/2026-12-29-caelum-70-new-city-1440x900.png)
 
 - "Drive on the" is a fourth group under Economy: "Right, Like Vancouver" and "Left, Like Tokyo or London".
 - For the West End the group is not shown and the city drives on the right. The player's own pick returns with another map, as it does for the map size.
@@ -83,7 +83,7 @@ The ring of a roundabout has no arrows in the game, on either side. The white ar
 
 The fourth group makes the form taller. Trial: at 1280 × 720 it no longer fits when Cancel is there, and an existing test requires that it does. So in windows up to 800 px high, Create and Cancel share one row in equal halves and the gaps shrink from 8 to 6 px. Without Cancel, as on first launch, Create keeps the full width. With that, everything fits without scrolling at 1024 × 768, 1280 × 720 and 1440 × 900, with and without a name.
 
-![The same screen at 1280 × 720](../assets/2026-12-28-caelum-70-new-city-1280x720.png)
+![The same screen at 1280 × 720](../assets/2026-12-29-caelum-70-new-city-1280x720.png)
 
 ## D6 — The Crossroads map
 

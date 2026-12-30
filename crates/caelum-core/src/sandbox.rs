@@ -485,107 +485,33 @@ fn validate_crossroads_candidate(
         }
     }
 
-    // The four lanes point with the map's driving side, so every entry's
-    // compass turns flip with it (D6): the mirrored table names the opposite
-    // incoming and outgoing headings with Right/Left swapped and Straight
-    // kept. On the left each arm enters the junction through the port its
-    // right-side twin exits (the lanes swap rows), which puts the mirrored
-    // entries one port tile over along their lane.
-    let required = match map.driving_side {
-        DrivingSide::Right => [
-            (
-                RoadState {
-                    position: at(0, 0),
-                    incoming_heading: Heading::South,
-                },
-                [
-                    (Heading::South, MovementKind::Straight),
-                    (Heading::West, MovementKind::RightTurn),
-                    (Heading::East, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(1, 0),
-                    incoming_heading: Heading::West,
-                },
-                [
-                    (Heading::West, MovementKind::Straight),
-                    (Heading::North, MovementKind::RightTurn),
-                    (Heading::South, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(1, 1),
-                    incoming_heading: Heading::North,
-                },
-                [
-                    (Heading::North, MovementKind::Straight),
-                    (Heading::East, MovementKind::RightTurn),
-                    (Heading::West, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(0, 1),
-                    incoming_heading: Heading::East,
-                },
-                [
-                    (Heading::East, MovementKind::Straight),
-                    (Heading::South, MovementKind::RightTurn),
-                    (Heading::North, MovementKind::LeftTurn),
-                ],
-            ),
-        ],
-        DrivingSide::Left => [
-            (
-                RoadState {
-                    position: at(0, 0),
-                    incoming_heading: Heading::East,
-                },
-                [
-                    (Heading::East, MovementKind::Straight),
-                    (Heading::South, MovementKind::RightTurn),
-                    (Heading::North, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(1, 0),
-                    incoming_heading: Heading::South,
-                },
-                [
-                    (Heading::South, MovementKind::Straight),
-                    (Heading::West, MovementKind::RightTurn),
-                    (Heading::East, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(1, 1),
-                    incoming_heading: Heading::West,
-                },
-                [
-                    (Heading::West, MovementKind::Straight),
-                    (Heading::North, MovementKind::RightTurn),
-                    (Heading::South, MovementKind::LeftTurn),
-                ],
-            ),
-            (
-                RoadState {
-                    position: at(0, 1),
-                    incoming_heading: Heading::North,
-                },
-                [
-                    (Heading::North, MovementKind::Straight),
-                    (Heading::East, MovementKind::RightTurn),
-                    (Heading::West, MovementKind::LeftTurn),
-                ],
-            ),
-        ],
+    // The four lanes point with the map's driving side. On the left each arm
+    // enters the junction through the port its right-side twin exits (the lanes
+    // swap rows), which puts the mirrored entries one port tile over along
+    // their lane. The movements themselves do not swap: a right turn is still
+    // the turn to the driver's right.
+    let entries = match map.driving_side {
+        DrivingSide::Right => [at(1, 1), at(0, 1), at(0, 0), at(1, 0)],
+        DrivingSide::Left => [at(0, 1), at(0, 0), at(1, 0), at(1, 1)],
     };
-    for (entry, movements) in required {
+    // (incoming and straight, right turn, left turn)
+    let movements = [
+        (Heading::North, Heading::East, Heading::West),
+        (Heading::East, Heading::South, Heading::North),
+        (Heading::South, Heading::West, Heading::East),
+        (Heading::West, Heading::North, Heading::South),
+    ];
+    let required = entries.into_iter().zip(movements);
+    for (position, (incoming_heading, right_turn, left_turn)) in required {
+        let entry = RoadState {
+            position,
+            incoming_heading,
+        };
+        let movements = [
+            (incoming_heading, MovementKind::Straight),
+            (right_turn, MovementKind::RightTurn),
+            (left_turn, MovementKind::LeftTurn),
+        ];
         for (outgoing, expected_movement) in movements {
             if !topology
                 .transition_for(entry, outgoing)
