@@ -999,6 +999,16 @@ describe("App command shell", () => {
       expect(await screen.findByTestId("new-city-screen")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
 
+      // Round trip through Campaign leaves the explicit first-launch state;
+      // a later written-but-unopened create must still hand off to the library.
+      await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+      expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to New City" }),
+      );
+      expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+
       await fireEvent.input(screen.getByLabelText("City name"), {
         target: { value: "Recovered City" },
       });
