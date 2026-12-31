@@ -10923,6 +10923,133 @@ describe("chapter finish", () => {
     });
   });
 
+  it("admits only the first results action while a slow pause dispatch is pending", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const finishedSnapshot = fullRustSnapshot({
+      paused: true,
+      chapter: FINISHED_CHAPTER,
+    });
+    const base = deferredDispatchBackend(
+      fullRustSnapshot({ paused: false, chapter: OPEN_CHAPTER }),
+    );
+    const backend: DeferredDispatchBackend = {
+      ...base,
+      async snapshotForSave() {
+        return { ok: true as const, snapshot: base.snapshotInternal() };
+      },
+      async tick() {
+        base.setSnapshot(finishedSnapshot);
+        return {
+          update: createPresentationUpdate(finishedSnapshot),
+          applied: true as const,
+          rejection: null,
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+    await runtime.tick(1);
+    await flushAllPromises();
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: true, chapter: { finished: true } },
+      ui: { chapterResultsOpen: true },
+    });
+    expect(backend.intents).toEqual([]);
+
+    // Back to campaign first, then Keep playing while Back's dispatch is slow.
+    const back = runtime.closeChapterResults();
+    const keep = runtime.keepPlayingChapter();
+    await flushAllPromises();
+    await backend.resolveNext();
+    await flushAllPromises();
+    expect(backend.intents).toEqual([{ type: "setPaused", paused: true }]);
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: true, chapter: { finished: true } },
+      ui: { chapterResultsOpen: false },
+    });
+    if (backend.intents.length > 1) {
+      await backend.resolveNext();
+      await flushAllPromises();
+    }
+    await back;
+    await keep;
+    expect(runtime.getSnapshot().state.paused).toBe(true);
+  });
+
+  it("admits only Keep playing when it wins the slow dispatch race, leaving the city running", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const finishedSnapshot = fullRustSnapshot({
+      paused: false,
+      chapter: FINISHED_CHAPTER,
+    });
+    const base = deferredDispatchBackend(
+      fullRustSnapshot({ paused: false, chapter: OPEN_CHAPTER }),
+    );
+    const backend: DeferredDispatchBackend = {
+      ...base,
+      async snapshotForSave() {
+        return { ok: true as const, snapshot: base.snapshotInternal() };
+      },
+      async tick() {
+        base.setSnapshot(finishedSnapshot);
+        return {
+          update: createPresentationUpdate(finishedSnapshot),
+          applied: true as const,
+          rejection: null,
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+    await runtime.tick(1);
+    await flushAllPromises();
+    expect(runtime.getSnapshot().ui.chapterResultsOpen).toBe(true);
+
+    const keep = runtime.keepPlayingChapter();
+    const back = runtime.closeChapterResults();
+    await flushAllPromises();
+    await backend.resolveNext();
+    await flushAllPromises();
+    expect(backend.intents).toEqual([{ type: "setPaused", paused: false }]);
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: false, chapter: { finished: true } },
+      ui: { chapterResultsOpen: false },
+    });
+    if (backend.intents.length > 1) {
+      await backend.resolveNext();
+      await flushAllPromises();
+    }
+    await keep;
+    await back;
+    expect(runtime.getSnapshot().state.paused).toBe(false);
+  });
+
   it("ignores results card actions while a save holds the gate, then runs them after release", async () => {
     const baseStore = createMemoryCitySaveStore();
     await seed(

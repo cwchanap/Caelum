@@ -95,6 +95,7 @@
   >(null);
   let campaignOrigin = $state<"library" | "newCity" | "city" | null>(null);
   let campaignError = $state<string | null>(null);
+  let chapterResultsPending = $state(false);
   const chapterMusic = createChapterMusic();
   let musicEnabled = $state(chapterMusic.isEnabled());
   const chapterMusicActive = $derived(
@@ -384,32 +385,45 @@
   }
 
   async function handleChapterBackToCampaign(): Promise<void> {
-    if (runtime === null) return;
+    if (runtime === null || chapterResultsPending) return;
     if (runtime.getSnapshot().persistence.busy) return;
-    await renameInFlight;
-    if (runtime === null) return;
-    await applyRuntimeResult(() => runtime.closeChapterResults());
-    if (runtime === null) return;
-    beginPersistenceMutation();
-    campaignError = null;
-    const saveError = await flushChapterForCampaign();
-    if (runtime === null) return;
-    // The results card's exit still opens Campaign when that flush fails so
-    // the player can leave; the screen then names the save failure.
-    if (saveError !== null) {
-      campaignError = saveError;
+    chapterResultsPending = true;
+    try {
+      await renameInFlight;
+      if (runtime === null) return;
+      await applyRuntimeResult(() => runtime.closeChapterResults());
+      if (runtime === null) return;
+      if (runtime.getSnapshot().ui.chapterResultsOpen) return;
+      beginPersistenceMutation();
+      campaignError = null;
+      const saveError = await flushChapterForCampaign();
+      if (runtime === null) return;
+      // The results card's exit still opens Campaign when that flush fails so
+      // the player can leave; the screen then names the save failure.
+      if (saveError !== null) {
+        campaignError = saveError;
+      }
+      campaignOrigin = "city";
+      openMenu = "campaign";
+      void refreshCities();
+    } finally {
+      chapterResultsPending = false;
     }
-    campaignOrigin = "city";
-    openMenu = "campaign";
-    void refreshCities();
   }
 
   function handleKeepPlayingChapter(): void {
-    if (runtime === null) return;
+    if (runtime === null || chapterResultsPending) return;
     if (runtime.getSnapshot().persistence.busy) return;
-    void applyRuntimeResult(() => runtime.keepPlayingChapter()).then(() => {
-      focusCanvasAfterCommit();
-    });
+    chapterResultsPending = true;
+    void applyRuntimeResult(() => runtime.keepPlayingChapter())
+      .then(() => {
+        if (runtime !== null && !runtime.getSnapshot().ui.chapterResultsOpen) {
+          focusCanvasAfterCommit();
+        }
+      })
+      .finally(() => {
+        chapterResultsPending = false;
+      });
   }
 
   function handleCampaignBack(): void {
@@ -1608,7 +1622,7 @@
       {#if currentSnapshot.ui.chapterResultsOpen && currentSnapshot.state.chapter !== null}
         <ChapterResultsCard
           gameState={currentSnapshot.state}
-          busy={currentSnapshot.persistence.busy}
+          busy={currentSnapshot.persistence.busy || chapterResultsPending}
           onKeepPlaying={handleKeepPlayingChapter}
           onBackToCampaign={() => void handleChapterBackToCampaign()}
         />
