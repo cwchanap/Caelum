@@ -4,7 +4,7 @@
 - Baseline: main at `87f08ea`, after the West End map, real waits, avenues, junction waits, bus lanes and driving on the left.
 - Mockups: `1-chapter-select.png`, `2-goals-in-game.png`, `3-chapter-complete.png` and `6-city-library-campaign.png` on the Plane ticket. They still say 40% in goal 3; it is 50% (D3). The three pictures in this spec add states that the ticket doesn't show.
 - Implementation: [plan](../plans/2026-12-31-caelum-66-campaign.md). One PR for the whole ticket.
-- Still open: the pictures (CAELUM-67), the music (CAELUM-68) and the text (CAELUM-69). Everything else can be built before they arrive. The PR stays a draft until they are in.
+- Still open: the pictures (CAELUM-67), the music (CAELUM-68) and the text (CAELUM-69). Everything else can be built without them, but all three should be done before the code PR starts, so that it doesn't sit open as a draft.
 - The chapter was played in a throwaway copy of the core at the baseline. "Trial" marks what that showed. The trial code is not part of this PR.
 
 ## Goal
@@ -33,9 +33,13 @@ A new module, `chapters.rs`, holds what a chapter is and checks its goals. A cha
 | Residents | 80 |
 | Share of a day's finished trips made by transit | 50% |
 
-The snapshot gets one optional `chapter` value: which chapter, which goals have been met, and whether growth is waiting for jobs. An ordinary city has none, also on the West End map. The targets are not saved. They come from the chapter data.
+The snapshot gets one optional `chapter` value: which chapter, and which goals have been met. An ordinary city has none, also on the West End map. Targets and the jobs hint are not saved. They are worked out from the chapter data and the city.
 
-The core sends the UI what the card needs: for each goal its kind, whether it is met, the current value and the target, and for the whole chapter whether it is finished. TypeScript only shows these values and never works a goal out again.
+The chapter's id is a closed `ChapterId` type with one entry, `WestEnd`, like the type for map templates. The snapshot, the frame, the creation request and the native city store all use it, so an unknown id is refused when data is read and no later code has to deal with one.
+
+Loading refuses a chapter that can't be right: another map, size, driving side or economy than the chapter's own, a wrong number of goals, or more transit trips than trips.
+
+The core sends the UI what the card needs: for each goal its kind, whether it is met, the current value and the target, and for the whole chapter whether it is finished and whether growth is waiting for jobs. TypeScript only shows these values and never works a goal out again.
 
 The chapter's texts, pictures and "Later" entries live in a TypeScript catalog, `src/domain/catalog/chapters.ts`, next to the other catalogs. The campaign screen shows start money and goals before any city exists, so the catalog repeats those few numbers. A test creates the chapter with the real WASM build and compares them.
 
@@ -54,7 +58,9 @@ Every six game hours, right after the city has grown. The check also runs when n
 
 **Trip counts.** The closed day gets two more numbers, all finished trips and those by transit. They are counted during the day next to the day's fares. Trips that nobody could make are not in the total. The Creative economy closes no day and counts nothing, so chapters are always Standard.
 
-**The hint "Growth is waiting for jobs"** shows when there are more homes than jobs, no stop has room for a workplace, and the residents goal is still open. Growth already looks for exactly this, so the check reuses its site search.
+**The hint "Growth is waiting for jobs"** shows when at least one stop is served, there are more homes than jobs, no served stop has room for a workplace, and the residents goal is still open. It is worked out for every frame, not only every six hours. So it goes away as soon as the player zones shops near a stop, also while the game is paused.
+
+Growth already looks for exactly this, so the hint reuses its capacities and its site search and stops at the first site it finds. Trial: in the worst case, with 11 stops and no site at all, one check took 0.06 ms in a release build. That is cheap enough at 10 updates a second.
 
 ## D3 — The transit goal is 50%
 
@@ -76,7 +82,7 @@ Trial: the plain loop on Denman, Davie, Burrard and Robson with 11 stops, on $90
 
 ## D4 — Creating a chapter
 
-The backend method that builds a sandbox candidate takes either a sandbox request or a chapter id. The core fills in map, money, economy and driving side for a chapter. No tenth backend method is needed, and the hosts stay thin. Reset keeps the chapter and clears its goals.
+The backend method that builds a sandbox candidate takes either a sandbox request or a chapter id. The request is a tagged type with a `kind`, like the road structures, so a wrong field still gives a clear error. The core fills in map, money, economy and driving side for a chapter. No tenth backend method is needed, and the hosts stay thin. Reset keeps the chapter and clears its goals.
 
 The runtime gets one new operation, `startChapter`:
 
@@ -85,11 +91,13 @@ The runtime gets one new operation, `startChapter`:
 - If another city is open with unsaved changes, it is saved first, as when switching cities.
 - If the saved-city list can't be read, it stops with the usual message. Otherwise it could make a second city for the chapter.
 
-Continue is the ordinary load. When it fails, the campaign screen shows the ordinary message, and Start over still works, because it doesn't read the old save.
+Continue is the ordinary load. When it fails, the campaign screen shows the ordinary message, and Start over still works: the store reads the old record for its name and date, but nothing opens the old snapshot. A successful Start over also takes away the "Can't open" badge that the failed load left in the city list.
 
 ## D5 — Saved progress
 
-Each saved city gets a `chapter` mark next to its name and template: the chapter's id and whether it is finished, or nothing for an ordinary city. Create and update both write it, in the browser and in the desktop app. The runtime takes it from the running game when it saves, and never by opening a snapshot.
+Each saved city gets a `chapter` mark next to its name and template: the chapter's id and whether it is finished, or nothing for an ordinary city. Create writes it, and every update replaces it, in the browser and in the desktop app. The runtime takes it from the running game when it saves, and never by opening a snapshot.
+
+**Finishing is saved at once.** Autosave runs once a minute, and only the player's own edits make the browser ask before the tab closes. Without more, a finished chapter would still read In progress for up to a minute, and could be lost. So when the running game changes to finished, the runtime marks the city as edited by the player and saves it. Opening the campaign screen from a chapter's city with unsaved changes saves first too, in case that save failed or something else was being saved.
 
 The campaign screen reads only the saved-city list:
 
@@ -119,7 +127,9 @@ The schema goes from 21 to 22. The browser store moves to `caelum-city-saves-v17
 - on the New City screen of the first launch, in the free place where Cancel goes later;
 - in the City panel, next to New City.
 
-The link back at the top of the screen names where it goes: City library, New City, or the open city. `App.svelte` keeps one value for which menu is open instead of the present yes/no for New City. Game shortcuts are off while a menu or the results card is open.
+The link back at the top of the screen names where it goes: City library, New City, or the open city. `App.svelte` keeps one value for which menu is open instead of the present yes/no for New City. Like the other buttons in those two places, the new ones first store a city name that is still being typed.
+
+Game shortcuts are off while a menu or the results card is open. That includes the space bar, which the game canvas handles by itself: behind the results card it would start the clock.
 
 In the city list the chapter's city reads "Campaign · Vancouver" instead of its template name. In the top bar it reads "Campaign city".
 
@@ -129,9 +139,12 @@ The goals card is 300 px wide, under the top bar on the left, as in the mockup. 
 
 ![The folded goals card](../assets/2026-12-31-caelum-66-folded-goals.png)
 
-- While it is open, Fit leaves room for it on the left. The left inset travels with the board size, which every camera function already gets, so drawing, clicks and map text stay in step. Folded, it reserves nothing.
+- While it is open, Fit leaves room for it on the left. One function works out the left inset from the width of the map area, whether the city is a chapter, and whether the card is folded. The result travels with the board size, which every camera function already gets.
+  - The canvas, the map text and the Inspector card all use it. So clicks, labels and the Inspector stay on their tiles, and street names and the Inspector are not placed under the card.
+  - When the player has zoomed or moved the map, opening or folding the card leaves the map where it is, as opening a panel does today. Only a fitted map is fitted again.
+  - Folded, it reserves nothing.
 - In a map area under 900 px wide the card starts folded and reserves nothing when opened, as the map would get too small. This happens in a small window with a panel open.
-- Whether it is folded is not saved.
+- Whether it is folded is part of the UI state. It is not saved, and it starts fresh with each city.
 
 The results card opens when the running game reports the chapter as finished for the first time. It covers the game like a dialog and takes the focus. "Keep playing this city" closes it and starts the clock again. "Back to campaign" opens the campaign screen with the city still loaded and paused. After a reload a finished city opens without the card, and the goals card shows three ticks.
 

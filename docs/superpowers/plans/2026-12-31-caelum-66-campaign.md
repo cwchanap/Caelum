@@ -5,7 +5,9 @@
 
 One PR: the core, the request type of both hosts, both save stores, the runtime, three new screens or cards, a small music player and the docs. No new dependency.
 
-CP1 to CP4 don't need the asset tickets. They use short plain text, the capture of the starting map for the pictures, and a short generated tone in the music tests. CP5 needs CAELUM-67 (pictures), CAELUM-68 (music) and CAELUM-69 (text). The PR stays a draft until they are in, and no stand-in may be left at the end.
+CP1 to CP4 don't need the asset tickets. They use short plain text, the capture of the starting map for the pictures, and a short generated tone in the music tests. CP5 needs CAELUM-67 (pictures), CAELUM-68 (music) and CAELUM-69 (text), and no stand-in may be left at the end.
+
+**Do those three first.** Nothing blocks them, and all three are still Todo. The PR touches the save version, both stores, `App.svelte` and the game canvas, so it would conflict with most other work while it waits.
 
 ## Single-PR implementation plan
 
@@ -13,12 +15,13 @@ Each checkpoint ends with a green `cargo test --workspace && bun run check && bu
 
 ### CP1 — Chapters and goals in the core (D1 to D4)
 
-- [ ] `chapters.rs`: the West End chapter as data, the three kinds of goal, the check, and the jobs hint.
-- [ ] `model.rs`: the optional chapter progress on the snapshot, the day's trip counts next to `day_fares`, and the two counts on `ClosedDayEconomy`. Schema 22 in Rust and TypeScript.
+- [ ] `chapters.rs`: the West End chapter as data, the three kinds of goal, the check, and the jobs hint. Reuse `active_services`, `resolve_stop_access`, `map_names` and `Tile.avenue_side`. `router.rs` has to make the mode of a service readable.
+- [ ] `model.rs`: the closed `ChapterId`, the optional chapter progress on the snapshot (id and met goals only), the day's trip counts next to `day_fares`, and the two counts on `ClosedDayEconomy`. Schema 22 in Rust and TypeScript.
 - [ ] `trips.rs` and `operating_cost.rs`: count finished trips and transit trips where they finish, and close them with the day. Creative counts nothing.
 - [ ] `trips.rs`: run the check right after `grow_city`. When the last goal is met, pause and end the tick there, so that the clock stops at that moment for every tick size.
-- [ ] `growth.rs`: let the hint reuse the capacities and the site search instead of copying them.
-- [ ] `sandbox.rs`: the creation request is either a sandbox or a chapter id, with an error for an unknown chapter. Reset keeps the chapter and clears its goals.
+- [ ] `growth.rs`: let the hint reuse the capacities and the site search, and stop at the first site.
+- [ ] `persistence/map.rs`: refuse a chapter that doesn't match its own data, and more transit trips than trips.
+- [ ] `sandbox.rs` and `engine.rs`: the creation request is a tagged type, a sandbox or a `ChapterId`. Reset keeps the chapter and clears its goals.
 - [ ] `presentation.rs`: the chapter's goals with value and target, `finished`, and the hint, in the frame.
 - [ ] TypeScript: the wire types, `presentationView.ts`, and both backend adapters. Still nine backend methods.
 - [ ] Rust tests:
@@ -26,18 +29,20 @@ Each checkpoint ends with a green `cargo test --workspace && bun run check && bu
   - streets: a corner stop counts for one street, both rows of a widened street count, and a metro line or a line without a bus doesn't count;
   - the chapter's street names exist on its map;
   - trip counts leave out unserved trips and start again at midnight;
-  - the hint shows and goes away once jobs are zoned near a stop;
+  - the hint doesn't show before a stop is served, and goes away in the answer to the zoning itself, while the game is paused;
   - save and load in the middle keeps goals and counts, and reset clears them;
   - one coarse tick and many fine ticks finish at the same moment with the same snapshot;
+  - loading refuses a chapter with the wrong map, economy or number of goals;
   - an ordinary West End city has no chapter.
 - [ ] Two Rust tests for the balance, with the loop from the table below: four buses finish within 7 days, and one bus doesn't meet goal 3 in 10 days. With ticks of 10 seconds a game day takes a bit over a second in a debug build.
 
 ### CP2 — Saved progress and starting a chapter (D4, D5)
 
-- [ ] `citySaveStore.ts` with its three TypeScript stores, and `city_store.rs`: the `chapter` mark in the record, the list entry, create and update. Cover it once in the shared store contract test.
+- [ ] `citySaveStore.ts` with its three TypeScript stores, and `city_store.rs`: the `chapter` mark in the record, the list entry, create and update. Update replaces the old mark, and rename keeps it. Cover it once in the shared store contract test.
 - [ ] Stores: `caelum-city-saves-v17` with version 17, and `cities-v17`, with the tests that check that old records stay untouched.
-- [ ] `workingSaveRuntime.ts`: `startChapter`, for a new city and for Start over. Every save sends the mark from the running game.
-- [ ] Runtime tests: the name gets a number when it is taken; Start over keeps the id, name and date of creation; another unsaved city is saved first; a failed list read or write changes nothing; the mark becomes finished with the next save after the last goal.
+- [ ] `workingSaveRuntime.ts`: `startChapter`, for a new city and for Start over. The free name uses `findDuplicateCityName`, like New City. The runtime's host gets a way to ask the running game for its mark, and every save sends it.
+- [ ] `createGameRuntime.ts`: when an accepted update changes the chapter from not finished to finished, mark the city as edited by the player, save it and open the results card. This belongs beside the check for the end-of-day message, and the open card is part of `UiState`.
+- [ ] Runtime tests: the name gets a number when it is taken; Start over keeps the id, name and date of creation; another unsaved city is saved first; a failed list read or write changes nothing; the last goal is saved at once, without waiting for autosave; if that save fails, the leave prompt stays on; Start over on a finished chapter clears the mark.
 - [ ] Native round trip in `src-tauri/src/lib.rs`, with the mock webview and temporary store that are there: build the chapter by its id, create the record, list it, update it as finished, read it and restore it. All through IPC.
 
 ### CP3 — The Campaign screen and the ways to it (D6)
@@ -45,18 +50,22 @@ Each checkpoint ends with a green `cargo test --workspace && bun run check && bu
 - [ ] `src/domain/catalog/chapters.ts`: texts, pictures, start money and goal numbers of the West End, and the three "Later" entries. Test it against a chapter from the real WASM build.
 - [ ] `CampaignScreen.svelte`: chapter list, details, the three states, the question before Start over, errors, and the map credit.
 - [ ] A capture of the real starting map for the large picture, taken with `debugCaptureFrame` as the art README describes, and listed there.
-- [ ] `App.svelte`: one value for the open menu instead of `showNewCity`. Shortcuts are off in every menu.
-- [ ] The three buttons: `CityLibraryScreen.svelte`, `NewCityScreen.svelte` on first launch, and `CityPanel.svelte`.
+- [ ] `App.svelte`: one value for the open menu instead of `showNewCity`. Shortcuts are off in every menu. Opening the campaign from a chapter's city with unsaved changes saves first. A successful Start over clears the city's failed-load mark and message.
+- [ ] The three buttons: `CityLibraryScreen.svelte`, `NewCityScreen.svelte` on first launch, and `CityPanel.svelte`. The library and the panel use their existing steps that first store a name being typed.
 - [ ] `CityList.svelte` and `Topbar.svelte`: the campaign labels.
-- [ ] UI tests: each state shows its badge and buttons, "Later" can't be started, Start over needs the second click, and each way in leads back to where it came from.
+- [ ] UI tests: each state shows its badge and buttons, "Later" can't be started, Start over needs the second click, each way in leads back to where it came from, a failed Continue followed by Start over leaves no "Can't open" badge, and a name being typed isn't lost.
 
 ### CP4 — Goals card, results card and music (D7, D8)
 
 - [ ] `GoalsCard.svelte`: goals, progress bars, hint, and fold.
-- [ ] `boardTransform.ts`: a left inset as part of the board size, set by `createGameHost.ts` and `MapTextOverlay.svelte` from one shared value. Opening or folding the card keeps the player's own zoom, and only a fitted map is fitted again.
-- [ ] `ChapterResultsCard.svelte`: opens when the running game changes from not finished to finished, never on load. It holds the focus until a button is pressed.
+- [ ] `uiState.ts`: whether the card is folded, with a third value for "not chosen yet", which folds it by itself under 900 px.
+- [ ] `boardTransform.ts`: a left inset as part of the board size, and one function that works it out. It has four users: `createGameHost.ts`, `MapTextOverlay.svelte`, `InspectPanel.svelte` with `inspectorPlacement.ts`, and `GoalsCard.svelte`.
+  - `MapTextOverlay.svelte`: the inset also limits where street names and the cursor label may go.
+  - `inspectorPlacement.ts`: the inset also moves the left edge of the free area.
+  - `createGameHost.ts`: a new inset goes through `rebaseForResize`, like a new size. The canvas itself doesn't change size then, so no resize event comes.
+- [ ] `ChapterResultsCard.svelte`: opens when the running game changes from not finished to finished, never on load. It holds the focus until a button is pressed. While it is open, `onTogglePause` in `createGameRuntime.ts` does nothing, so the space bar can't start the clock.
 - [ ] `src/audio/chapterMusic.ts` and the button above the zoom buttons in `GameCanvas.svelte`. The choice is stored like `src/ui/lastPlayedCity.ts`.
-- [ ] Tests: a click on the map hits the same tile that is drawn there, with the left inset and without it; map text moves along; the results card doesn't return after a load; music starts, stops and stays off with a fake audio context.
+- [ ] Tests: a click on the map hits the same tile that is drawn there, with the left inset and without it; map text and the Inspector card stay with their tile; a zoomed map doesn't move when the card is folded or opened; space does nothing behind the results card, also after a click beside it; the results card doesn't return after a load; music starts, stops and stays off with a fake audio context.
 
 ### CP5 — Final assets and docs
 
@@ -68,7 +77,7 @@ Each checkpoint ends with a green `cargo test --workspace && bun run check && bu
 
 | Risk | Mitigation |
 | --- | --- |
-| The asset tickets are late. | Only CP5 needs them. The PR stays a draft. |
+| The PR waits as a draft for the asset tickets and conflicts with other work. | Do CAELUM-67, 68 and 69 first. If the code has to start earlier, merge main in after each checkpoint. |
 | A later change to waits or speeds makes the transit goal too easy or impossible. | The balance test plays the loop with one and with four buses on every run. |
 | The left inset is missed in one camera function, and clicks land beside the tile. | It is part of the board size that all of them already take. CP4 tests clicks and map text together. |
 | Start over destroys a city by mistake. | It asks first, and the new map is built before the old save is replaced. |
@@ -85,14 +94,16 @@ An agent runs all checks through automated suites and browser MCP tools, with th
    - Build the loop from the table below with four buses and start the clock. Goal 1 is ticked at the next six-hour mark.
    - Let the days pass with `runtime.tick`, as `routes.spec.ts` does. In real time they would take about 15 minutes.
    - Before the last goal is met, save, reload the page and choose Continue. Goals and progress are the same as before.
-   - Play on until the chapter is finished. The clock stops and the results card shows the same day, residents and money as the top bar. "Keep playing this city" starts the clock again.
-   - The campaign screen says Done. After Start over it says In progress, with the same city name and $90,000 again. After deleting the city it says Ready.
+   - Play on until the chapter is finished. The clock stops and the results card shows the same day, residents and money as the top bar. Space doesn't start the clock, "Keep playing this city" does.
+   - Start over. The campaign screen says In progress, with the same city name and $90,000 again. Build the loop and finish once more, and press "Back to campaign" at once. The screen says Done, without waiting for autosave, and still does after a reload.
+   - Delete the city. The chapter says Ready.
    - With another city named "West End", the chapter's city is called "West End 2".
    - An ordinary New City on the West End map has no goals card, no music button and no chapter mark.
 4. **Visual parity (browser MCP):**
    - Compare with the mockups on the [Plane ticket](https://app.plane.so/cwchanap/browse/CAELUM-66/) at 1440 × 900: campaign screen, city library, goals card, results card. Accepted differences: 50% instead of 40%, the final pictures and text, no street names in the large picture, and the real city on the map.
    - Compare with the three pictures in the spec: the started chapter, the question before Start over, and the folded goals card.
    - At 1280 × 720 and 1024 × 768 every button of the campaign screen, the first-launch New City screen and the results card is inside the window. The goals card doesn't cover the zoom and music buttons.
+   - With the open goals card, select a building near the left edge of the map, both fitted and zoomed in. The Inspector points at it and isn't under the card.
    - Fit with the open goals card leaves the whole map to its right. With the folded card the map is centred again.
    - Capture the map with `debugCaptureFrame`, and repeat the goals card capture with the Canvas2D fallback.
    - Attach the captures to the PR.
