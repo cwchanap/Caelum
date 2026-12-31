@@ -269,8 +269,7 @@ minute while the active city is dirty; a finished chapter saves immediately
 instead of waiting for autosave, and opening Campaign from a chapter city
 flushes unsaved changes first. Save history and recovery are deferred (HPA-347),
 so no animation-frame latency budget applies yet; revisit a worker or other
-host-execution boundary only if background saving is actually adopted and
-causes observable jank.
+host-execution boundary if autosave causes observable jank.
 
 ### Sandbox factory and reset
 
@@ -512,7 +511,8 @@ map to the remaining space.
 
 `ChapterResultsCard.svelte` opens only when the running city's chapter first
 becomes finished, never on load. It is a focus-holding modal showing the same
-day, residents, transit share and money as the top bar; both buttons disable
+day, residents and money as the top bar, and also shows the chapter's transit
+share; both buttons disable
 while persistence is busy and work again after a failed save. "Keep playing this
 city" closes it and explicitly unpauses; "Back to campaign" closes it paused,
 flushes the chapter mark and opens Campaign. While it is open, `onTogglePause`
