@@ -280,6 +280,21 @@ Export: exterior flood-fill chroma-matte of the `#ff00ff` background with edge d
 
 The `Blank Grid` and `Small Town` cards use full Small-map captures from the current-main archive described above, with cream letterboxing (map rows y91–419 on cream `#f2eedd`; the New City frames crop to the 512/324 window inside it). The Small Town composite replaces the old flat building fills with the corresponding underlying grass tile colours, then overlays the six sprite exports at the origins in `crates/caelum-core/src/sandbox.rs`. The `Blank Grid` card contains no generated infrastructure; all roads and trees are from the game render. The archive captures were made with Playwright against the current-main archive at `c383db4` with a 1440×900 viewport. The `Crossroads` card was recaptured from the live game at this repository's `8c8d1c84` (HPA-983) with the same 1440×900 viewport: a fresh Small Crossroads city created through the real New City UI, camera Fit, no HUD in frame, the full 28×18 board (1152×740 device pixels at Fit), frame read through the dev-only `debugCaptureFrame` seam, cropped to the board rectangle, proportionally scaled to 512×329 and letterboxed centred on the sampled cream `rgb(242, 238, 221)` as lossy WebP (quality 90). Its four arm-end turnarounds are from the game render. The `West End` card (CAELUM-65) was captured the same way from a fresh West End city (Medium, 56×36), without the map names, which are DOM text and not part of the frame.
 
+### Campaign art (CAELUM-67)
+
+The built-in image generator used the City Library art for both chapter cards and `build-categories/transit.webp` for the badge. The cards are 800×512 WebPs (quality 92) for 167×107 slots. The 512×512 lossless badge has a transparent margin and displays at 84×84.
+
+For both cards, start with the [reusable prompt prefix](#reusable-prompt-prefix), then append the following and the scene below.
+
+> Create one full-bleed landscape chapter illustration, 25:16. Match the RIGHT half of the City Library reference across the WHOLE frame. Zoom in to a handful of large blocks readable at 167×107. Square-on grid, slate #5f6d75 streets, warm #4c3a34 outlines, #f7eedf trim, terracotta hipped roofs, blue-grey glass rooftop panels, round leafy trees. No letters, numbers, logos, flags, UI or frame.
+
+- `campaign/chapter-west-end.webp` — Vancouver West End on a sunny morning. A graceful crescent of warm sand, white foam and clear blue water fills the lower left corner. A lush green park with a winding cream path hugs the beach. A single large blue and cream city bus seen from above on the central horizontal avenue is the focal point. Low houses and a pair of taller office towers on the right.
+- `campaign/chapter-later.webp` — An inland district waiting to be explored, deliberately anonymous. Quiet colours of sage, dusty terracotta and misty blue. Soft, sunlit, translucent banks of light cloud drift over the upper left and lower right corners, partly obscuring rooftops. Keep a crossroads, homes and trees clearly visible in the middle. Peaceful, inviting. No landmarks, coast or vehicles.
+
+For `campaign/chapter-complete.webp` use this standalone prompt.
+
+> Square chapter completion badge for Sunny Diorama. One perfectly round leaf-green enamel disc with warm dark brown #4c3a34 outline and thin cream inset ring. On it a friendly simplified front view of the reference blue and cream transit bus, with a large bold ivory check mark immediately below it. Strong clean silhouette, generous spacing, legible at 84×84. Flat colours and subtle edge highlights. No train, lettering, route sign, numbers, logo, ribbon, stars or shadow. Centre the entire disc with a small clear margin on transparent background.
+
 ### Local visual and export checks
 
 - All 50 required source files are present at the specified paths, plus `build-items/road-dualBus.webp` (CAELUM-75). The 12 map sprites have their exact catalog footprint, the three trees are 192×192 with alpha touching each canvas edge, and the four category and 27 item illustrations are 256×256 with nonempty transparent backgrounds.
