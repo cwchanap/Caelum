@@ -172,17 +172,24 @@ error, and the six-operation
 no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
-`startChapter(chapterId)` starts a chapter or starts one over. With no saved
-city for the chapter it builds the chapter candidate, names it from the
-chapter's base name with the shared duplicate rule ("West End", then
-"West End 2", and so on), writes the new record with an unfinished chapter mark,
-and opens it. With an existing chapter city it is Start over: the candidate is
-built and written over the same saved city first, keeping its id, name and
-creation date, and then opened. Another open city with unsaved changes is saved
-first. If writing fails, the old save and open game stay untouched. If the new
-map was written but cannot be opened and the old game of that same city was open,
+`startChapter(chapterId, replaceCityId?)` is create-only unless a confirmed
+replacement id is supplied. With no saved city for the chapter it builds the
+chapter candidate, names it from the chapter's base name with the shared
+duplicate rule ("West End", then "West End 2", and so on), writes the new record
+with an unfinished chapter mark, and opens it. If a chapter city already exists,
+a create-only call is refused with `chapterExists` and changes nothing — no
+pre-save, build, or write runs. Start over passes the existing city's id as
+`replaceCityId`; the runtime requires the found chapter city to have that id
+(a mismatch or missing chapter city is refused with `chapterMismatch` before any
+pre-save, build, or write), then builds the candidate and writes it over the
+same saved city first, keeping its id, name and creation date, and opens it.
+Another open city with unsaved changes is saved first when the request proceeds.
+If writing fails, the old save and open game stay untouched. If the new map was
+written but cannot be opened and the old game of that same city was open,
 active-city identity is cleared so a later save cannot overwrite the new map;
-an unrelated open city stays open. The chapter list reads only the saved-city
+an unrelated open city stays open. `App.svelte` calls `startChapter(chapterId)`
+for Start chapter and passes the displayed chapter city's id as `replaceCityId`
+for the confirmed Start over. The chapter list reads only the saved-city
 summaries.
 
 When an accepted update first turns the running chapter from not finished to
