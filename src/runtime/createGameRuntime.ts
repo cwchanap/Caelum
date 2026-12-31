@@ -402,8 +402,10 @@ export async function createGameRuntime(
     onTick: (deltaSeconds) => api.tick(deltaSeconds),
     onTogglePause: () => {
       // The canvas mounts only in gameplay and unmounts for New
-      // City/library; keep parity with that same active-city identity.
-      if (workingSave.getView().activeCity !== null) {
+      // City/library; keep parity with that same active-city identity. The
+      // modal results card also owns the screen, so Space behind it is inert
+      // even after a click beside the card moves focus off the dialog.
+      if (workingSave.getView().activeCity !== null && !ui.chapterResultsOpen) {
         void api.togglePause();
       }
     },
@@ -1751,6 +1753,24 @@ export async function createGameRuntime(
     });
   };
 
+  /** Both results-card exits close the modal and send an explicit pause state:
+   *  Keep playing resumes, Back to campaign keeps the city paused. */
+  const closeChapterResultsFor = (
+    paused: boolean,
+  ): Promise<RuntimeSnapshot> => {
+    if (dead) return Promise.resolve(getSnapshot());
+    if (workingSave.isBusy() || !ui.chapterResultsOpen) {
+      return Promise.resolve(getSnapshot());
+    }
+    return enqueueDispatch(
+      { type: "setPaused", paused },
+      (_applied, currentUi) => ({
+        ...currentUi,
+        chapterResultsOpen: false,
+      }),
+    );
+  };
+
   const handleEscape = (): RuntimeSnapshot => {
     if (workingSave.isBusy()) return getSnapshot();
     if (ui.drag !== null) return api.cancelDrag();
@@ -2216,6 +2236,12 @@ export async function createGameRuntime(
         ? commit(state, ui)
         : commit(state, { ...ui, goalsCardFolded: folded });
     },
+    keepPlayingChapter() {
+      return closeChapterResultsFor(false);
+    },
+    closeChapterResults() {
+      return closeChapterResultsFor(true);
+    },
     armRoad(preset) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();
@@ -2394,10 +2420,15 @@ export async function createGameRuntime(
     },
     togglePause() {
       if (dead) return Promise.resolve(getSnapshot());
-      return enqueueComputedDispatch(() => ({
-        type: "setPaused",
-        paused: !state.paused,
-      }));
+      if (ui.chapterResultsOpen) return Promise.resolve(getSnapshot());
+      return enqueueComputedDispatch(() =>
+        ui.chapterResultsOpen
+          ? null
+          : {
+              type: "setPaused",
+              paused: !state.paused,
+            },
+      );
     },
     setSpeed(speed) {
       if (dead) return Promise.resolve(getSnapshot());
