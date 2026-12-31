@@ -98,10 +98,16 @@ Durable storage current state:
 owns one active city, one busy gate, and dirty state split into the durable
 `dirty` bit (autosave, switch pre-saves, native close saves) and the
 player-edit `playerDirty` bit (amber chip, browser leave prompt). Its
-`startChapter(chapterId)` builds a chapter city for a new save (named "West End",
-then "West End 2", and so on when taken) or, for Start over, replaces the
-existing chapter city in place with the same id, name and creation date; a
-finished chapter also saves at once instead of waiting for the minute autosave.
+`startChapter(chapterId, replaceCityId?)` is create-only by default: it builds a
+chapter city for a new save (named "West End", then "West End 2", and so on when
+taken) and refuses with `chapterExists` — before any pre-save, build, or write —
+if a chapter city already exists. Start over passes the confirmed existing
+city's id as `replaceCityId`; the runtime refuses a mismatch or missing chapter
+city with `chapterMismatch` before any pre-save, build, or write, and on a match
+replaces the existing chapter city in place with the same id, name and creation
+date. `App.svelte` calls `startChapter(chapterId)` for Start chapter and passes
+the displayed chapter city's id as `replaceCityId` for the confirmed Start over.
+A finished chapter also saves at once instead of waiting for the minute autosave.
 The active-development
 scope supports one runtime from `src/main.ts`; multi-window ownership is not a
 supported workflow.
