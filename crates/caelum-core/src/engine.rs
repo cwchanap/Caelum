@@ -18,7 +18,7 @@ use crate::road_topology::RoadTopology;
 use crate::route_editor;
 use crate::route_lifecycle;
 use crate::sandbox::{
-    canonical_default_request, create_sandbox_candidate, sandbox_candidate_from_persisted_rules,
+    canonical_default_request, create_sandbox_candidate, sandbox_candidate_for_reset,
     SandboxCandidate, SandboxCreationError, SandboxCreationRequest, SandboxResetError,
 };
 use crate::stop_access;
@@ -345,9 +345,11 @@ impl GameEngine {
 
     pub fn reset(&mut self) -> Result<PresentationUpdate, SandboxResetError> {
         // The rules don't carry the side; the current map does (CAELUM-70 D1).
-        let candidate = sandbox_candidate_from_persisted_rules(
+        // A chapter rebuilds from its own data and starts with its goals open.
+        let candidate = sandbox_candidate_for_reset(
             &self.snapshot.rules,
             self.snapshot.map.driving_side,
+            self.snapshot.chapter.as_ref().map(|progress| progress.id),
         )?;
         *self = Self::from_parts(candidate.snapshot, candidate.road_topology);
         Ok(self.presentation())

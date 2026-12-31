@@ -34,7 +34,7 @@ const WINDOW_END: f64 = 730.0;
 /// the first `DUE` derived Workers carry a day-0 outbound wake and become due
 /// inside the window; every other citizen is future-scheduled on day 1.
 fn scale_snapshot(all_future: bool) -> GameSnapshot {
-    let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: "smallTown".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

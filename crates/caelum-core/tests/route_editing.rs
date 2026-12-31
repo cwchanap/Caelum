@@ -1491,7 +1491,7 @@ fn route_lifecycle_world_position(
 
 #[test]
 fn crossroads_east_arm_bus_loop_resolves_both_service_legs_without_extra_roads() {
-    let snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: "crossroads".to_string(),
         map_size: "small".to_string(),
         economy_preset: "creative".to_string(),
@@ -1564,7 +1564,7 @@ fn bus_world_position(state: &GameSnapshot, vehicle: &Vehicle) -> TripPosition {
 }
 
 fn crossroads_engine(driving_side: &str) -> GameEngine {
-    let snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: "crossroads".to_string(),
         map_size: "small".to_string(),
         economy_preset: "creative".to_string(),

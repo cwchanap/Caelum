@@ -15,7 +15,10 @@ fn point(x: i32, y: i32) -> Point {
 
 fn blank_engine() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid")
 }
@@ -639,7 +642,10 @@ fn two_way_stroke_rejects_isolated_perpendicular_one_way_tile() {
 #[test]
 fn reverse_lane_reuse_is_classified_before_forward_endpoint_links() {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut state =
         caelum_core::create_sandbox_snapshot(request).expect("blank grid fixture should build");
     // A westbound tile left isolated in the reverse row.

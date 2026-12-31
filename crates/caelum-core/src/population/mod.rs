@@ -11,10 +11,8 @@ pub(crate) use schedule::{
     scheduler_boundary_generation, scheduler_due_key_count, snapshot_sims, TripResolution,
 };
 
-pub use schedule::TripDemand;
-
-#[cfg(test)]
 pub(crate) use schedule::population_count;
+pub use schedule::TripDemand;
 
 fn scheduled_time_seconds(day: u32, minute: u16) -> f64 {
     f64::from(day) * GAME_DAY_SECONDS
@@ -47,7 +45,7 @@ mod tests {
     use crate::sandbox::{create_sandbox_snapshot, SandboxCreationRequest};
 
     pub(super) fn population_fixture() -> GameSnapshot {
-        let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+        let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
             template_id: "smallTown".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),
@@ -248,7 +246,7 @@ mod tests {
     // === Task 3: targeted ECS building reconciliation ===
 
     fn reconcile_sandbox(time: f64) -> GameSnapshot {
-        let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+        let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
             template_id: "smallTown".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),

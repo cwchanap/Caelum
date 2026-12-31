@@ -64,7 +64,7 @@ fn no_transit_commute_fixture(distance: i32) -> (GameSnapshot, RoadTopology, Poi
 }
 
 fn blank_engine() -> GameEngine {
-    GameEngine::from_sandbox_request(SandboxCreationRequest {
+    GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),
@@ -613,7 +613,7 @@ fn a_trip_with_a_change_counts_the_wait_of_both_lines() {
     // One blank-grid corridor, two consecutive 2-stop loops sharing the
     // middle stop. The default crossroads template's one-way cross street
     // would cut the corridor at x=14, so the fixture uses a blank grid.
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),
@@ -687,7 +687,7 @@ fn a_trip_with_a_change_counts_the_wait_of_both_lines() {
 /// needs the large blank grid.
 #[test]
 fn a_person_who_drives_with_two_buses_takes_the_bus_with_four() {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "large".to_string(),
         economy_preset: "standard".to_string(),

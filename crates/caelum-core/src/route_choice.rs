@@ -144,7 +144,7 @@ mod tests {
     /// wait is the line's real half-interval, the one-vehicle line beats the
     /// 120 s car access at free flow on this geometry, so the OD plans transit.
     fn batch_fixture() -> (GameSnapshot, RoadTopology) {
-        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
             template_id: "blankGrid".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),
@@ -191,7 +191,7 @@ mod tests {
     /// (about 360 + 220 s) and the car (about 174 s) wins at free flow against
     /// the 220 s walk — the OD the no-mutation assertions need.
     fn car_winning_fixture() -> (GameSnapshot, RoadTopology) {
-        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
             template_id: "blankGrid".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),

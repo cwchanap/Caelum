@@ -184,7 +184,7 @@ fn bus_fractional_progress_fixture() -> (GameSnapshot, f64) {
     // the bus path and its pinned progress arithmetic are unchanged.
     let home = Point { x: 2, y: 3 };
     let workplace = Point { x: 22, y: 1 };
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

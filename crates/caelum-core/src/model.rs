@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 21;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 22;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +29,23 @@ impl SandboxTemplateId {
             Self::WestEnd => "westEnd",
         }
     }
+}
+
+/// A playable campaign chapter. Closed like [`SandboxTemplateId`]: an unknown
+/// id is refused when data is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChapterId {
+    WestEnd,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterProgress {
+    pub id: ChapterId,
+    /// One flag per goal of the chapter, in its declared order. A goal stays
+    /// met once met; targets and live values are worked out from the chapter.
+    pub met_goals: Vec<bool>,
 }
 
 /// Player-chosen sandbox map size. West End comes in Medium only; every other
@@ -290,6 +307,10 @@ pub struct ClosedDayEconomy {
     pub day: u32,
     pub fares: u32,
     pub running_costs: u32,
+    /// Finished trips of the closed day, including transit trips.
+    pub trips: u32,
+    /// Finished trips of the closed day that used transit.
+    pub transit_trips: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -304,9 +325,16 @@ pub struct GameSnapshot {
     pub budget: i32,
     /// Current day's posted fare total (saturating; reset at each boundary).
     pub day_fares: u32,
+    /// Current day's finished trips (Arrived or Late; unserved excluded).
+    pub day_trips: u32,
+    /// Current day's finished trips that used transit.
+    pub day_transit_trips: u32,
     /// Summary of the most recently closed day; `None` until the first
     /// midnight boundary (day zero has no prior day to close).
     pub last_closed_day: Option<ClosedDayEconomy>,
+    /// Optional campaign progress. Ordinary cities, including ordinary West
+    /// End sandboxes, carry none.
+    pub chapter: Option<ChapterProgress>,
     pub rules: GameRules,
     pub map: GameMap,
     pub buildings: Vec<PlacedBuilding>,

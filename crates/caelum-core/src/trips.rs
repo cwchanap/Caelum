@@ -5,8 +5,8 @@ use bevy_ecs::prelude::{Schedule, World};
 use crate::clock::{self, GAME_DAY_SECONDS};
 use crate::commute::{trip_deadline_seconds, WALK_SECONDS_PER_TILE};
 use crate::model::{
-    ActiveTrip, GameSnapshot, Metrics, Point, RoutePlan, TransitMode, TripPosition, TripPurpose,
-    TripStatus,
+    ActiveTrip, EconomyPreset, GameSnapshot, Metrics, Point, RoutePlan, TransitMode, TripPosition,
+    TripPurpose, TripStatus,
 };
 use crate::population;
 use crate::road_topology::RoadTopology;
@@ -248,12 +248,23 @@ pub(crate) fn tick_trips(
             substep_delta = final_time - next.time;
         }
 
-        let (advanced, resolution_changed) =
+        let (advanced, resolution_changed, crossed_growth_time) =
             advance_tick_substep(&next, &road_flow, substep_delta, world);
         next = advanced;
         population_changed |= resolution_changed;
         steps += 1;
         population_changed |= apply_due_world_events(&next, world, population_schedule);
+        if crossed_growth_time.is_some()
+            && crate::chapters::check_chapter_progress(
+                &mut next,
+                population::population_count(world),
+            )
+        {
+            return TickAdvance {
+                snapshot: next,
+                population_changed,
+            };
+        }
     }
 
     population_changed |= apply_due_world_events(&next, world, population_schedule);
@@ -328,10 +339,12 @@ fn advance_tick_substep(
     flow: &traffic::RoadFlow,
     delta_seconds: f64,
     world: &mut World,
-) -> (GameSnapshot, bool) {
+) -> (GameSnapshot, bool, Option<f64>) {
     let previous_day = state.day;
     let mut next = state.clone();
     next.time += delta_seconds;
+    next.time = crate::growth::snap_to_growth_time(next.time);
+    let delta_seconds = next.time - state.time;
     sync_clock(&mut next);
     crate::operating_cost::apply_day_boundary_charge(&mut next, previous_day);
 
@@ -360,10 +373,11 @@ fn advance_tick_substep(
         &just_boarded_trip_ids,
         world,
     );
-    if let Some(growth_time) = crate::growth::crossed_growth_time(state.time, advanced.time) {
+    let crossed_growth_time = crate::growth::crossed_growth_time(state.time, advanced.time);
+    if let Some(growth_time) = crossed_growth_time {
         population_changed |= crate::growth::grow_city(&mut advanced, world, growth_time);
     }
-    (advanced, population_changed)
+    (advanced, population_changed, crossed_growth_time)
 }
 
 /// The narrow eligibility half of the old broad pre-pass: its only job is to
@@ -513,9 +527,27 @@ fn advance_active_trips_with_zero_delta_ids(
                 &result.trip,
             ))
         });
+    let completed_trip_count: u32 = results.iter().map(|result| result.completed_trips).sum();
+    let completed_transit_trip_count = results
+        .iter()
+        .filter(|result| result.completed_trips > 0)
+        .filter(|result| {
+            result
+                .trip
+                .route_plan
+                .as_ref()
+                .is_some_and(plan_used_transit)
+        })
+        .count() as u32;
 
     let mut next = state.clone();
     crate::transit_income::apply_transit_income(&mut next, total_transit_income);
+    if next.rules.economy_preset == EconomyPreset::Standard {
+        next.day_trips = next.day_trips.saturating_add(completed_trip_count);
+        next.day_transit_trips = next
+            .day_transit_trips
+            .saturating_add(completed_transit_trip_count);
+    }
     next.active_trips = Vec::with_capacity(results.len());
     // Collect terminal transition rows before removing trips, then feed them
     // back to the ECS population world.
@@ -1417,7 +1449,7 @@ mod tests {
     fn route_choice_batch_fixture() -> (GameSnapshot, RoadTopology, Point, Point) {
         let home = Point { x: 2, y: 4 };
         let workplace = Point { x: 11, y: 4 };
-        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
             template_id: "blankGrid".to_string(),
             map_size: "medium".to_string(),
             economy_preset: "standard".to_string(),
@@ -1656,7 +1688,7 @@ mod tests {
     fn two_road_fixture() -> (GameSnapshot, RoadTopology, Point, Point) {
         let home = Point { x: 3, y: 9 };
         let workplace = Point { x: 13, y: 9 };
-        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+        let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
             template_id: "blankGrid".to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),

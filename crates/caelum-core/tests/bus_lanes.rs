@@ -33,7 +33,10 @@ fn column(x: i32, ys: std::ops::RangeInclusive<i32>) -> Vec<Point> {
 
 fn blank_engine() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     GameEngine::from_sandbox_request(request).expect("blank grid builds")
 }
 

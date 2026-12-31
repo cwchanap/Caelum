@@ -25,7 +25,10 @@ fn engine_for(snapshot: &GameSnapshot, preset: EconomyPreset, budget: i32) -> Ga
 
 fn blank_engine_for(preset: EconomyPreset, budget: i32) -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let engine = GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid");
     engine_for(&engine.snapshot(), preset, budget)

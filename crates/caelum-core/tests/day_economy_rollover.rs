@@ -22,7 +22,10 @@ fn road_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
 
 fn blank_engine_with_two_bus_fleet() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut engine =
         GameEngine::from_sandbox_request(request).expect("blank grid fixture request stays valid");
 
@@ -129,6 +132,8 @@ fn midnight_rollover_closes_the_old_day_and_the_00_00_fare_belongs_to_the_new_da
             day: 0,
             fares: 0,
             running_costs: 800,
+            trips: 0,
+            transit_trips: 0,
         }),
         "day zero closes with the two-bus debit before the midnight fare"
     );
@@ -148,6 +153,8 @@ fn midnight_rollover_closes_the_old_day_and_the_00_00_fare_belongs_to_the_new_da
             day: 1,
             fares: 200,
             running_costs: 800,
+            trips: 2,
+            transit_trips: 1,
         }),
     );
     assert_eq!(closed_day_one.day_fares, 0);
@@ -157,7 +164,10 @@ fn midnight_rollover_closes_the_old_day_and_the_00_00_fare_belongs_to_the_new_da
 #[test]
 fn zero_cost_zero_fare_day_still_closes_a_real_summary() {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut engine =
         GameEngine::from_sandbox_request(request).expect("blank grid fixture request stays valid");
     let starting_budget = engine.snapshot().budget;
@@ -173,6 +183,8 @@ fn zero_cost_zero_fare_day_still_closes_a_real_summary() {
             day: 0,
             fares: 0,
             running_costs: 0,
+            trips: 0,
+            transit_trips: 0,
         }),
     );
     assert_eq!(snapshot.day_fares, 0);

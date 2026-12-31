@@ -5,9 +5,9 @@ mod trips;
 
 pub use error::SnapshotLoadError;
 pub(crate) use error::{
-    AssignmentError, DerivedStateError, EntityError, EntityKind, EntityRef, MapSize, ModeError,
-    NumericError, OwnershipError, PersistenceError, PersistenceResult, RoadStructureError,
-    SnapshotField, TileError,
+    AssignmentError, ChapterError, DerivedStateError, EntityError, EntityKind, EntityRef, MapSize,
+    ModeError, NumericError, OwnershipError, PersistenceError, PersistenceResult,
+    RoadStructureError, SnapshotField, TileError,
 };
 
 use crate::model::{GameSnapshot, SnapshotSchemaProbe, SNAPSHOT_SCHEMA_VERSION};

@@ -167,7 +167,10 @@ fn shared_access_existing_route_engine() -> GameEngine {
 
 fn blank_engine() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     GameEngine::from_sandbox_request(request).expect("blank grid fixture request is valid")
 }
 

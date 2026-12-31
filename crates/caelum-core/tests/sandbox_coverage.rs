@@ -50,7 +50,7 @@ use caelum_core::{
 };
 
 fn request(template_id: &str, starting_capital: f64) -> SandboxCreationRequest {
-    SandboxCreationRequest {
+    SandboxCreationRequest::Sandbox {
         template_id: template_id.to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),
@@ -113,7 +113,10 @@ fn blank_grid_factory_compiles_topology_without_invoking_template_invariant_erro
 fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
     let unknown_template = {
         let mut req = request("blankGrid", 0.0);
-        req.template_id = "nope".to_string();
+        let SandboxCreationRequest::Sandbox { template_id, .. } = &mut req else {
+            unreachable!("request is a sandbox");
+        };
+        *template_id = "nope".to_string();
         validate_request(req).unwrap_err()
     };
     assert_eq!(
@@ -127,7 +130,10 @@ fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
 
     let unknown_economy = {
         let mut req = request("blankGrid", 0.0);
-        req.economy_preset = "nope".to_string();
+        let SandboxCreationRequest::Sandbox { economy_preset, .. } = &mut req else {
+            unreachable!("request is a sandbox");
+        };
+        *economy_preset = "nope".to_string();
         validate_request(req).unwrap_err()
     };
     assert_eq!(
@@ -137,7 +143,13 @@ fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
 
     let null_capital = {
         let mut req = request("blankGrid", 0.0);
-        req.starting_capital = None;
+        let SandboxCreationRequest::Sandbox {
+            starting_capital, ..
+        } = &mut req
+        else {
+            unreachable!("request is a sandbox");
+        };
+        *starting_capital = None;
         validate_request(req).unwrap_err()
     };
     assert_eq!(
@@ -151,7 +163,13 @@ fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
 
     let null_demand = {
         let mut req = request("blankGrid", 0.0);
-        req.demand_multiplier = None;
+        let SandboxCreationRequest::Sandbox {
+            demand_multiplier, ..
+        } = &mut req
+        else {
+            unreachable!("request is a sandbox");
+        };
+        *demand_multiplier = None;
         validate_request(req).unwrap_err()
     };
     assert_eq!(
@@ -167,8 +185,16 @@ fn validate_request_surfaces_typed_field_errors_for_each_invalid_field() {
 #[test]
 fn validate_request_refuses_a_left_side_west_end() {
     let mut req = request("westEnd", 0.0);
-    req.map_size = "medium".to_string();
-    req.driving_side = "left".to_string();
+    let SandboxCreationRequest::Sandbox {
+        map_size,
+        driving_side,
+        ..
+    } = &mut req
+    else {
+        unreachable!("request is a sandbox");
+    };
+    *map_size = "medium".to_string();
+    *driving_side = "left".to_string();
 
     let error = validate_request(req).unwrap_err();
 

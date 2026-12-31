@@ -768,7 +768,10 @@ mod random_cities {
 
     fn blank_engine() -> GameEngine {
         let mut request = crate::canonical_default_request();
-        request.template_id = "blankGrid".to_string();
+        let crate::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+            unreachable!("canonical default request is a sandbox");
+        };
+        *template_id = "blankGrid".to_string();
         GameEngine::from_sandbox_request(request)
             .expect("blank grid fixture request should remain valid")
     }

@@ -28,6 +28,7 @@ pub(crate) mod build_undo;
 pub mod building_catalog;
 pub mod buildings;
 pub(crate) mod bus_lanes;
+pub mod chapters;
 pub mod clock;
 pub mod commute;
 pub(crate) mod cost_policy;
@@ -69,8 +70,8 @@ pub(crate) mod west_end;
 pub use engine::{GameEngine, RoutingContext};
 pub use intent::{GameIntent, GameplayUpdateResult, RoadPreset};
 pub use model::{
-    GameSnapshot, LegFailureReason, SandboxMapSize, SnapshotSchemaProbe, StartingCapital,
-    StopRoadAccess, SNAPSHOT_SCHEMA_VERSION,
+    ChapterId, ChapterProgress, GameSnapshot, LegFailureReason, SandboxMapSize,
+    SnapshotSchemaProbe, StartingCapital, StopRoadAccess, SNAPSHOT_SCHEMA_VERSION,
 };
 pub use persistence::{check_schema_version, check_snapshot_schema, SnapshotLoadError};
 pub use presentation::{PresentationFrame, PresentationScene, PresentationUpdate};

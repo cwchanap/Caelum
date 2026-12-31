@@ -168,7 +168,7 @@ fn restored_engine_has_identical_future_results_and_topology() {
 /// the same side (CAELUM-70 D1).
 #[test]
 fn left_side_city_keeps_its_side_through_save_load_and_reset() {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),
@@ -189,7 +189,7 @@ fn left_side_city_keeps_its_side_through_save_load_and_reset() {
 
 #[test]
 fn restored_creative_snapshot_immediately_applies_nominal_road_cost_without_deduction() {
-    let mut direct = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut direct = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "creative".to_string(),

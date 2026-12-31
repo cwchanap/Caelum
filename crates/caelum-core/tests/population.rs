@@ -1588,7 +1588,7 @@ fn restore_preserves_partially_occupied_building_without_replaying_filled_slots(
 /// worker ordinals. Do not seed `sims` manually.
 #[test]
 fn small_town_normal_move_in_staffs_office_supermarket_and_factory() {
-    let snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: "smallTown".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

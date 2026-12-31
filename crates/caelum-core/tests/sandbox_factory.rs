@@ -8,7 +8,7 @@ use caelum_core::{create_sandbox_snapshot, SandboxCreationRequest};
 use serde_json::{json, Value};
 
 fn request(template_id: &str) -> SandboxCreationRequest {
-    SandboxCreationRequest {
+    SandboxCreationRequest::Sandbox {
         template_id: template_id.to_string(),
         map_size: "small".to_string(),
         economy_preset: "creative".to_string(),
@@ -36,13 +36,28 @@ fn blank_grid_crossroads_and_small_town_build_on_both_sides_in_every_size() {
     for template_id in ["blankGrid", "crossroads", "smallTown"] {
         for map_size in ["small", "medium", "large"] {
             let mut right = request(template_id);
-            right.map_size = map_size.to_string();
+            let SandboxCreationRequest::Sandbox {
+                map_size: right_size,
+                ..
+            } = &mut right
+            else {
+                unreachable!("request is a sandbox");
+            };
+            *right_size = map_size.to_string();
             let right = create_sandbox_snapshot(right).unwrap();
             assert_eq!(right.map.driving_side, DrivingSide::Right);
 
             let mut left = request(template_id);
-            left.map_size = map_size.to_string();
-            left.driving_side = "left".to_string();
+            let SandboxCreationRequest::Sandbox {
+                map_size: left_size,
+                driving_side,
+                ..
+            } = &mut left
+            else {
+                unreachable!("request is a sandbox");
+            };
+            *left_size = map_size.to_string();
+            *driving_side = "left".to_string();
             let left = create_sandbox_snapshot(left).unwrap();
             assert_eq!(left.map.driving_side, DrivingSide::Left);
         }
@@ -102,7 +117,10 @@ fn larger_map_sizes_center_the_authored_templates() {
     ] {
         let sized = |template: &str| {
             let mut sized_request = request(template);
-            sized_request.map_size = size.to_string();
+            let SandboxCreationRequest::Sandbox { map_size, .. } = &mut sized_request else {
+                unreachable!("request is a sandbox");
+            };
+            *map_size = size.to_string();
             create_sandbox_snapshot(sized_request).unwrap()
         };
 
@@ -189,7 +207,7 @@ fn valid_settings_change_rules_and_budget_without_changing_template_content() {
     ];
 
     for template in ["blankGrid", "crossroads", "smallTown"] {
-        let canonical = create_sandbox_snapshot(SandboxCreationRequest {
+        let canonical = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
             template_id: template.to_string(),
             map_size: "small".to_string(),
             economy_preset: "standard".to_string(),
@@ -200,7 +218,7 @@ fn valid_settings_change_rules_and_budget_without_changing_template_content() {
         .unwrap();
 
         for (economy, starting_capital, demand_multiplier, expected_economy) in cases {
-            let settings_request = SandboxCreationRequest {
+            let settings_request = SandboxCreationRequest::Sandbox {
                 template_id: template.to_string(),
                 map_size: "small".to_string(),
                 economy_preset: economy.to_string(),
@@ -445,7 +463,10 @@ fn crossroads_caps_provide_directed_return_for_each_arm_end_on_every_map_size() 
         ("large", (84, 54)),
     ] {
         let mut sized = request("crossroads");
-        sized.map_size = size.to_string();
+        let SandboxCreationRequest::Sandbox { map_size, .. } = &mut sized else {
+            unreachable!("request is a sandbox");
+        };
+        *map_size = size.to_string();
         let snapshot = create_sandbox_snapshot(sized).unwrap();
         let topology = RoadTopology::compile(&snapshot.map).unwrap();
         let (width, height) = dimensions;
@@ -624,7 +645,7 @@ fn entity_ids(collection: &Value) -> Vec<String> {
 }
 
 fn template_review(template_id: &str) -> Value {
-    let snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: template_id.to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),
@@ -674,7 +695,10 @@ fn template_review(template_id: &str) -> Value {
             "speed": snapshot.speed,
             "paused": snapshot.paused,
             "dayFares": snapshot.day_fares,
+            "dayTrips": snapshot.day_trips,
+            "dayTransitTrips": snapshot.day_transit_trips,
             "lastClosedDay": snapshot_json["lastClosedDay"].clone(),
+            "chapter": snapshot_json["chapter"].clone(),
             "tripSequenceDay": snapshot.trip_sequence_day,
             "nextTripSequence": snapshot.next_trip_sequence,
             "metrics": snapshot_json["metrics"].clone(),

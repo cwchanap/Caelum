@@ -63,7 +63,7 @@ fn lay_lower_road(engine: &mut GameEngine, y: i32) {
 /// A house on a home street and a supermarket on a work street, joined by the
 /// upper road and, with `lower_y`, by a second one.
 fn city(lower_y: Option<i32>) -> GameEngine {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "medium".to_string(),
         economy_preset: "standard".to_string(),
@@ -299,7 +299,7 @@ fn the_same_city_gives_the_same_choices_in_long_and_short_ticks() {
 /// car.
 #[test]
 fn both_roads_of_a_played_city_carry_the_morning_rush() {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "medium".to_string(),
         economy_preset: "standard".to_string(),
