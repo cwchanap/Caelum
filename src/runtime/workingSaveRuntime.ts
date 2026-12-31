@@ -445,6 +445,7 @@ export function createWorkingSaveRuntime(
       }
 
       const candidate = await host.backend.buildSandboxSnapshot({
+        kind: "sandbox",
         templateId: request.templateId,
         mapSize: request.mapSize,
         drivingSide: request.drivingSide,

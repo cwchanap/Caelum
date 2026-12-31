@@ -567,6 +567,19 @@ describe("selectShellState inspector", () => {
   });
 });
 
+function closedDay(
+  overrides: Partial<ClosedDayEconomy> = {},
+): ClosedDayEconomy {
+  return {
+    day: 0,
+    fares: 0,
+    runningCosts: 0,
+    trips: 0,
+    transitTrips: 0,
+    ...overrides,
+  };
+}
+
 describe("selectShellState money card", () => {
   function stateWithClosedDay(closed: ClosedDayEconomy): GameState {
     return { ...createTestGameState(), lastClosedDay: closed };
@@ -588,7 +601,9 @@ describe("selectShellState money card", () => {
 
   it("posts the prior day's negative net with the danger tone and a day title", () => {
     const money = selectShellState(
-      stateWithClosedDay({ day: 1, fares: 2_100, runningCosts: 5_400 }),
+      stateWithClosedDay(
+        closedDay({ day: 1, fares: 2_100, runningCosts: 5_400 }),
+      ),
       createUiState(),
     ).topbar.money;
 
@@ -603,7 +618,9 @@ describe("selectShellState money card", () => {
 
   it("posts the prior day's positive net with the accent tone", () => {
     const money = selectShellState(
-      stateWithClosedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      stateWithClosedDay(
+        closedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      ),
       createUiState(),
     ).topbar.money;
 
@@ -616,7 +633,7 @@ describe("selectShellState money card", () => {
 
   it("posts a zero net as a neutral real summary", () => {
     const money = selectShellState(
-      stateWithClosedDay({ day: 3, fares: 800, runningCosts: 800 }),
+      stateWithClosedDay(closedDay({ day: 3, fares: 800, runningCosts: 800 })),
       createUiState(),
     ).topbar.money;
 
@@ -658,7 +675,7 @@ describe("selectShellState money card", () => {
 
     const closed: GameState = {
       ...seededRouteState(),
-      lastClosedDay: { day: 1, fares: 2_100, runningCosts: 5_400 },
+      lastClosedDay: closedDay({ day: 1, fares: 2_100, runningCosts: 5_400 }),
     };
     const before = selectShellState(closed, createUiState()).topbar.money;
     if (before.kind !== "standard") {
@@ -698,7 +715,9 @@ describe("selectShellState money card", () => {
   it("replaces the money card with the free-building notice in Creative", () => {
     const base = createTestGameState();
     const state: GameState = {
-      ...stateWithClosedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      ...stateWithClosedDay(
+        closedDay({ day: 0, fares: 5_400, runningCosts: 800 }),
+      ),
       rules: { ...base.rules, economyPreset: "creative" },
     };
 
@@ -722,7 +741,7 @@ describe("selectShellState day-end notice", () => {
   it("formats the closed-day line from the stored record", () => {
     const ui = {
       ...createUiState(),
-      dayEndNotice: { day: 1, fares: 5_400, runningCosts: 800 },
+      dayEndNotice: closedDay({ day: 1, fares: 5_400, runningCosts: 800 }),
     };
 
     expect(selectShellState(createTestGameState(), ui).dayEndNotice).toBe(
@@ -733,7 +752,7 @@ describe("selectShellState day-end notice", () => {
   it("keeps a quiet day's zero amounts signed", () => {
     const ui = {
       ...createUiState(),
-      dayEndNotice: { day: 0, fares: 0, runningCosts: 0 },
+      dayEndNotice: closedDay({ day: 0, fares: 0, runningCosts: 0 }),
     };
 
     expect(selectShellState(createTestGameState(), ui).dayEndNotice).toBe(

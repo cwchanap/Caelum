@@ -62,7 +62,10 @@ export function createRustSnapshot(
     paused: true,
     budget: 120_000,
     dayFares: 0,
+    dayTrips: 0,
+    dayTransitTrips: 0,
     lastClosedDay: null,
+    chapter: null,
     map: {
       width: MAP_SIZES.small.width,
       height: MAP_SIZES.small.height,
@@ -132,6 +135,7 @@ export function createPresentationUpdate(
       paused: snapshot.paused,
       budget: snapshot.budget,
       lastClosedDay: snapshot.lastClosedDay ?? null,
+      chapter: null,
       metrics: {
         lateTrips: snapshot.metrics.lateTrips,
         unservedTrips: snapshot.metrics.unservedTrips,
@@ -193,6 +197,14 @@ export function previewBackendStubs(): Pick<
       return Promise.resolve(createPresentationUpdate(createRustSnapshot()));
     },
     async buildSandboxSnapshot(request) {
+      if (request.kind === "chapter") {
+        return {
+          ok: true,
+          snapshot: createRustSnapshot({
+            chapter: { id: request.chapterId, metGoals: [false, false, false] },
+          }),
+        };
+      }
       const snapshot = createRustSnapshot({
         budget: request.startingCapital,
         rules: {

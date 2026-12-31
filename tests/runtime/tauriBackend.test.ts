@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const invokeMock = vi.mocked(invoke);
 
 const request = {
+  kind: "sandbox",
   templateId: "blankGrid",
   mapSize: "small",
   drivingSide: "right",
@@ -80,6 +81,21 @@ describe("Tauri backend", () => {
     });
     expect(invokeMock).toHaveBeenLastCalledWith("game_build_sandbox_snapshot", {
       request,
+    });
+  });
+
+  it("passes a tagged chapter request through unchanged", async () => {
+    const backend = await createTauriBackend();
+    const chapterRequest = { kind: "chapter", chapterId: "westEnd" } as const;
+
+    await expect(backend.buildSandboxSnapshot(chapterRequest)).resolves.toEqual(
+      {
+        ok: true,
+        snapshot: expect.any(Object),
+      },
+    );
+    expect(invokeMock).toHaveBeenLastCalledWith("game_build_sandbox_snapshot", {
+      request: chapterRequest,
     });
   });
 

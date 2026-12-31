@@ -3155,7 +3155,13 @@ describe("App command shell", () => {
     const state = {
       ...base,
       rules: { ...base.rules, economyPreset: "creative" as const },
-      lastClosedDay: { day: 0, fares: 5_400, runningCosts: 800 },
+      lastClosedDay: {
+        day: 0,
+        fares: 5_400,
+        runningCosts: 800,
+        trips: 0,
+        transitTrips: 0,
+      },
     };
     const { runtime } = createRuntimeHarness({ state });
     render(App, { props: { runtime } });
@@ -4214,7 +4220,13 @@ describe("App command shell", () => {
     const { runtime } = createRuntimeHarness({
       ui: {
         ...createUiState(),
-        dayEndNotice: { day: 1, fares: 5_400, runningCosts: 800 },
+        dayEndNotice: {
+          day: 1,
+          fares: 5_400,
+          runningCosts: 800,
+          trips: 0,
+          transitTrips: 0,
+        },
       },
     });
     render(App, { props: { runtime } });

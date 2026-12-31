@@ -520,6 +520,7 @@ async function createBlankWasmBackend(): Promise<GameBackend> {
   });
   const backend = await createWasmBackend();
   const city = await backend.buildSandboxSnapshot({
+    kind: "sandbox",
     templateId: "blankGrid",
     mapSize: "small",
     drivingSide: "right",

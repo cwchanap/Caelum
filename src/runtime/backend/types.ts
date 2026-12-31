@@ -14,6 +14,9 @@ import type {
   PlacedBuilding,
   PresentationMetrics,
   ClosedDayEconomy,
+  ChapterId,
+  ChapterProgress,
+  ChapterState,
   PrivateCarTrip,
   Point,
   RoundaboutSize,
@@ -147,6 +150,10 @@ export interface RustGameSnapshot {
   /** Rust `Option`: Tauri emits `null`, serde-wasm-bindgen omits `None`. */
   lastClosedDay?: ClosedDayEconomy | null;
   dayFares: number;
+  dayTrips: number;
+  dayTransitTrips: number;
+  /** Rust `Option`: Tauri emits `null`, serde-wasm-bindgen omits `None`. */
+  chapter?: ChapterProgress | null;
   map: GameMap;
   buildings: PlacedBuilding[];
   transit: RustTransitNetwork;
@@ -269,6 +276,8 @@ export interface PresentationFrame {
   budget: number;
   /** Rust `Option`: Tauri emits `null`, serde-wasm-bindgen omits `None`. */
   lastClosedDay?: ClosedDayEconomy | null;
+  /** Rust `Option`: Tauri emits `null`, serde-wasm-bindgen omits `None`. */
+  chapter?: ChapterState | null;
   metrics: PresentationMetrics;
   populationCount: number;
   buildingOccupancy: BuildingOccupancyView[];
@@ -409,14 +418,17 @@ export interface RoadMutationPreviewResponse {
   rejection: GameplayRejection | null;
 }
 
-export interface SandboxCreationRequest {
-  templateId: string;
-  mapSize: string;
-  drivingSide: string;
-  economyPreset: string;
-  startingCapital: number;
-  demandMultiplier: number;
-}
+export type SandboxCreationRequest =
+  | {
+      kind: "sandbox";
+      templateId: string;
+      mapSize: string;
+      drivingSide: string;
+      economyPreset: string;
+      startingCapital: number;
+      demandMultiplier: number;
+    }
+  | { kind: "chapter"; chapterId: ChapterId };
 
 export type SandboxCreationErrorCode =
   | "unknownTemplateId"

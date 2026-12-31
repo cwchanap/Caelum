@@ -71,6 +71,7 @@ export function applyPresentationUpdate(
     // serde-wasm-bindgen omits Rust `None` as `undefined`; keep explicit nulls
     // (same normalization the raw snapshot path applies).
     lastClosedDay: update.frame.lastClosedDay ?? null,
+    chapter: update.frame.chapter ?? null,
     metrics: update.frame.metrics,
     populationCount: update.frame.populationCount,
     buildingOccupancy: update.frame.buildingOccupancy,

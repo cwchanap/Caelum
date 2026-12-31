@@ -79,6 +79,7 @@ describe("buildMapBatch on an actual Small Town snapshot", () => {
   it("places deterministic trees (all three variants, exact extents) only on eligible tiles", async () => {
     const backend = await createWasmBackend();
     const created = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
       economyPreset: "standard",
       templateId: "smallTown",
       mapSize: "small",

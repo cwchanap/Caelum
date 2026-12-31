@@ -4,6 +4,7 @@ import { simSecondsToClockMinutes } from "../../src/format";
 import { createWasmBackend } from "../../src/runtime/backend/wasmBackend";
 
 const request = {
+  kind: "sandbox",
   templateId: "blankGrid",
   mapSize: "small",
   drivingSide: "right",
@@ -30,6 +31,38 @@ describe("WASM backend", () => {
     if (!restored.ok) return;
     expect(restored.update.scene).not.toBeNull();
     expect(restored.update.frame.budget).toBe(saved.snapshot.budget);
+  });
+
+  it("builds a chapter with the tagged request and projects its goals", async () => {
+    const backend = await createWasmBackend();
+    const built = await backend.buildSandboxSnapshot({
+      kind: "chapter",
+      chapterId: "westEnd",
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+
+    expect(built.snapshot.schemaVersion).toBe(22);
+    expect(built.snapshot.dayTrips).toBe(0);
+    expect(built.snapshot.dayTransitTrips).toBe(0);
+    expect(built.snapshot.chapter).toEqual({
+      id: "westEnd",
+      metGoals: [false, false, false],
+    });
+
+    const restored = await backend.restoreSnapshot(built.snapshot);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.update.frame.chapter).toEqual({
+      id: "westEnd",
+      goals: [
+        { kind: "streets", met: false, value: 0, target: 3 },
+        { kind: "residents", met: false, value: 0, target: 80 },
+        { kind: "transitShare", met: false, value: 0, target: 50 },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    });
   });
 
   it("reports ticks as frame-only updates", async () => {
