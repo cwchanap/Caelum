@@ -45,7 +45,9 @@ The chapter's texts, pictures and "Later" entries live in a TypeScript catalog, 
 
 ## D2 — When goals are checked
 
-Every six game hours, right after the city has grown. The check also runs when no stop is served, unlike growth itself. At midnight the day has already been closed by then, so its trips count.
+Every six game hours, once everything that happens at that moment is done: the day is closed, the city has grown, and new residents who are due have moved in. The check also runs when nothing grew. A check directly after growth would be too early, because the first resident of a new house moves in at the same moment, but a step later.
+
+The day and growth have to agree on when midnight is. Today a step that ends less than a millionth of a second before midnight already counts for growth but not for the day, so that day's transit share would be seen only at 06:00. A step that ends this close to a growth time is therefore moved onto it exactly, before the clock is read. Someone who arrives at 00:00 still counts for the new day.
 
 - A goal stays met, even if the line is closed later.
 - When the last goal is met, the core pauses the game at that moment. The results card can then read day, residents, share and money from the running game, and nothing extra has to be saved.
@@ -88,6 +90,8 @@ The runtime gets one new operation, `startChapter`:
 
 - **No city of that chapter yet:** build it, save it as "West End" and open it. If the name is taken, it becomes "West End 2" and so on.
 - **There is one:** this is Start over. The same saved city, with its name and date of creation, gets the starting map. It is written first and opened after that, like New City.
+- If Start over fails while writing, the old save and the open game stay as they are.
+- If the new map was written but can't be opened, and the old game of that same city is still open, that game is no longer the open city. Otherwise the next save would put the old progress back over the new map. The list is read again, and the chapter offers Continue. An unrelated open city stays open.
 - If another city is open with unsaved changes, it is saved first, as when switching cities.
 - If the saved-city list can't be read, it stops with the usual message. Otherwise it could make a second city for the chapter.
 
@@ -97,7 +101,12 @@ Continue is the ordinary load. When it fails, the campaign screen shows the ordi
 
 Each saved city gets a `chapter` mark next to its name and template: the chapter's id and whether it is finished, or nothing for an ordinary city. Create writes it, and every update replaces it, in the browser and in the desktop app. The runtime takes it from the running game when it saves, and never by opening a snapshot.
 
-**Finishing is saved at once.** Autosave runs once a minute, and only the player's own edits make the browser ask before the tab closes. Without more, a finished chapter would still read In progress for up to a minute, and could be lost. So when the running game changes to finished, the runtime marks the city as edited by the player and saves it. Opening the campaign screen from a chapter's city with unsaved changes saves first too, in case that save failed or something else was being saved.
+**Finishing is saved at once.** Autosave runs once a minute, and only the player's own edits make the browser ask before the tab closes. Without more, a finished chapter would still read In progress for up to a minute, and could be lost. So when the running game changes to finished, the runtime marks the city as edited by the player and saves it.
+
+- The save starts after the finishing tick and the tick doesn't wait for it, because a save itself waits for all ticks to end.
+- If something else holds the gate at that moment, such as a rename, the runtime looks once more when the gate is free and saves if the finish isn't stored yet. After a failed save, autosave and the Retry button work as they do today.
+
+Opening the campaign screen from a chapter's city with unsaved changes saves first too, in case that save failed or something else was being saved.
 
 The campaign screen reads only the saved-city list:
 
@@ -146,7 +155,7 @@ The goals card is 300 px wide, under the top bar on the left, as in the mockup. 
 - In a map area under 900 px wide the card starts folded and reserves nothing when opened, as the map would get too small. This happens in a small window with a panel open.
 - Whether it is folded is part of the UI state. It is not saved, and it starts fresh with each city.
 
-The results card opens when the running game reports the chapter as finished for the first time. It covers the game like a dialog and takes the focus. "Keep playing this city" closes it and starts the clock again. "Back to campaign" opens the campaign screen with the city still loaded and paused. After a reload a finished city opens without the card, and the goals card shows three ticks.
+The results card opens when the running game reports the chapter as finished for the first time. It covers the game like a dialog and takes the focus. Its two buttons are disabled while a save is running, because the game ignores commands during a save. "Keep playing this city" closes it and starts the clock again. "Back to campaign" opens the campaign screen with the city still loaded and paused. The chapter reads Done there, or the screen says that the city could not be saved. After a reload a finished city opens without the card, and the goals card shows three ticks.
 
 ## D8 — Music
 
