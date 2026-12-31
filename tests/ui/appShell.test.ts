@@ -5338,6 +5338,91 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("chapter-results-card")).toBeNull();
   });
 
+  it("disables both results card buttons while an exit action is pending and recovers if it does not close", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: { activeCity: chapterCitySummary() },
+      cities: [chapterCitySummary()],
+    });
+    const pending = deferred<RuntimeSnapshot>();
+    harness.runtime.keepPlayingChapter = vi.fn(() => pending.promise);
+    render(App, { props: { runtime: harness.runtime } });
+
+    const keepPlaying = screen.getByRole("button", {
+      name: "Keep playing this city",
+    });
+    const back = screen.getByRole("button", { name: "Back to campaign" });
+    await fireEvent.click(keepPlaying);
+    expect(harness.runtime.keepPlayingChapter).toHaveBeenCalledTimes(1);
+    expect(keepPlaying).toBeDisabled();
+    expect(back).toBeDisabled();
+    await fireEvent.click(back);
+    expect(harness.runtime.closeChapterResults).not.toHaveBeenCalled();
+
+    pending.resolve(harness.getSnapshot());
+    await waitFor(() => expect(keepPlaying).toBeEnabled());
+    expect(back).toBeEnabled();
+    expect(screen.getByTestId("chapter-results-card")).toBeVisible();
+  });
+
+  it("recovers both results actions when Back to campaign does not close the card", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: { activeCity: chapterCitySummary(), dirty: true },
+      cities: [chapterCitySummary()],
+    });
+    const pending = deferred<RuntimeSnapshot>();
+    harness.runtime.closeChapterResults = vi.fn(() => pending.promise);
+    render(App, { props: { runtime: harness.runtime } });
+
+    const keepPlaying = screen.getByRole("button", {
+      name: "Keep playing this city",
+    });
+    const back = screen.getByRole("button", { name: "Back to campaign" });
+    await fireEvent.click(back);
+    expect(harness.runtime.closeChapterResults).toHaveBeenCalledTimes(1);
+    expect(keepPlaying).toBeDisabled();
+    expect(back).toBeDisabled();
+
+    pending.resolve(harness.getSnapshot());
+    await waitFor(() => expect(back).toBeEnabled());
+    expect(keepPlaying).toBeEnabled();
+    expect(screen.getByTestId("chapter-results-card")).toBeVisible();
+    expect(screen.queryByTestId("campaign-screen")).toBeNull();
+    expect(harness.runtime.persistence.save).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus in the results dialog when an autosave disables the focused action", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: { activeCity: chapterCitySummary(), busy: false },
+      cities: [chapterCitySummary()],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    const dialog = screen.getByRole("dialog", {
+      name: WEST_END_CHAPTER.chapterTitle,
+    });
+    const keepPlaying = screen.getByRole("button", {
+      name: "Keep playing this city",
+    });
+    keepPlaying.focus();
+    expect(keepPlaying).toHaveFocus();
+
+    harness.setPersistence({ busy: true });
+    await tick();
+    expect(dialog).toHaveFocus();
+    await fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(dialog).toHaveFocus();
+
+    harness.setPersistence({ busy: false });
+    await tick();
+    await fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(keepPlaying).toHaveFocus();
+  });
+
   it("opens Campaign with the city still loaded and paused from the results card", async () => {
     const harness = createRuntimeHarness({
       state: { ...openChapterResultsState(), paused: false },

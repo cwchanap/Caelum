@@ -329,6 +329,10 @@ export async function createGameRuntime(
   // Set when a chapter finish lands while another persistence action holds the
   // gate; the working-save publish hook flushes it once when the gate frees.
   let pendingFinishSave = false;
+  // Both results-card exits are one admission at a time: while the first pause
+  // dispatch is still pending the modal stays open, so a second action must
+  // not queue another pause command behind it.
+  let chapterResultsActionPending = false;
   // Active city summary at the latest finish transition. A stored mark can be
   // left over from an earlier run (reset clears goals, not the save), so only
   // a summary updated after this transition proves its finish was saved.
@@ -1755,20 +1759,29 @@ export async function createGameRuntime(
 
   /** Both results-card exits close the modal and send an explicit pause state:
    *  Keep playing resumes, Back to campaign keeps the city paused. */
-  const closeChapterResultsFor = (
+  const closeChapterResultsFor = async (
     paused: boolean,
   ): Promise<RuntimeSnapshot> => {
-    if (dead) return Promise.resolve(getSnapshot());
-    if (workingSave.isBusy() || !ui.chapterResultsOpen) {
-      return Promise.resolve(getSnapshot());
+    if (dead) return getSnapshot();
+    if (
+      workingSave.isBusy() ||
+      !ui.chapterResultsOpen ||
+      chapterResultsActionPending
+    ) {
+      return getSnapshot();
     }
-    return enqueueDispatch(
-      { type: "setPaused", paused },
-      (_applied, currentUi) => ({
-        ...currentUi,
-        chapterResultsOpen: false,
-      }),
-    );
+    chapterResultsActionPending = true;
+    try {
+      return await enqueueDispatch(
+        { type: "setPaused", paused },
+        (_applied, currentUi) => ({
+          ...currentUi,
+          chapterResultsOpen: false,
+        }),
+      );
+    } finally {
+      chapterResultsActionPending = false;
+    }
   };
 
   const handleEscape = (): RuntimeSnapshot => {
