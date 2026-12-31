@@ -10,7 +10,8 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 - `transit.rs`, `network.rs`, `router.rs`, `trips.rs`, `commute.rs` — transit network, multi-leg router, trip/commute lifecycle with substep ticking across boundary times (departures, vehicle stops, walk ends, day rollovers).
 - `areas.rs`, `buildings.rs`, `building_catalog.rs` — area zoning and building placement, gated by area.
 - `platforms.rs` — platform capacity.
-- `sandbox.rs` — validated sandbox creation requests, deterministic template maps, canonical defaults, template invariants, and reset reconstruction.
+- `chapters.rs` — campaign chapter data and goal checks (CAELUM-66). The West End chapter is data: its map, starting capital, economy, driving side and three goals (one active bus line serves Denman, Davie and Robson streets; 80 residents; 50% of the previous closed day's finished trips by transit). Met goals are stored in the snapshot's optional `chapter` progress (`ChapterId` is a closed type; ordinary cities have none); Rust recomputes goal values, targets and the growth-waiting-for-jobs hint from the chapter data and city. Goals are checked every six game hours after growth and new residents, a met goal stays met, and the game pauses when the last goal is met. Growth reuses the same capacities and site search for the hint.
+- `sandbox.rs` — validated sandbox creation requests (tagged sandbox or chapter), deterministic template maps, canonical defaults, template invariants, and reset reconstruction.
 - `west_end.rs`, `west_end_map.txt` — the West End of Vancouver template: the text file is the source of truth for its tiles, starting buildings, and street/park/water names, and carries the OpenStreetMap credit.
 - `clock.rs` — deterministic clock.
 - `intent.rs` — `GameIntent` enum mirroring the TS intent flow, with camelCase serde used by the active WASM and Tauri host boundaries.
@@ -19,7 +20,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v21 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v22 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -86,16 +87,18 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 21`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 22`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v21 content,
+supplying any other malformed schema-v22 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-21—including every older schema; development saves are disposable and are
-cleared rather than migrated.
+22—including every older schema; development saves are disposable and are
+cleared rather than migrated. A chapter snapshot is also refused when its
+progress does not match the chapter's own map, size, driving side, economy,
+goal count, or when its day transit trips exceed day trips.
 `Route.serviceMetrics` and `MetroLine.serviceMetrics` are the opposite direction:
 runtime-derived output that Rust may serialize for the Lines panel but never
 deserializes or persists as authority — incoming values are ignored and
@@ -169,13 +172,35 @@ error, and the six-operation
 no multi-window workflow, so persistence needs no ownership handoff or
 cross-runtime coordination.
 
+`startChapter(chapterId)` starts a chapter or starts one over. With no saved
+city for the chapter it builds the chapter candidate, names it from the
+chapter's base name with the shared duplicate rule ("West End", then
+"West End 2", and so on), writes the new record with an unfinished chapter mark,
+and opens it. With an existing chapter city it is Start over: the candidate is
+built and written over the same saved city first, keeping its id, name and
+creation date, and then opened. Another open city with unsaved changes is saved
+first. If writing fails, the old save and open game stay untouched. If the new
+map was written but cannot be opened and the old game of that same city was open,
+active-city identity is cleared so a later save cannot overwrite the new map;
+an unrelated open city stays open. The chapter list reads only the saved-city
+summaries.
+
+When an accepted update first turns the running chapter from not finished to
+finished, the runtime marks the city player-edited, sets
+`UiState.chapterResultsOpen`, and starts a save immediately after the tick without
+making the tick wait for it; if the gate is busy, it checks once when the gate
+releases and skips the save if the finish was already stored. Opening Campaign
+from a chapter city flushes unsaved chapter changes first.
+
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v16` IndexedDB database (version `16`), one `cities` object
+`caelum-city-saves-v17` IndexedDB database (version `17`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
-`createdAt`, and `templateId` are fixed at creation, while `name` stays
-renameable through the rename operation; the snapshot stays opaque. It implements the six
+`createdAt`, `templateId`, and the `chapter` mark (`CityChapterMark { id, finished } | null`)
+are fixed at creation except that the chapter mark is replaced by every update
+from the running game and kept by rename, while `name` stays renameable through
+the rename operation; the snapshot stays opaque. It implements the six
 `CitySaveStore` operations directly, derives/sorts list summaries from the same
 records, lets IndexedDB clone values at `add`/`put`, and has no metadata index,
 migration layer, recovery model, or multi-tab ownership. Multi-request
@@ -184,7 +209,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v16/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v17/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -215,7 +240,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v16/city-<hex-id>.json
+       -> <app_data_dir>/cities-v17/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 
@@ -239,22 +264,28 @@ with the representative browser Playwright multi-city journey and one
 operator-run packaged Tauri restart/load smoke; no permanent native UI
 automation layer is required for the current Phase 1 architecture.
 
-Saving is a manual player action. Autosave, save history, and recovery are
-deferred (HPA-347), so no animation-frame latency budget applies yet; revisit a
-worker or other host-execution boundary only if background saving is actually
-adopted and causes observable jank.
+Saving is available as the manual Save Now action, with an autosave every
+minute while the active city is dirty; a finished chapter saves immediately
+instead of waiting for autosave, and opening Campaign from a chapter city
+flushes unsaved changes first. Save history and recovery are deferred (HPA-347),
+so no animation-frame latency budget applies yet; revisit a worker or other
+host-execution boundary only if background saving is actually adopted and
+causes observable jank.
 
 ### Sandbox factory and reset
 
 Rust owns sandbox construction through `create_sandbox_snapshot()` and
-`GameEngine::from_sandbox_request()`. The raw request contains `templateId`,
-`economyPreset`, `startingCapital`, and `demandMultiplier`;
-validation returns typed `SandboxCreationError` values for unsupported or
-invalid fields before any engine state changes. The canonical default request
-is exactly Crossroads, Standard economy, `$120,000` starting capital, demand
-multiplier `1`, with the initial snapshot paused. `GameEngine::new()` delegates to that
-request, so the browser and Tauri defaults share the factory rather than
-maintaining separate startup snapshots.
+`GameEngine::from_sandbox_request()`. The request is a tagged
+`SandboxCreationRequest`: `kind: "sandbox"` carries `templateId`, `mapSize`,
+`drivingSide`, `economyPreset`, `startingCapital`, and `demandMultiplier`, while
+`kind: "chapter"` carries `chapterId` and fills in the chapter's own map,
+capital, economy, and driving side. Validation returns typed
+`SandboxCreationError` values for unsupported or invalid fields before any
+engine state changes. The canonical default request is exactly Crossroads,
+Standard economy, `$120,000` starting capital, demand multiplier `1`, with the
+initial snapshot paused. `GameEngine::new()` delegates to that request, so the
+browser and Tauri defaults share the factory rather than maintaining separate
+startup snapshots.
 
 Sandbox ticking owns deterministic housing demand. A newly placed house stays
 empty while paused; once running, due residents move in from the building's
@@ -318,7 +349,7 @@ persisted sandbox rules, then swaps snapshot and compiled topology together
 only after successful construction. Reset therefore discards every player
 mutation and restores the exact active template, economy, starting capital,
 demand multiplier, and paused snapshot state; one template cannot reset to
-another.
+another. A chapter reset keeps its chapter and clears its met goals.
 
 WASM and Tauri keep domain failures separate from host failures. Their adapters
 recognize complete typed creation/reset error objects and return `{ ok: false,
@@ -441,18 +472,79 @@ pass, so coarse and fine ticks grow identically. The pass places through
 reconciles the ECS population once. A tick whose buildings changed carries
 the scene.
 
+## Campaign and chapters
+
+The campaign is one playable chapter (West End of Vancouver) plus three "Later"
+entries in the TypeScript catalog `src/domain/catalog/chapters.ts`. The catalog
+holds the text, pictures and displayed start/goal numbers before any city
+exists; a test compares them against a chapter built by the real WASM core.
+`CampaignScreen.svelte` lists chapters, shows the selected chapter's briefing,
+goals, starting money and map credit, and reads each chapter's state from
+saved-city summaries: Ready with Start chapter, In progress with Continue and
+Start over, or Done with Continue and Start over. Start over asks first and
+keeps the same saved city; the screen reads "Later" chapters as unselectable.
+
+Chapters are authored in `crates/caelum-core/src/chapters.rs` as data: map,
+size, driving side, economy, starting capital and goals. The West End chapter
+uses the Medium West End template, Standard economy, $90,000 and three goals
+(open the Denman/Davie/Robson bus streets, 80 residents, 50% transit share of a
+closed day's finished trips). `ChapterId` is closed; snapshots carry optional
+`ChapterProgress { id, metGoals }` and frame `chapter` carries the goal kind,
+met flag, current value and target plus `finished` and `growthWaitingForJobs`.
+Met goals stay met. A goal check runs at every six-game-hour growth time after
+the day closes, growth places buildings and due residents move in; when the
+last goal is met the core pauses at that moment and ends the tick, so the
+results card can read day, residents, transit share and money from the running
+game. The hint "Growth is waiting for jobs" is computed every frame from served
+stops and growth's own site search and clears as soon as zoning gives a served
+stop workplace room, even while paused. Reset keeps the chapter and clears its
+goals; ordinary West End sandboxes have no chapter.
+
+`GoalsCard.svelte` sits under the top bar on the left for chapter cities and
+shows the three goals, progress bars and the growth hint, folding to one row.
+Its fold state is unsaved UI state (`UiState.goalsCardFolded`, `null` until the
+player chooses, so map areas under 900 px start folded). While open on a map at
+least 900 px wide it reserves a left inset computed once by
+`chapterGoalsInset`/`chapterGoalsFolded` in `boardTransform.ts`; the display
+host, DOM map-text overlay, Inspector placement and the card use the same
+inset. Opening or folding leaves a zoomed map where it is and refits a fitted
+map to the remaining space.
+
+`ChapterResultsCard.svelte` opens only when the running city's chapter first
+becomes finished, never on load. It is a focus-holding modal showing the same
+day, residents, transit share and money as the top bar; both buttons disable
+while persistence is busy and work again after a failed save. "Keep playing this
+city" closes it and explicitly unpauses; "Back to campaign" closes it paused,
+flushes the chapter mark and opens Campaign. While it is open, `onTogglePause`
+and game shortcuts are inert so Space cannot start the clock, including after a
+click beside the dialog. A loaded finished city opens without the card and the
+goals card shows three ticks.
+
+Chapter music lives in `src/audio/chapterMusic.ts`: it fetches and decodes the
+bundled file with Web Audio, loops a single `AudioBufferSourceNode` between the
+loop points recorded in its README, and remembers the on/off choice in
+`localStorage` like the last played city. A chapter city is primed inside the
+click that opens it so browsers allow audio; music plays only while no menu is
+open and the active city has chapter state, so it stops in Campaign and in
+ordinary cities. Fetch, decode, playback and storage failures leave the game
+silent without surfacing an error. `GameCanvas.svelte` renders the chapter-only
+music button above the zoom buttons.
+
 ## UI shell
 
 The shell is fully Svelte-owned:
 
-- `App.svelte` composes the runtime-backed shell and handles visible shell errors.
-- `Topbar.svelte` renders live metrics and pause/speed controls from derived runtime state.
+- `App.svelte` composes the runtime-backed shell, the one open menu value (New City, Campaign, or restored screen) and handles visible shell errors and chapter music lifetime.
+- `Topbar.svelte` renders live metrics and pause/speed controls from derived runtime state, labelling a chapter city "Campaign city".
+- `CampaignScreen.svelte` renders the chapter list and details from saved-city chapter marks; `CityLibraryScreen.svelte`, first-launch `NewCityScreen.svelte` and `CityPanel.svelte` open Campaign, and `CityList.svelte` labels a chapter's city "Campaign · Vancouver".
+- `GoalsCard.svelte` renders chapter goals, progress, growth hint and fold; `ChapterResultsCard.svelte` renders the chapter-complete dialog and owns finish exit actions, while `MapTextOverlay.svelte` and `InspectPanel.svelte` share its left inset. `GameCanvas.svelte` also hosts the chapter-only music button above the zoom stack.
 - `CommandShelf.svelte` owns four permanent desktop destinations plus Select and Demolish.
 - `CommandPanel.svelte` hosts one non-modal Build, Lines, Data, or City workspace; a route draft pins Lines until Save or Cancel.
 - `BuildPanel.svelte` uses four checked-in presentation-only command plates and existing runtime arming paths.
 - Contextual Inspect and `ActionFeedback.svelte` are independent of destination navigation.
 - `GameCanvas.svelte` provides the board host element and DOM focus handoff while GPU rendering stays in `src/render/webgpu`.
 - Opening a destination moves focus into its panel. Escape closes a closable panel and returns focus to its shelf trigger; saving or canceling a route draft returns focus to the Lines list, while Escape in a route-name input only cancels that input edit.
+- Game shortcuts (including Space/P pause and Escape) are off while a menu is open or the results card is showing.
 
 Svelte consumes derived runtime snapshots and never becomes a second source of truth for gameplay state.
 
@@ -462,7 +554,7 @@ Rust remains the gameplay authority; the HPA-544 `PresentationUpdate` wire is un
 
 - `createGameRuntime()` owns orchestration plus the internal `sceneRevision` (bumped once per scene-carrying update) that keys the host's world-space batch caches.
 - `createGameHost` (`src/runtime/createGameHost.ts`) owns the canvas surface, pointer/keyboard input wiring, resize handling, the `requestAnimationFrame` loop with ≤10 Hz one-in-flight tick admission (250 ms wall-delta clamp), and fatal device-loss forwarding to the shell error path. The renderer behind it is chosen once at startup through a strict WebGPU capability probe (`probeWebGpuCapability` in `src/runtime/createGameHost.ts`): WebGPU when the adapter, device, preferred format, and probe swap-chain setup all succeed; otherwise the limited Canvas2D fallback (`src/render/canvas2d/`) built on the renderer-neutral `GameplayRenderer` contract (`src/render/gameplayRenderer.ts`). Unexpected WebGPU device loss after startup stays terminal — there is no second fallback.
-- `src/render/webgpu/` modules own geometric presentation: painter-order solid batches, up to two ordered instanced textured-sprite draws for shipped map art — structural sprites and badge/marker sprites over one `texture_2d_array` atlas uploaded at startup with premultiplied-alpha blending — under the painter stage `solids → sprites → overSprites → markerSprites → overMarkers → vehicles → overVehicles`, the single instanced vehicle draw, vehicle interpolation between observed snapshots, and viewport culling before encode/upload. `boardTransform.ts` keeps the shared tile↔pixel mapping (`tileSize = 32`) and the camera math.
+- `src/render/webgpu/` modules own geometric presentation: painter-order solid batches, up to two ordered instanced textured-sprite draws for shipped map art — structural sprites and badge/marker sprites over one `texture_2d_array` atlas uploaded at startup with premultiplied-alpha blending — under the painter stage `solids → sprites → overSprites → markerSprites → overMarkers → vehicles → overVehicles`, the single instanced vehicle draw, vehicle interpolation between observed snapshots, and viewport culling before encode/upload. `boardTransform.ts` keeps the shared tile↔pixel mapping (`tileSize = 32`), the camera math, and the chapter goals-card left inset (`chapterGoalsFolded`/`chapterGoalsInset`) carried in `BoardSize` and used by the host, map text, Inspector and goals card.
 - The runtime owns one display host for its whole life. Canvas unmount (New City / City Library screen switches) only detaches input and unconfigures the canvas context; GPU resources survive and the remounted canvas reuses them. Terminal teardown (`runtime.dispose()` on App unmount, or fatal `failBackend` / shell-error termination) calls `gameHost.destroy()` to destroy the renderer, atlas, and device.
 - The map camera (`{ zoom, center }`, `null` for the fitted whole-map view, or `retained: true` marking a passive layout result) is local view state on `RuntimeSnapshot.camera`. It is never saved or sent to Rust, survives UI resets, Escape, and sandbox reset (same map size), and returns to `null` when a city is created or loaded. The host owns camera input because it knows the board's CSS size: wheel zoom anchored at the cursor, middle-drag or Space+drag pan under every tool, and plain left-drag pan past 4 px under click tools. Buttons and keys (arrows, `+`/`-`, `0`) go through `RuntimeController.adjustCamera`. The GPU transform, pointer mapping, and DOM text overlay all call `getBoardTransform(board, map, camera)`, and vehicle culling uses the visible world rectangle. On a passive, already-mounted board resize, canonical Fit (`null`) stays `null` and refits centered in the new safe stage; a non-null framed camera preserves its rendered absolute scale and offsets, using `retained` (resolved without `clampCamera`) only when clamping cannot reproduce the old pixels. A non-null view coalesces back to `null` only when its complete projected transform is again the canonical Fit, while explicit Fit always resets to `null`.
 - Svelte owns HUD, panels, and the DOM map-text overlay (`mapTextOverlay.ts`), which render from runtime snapshots.
