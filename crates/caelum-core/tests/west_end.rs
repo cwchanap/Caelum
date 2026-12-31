@@ -13,7 +13,7 @@ const MAP_TEXT: &str = include_str!("../src/west_end_map.txt");
 const WATER: Point = Point { x: 0, y: 32 };
 
 fn request(map_size: &str, economy_preset: &str) -> SandboxCreationRequest {
-    SandboxCreationRequest {
+    SandboxCreationRequest::Sandbox {
         template_id: "westEnd".to_string(),
         map_size: map_size.to_string(),
         economy_preset: economy_preset.to_string(),

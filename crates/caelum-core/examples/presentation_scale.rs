@@ -176,7 +176,7 @@ fn measure_ecs_row(label: &str, fixture: &GameSnapshot, count: usize) {
 /// excluded from generation so exactly `count` demands emit; template housing
 /// is dropped so no move-in competes with the wave.
 fn wave_snapshot(count: usize) -> GameSnapshot {
-    let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest {
+    let mut snapshot = create_sandbox_snapshot(SandboxCreationRequest::Sandbox {
         template_id: "smallTown".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

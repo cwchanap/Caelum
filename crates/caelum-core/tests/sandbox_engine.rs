@@ -19,7 +19,7 @@ fn request(
     starting_capital: f64,
     demand_multiplier: f64,
 ) -> SandboxCreationRequest {
-    SandboxCreationRequest {
+    SandboxCreationRequest::Sandbox {
         template_id: template_id.to_string(),
         map_size: "small".to_string(),
         economy_preset: economy_preset.to_string(),
@@ -113,7 +113,10 @@ fn reset_replays_the_complete_original_small_town_request() {
 #[test]
 fn reset_rebuilds_the_original_map_size() {
     let mut large_request = request("smallTown", "standard", 42_000.0, 1.0);
-    large_request.map_size = "large".to_string();
+    let SandboxCreationRequest::Sandbox { map_size, .. } = &mut large_request else {
+        unreachable!("request is a sandbox");
+    };
+    *map_size = "large".to_string();
     let expected = create_sandbox_snapshot(large_request.clone()).unwrap();
     let mut engine = GameEngine::from_sandbox_request(large_request).unwrap();
 

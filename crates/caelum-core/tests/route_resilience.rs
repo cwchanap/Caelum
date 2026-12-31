@@ -291,7 +291,10 @@ fn route_with_alternate_path_and_rider() -> AlternateRouteFixture {
 
 fn one_way_three_leg_route() -> GameSnapshot {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut engine = GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid");
     lay_two_way_line(&mut engine, horizontal(5, 2, 10));

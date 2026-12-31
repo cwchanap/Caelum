@@ -27,8 +27,16 @@ fn blank_grid_engine() -> GameEngine {
 
 fn blank_grid_engine_on(driving_side: &str) -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
-    request.driving_side = driving_side.to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox {
+        template_id,
+        driving_side: side,
+        ..
+    } = &mut request
+    else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
+    *side = driving_side.to_string();
     GameEngine::from_sandbox_request(request).expect("blank grid builds")
 }
 

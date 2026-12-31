@@ -47,6 +47,17 @@ pub(crate) fn next_growth_time(time: f64) -> f64 {
     (growth_index(time) + 1.0) * GROWTH_INTERVAL_SECONDS
 }
 
+/// Snap a tick that ended within `EPSILON` of a growth time onto that time,
+/// so the day rollover and the growth pass cross midnight together.
+pub(crate) fn snap_to_growth_time(time: f64) -> f64 {
+    let nearest = (time / GROWTH_INTERVAL_SECONDS).round() * GROWTH_INTERVAL_SECONDS;
+    if (time - nearest).abs() <= EPSILON {
+        nearest
+    } else {
+        time
+    }
+}
+
 /// The growth time a substep from `previous` to `now` crossed, if any.
 pub(crate) fn crossed_growth_time(previous: f64, now: f64) -> Option<f64> {
     let index = growth_index(now);
@@ -112,6 +123,41 @@ pub(crate) fn grow_city(state: &mut GameSnapshot, world: &mut World, at_time: f6
     }
 
     grew && population::reconcile_buildings(world, &before, state).changed
+}
+
+/// Whether growth currently has a served node, more homes than jobs (so it
+/// would grow a workplace), and no served node with room for one. Reused by the
+/// chapter hint so it matches growth exactly, stopping at the first site found.
+pub(crate) fn waiting_for_jobs(state: &GameSnapshot) -> bool {
+    let nodes = served_nodes(state);
+    if nodes.is_empty() {
+        return false;
+    }
+    let (homes, jobs) = capacities(state);
+    if homes <= jobs {
+        return false;
+    }
+    let occupied = occupied_tiles(state);
+    !nodes
+        .iter()
+        .any(|node| has_placeable_site(state, &occupied, node, WORKPLACES))
+}
+
+fn has_placeable_site(
+    state: &GameSnapshot,
+    occupied: &HashSet<Point>,
+    node: &ServedNode,
+    kinds: &[(&str, &str)],
+) -> bool {
+    let mut sites = candidate_sites(state, occupied, node, kinds);
+    sites.sort();
+    sites.into_iter().any(|site| {
+        let origin = Point {
+            x: site.x,
+            y: site.y,
+        };
+        buildings::can_place_building(state, kinds[site.kind].1, &origin, site.rotation).is_ok()
+    })
 }
 
 /// Present nodes that passengers can plan on, stops before stations, each in

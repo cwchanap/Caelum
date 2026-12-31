@@ -247,7 +247,7 @@ fn measures_rush_hour_ticks_on_a_street_grid() {
 /// supermarket in each block, and [`COMMUTERS`] workers who leave evenly over
 /// one hour.
 fn grid_rush_hour_snapshot() -> GameSnapshot {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "large".to_string(),
         economy_preset: "standard".to_string(),

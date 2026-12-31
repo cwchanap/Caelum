@@ -102,15 +102,16 @@ fn long_bus_route_engine() -> GameEngine {
 /// nominal headway lands on the target. The medium blank grid fits the
 /// 40-tile straight road whose round trip is exactly 100 sim s.
 fn even_headway_loop_engine() -> GameEngine {
-    let mut engine = GameEngine::from_sandbox_request(caelum_core::SandboxCreationRequest {
-        template_id: "blankGrid".to_string(),
-        map_size: "medium".to_string(),
-        economy_preset: "standard".to_string(),
-        starting_capital: Some(120_000.0),
-        demand_multiplier: Some(1.0),
-        driving_side: "right".to_string(),
-    })
-    .expect("medium blank-grid fixture should construct");
+    let mut engine =
+        GameEngine::from_sandbox_request(caelum_core::SandboxCreationRequest::Sandbox {
+            template_id: "blankGrid".to_string(),
+            map_size: "medium".to_string(),
+            economy_preset: "standard".to_string(),
+            starting_capital: Some(120_000.0),
+            demand_multiplier: Some(1.0),
+            driving_side: "right".to_string(),
+        })
+        .expect("medium blank-grid fixture should construct");
     let road = engine.dispatch(GameIntent::LayRoadLine {
         points: (2..=42).map(|x| Point { x, y: 5 }).collect(),
         preset: RoadPreset::TwoWay,

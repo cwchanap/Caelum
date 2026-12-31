@@ -26,6 +26,10 @@ impl TransitService {
     pub(crate) fn node_ids(&self) -> impl Iterator<Item = &str> {
         self.waypoint_positions.keys().map(String::as_str)
     }
+
+    pub(crate) fn mode(&self) -> TransitMode {
+        self.mode
+    }
 }
 
 /// OD-independent identity key of one candidate route: transit legs by line

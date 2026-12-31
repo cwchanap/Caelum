@@ -19,8 +19,16 @@ fn row(y: i32, xs: std::ops::RangeInclusive<i32>) -> Vec<Point> {
 
 fn blank() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
-    request.economy_preset = "creative".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox {
+        template_id,
+        economy_preset,
+        ..
+    } = &mut request
+    else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
+    *economy_preset = "creative".to_string();
     GameEngine::from_sandbox_request(request).unwrap()
 }
 

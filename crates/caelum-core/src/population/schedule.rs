@@ -239,7 +239,6 @@ pub(crate) fn snapshot_sims(world: &World, _day: u32) -> Vec<Sim> {
         .collect()
 }
 
-#[cfg(test)]
 pub(crate) fn population_count(world: &World) -> u32 {
     world.resource::<PopulationIndex>().by_id.len() as u32
 }

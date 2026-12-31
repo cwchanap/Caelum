@@ -49,7 +49,7 @@ fn station_id_at(engine: &GameEngine, point: Point) -> String {
 /// Author the fixed mixed peak city and populate exactly `count` same-time
 /// canonical Workers cycling independently through real home/job tiles.
 pub fn mixed_peak_snapshot(count: usize, bus_route_count: usize) -> GameSnapshot {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

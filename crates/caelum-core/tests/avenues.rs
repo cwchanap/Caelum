@@ -26,15 +26,26 @@ fn point(x: i32, y: i32) -> Point {
 
 fn blank_engine() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid")
 }
 
 fn side_engine(side: DrivingSide) -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
-    request.driving_side = match side {
+    let caelum_core::SandboxCreationRequest::Sandbox {
+        template_id,
+        driving_side,
+        ..
+    } = &mut request
+    else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
+    *driving_side = match side {
         DrivingSide::Right => "right",
         DrivingSide::Left => "left",
     }

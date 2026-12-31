@@ -6,8 +6,8 @@ use crate::model::{track_conflicts_with_structure, GameSnapshot, Heading, Point,
 use crate::road_topology::RoadTopology;
 
 use super::{
-    MapSize, ModeError, NumericError, PersistenceError, PersistenceResult, RoadStructureError,
-    SnapshotField, TileError,
+    ChapterError, MapSize, ModeError, NumericError, PersistenceError, PersistenceResult,
+    RoadStructureError, SnapshotField, TileError,
 };
 
 pub(super) fn validate_shell_rules_map_and_compile(
@@ -110,7 +110,62 @@ fn validate_rules(snapshot: &GameSnapshot) -> PersistenceResult<()> {
             },
         });
     }
+    validate_trip_counts(snapshot)?;
+    validate_chapter(snapshot)?;
 
+    Ok(())
+}
+
+fn validate_trip_counts(snapshot: &GameSnapshot) -> PersistenceResult<()> {
+    if snapshot.day_transit_trips > snapshot.day_trips {
+        return Err(PersistenceError::InvalidTripCounts {
+            field: SnapshotField::DayTrips,
+            trips: snapshot.day_trips,
+            transit_trips: snapshot.day_transit_trips,
+        });
+    }
+    if let Some(closed) = &snapshot.last_closed_day {
+        if closed.transit_trips > closed.trips {
+            return Err(PersistenceError::InvalidTripCounts {
+                field: SnapshotField::LastClosedDay,
+                trips: closed.trips,
+                transit_trips: closed.transit_trips,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_chapter(snapshot: &GameSnapshot) -> PersistenceResult<()> {
+    let Some(progress) = &snapshot.chapter else {
+        return Ok(());
+    };
+    let chapter = crate::chapters::chapter(progress.id);
+    if snapshot.rules.sandbox.template_id != chapter.template_id {
+        return Err(PersistenceError::InvalidChapter {
+            reason: ChapterError::TemplateId,
+        });
+    }
+    if snapshot.rules.sandbox.map_size != chapter.map_size {
+        return Err(PersistenceError::InvalidChapter {
+            reason: ChapterError::MapSize,
+        });
+    }
+    if snapshot.map.driving_side != chapter.driving_side {
+        return Err(PersistenceError::InvalidChapter {
+            reason: ChapterError::DrivingSide,
+        });
+    }
+    if snapshot.rules.economy_preset != chapter.economy_preset {
+        return Err(PersistenceError::InvalidChapter {
+            reason: ChapterError::EconomyPreset,
+        });
+    }
+    if progress.met_goals.len() != chapter.goals.len() {
+        return Err(PersistenceError::InvalidChapter {
+            reason: ChapterError::GoalCount,
+        });
+    }
     Ok(())
 }
 

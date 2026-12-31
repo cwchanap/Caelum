@@ -129,7 +129,7 @@ fn line(points: Vec<Point>, preset: RoadPreset) -> GameIntent {
 fn mirror_engine(side: &str) -> GameEngine {
     // Standard economy is load-bearing: creative charges nothing, which
     // would make the equal-budget mirror comparison vacuous.
-    let request = SandboxCreationRequest {
+    let request = SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

@@ -102,6 +102,14 @@ pub enum PersistenceError {
         field: SnapshotField,
         reason: DerivedStateError,
     },
+    InvalidChapter {
+        reason: ChapterError,
+    },
+    InvalidTripCounts {
+        field: SnapshotField,
+        trips: u32,
+        transit_trips: u32,
+    },
     InvalidRoadTopology {
         reason: RoadTopologyError,
     },
@@ -145,6 +153,7 @@ pub enum SnapshotField {
     Paused,
     Budget,
     LastClosedDay,
+    DayTrips,
     EconomyPreset,
     SandboxTemplateId,
     StartingCapital,
@@ -356,6 +365,16 @@ pub enum AssignmentError {
     /// templates gameplay mints (`standard`/`early`/`late`/`offPeak`).
     /// Rejected, never migrated.
     NonCanonicalShiftTemplate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChapterError {
+    TemplateId,
+    MapSize,
+    DrivingSide,
+    EconomyPreset,
+    GoalCount,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

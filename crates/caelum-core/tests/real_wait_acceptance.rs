@@ -32,7 +32,7 @@ fn stop_id_at(engine: &GameEngine, point: Point) -> String {
 /// shops on the east side, an eight-stop bus loop, two initial buses, and 60
 /// workers who are not students and are not off on either test day.
 fn ring_city_snapshot() -> caelum_core::GameSnapshot {
-    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest {
+    let mut engine = GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "medium".to_string(),
         economy_preset: "standard".to_string(),

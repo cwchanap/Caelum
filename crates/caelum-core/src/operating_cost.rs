@@ -80,8 +80,12 @@ pub(crate) fn apply_day_boundary_charge(state: &mut GameSnapshot, previous_day: 
         day: previous_day,
         fares: state.day_fares,
         running_costs: u32::try_from(posted).unwrap_or(0),
+        trips: state.day_trips,
+        transit_trips: state.day_transit_trips,
     });
     state.day_fares = 0;
+    state.day_trips = 0;
+    state.day_transit_trips = 0;
 }
 
 #[cfg(test)]
@@ -235,6 +239,8 @@ mod tests {
                 day: 1,
                 fares: 0,
                 running_costs: 100,
+                trips: 0,
+                transit_trips: 0,
             })
         );
 

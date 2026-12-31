@@ -4,8 +4,8 @@ use crate::clock::{clock_minutes, day_index};
 use crate::ids::tile_id;
 use crate::intent::RoadPreset;
 use crate::model::{
-    DemandMultiplier, DrivingSide, EconomyPreset, GameMap, GameRules, GameSnapshot, Heading,
-    Metrics, MovementKind, Point, SandboxMapSize, SandboxSettings, SandboxTemplateId,
+    ChapterId, DemandMultiplier, DrivingSide, EconomyPreset, GameMap, GameRules, GameSnapshot,
+    Heading, Metrics, MovementKind, Point, SandboxMapSize, SandboxSettings, SandboxTemplateId,
     StartingCapital, Tile, TransitNetwork, SNAPSHOT_SCHEMA_VERSION,
 };
 use crate::road::{author_scenario_road_line, junction_id};
@@ -15,15 +15,24 @@ use crate::{areas, buildings};
 
 pub const DEFAULT_STARTING_CAPITAL: i32 = 120_000;
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SandboxCreationRequest {
-    pub template_id: String,
-    pub map_size: String,
-    pub driving_side: String,
-    pub economy_preset: String,
-    pub starting_capital: Option<f64>,
-    pub demand_multiplier: Option<f64>,
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SandboxCreationRequest {
+    Sandbox {
+        template_id: String,
+        map_size: String,
+        driving_side: String,
+        economy_preset: String,
+        starting_capital: Option<f64>,
+        demand_multiplier: Option<f64>,
+    },
+    Chapter {
+        chapter_id: ChapterId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +43,7 @@ pub struct ValidatedSandboxCreationRequest {
     pub economy_preset: EconomyPreset,
     pub starting_capital: StartingCapital,
     pub demand_multiplier: DemandMultiplier,
+    pub chapter_id: Option<ChapterId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +132,7 @@ fn sandbox_reset_error_from_creation_error(
 }
 
 pub fn canonical_default_request() -> SandboxCreationRequest {
-    SandboxCreationRequest {
+    SandboxCreationRequest::Sandbox {
         template_id: "crossroads".to_string(),
         map_size: "small".to_string(),
         driving_side: "right".to_string(),
@@ -152,7 +162,7 @@ pub(crate) fn sandbox_candidate_from_persisted_rules(
     rules: &GameRules,
     driving_side: DrivingSide,
 ) -> Result<SandboxCandidate, SandboxResetError> {
-    let request = SandboxCreationRequest {
+    let request = SandboxCreationRequest::Sandbox {
         template_id: rules.sandbox.template_id.as_str().to_string(),
         map_size: map_size_id(rules.sandbox.map_size).to_string(),
         driving_side: driving_side_id(driving_side).to_string(),
@@ -169,44 +179,90 @@ pub(crate) fn sandbox_candidate_from_persisted_rules(
         .map_err(|error| sandbox_reset_error_from_creation_error(error, rules))
 }
 
+/// A reset rebuilds a chapter from its own data (clearing its goals) and an
+/// ordinary city from its persisted rules and map driving side.
+pub(crate) fn sandbox_candidate_for_reset(
+    rules: &GameRules,
+    driving_side: DrivingSide,
+    chapter_id: Option<ChapterId>,
+) -> Result<SandboxCandidate, SandboxResetError> {
+    if let Some(chapter_id) = chapter_id {
+        return create_sandbox_candidate(SandboxCreationRequest::Chapter { chapter_id })
+            .map_err(|error| sandbox_reset_error_from_creation_error(error, rules));
+    }
+    sandbox_candidate_from_persisted_rules(rules, driving_side)
+}
+
 pub fn validate_request(
     request: SandboxCreationRequest,
 ) -> Result<ValidatedSandboxCreationRequest, SandboxCreationError> {
-    let template_id = parse_template(&request.template_id)?;
-    let map_size = parse_map_size(&request.map_size)?;
-    if template_id == SandboxTemplateId::WestEnd && map_size != SandboxMapSize::Medium {
-        let mut error = creation_error(
-            SandboxCreationErrorCode::UnknownMapSize,
-            "mapSize",
-            &request.map_size,
-        );
-        error.context.template_id = Some(template_id.as_str().to_string());
-        return Err(error);
+    match request {
+        SandboxCreationRequest::Sandbox {
+            template_id,
+            map_size,
+            driving_side,
+            economy_preset,
+            starting_capital,
+            demand_multiplier,
+        } => {
+            let template_id = parse_template(&template_id)?;
+            let map_size_id = map_size;
+            let map_size = parse_map_size(&map_size_id)?;
+            if template_id == SandboxTemplateId::WestEnd && map_size != SandboxMapSize::Medium {
+                let mut error = creation_error(
+                    SandboxCreationErrorCode::UnknownMapSize,
+                    "mapSize",
+                    &map_size_id,
+                );
+                error.context.template_id = Some(template_id.as_str().to_string());
+                return Err(error);
+            }
+            let driving_side_id = driving_side;
+            let driving_side = parse_driving_side(&driving_side_id)?;
+            // The West End is traced from Vancouver, so it always drives on the
+            // right — refused like the wrong map size above (CAELUM-70 D1).
+            if template_id == SandboxTemplateId::WestEnd && driving_side != DrivingSide::Right {
+                let mut error = creation_error(
+                    SandboxCreationErrorCode::UnknownDrivingSide,
+                    "drivingSide",
+                    &driving_side_id,
+                );
+                error.context.template_id = Some(template_id.as_str().to_string());
+                return Err(error);
+            }
+            let economy_preset = parse_economy_preset(&economy_preset)?;
+            let starting_capital = parse_starting_capital(starting_capital)?;
+            let demand_multiplier = parse_demand_multiplier(demand_multiplier)?;
+            Ok(ValidatedSandboxCreationRequest {
+                template_id,
+                map_size,
+                driving_side,
+                economy_preset,
+                starting_capital,
+                demand_multiplier,
+                chapter_id: None,
+            })
+        }
+        SandboxCreationRequest::Chapter { chapter_id } => {
+            let data = crate::chapters::chapter(chapter_id);
+            let starting_capital = StartingCapital::new(data.starting_capital).map_err(|_| {
+                creation_error(
+                    SandboxCreationErrorCode::InvalidStartingCapital,
+                    "startingCapital",
+                    &data.starting_capital.to_string(),
+                )
+            })?;
+            Ok(ValidatedSandboxCreationRequest {
+                template_id: data.template_id,
+                map_size: data.map_size,
+                driving_side: data.driving_side,
+                economy_preset: data.economy_preset,
+                starting_capital,
+                demand_multiplier: DemandMultiplier::default(),
+                chapter_id: Some(chapter_id),
+            })
+        }
     }
-    let driving_side = parse_driving_side(&request.driving_side)?;
-    // The West End is traced from Vancouver, so it always drives on the
-    // right — refused like the wrong map size above (CAELUM-70 D1).
-    if template_id == SandboxTemplateId::WestEnd && driving_side != DrivingSide::Right {
-        let mut error = creation_error(
-            SandboxCreationErrorCode::UnknownDrivingSide,
-            "drivingSide",
-            &request.driving_side,
-        );
-        error.context.template_id = Some(template_id.as_str().to_string());
-        return Err(error);
-    }
-    let economy_preset = parse_economy_preset(&request.economy_preset)?;
-    let starting_capital = parse_starting_capital(request.starting_capital)?;
-    let demand_multiplier = parse_demand_multiplier(request.demand_multiplier)?;
-
-    Ok(ValidatedSandboxCreationRequest {
-        template_id,
-        map_size,
-        driving_side,
-        economy_preset,
-        starting_capital,
-        demand_multiplier,
-    })
 }
 
 pub fn create_sandbox_snapshot(
@@ -534,7 +590,10 @@ fn snapshot_shell(validated: ValidatedSandboxCreationRequest, map: GameMap) -> G
         paused: true,
         budget: validated.starting_capital.value(),
         day_fares: 0,
+        day_trips: 0,
+        day_transit_trips: 0,
         last_closed_day: None,
+        chapter: validated.chapter_id.map(crate::chapters::new_progress),
         rules: GameRules {
             economy_preset: validated.economy_preset,
             sandbox: sandbox_settings_from_validated(&validated),
@@ -726,7 +785,7 @@ mod tests {
     use crate::road_topology::RoadTopology;
 
     fn raw_request() -> SandboxCreationRequest {
-        SandboxCreationRequest {
+        SandboxCreationRequest::Sandbox {
             template_id: "crossroads".to_string(),
             map_size: "small".to_string(),
             driving_side: "right".to_string(),
@@ -759,11 +818,21 @@ mod tests {
 
         for (field, attempted, code) in cases {
             let mut request = raw_request();
+            let SandboxCreationRequest::Sandbox {
+                template_id,
+                map_size,
+                driving_side,
+                economy_preset,
+                ..
+            } = &mut request
+            else {
+                unreachable!("raw_request is a sandbox");
+            };
             match field {
-                "templateId" => request.template_id = attempted.to_string(),
-                "mapSize" => request.map_size = attempted.to_string(),
-                "drivingSide" => request.driving_side = attempted.to_string(),
-                "economyPreset" => request.economy_preset = attempted.to_string(),
+                "templateId" => *template_id = attempted.to_string(),
+                "mapSize" => *map_size = attempted.to_string(),
+                "drivingSide" => *driving_side = attempted.to_string(),
+                "economyPreset" => *economy_preset = attempted.to_string(),
                 _ => unreachable!(),
             }
             let error = validate_request(request).unwrap_err();
@@ -785,7 +854,13 @@ mod tests {
             (Some(f64::from(i32::MAX) + 1.0), "2147483648"),
         ] {
             let mut request = raw_request();
-            request.starting_capital = value;
+            let SandboxCreationRequest::Sandbox {
+                starting_capital, ..
+            } = &mut request
+            else {
+                unreachable!("raw_request is a sandbox");
+            };
+            *starting_capital = value;
             let error = validate_request(request).unwrap_err();
             assert_eq!(error.code, SandboxCreationErrorCode::InvalidStartingCapital);
             assert_eq!(error.context.attempted_value.as_deref(), Some(attempted));
@@ -800,7 +875,13 @@ mod tests {
             (Some(f64::NEG_INFINITY), "-Infinity"),
         ] {
             let mut request = raw_request();
-            request.demand_multiplier = value;
+            let SandboxCreationRequest::Sandbox {
+                demand_multiplier, ..
+            } = &mut request
+            else {
+                unreachable!("raw_request is a sandbox");
+            };
+            *demand_multiplier = value;
             let error = validate_request(request).unwrap_err();
             assert_eq!(
                 error.code,

@@ -19,7 +19,7 @@ use caelum_core::{
 
 /// A roomy blank grid: the default capital cannot cover several metro lines.
 fn sandbox_engine() -> GameEngine {
-    GameEngine::from_sandbox_request(SandboxCreationRequest {
+    GameEngine::from_sandbox_request(SandboxCreationRequest::Sandbox {
         template_id: "blankGrid".to_string(),
         map_size: "small".to_string(),
         economy_preset: "standard".to_string(),

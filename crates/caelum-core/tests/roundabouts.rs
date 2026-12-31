@@ -383,7 +383,10 @@ fn dispatch(engine: &mut GameEngine, intent: GameIntent) {
 
 fn blank_grid() -> GameEngine {
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut engine = GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid");
     engine.set_budget_for_test(500_000);
@@ -598,7 +601,10 @@ fn complete_automatic_junction_may_be_replaced_but_partial_overlap_rejects() {
     assert!(full.dispatch(place_standard_roundabout()).applied);
 
     let mut request = caelum_core::canonical_default_request();
-    request.template_id = "blankGrid".to_string();
+    let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {
+        unreachable!("canonical default request is a sandbox");
+    };
+    *template_id = "blankGrid".to_string();
     let mut partial = GameEngine::from_sandbox_request(request)
         .expect("blank grid fixture request should remain valid");
     for y in [8, 9] {

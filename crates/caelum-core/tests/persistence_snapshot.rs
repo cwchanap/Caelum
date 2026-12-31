@@ -293,6 +293,8 @@ fn day_economy_ledger_round_trips_through_save_and_restore() {
         day: 1,
         fares: 400,
         running_costs: 2_500,
+        trips: 10,
+        transit_trips: 6,
     });
 
     let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
@@ -305,6 +307,8 @@ fn day_economy_ledger_round_trips_through_save_and_restore() {
             day: 1,
             fares: 400,
             running_costs: 2_500,
+            trips: 10,
+            transit_trips: 6,
         })
     );
 }
@@ -316,6 +320,8 @@ fn negative_amount_json_fails_deserialization() {
         "day": 0,
         "fares": -200,
         "runningCosts": 0,
+        "trips": 0,
+        "transitTrips": 0,
     });
 
     assert!(
@@ -344,6 +350,8 @@ fn closed_day_summary_on_or_after_the_normalized_day_is_rejected() {
             "day": day,
             "fares": 0,
             "runningCosts": 0,
+            "trips": 0,
+            "transitTrips": 0,
         })
     }
 

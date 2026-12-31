@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 use crate::building_catalog::building_definition;
+use crate::chapters::ChapterGoalKind;
 use crate::model::{
-    CitizenRoutine, ClosedDayEconomy, GameMap, GameRules, GameSnapshot, PlacedBuilding, Point,
-    RouteLegPath, ServiceMetrics, ServicePattern, Station, Stop, TransitMode, TripPosition,
+    ChapterId, CitizenRoutine, ClosedDayEconomy, GameMap, GameRules, GameSnapshot, PlacedBuilding,
+    Point, RouteLegPath, ServiceMetrics, ServicePattern, Station, Stop, TransitMode, TripPosition,
 };
 use crate::platforms::platform_waiting_occupancy;
 use crate::sandbox::map_names;
@@ -140,6 +141,7 @@ pub struct PresentationFrame {
     pub paused: bool,
     pub budget: i32,
     pub last_closed_day: Option<ClosedDayEconomy>,
+    pub chapter: Option<ChapterPresentation>,
     pub metrics: PresentationMetrics,
     pub population_count: u32,
     pub building_occupancy: Vec<BuildingOccupancyPresentation>,
@@ -149,6 +151,26 @@ pub struct PresentationFrame {
     pub demand_flow: Vec<DemandFlowPresentation>,
     pub vehicles: Vec<VehiclePresentation>,
     pub service_metrics: Vec<ServiceMetricsPresentation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterPresentation {
+    pub id: ChapterId,
+    pub goals: Vec<ChapterGoalPresentation>,
+    pub finished: bool,
+    /// The chapter hint: more homes than jobs and no room for a workplace near
+    /// a served node while the residents goal is still open.
+    pub growth_waiting_for_jobs: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterGoalPresentation {
+    pub kind: ChapterGoalKind,
+    pub met: bool,
+    pub value: u32,
+    pub target: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -292,6 +314,24 @@ fn project_frame(snapshot: &GameSnapshot, population: &PopulationAggregates) -> 
     // the frame's wait-location rows. `platform_waiting_occupancy` stays a
     // separate scan because the physical queue includes overflow.
     let waiting_locations = waiting_location_health(snapshot);
+    let chapter =
+        crate::chapters::chapter_status(snapshot, population.population_count).map(|status| {
+            ChapterPresentation {
+                id: status.id,
+                goals: status
+                    .goals
+                    .into_iter()
+                    .map(|row| ChapterGoalPresentation {
+                        kind: row.kind,
+                        met: row.met,
+                        value: row.value,
+                        target: row.target,
+                    })
+                    .collect(),
+                finished: status.finished,
+                growth_waiting_for_jobs: status.growth_waiting_for_jobs,
+            }
+        });
     PresentationFrame {
         time: snapshot.time,
         day: snapshot.day,
@@ -300,6 +340,7 @@ fn project_frame(snapshot: &GameSnapshot, population: &PopulationAggregates) -> 
         paused: snapshot.paused,
         budget: snapshot.budget,
         last_closed_day: snapshot.last_closed_day,
+        chapter,
         metrics: PresentationMetrics {
             late_trips: snapshot.metrics.late_trips,
             unserved_trips: snapshot.metrics.unserved_trips,
@@ -959,6 +1000,8 @@ mod tests {
             day: 3,
             fares: 800,
             running_costs: 1_200,
+            trips: 0,
+            transit_trips: 0,
         };
         snapshot.last_closed_day = Some(closed);
 
