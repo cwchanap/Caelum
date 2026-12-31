@@ -72,6 +72,14 @@ describe("GoalsCard", () => {
     const transit = screen.getByTestId("goals-card-goal-transitShare");
     expect(transit).toHaveAttribute("data-met", "true");
     expect(transit.textContent).toContain("55% / 50%");
+    // Over-target frame values keep the actual visible value but clamp the
+    // accessible progress value to the target.
+    const transitBar = screen.getByRole("progressbar", {
+      name: `${WEST_END_CHAPTER.goals[2]!.title} progress`,
+    });
+    expect(transitBar).toHaveAttribute("aria-valuemax", "50");
+    expect(transitBar).toHaveAttribute("aria-valuenow", "50");
+    expect(transitBar).toHaveAttribute("aria-valuetext", "55% / 50%");
     // Over-target frame values clamp the bar fill.
     const transitFill = transit.querySelector(
       ".goals-card-bar-fill",
