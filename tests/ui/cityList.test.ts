@@ -21,6 +21,7 @@ const CITIES = [
     createdAt: "2026-08-10T12:00:00.000Z",
     templateId: "crossroads",
     savedAt: "2026-08-10T13:00:00.000Z",
+    chapter: null,
   },
   {
     id: "city-old",
@@ -28,6 +29,7 @@ const CITIES = [
     createdAt: "2026-08-09T12:00:00.000Z",
     templateId: "blankGrid",
     savedAt: "2026-08-09T13:00:00.000Z",
+    chapter: null,
   },
 ] satisfies CitySummary[];
 

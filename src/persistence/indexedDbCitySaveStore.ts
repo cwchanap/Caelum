@@ -9,8 +9,8 @@ import {
   type CitySaveStoreResult,
 } from "./citySaveStore";
 
-export const DEFAULT_DATABASE_NAME = "caelum-city-saves-v16";
-export const DATABASE_VERSION = 16;
+export const DEFAULT_DATABASE_NAME = "caelum-city-saves-v17";
+export const DATABASE_VERSION = 17;
 const CITY_STORE_NAME = "cities";
 
 export interface IndexedDbCitySaveStoreOptions {
@@ -186,7 +186,7 @@ export function createIndexedDbCitySaveStore(
           if (existing === undefined) return null;
 
           const next: CitySaveRecord = {
-            city: existing.city,
+            city: { ...existing.city, chapter: update.chapter },
             savedAt: update.savedAt,
             snapshot: update.snapshot,
           };

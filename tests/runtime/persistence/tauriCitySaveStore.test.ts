@@ -12,12 +12,15 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const invokeMock = vi.mocked(invoke);
 
+const chapterMark = { id: "westEnd" as const, finished: false };
+
 const record: CitySaveRecord = {
   city: {
     id: "city-1",
     name: "First",
     createdAt: "2026-08-01T10:00:00.000Z",
     templateId: "crossroads",
+    chapter: chapterMark,
   },
   savedAt: "2026-08-01T11:00:00.000Z",
   snapshot: { budget: 120_000 },
@@ -26,6 +29,7 @@ const record: CitySaveRecord = {
 const update: CitySaveUpdate = {
   savedAt: "2026-08-02T11:00:00.000Z",
   snapshot: { budget: 90_000 },
+  chapter: { id: "westEnd", finished: true },
 };
 
 const summary: CitySummary = {
@@ -34,6 +38,7 @@ const summary: CitySummary = {
   createdAt: record.city.createdAt,
   templateId: "crossroads",
   savedAt: record.savedAt,
+  chapter: chapterMark,
 };
 
 describe("Tauri CitySaveStore", () => {
@@ -85,6 +90,7 @@ describe("Tauri CitySaveStore", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-01T11:00:00.000Z",
+      chapter: null,
     };
     const tiedB: CitySummary = {
       id: "city-b",
@@ -92,6 +98,7 @@ describe("Tauri CitySaveStore", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads",
       savedAt: tiedAt,
+      chapter: null,
     };
     const tiedA: CitySummary = {
       id: "city-a",
@@ -99,6 +106,7 @@ describe("Tauri CitySaveStore", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads",
       savedAt: tiedAt,
+      chapter: null,
     };
     invokeMock.mockResolvedValue([tiedB, newest, tiedA]);
 

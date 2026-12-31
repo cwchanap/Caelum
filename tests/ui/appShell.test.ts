@@ -110,6 +110,7 @@ function createRuntimeHarness(
       createdAt: "2026-01-01T00:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-01-01T00:00:00.000Z",
+      chapter: null,
     },
     busy: false,
     dirty: false,
@@ -124,6 +125,7 @@ function createRuntimeHarness(
     createdAt: "2026-01-01T00:00:00.000Z",
     templateId: "crossroads",
     savedAt: "2026-01-01T00:00:00.000Z",
+    chapter: null,
   };
   const defaultCities =
     options.cities ??
@@ -396,6 +398,7 @@ const CITY_NEW: CitySummary = {
   createdAt: "2026-08-10T12:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-10T13:00:00.000Z",
+  chapter: null,
 };
 
 const CITY_OLD: CitySummary = {
@@ -404,6 +407,7 @@ const CITY_OLD: CitySummary = {
   createdAt: "2026-08-09T12:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-09T13:00:00.000Z",
+  chapter: null,
 };
 
 function deferred<T>() {
@@ -1027,6 +1031,7 @@ describe("App command shell", () => {
         createdAt: "2026-08-10T17:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-10T17:00:00.000Z",
+        chapter: null,
       },
       busy: false,
       dirty: false,

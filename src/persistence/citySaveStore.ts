@@ -1,6 +1,11 @@
 /** The six-operation city save store contract consumed by the runtime. */
 
-import type { SandboxTemplateId } from "../domain/types";
+import type { ChapterId, SandboxTemplateId } from "../domain/types";
+
+export interface CityChapterMark {
+  id: ChapterId;
+  finished: boolean;
+}
 
 export interface CitySaveRecord {
   city: {
@@ -8,6 +13,7 @@ export interface CitySaveRecord {
     name: string;
     createdAt: string;
     templateId: SandboxTemplateId;
+    chapter: CityChapterMark | null;
   };
   savedAt: string;
   snapshot: unknown;
@@ -19,11 +25,13 @@ export interface CitySummary {
   createdAt: string;
   savedAt: string;
   templateId: SandboxTemplateId;
+  chapter: CityChapterMark | null;
 }
 
 export interface CitySaveUpdate {
   savedAt: string;
   snapshot: unknown;
+  chapter: CityChapterMark | null;
 }
 
 export type CitySaveStoreOperation =
@@ -81,6 +89,7 @@ export function citySummaryFromRecord(record: CitySaveRecord): CitySummary {
     createdAt: record.city.createdAt,
     savedAt: record.savedAt,
     templateId: record.city.templateId,
+    chapter: record.city.chapter === null ? null : { ...record.city.chapter },
   };
 }
 
