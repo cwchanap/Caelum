@@ -10815,6 +10815,175 @@ describe("chapter finish", () => {
     });
     expect(initialRuntime.getSnapshot().ui.chapterResultsOpen).toBe(false);
   });
+
+  it("keeps space and togglePause inert behind the card, then Keep playing sends explicit not-paused", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const finishedSnapshot = fullRustSnapshot({
+      paused: true,
+      chapter: FINISHED_CHAPTER,
+    });
+    const base = createChapterBackend(OPEN_CHAPTER, false);
+    const backend = {
+      ...base,
+      async tick() {
+        base.setSnapshot(finishedSnapshot);
+        return {
+          update: createPresentationUpdate(finishedSnapshot),
+          applied: true as const,
+          rejection: null,
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+
+    await runtime.tick(1);
+    await flushAllPromises();
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: true, chapter: { finished: true } },
+      ui: { chapterResultsOpen: true },
+    });
+    const intentsBefore = backend.intents.length;
+
+    lastFakeHost()!.context.onTogglePause();
+    await runtime.togglePause();
+    await flushAllPromises();
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: true },
+      ui: { chapterResultsOpen: true },
+    });
+    expect(backend.intents).toHaveLength(intentsBefore);
+
+    const kept = await runtime.keepPlayingChapter();
+    expect(kept).toMatchObject({
+      state: { paused: false, chapter: { finished: true } },
+      ui: { chapterResultsOpen: false },
+    });
+    expect(backend.intents).toHaveLength(intentsBefore + 1);
+    expect(backend.intents.at(-1)).toEqual({
+      type: "setPaused",
+      paused: false,
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { city: { chapter: { id: "westEnd", finished: true } } },
+    });
+  });
+
+  it("closes the results card paused for Campaign without unloading the city", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const backend = createChapterBackend(OPEN_CHAPTER, false);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    await runtime.tick(1);
+    await flushAllPromises();
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: false, chapter: { finished: true } },
+      ui: { chapterResultsOpen: true },
+    });
+
+    const closed = await runtime.closeChapterResults();
+    expect(closed).toMatchObject({
+      state: { paused: true, chapter: { finished: true } },
+      ui: { chapterResultsOpen: false },
+      persistence: { activeCity: { id: CHAPTER_CITY.id } },
+    });
+    expect(backend.intents.at(-1)).toEqual({
+      type: "setPaused",
+      paused: true,
+    });
+  });
+
+  it("ignores results card actions while a save holds the gate, then runs them after release", async () => {
+    const baseStore = createMemoryCitySaveStore();
+    await seed(
+      baseStore,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const store = createDelayedCitySaveStore(baseStore);
+    store.defer("updateCity");
+    const finishedSnapshot = fullRustSnapshot({
+      paused: true,
+      chapter: FINISHED_CHAPTER,
+    });
+    const base = createChapterBackend(OPEN_CHAPTER, false);
+    const backend = {
+      ...base,
+      async tick() {
+        base.setSnapshot(finishedSnapshot);
+        return {
+          update: createPresentationUpdate(finishedSnapshot),
+          applied: true as const,
+          rejection: null,
+        };
+      },
+    };
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+    await runtime.tick(1);
+    await store.waitForActive("updateCity");
+    expect(runtime.getSnapshot()).toMatchObject({
+      ui: { chapterResultsOpen: true },
+      persistence: { busy: true },
+    });
+    const intentsBefore = backend.intents.length;
+
+    await runtime.keepPlayingChapter();
+    await runtime.closeChapterResults();
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { paused: true },
+      ui: { chapterResultsOpen: true },
+      persistence: { busy: true },
+    });
+    expect(backend.intents).toHaveLength(intentsBefore);
+
+    store.releaseNext("updateCity");
+    await flushAllPromises();
+    expect(runtime.getSnapshot().persistence.busy).toBe(false);
+    const kept = await runtime.keepPlayingChapter();
+    expect(kept).toMatchObject({
+      state: { paused: false },
+      ui: { chapterResultsOpen: false },
+    });
+  });
 });
 
 describe("goals card fold state", () => {

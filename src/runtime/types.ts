@@ -436,6 +436,10 @@ export interface RuntimeController {
   setBuildGroup: (group: BuildGroup | null) => RuntimeSnapshot;
   /** Record the player's chapter goals card fold choice. */
   setGoalsCardFolded: (folded: boolean) => RuntimeSnapshot;
+  /** Close the chapter results card and explicitly resume the clock. */
+  keepPlayingChapter: () => RuntimeCommandResult;
+  /** Close the chapter results card, keeping the city paused for Campaign. */
+  closeChapterResults: () => RuntimeCommandResult;
   armRoad: (preset: RoadPreset) => RuntimeSnapshot;
   armRoundabout: (size: RoundaboutSize) => RuntimeSnapshot;
   startDrag: (point: Point) => RuntimeSnapshot;

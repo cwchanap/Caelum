@@ -24,6 +24,8 @@ import { createUiState } from "../../src/ui/uiState";
 import { selectShellState } from "../../src/runtime/runtimeSelectors";
 import { HUD_INSET } from "../../src/render/boardTransform";
 import { AREA_KINDS } from "../../src/domain/catalog/areas";
+import { WEST_END_CHAPTER } from "../../src/domain/catalog/chapters";
+import { CHAPTER_MUSIC_STORAGE_KEY } from "../../src/audio/chapterMusic";
 import type { GameplayRejection } from "../../src/domain/types";
 import type {
   RuntimeController,
@@ -99,7 +101,7 @@ function createRuntimeHarness(
     next: Partial<RuntimeSnapshot["persistence"]>,
   ) => RuntimeSnapshot;
 } {
-  const state = options.state ?? createTestGameState();
+  let state = options.state ?? createTestGameState();
   let ui = options.ui ?? createUiState();
   let rejection = options.rejection ?? null;
   const listeners = new Set<(snapshot: RuntimeSnapshot) => void>();
@@ -194,6 +196,16 @@ function createRuntimeHarness(
     isRunning: vi.fn(() => false),
     setGoalsCardFolded: vi.fn((folded: boolean) => {
       ui = { ...ui, goalsCardFolded: folded };
+      return publish();
+    }),
+    keepPlayingChapter: vi.fn(() => {
+      state = { ...state, paused: false };
+      ui = { ...ui, chapterResultsOpen: false };
+      return publish();
+    }),
+    closeChapterResults: vi.fn(() => {
+      state = { ...state, paused: true };
+      ui = { ...ui, chapterResultsOpen: false };
       return publish();
     }),
     setCommandDestination: vi.fn((destination) => {
@@ -433,6 +445,105 @@ function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+class FakeChapterBufferSource {
+  buffer: AudioBuffer | null = null;
+  loop = false;
+  loopStart = 0;
+  loopEnd = 0;
+  connect = vi.fn();
+  disconnect = vi.fn();
+  start = vi.fn();
+  stop = vi.fn();
+}
+
+class FakeChapterAudioContext {
+  state: AudioContextState = "suspended";
+  destination = { kind: "destination" };
+  buffer = { duration: 1 } as AudioBuffer;
+  sources: FakeChapterBufferSource[] = [];
+  decodeAudioData = vi.fn(async (_data: ArrayBuffer) => this.buffer);
+  resume = vi.fn(async () => {
+    this.state = "running";
+  });
+  suspend = vi.fn(async () => {
+    this.state = "suspended";
+  });
+  close = vi.fn(async () => {
+    this.state = "closed";
+  });
+
+  createBufferSource(): FakeChapterBufferSource {
+    const source = new FakeChapterBufferSource();
+    this.sources.push(source);
+    return source;
+  }
+}
+
+function installFakeChapterAudio() {
+  const contexts: FakeChapterAudioContext[] = [];
+  class InstalledAudioContext extends FakeChapterAudioContext {
+    constructor() {
+      super();
+      contexts.push(this);
+    }
+  }
+  const previousAudio = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "AudioContext",
+  );
+  const previousFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, "AudioContext", {
+    value: InstalledAudioContext,
+    configurable: true,
+    writable: true,
+  });
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => new ArrayBuffer(8),
+  }));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return {
+    contexts,
+    fetchMock,
+    restore() {
+      if (previousAudio === undefined) {
+        delete (globalThis as unknown as { AudioContext?: unknown })
+          .AudioContext;
+      } else {
+        Object.defineProperty(globalThis, "AudioContext", previousAudio);
+      }
+      globalThis.fetch = previousFetch;
+    },
+  };
+}
+
+function openChapterResultsState() {
+  return createTestGameState({
+    paused: true,
+    day: 3,
+    budget: 91_234,
+    populationCount: 82,
+    chapter: {
+      id: "westEnd",
+      goals: [
+        { kind: "streets", met: true, value: 3, target: 3 },
+        { kind: "residents", met: true, value: 82, target: 80 },
+        { kind: "transitShare", met: true, value: 55, target: 50 },
+      ],
+      finished: true,
+      growthWaitingForJobs: false,
+    },
+  });
+}
+
+function chapterCitySummary(): CitySummary {
+  return {
+    ...CHAPTER_CITY,
+    chapter: { id: "westEnd", finished: true },
+  };
 }
 
 describe("App command shell", () => {
@@ -5171,5 +5282,293 @@ describe("App command shell", () => {
     const ordinaryHarness = createRuntimeHarness();
     render(App, { props: { runtime: ordinaryHarness.runtime } });
     expect(screen.queryByTestId("goals-card")).toBeNull();
+  });
+
+  it("disables the results card buttons during a slow save and works after a failed save", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: {
+        activeCity: chapterCitySummary(),
+        busy: true,
+        dirty: true,
+        playerDirty: true,
+        save: "failed",
+      },
+      cities: [chapterCitySummary()],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+
+    expect(
+      screen.getByRole("dialog", { name: WEST_END_CHAPTER.chapterTitle }),
+    ).toBeVisible();
+    expect(screen.getByTestId("chapter-results-day")).toHaveTextContent(
+      "Day 4",
+    );
+    expect(screen.getByTestId("chapter-results-residents")).toHaveTextContent(
+      "82",
+    );
+    expect(
+      screen.getByTestId("chapter-results-transit-share"),
+    ).toHaveTextContent("55%");
+    expect(screen.getByTestId("chapter-results-money")).toHaveTextContent(
+      "$91,234",
+    );
+    const keepPlaying = screen.getByRole("button", {
+      name: "Keep playing this city",
+    });
+    const back = screen.getByRole("button", { name: "Back to campaign" });
+    expect(keepPlaying).toBeDisabled();
+    expect(back).toBeDisabled();
+    await fireEvent.click(keepPlaying);
+    await fireEvent.click(back);
+    expect(harness.runtime.keepPlayingChapter).not.toHaveBeenCalled();
+    expect(harness.runtime.closeChapterResults).not.toHaveBeenCalled();
+
+    harness.setPersistence({
+      busy: false,
+      dirty: true,
+      playerDirty: true,
+      save: "failed",
+    });
+    expect(keepPlaying).toBeEnabled();
+    expect(back).toBeEnabled();
+    await fireEvent.click(keepPlaying);
+    expect(harness.runtime.keepPlayingChapter).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("chapter-results-card")).toBeNull();
+  });
+
+  it("opens Campaign with the city still loaded and paused from the results card", async () => {
+    const harness = createRuntimeHarness({
+      state: { ...openChapterResultsState(), paused: false },
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: {
+        activeCity: chapterCitySummary(),
+        busy: false,
+        dirty: true,
+        playerDirty: true,
+        save: "failed",
+      },
+      cities: [chapterCitySummary()],
+    });
+    harness.runtime.persistence.save = vi.fn(async () => ({
+      ok: true as const,
+      value: chapterCitySummary(),
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to campaign" }),
+    );
+    expect(harness.runtime.closeChapterResults).toHaveBeenCalledTimes(1);
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(harness.runtime.persistence.save).toHaveBeenCalledTimes(1);
+    expect(harness.getSnapshot().persistence.activeCity).toMatchObject({
+      id: CHAPTER_CITY.id,
+    });
+    expect(harness.getSnapshot().state.paused).toBe(true);
+    expect(screen.queryByTestId("chapter-results-card")).toBeNull();
+    expect(screen.getByTestId("campaign-badge")).toHaveTextContent("Done");
+  });
+
+  it("still opens Campaign from the results card when the retried save fails", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: {
+        activeCity: chapterCitySummary(),
+        busy: false,
+        dirty: true,
+        playerDirty: true,
+        save: "failed",
+      },
+      cities: [chapterCitySummary()],
+    });
+    harness.runtime.persistence.save = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "store" as const,
+        error: { operation: "updateCity" as const, code: "failed" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to campaign" }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not save the city.",
+    );
+    expect(harness.getSnapshot().persistence.activeCity).toMatchObject({
+      id: CHAPTER_CITY.id,
+    });
+    expect(harness.getSnapshot().state.paused).toBe(true);
+  });
+
+  it("keeps pause shortcuts inert behind the results card, including after a click beside it", async () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      ui: { ...createUiState(), chapterResultsOpen: true },
+      persistence: { activeCity: chapterCitySummary() },
+      cities: [chapterCitySummary()],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    const dialog = screen.getByRole("dialog", {
+      name: WEST_END_CHAPTER.chapterTitle,
+    });
+    expect(dialog).toHaveFocus();
+
+    await fireEvent.keyDown(window, { key: "p" });
+    await fireEvent.keyDown(window, { key: " " });
+    expect(harness.runtime.togglePause).not.toHaveBeenCalled();
+
+    await fireEvent.mouseDown(dialog);
+    expect(dialog).toHaveFocus();
+    await fireEvent.keyDown(window, { key: "p" });
+    await fireEvent.keyDown(document.body, { key: " " });
+    expect(harness.runtime.togglePause).not.toHaveBeenCalled();
+    await fireEvent.keyDown(window, { key: "b" });
+    expect(harness.runtime.setCommandDestination).not.toHaveBeenCalled();
+  });
+
+  it("does not return the results card for a loaded finished chapter", () => {
+    const harness = createRuntimeHarness({
+      state: openChapterResultsState(),
+      persistence: { activeCity: chapterCitySummary() },
+      cities: [chapterCitySummary()],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    expect(screen.queryByTestId("chapter-results-card")).toBeNull();
+    expect(screen.getByTestId("goals-card-count")).toHaveTextContent(
+      "3 of 3 goals",
+    );
+  });
+
+  it("starts chapter music after opening a chapter city and stops it in menus and ordinary cities", async () => {
+    const audio = installFakeChapterAudio();
+    try {
+      const harness = createRuntimeHarness({
+        state: openChapterResultsState(),
+        persistence: { activeCity: CHAPTER_CITY },
+        cities: [CHAPTER_CITY],
+      });
+      const view = render(App, { props: { runtime: harness.runtime } });
+      await waitFor(() => expect(audio.contexts[0]?.sources).toHaveLength(1));
+      const firstSource = audio.contexts[0]!.sources[0]!;
+      expect(firstSource.loop).toBe(true);
+      expect(firstSource.start).toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByTestId("command-destination-city"));
+      await fireEvent.click(
+        within(screen.getByTestId("panel-city")).getByRole("button", {
+          name: "Campaign",
+        }),
+      );
+      expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+      expect(firstSource.stop).toHaveBeenCalledTimes(1);
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to West End" }),
+      );
+      await screen.findByTestId("game-canvas-host");
+      await waitFor(() => expect(audio.contexts[0]?.sources).toHaveLength(2));
+      view.unmount();
+
+      const ordinary: CitySummary = {
+        ...CITY_NEW,
+        name: "West End",
+        templateId: "westEnd",
+      };
+      const ordinaryHarness = createRuntimeHarness({
+        state: createTestGameState(),
+        persistence: { activeCity: ordinary },
+        cities: [ordinary],
+      });
+      const ordinaryView = render(App, {
+        props: { runtime: ordinaryHarness.runtime },
+      });
+      expect(screen.queryByTestId("chapter-music-toggle")).toBeNull();
+      await Promise.resolve();
+      expect(audio.contexts).toHaveLength(1);
+      ordinaryView.unmount();
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("starts chapter music only after the click that opens a chapter city", async () => {
+    const audio = installFakeChapterAudio();
+    try {
+      const harness = createRuntimeHarness({
+        state: openChapterResultsState(),
+        persistence: { activeCity: null },
+        cities: [],
+      });
+      harness.runtime.persistence.startChapter = vi.fn(async () => {
+        harness.setPersistence({ activeCity: CHAPTER_CITY });
+        return { ok: true as const, value: CHAPTER_CITY };
+      });
+      const view = render(App, { props: { runtime: harness.runtime } });
+      expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+      expect(audio.contexts).toHaveLength(0);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+      await screen.findByTestId("campaign-screen");
+      expect(audio.contexts).toHaveLength(0);
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Start chapter" }),
+      );
+      await screen.findByTestId("game-canvas-host");
+      await waitFor(() => expect(audio.contexts[0]?.sources).toHaveLength(1));
+      expect(audio.contexts[0]!.sources[0]!.start).toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      audio.restore();
+    }
+  });
+
+  it("toggles chapter music and remembers the off choice across a reload", async () => {
+    const audio = installFakeChapterAudio();
+    try {
+      const harness = createRuntimeHarness({
+        state: openChapterResultsState(),
+        persistence: { activeCity: CHAPTER_CITY },
+        cities: [CHAPTER_CITY],
+      });
+      const first = render(App, { props: { runtime: harness.runtime } });
+      await waitFor(() => expect(audio.contexts[0]?.sources).toHaveLength(1));
+      const toggle = screen.getByRole("button", { name: "Chapter music" });
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(localStorageMap.get(CHAPTER_MUSIC_STORAGE_KEY)).toBe("false");
+      expect(audio.contexts[0]!.sources[0]!.stop).toHaveBeenCalled();
+      first.unmount();
+
+      const secondHarness = createRuntimeHarness({
+        state: openChapterResultsState(),
+        persistence: { activeCity: CHAPTER_CITY },
+        cities: [CHAPTER_CITY],
+      });
+      const second = render(App, { props: { runtime: secondHarness.runtime } });
+      const reloadedToggle = screen.getByRole("button", {
+        name: "Chapter music",
+      });
+      expect(reloadedToggle).toHaveAttribute("aria-pressed", "false");
+      await Promise.resolve();
+      expect(audio.contexts).toHaveLength(1);
+      expect(audio.contexts[0]!.sources).toHaveLength(1);
+
+      await fireEvent.click(reloadedToggle);
+      expect(reloadedToggle).toHaveAttribute("aria-pressed", "true");
+      expect(localStorageMap.get(CHAPTER_MUSIC_STORAGE_KEY)).toBe("true");
+      await waitFor(() => expect(audio.contexts).toHaveLength(2));
+      expect(audio.contexts[1]?.sources).toHaveLength(1);
+      second.unmount();
+    } finally {
+      audio.restore();
+    }
   });
 });

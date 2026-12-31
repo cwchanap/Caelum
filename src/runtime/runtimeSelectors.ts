@@ -193,10 +193,15 @@ function selectInitialFleetView(
   };
 }
 
+/** Stored day is 0-based; every day label adds 1, like the topbar clock. */
+export function formatSnapshotDay(day: number): string {
+  return `Day ${day + 1}`;
+}
+
 function formatSnapshotClock(state: GameState): string {
   const hours = Math.floor(state.clockMinutes / 60) % 24;
   const minutes = state.clockMinutes % 60;
-  return `Day ${state.day + 1} ${pad2(hours)}:${pad2(minutes)}`;
+  return `${formatSnapshotDay(state.day)} ${pad2(hours)}:${pad2(minutes)}`;
 }
 
 export interface ActiveModeView {

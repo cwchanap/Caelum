@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import CommandShelf from "./components/hud/CommandShelf.svelte";
@@ -12,6 +12,7 @@
   import InspectPanel from "./components/hud/panels/InspectPanel.svelte";
   import GameCanvas from "./components/GameCanvas.svelte";
   import GoalsCard from "./components/GoalsCard.svelte";
+  import ChapterResultsCard from "./components/ChapterResultsCard.svelte";
   import Topbar from "./components/Topbar.svelte";
   import ActionFeedback from "./components/ActionFeedback.svelte";
   import DayEndNotice from "./components/DayEndNotice.svelte";
@@ -58,6 +59,7 @@
   import type { CitySummary } from "./persistence/citySaveStore";
   import { isTauriRuntime } from "./runtime/backend";
   import { saveStatus, type SaveStatus } from "./runtime/saveStatus";
+  import { createChapterMusic } from "./audio/chapterMusic";
 
   interface Props {
     runtime: RuntimeController | null;
@@ -93,6 +95,16 @@
   >(null);
   let campaignOrigin = $state<"library" | "newCity" | "city" | null>(null);
   let campaignError = $state<string | null>(null);
+  const chapterMusic = createChapterMusic();
+  let musicEnabled = $state(chapterMusic.isEnabled());
+  const chapterMusicActive = $derived(
+    shellError === null &&
+      openMenu === null &&
+      snapshot !== null &&
+      snapshot.persistence.activeCity !== null &&
+      snapshot.state.chapter !== null,
+  );
+  onDestroy(() => chapterMusic.dispose());
   let newCityError = $state<string | null>(null);
   let stageEl: HTMLDivElement | null = $state(null);
   let stageWidth = $state(0);
@@ -333,6 +345,20 @@
     });
   }
 
+  async function flushChapterForCampaign(): Promise<string | null> {
+    await waitForPersistenceIdle();
+    if (runtime === null) return null;
+    const current = runtime.getSnapshot();
+    if (
+      current.persistence.activeCity?.chapter != null &&
+      current.persistence.dirty
+    ) {
+      const result = await runtime.persistence.save();
+      if (!result.ok) return workingSaveErrorMessage(result.error);
+    }
+    return null;
+  }
+
   async function handleShowCampaign(
     origin: "library" | "newCity" | "city",
   ): Promise<void> {
@@ -344,18 +370,11 @@
     // save, or a save already in flight). Flush it before showing the list
     // that reads the chapter state, and keep the menu closed if it fails.
     if (origin === "city") {
-      await waitForPersistenceIdle();
+      const saveError = await flushChapterForCampaign();
       if (runtime === null) return;
-      const current = runtime.getSnapshot();
-      if (
-        current.persistence.activeCity?.chapter != null &&
-        current.persistence.dirty
-      ) {
-        const result = await runtime.persistence.save();
-        if (!result.ok) {
-          cityActionError = workingSaveErrorMessage(result.error);
-          return;
-        }
+      if (saveError !== null) {
+        cityActionError = saveError;
+        return;
       }
     }
     campaignError = null;
@@ -364,8 +383,40 @@
     void refreshCities();
   }
 
+  async function handleChapterBackToCampaign(): Promise<void> {
+    if (runtime === null) return;
+    if (runtime.getSnapshot().persistence.busy) return;
+    await renameInFlight;
+    if (runtime === null) return;
+    await applyRuntimeResult(() => runtime.closeChapterResults());
+    if (runtime === null) return;
+    beginPersistenceMutation();
+    campaignError = null;
+    const saveError = await flushChapterForCampaign();
+    if (runtime === null) return;
+    // The results card's exit still opens Campaign when that flush fails so
+    // the player can leave; the screen then names the save failure.
+    if (saveError !== null) {
+      campaignError = saveError;
+    }
+    campaignOrigin = "city";
+    openMenu = "campaign";
+    void refreshCities();
+  }
+
+  function handleKeepPlayingChapter(): void {
+    if (runtime === null) return;
+    if (runtime.getSnapshot().persistence.busy) return;
+    void applyRuntimeResult(() => runtime.keepPlayingChapter()).then(() => {
+      focusCanvasAfterCommit();
+    });
+  }
+
   function handleCampaignBack(): void {
     const origin = campaignOrigin;
+    if (origin === "city" && snapshot?.state.chapter != null) {
+      chapterMusic.prime();
+    }
     // Restore the destination explicitly instead of letting the list fallback
     // decide: a refreshed list failure, a written-but-unopened city, or an
     // empty list must not send Back to a different screen.
@@ -395,6 +446,9 @@
 
   async function handleCampaignContinue(cityId: string): Promise<void> {
     if (runtime === null) return;
+    if (cities?.find((city) => city.id === cityId)?.chapter != null) {
+      chapterMusic.prime();
+    }
     await renameInFlight;
     if (runtime === null) return;
     beginPersistenceMutation();
@@ -421,6 +475,7 @@
     chapterId: ChapterId,
   ): Promise<void> {
     if (runtime === null) return;
+    chapterMusic.prime();
     await renameInFlight;
     if (runtime === null) return;
     beginPersistenceMutation();
@@ -438,6 +493,7 @@
 
   async function handleCampaignStartOver(cityId: string): Promise<void> {
     if (runtime === null) return;
+    chapterMusic.prime();
     await renameInFlight;
     if (runtime === null) return;
     const destination = cities?.find((city) => city.id === cityId);
@@ -469,6 +525,9 @@
 
   async function handleLoadCity(cityId: string): Promise<void> {
     if (runtime === null) return;
+    if (cities?.find((city) => city.id === cityId)?.chapter != null) {
+      chapterMusic.prime();
+    }
     await renameInFlight;
     if (runtime === null) return;
     beginPersistenceMutation();
@@ -634,6 +693,10 @@
     if (runtime !== null) {
       void applyRuntimeResult(() => runtime.togglePause());
     }
+  }
+
+  function handleToggleChapterMusic(): void {
+    musicEnabled = chapterMusic.toggle();
   }
 
   function handleSetSpeed(speed: 1 | 2 | 4): void {
@@ -935,8 +998,12 @@
       return;
     }
     // Game shortcuts (including Escape, pause, camera and build keys) are off
-    // in every menu and whenever no city is open.
-    if (openMenu !== null || snapshot?.persistence.activeCity == null) {
+    // in every menu, behind the results card, and whenever no city is open.
+    if (
+      openMenu !== null ||
+      snapshot?.persistence.activeCity == null ||
+      snapshot?.ui.chapterResultsOpen === true
+    ) {
       return;
     }
 
@@ -1097,6 +1164,10 @@
       }
     }
   }
+
+  $effect(() => {
+    chapterMusic.setActive(chapterMusicActive);
+  });
 
   $effect(() => {
     snapshot = runtime?.getSnapshot() ?? null;
@@ -1321,6 +1392,8 @@
               {runtime}
               {snapshot}
               onShellError={handleShellError}
+              {musicEnabled}
+              onToggleMusic={handleToggleChapterMusic}
             />
           {/key}
 
@@ -1531,6 +1604,15 @@
           </div>
         {/if}
       </div>
+
+      {#if currentSnapshot.ui.chapterResultsOpen && currentSnapshot.state.chapter !== null}
+        <ChapterResultsCard
+          gameState={currentSnapshot.state}
+          busy={currentSnapshot.persistence.busy}
+          onKeepPlaying={handleKeepPlayingChapter}
+          onBackToCampaign={() => void handleChapterBackToCampaign()}
+        />
+      {/if}
     {/if}
   </main>
 {/if}

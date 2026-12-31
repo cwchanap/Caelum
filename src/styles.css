@@ -507,6 +507,218 @@ body {
   letter-spacing: 0.06em;
 }
 
+/* Chapter music toggle sits above the 110 px zoom stack, clear of the
+ * bottom HUD band. Only chapter cities render it. */
+.board-music {
+  position: absolute;
+  z-index: 33;
+  left: 12px;
+  bottom: 130px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--ink-mid);
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(62, 54, 38, 0.18);
+}
+
+.board-music:hover {
+  border-color: var(--accent);
+  color: var(--accent-deep);
+}
+
+.board-music:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.board-music[aria-pressed="false"] {
+  color: var(--ink-dim);
+  background: var(--surface-sunk);
+}
+
+.board-music svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chapter-results-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(23, 32, 35, 0.55);
+  font-family: var(--font-body);
+}
+
+.chapter-results-backdrop:focus {
+  outline: none;
+}
+
+.chapter-results-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(35rem, 100%);
+  max-height: calc(100vh - 32px);
+  padding: 28px clamp(24px, 4vw, 44px) 32px;
+  overflow-y: auto;
+  border-radius: 20px;
+  box-shadow: 0 18px 48px rgba(62, 54, 38, 0.28);
+  text-align: center;
+}
+
+.chapter-results-badge {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin-bottom: 16px;
+}
+
+.chapter-results-eyebrow {
+  margin: 0 0 8px;
+  color: var(--ink-mid);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.chapter-results-card h2 {
+  margin: 0 0 10px;
+  color: var(--ink-strong);
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3vw, 38px);
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.chapter-results-closing {
+  max-width: 32rem;
+  margin: 0 0 24px;
+  color: var(--ink-mid);
+  font-size: 15px;
+  font-style: italic;
+
+  /* Only Inter's normal faces are loaded and :root disables synthesis; allow
+     synthetic italics for this one line. */
+  font-synthesis: style;
+  line-height: 1.45;
+}
+
+.chapter-results-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.chapter-results-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 8px;
+  border: 1px solid var(--line-faint);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.chapter-results-stats dt {
+  color: var(--ink-mid);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.chapter-results-stats dd {
+  margin: 0;
+  color: var(--ink-strong);
+  font-family: var(--font-display);
+  font-size: clamp(20px, 1.8vw, 24px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.chapter-results-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.chapter-results-button {
+  min-height: 52px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.chapter-results-button--secondary {
+  border-color: var(--line);
+  background: var(--surface-sunk);
+  color: var(--ink);
+}
+
+.chapter-results-button--primary {
+  border-color: var(--accent);
+  background: var(--accent-deep);
+  color: var(--surface-raised);
+}
+
+.chapter-results-button--primary:hover:not(:disabled) {
+  border-color: var(--accent-warm);
+}
+
+@media (max-height: 820px) {
+  .chapter-results-card {
+    padding: 20px clamp(22px, 4vw, 40px) 22px;
+  }
+
+  .chapter-results-badge {
+    width: 76px;
+    height: 76px;
+    margin-bottom: 12px;
+  }
+
+  .chapter-results-card h2 {
+    margin-bottom: 8px;
+    font-size: 30px;
+  }
+
+  .chapter-results-closing {
+    margin-bottom: 16px;
+  }
+
+  .chapter-results-stats {
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .chapter-results-stats div {
+    padding: 10px 6px;
+  }
+
+  .chapter-results-button {
+    min-height: 48px;
+  }
+}
+
 /* Chapter goals card: sits under the top bar, left of the map's safe area.
  * Height stops above the bottom HUD band so the zoom stack (and the music
  * button above it) stays clear at 1280x720 and 1024x768. */

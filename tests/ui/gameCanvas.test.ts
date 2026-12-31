@@ -207,6 +207,63 @@ describe("GameCanvas", () => {
     ]);
   });
 
+  it("renders the chapter music toggle only in a chapter city", async () => {
+    const runtime = {
+      mountCanvas: vi.fn(() => () => {}),
+      adjustCamera: vi.fn(),
+    };
+    const onToggleMusic = vi.fn();
+    const chapterState = createTestGameState({
+      chapter: {
+        id: "westEnd",
+        goals: [
+          { kind: "streets", met: false, value: 0, target: 3 },
+          { kind: "residents", met: false, value: 0, target: 80 },
+          { kind: "transitShare", met: false, value: 0, target: 50 },
+        ],
+        finished: false,
+        growthWaitingForJobs: false,
+      },
+    });
+    const chapterSnapshot: RuntimeSnapshot = {
+      ...snapshotFixture(),
+      state: chapterState,
+      shell: selectShellState(chapterState, createUiState(), null),
+    };
+    const { rerender } = render(GameCanvas, {
+      props: {
+        runtime,
+        snapshot: chapterSnapshot,
+        onShellError: vi.fn(),
+        musicEnabled: true,
+        onToggleMusic,
+      },
+    });
+    const toggle = screen.getByRole("button", { name: "Chapter music" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveAccessibleName("Chapter music");
+    await fireEvent.click(toggle);
+    expect(onToggleMusic).toHaveBeenCalledTimes(1);
+
+    await rerender({
+      runtime,
+      snapshot: chapterSnapshot,
+      onShellError: vi.fn(),
+      musicEnabled: false,
+      onToggleMusic,
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "false"); // false
+
+    await rerender({
+      runtime,
+      snapshot: snapshotFixture(),
+      onShellError: vi.fn(),
+      musicEnabled: true,
+      onToggleMusic,
+    });
+    expect(screen.queryByRole("button", { name: "Chapter music" })).toBeNull();
+  });
+
   it("reports mount errors to the shell", () => {
     const runtime = {
       mountCanvas: vi.fn(() => {
