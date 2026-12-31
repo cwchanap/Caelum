@@ -101,6 +101,9 @@
           folded: ui.goalsCardFolded,
         }),
   );
+  const nameClipPath = $derived(
+    leftInset > 0 ? `inset(0 0 0 ${leftInset}px)` : undefined,
+  );
 
   const placed = $derived.by(() => {
     const transform =
@@ -149,14 +152,17 @@
           : HUD_INSET.top + viewportAnchor.y * safeHeight;
       if (item.kind === "routeFailure") {
         // Failure guidance stays on its failed leg; a leg outside the visible
-        // map must not be pulled into view and imply a visible failure. The
-        // overlay clips the remaining label edges at the safe left edge.
+        // map must not be pulled into view and imply a visible failure. Test
+        // the drawn marker centre (x and y), matching the canvas marker.
         const bottomEdge = (box?.height ?? 0) - HUD_INSET.bottom;
+        const markerCenterY =
+          transform.offsetY +
+          (item.anchor.y + 0.5) * tileSize * transform.scale;
         if (
           anchorLeft < leftInset ||
           anchorLeft > boardWidth ||
-          tileTop < HUD_INSET.top ||
-          tileTop > bottomEdge
+          markerCenterY < HUD_INSET.top ||
+          markerCenterY > bottomEdge
         ) {
           return [];
         }
@@ -267,16 +273,17 @@
   data-testid="map-text-overlay"
   use:measureHost
   aria-hidden="true"
-  style:clip-path={leftInset > 0 ? `inset(0 0 0 ${leftInset}px)` : undefined}
 >
-  {#each mapNames as name (name.text)}
-    <span
-      class={["map-name", name.vertical && "map-name-vertical"]}
-      data-kind={name.kind}
-      style="left: {name.left}px; top: {name.top}px"
-      style:max-width={name.maxWidth}>{name.text}</span
-    >
-  {/each}
+  <div class="map-name-layer" style:clip-path={nameClipPath}>
+    {#each mapNames as name (name.text)}
+      <span
+        class={["map-name", name.vertical && "map-name-vertical"]}
+        data-kind={name.kind}
+        style="left: {name.left}px; top: {name.top}px"
+        style:max-width={name.maxWidth}>{name.text}</span
+      >
+    {/each}
+  </div>
   {#each placed as item, index (index)}
     <span
       class={[
