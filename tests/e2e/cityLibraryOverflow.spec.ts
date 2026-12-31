@@ -41,6 +41,7 @@ async function seedCities(page: Page, count: number): Promise<void> {
                 name,
                 createdAt: savedAt,
                 templateId: "crossroads",
+                chapter: null,
               },
               savedAt,
               snapshot: {},

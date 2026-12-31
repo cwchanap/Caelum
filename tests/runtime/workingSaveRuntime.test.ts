@@ -37,6 +37,7 @@ const ACTIVE_CITY: CitySummary = {
   createdAt: "2026-08-08T09:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-08T10:00:00.000Z",
+  chapter: null,
 };
 
 const NEXT_SAVED_AT = "2026-08-08T12:00:00.000Z";
@@ -348,6 +349,7 @@ describe("working save runtime city lists", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:00:00.000Z",
+      chapter: null,
     };
     await seed(store, record(ACTIVE_CITY));
     await seed(store, record(otherCity));
@@ -922,6 +924,7 @@ describe("working save runtime save status", () => {
       createdAt: "2026-08-08T07:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T09:15:00.000Z",
+      chapter: null,
     };
     const failures = createMemoryCitySaveStoreFailureControls();
     const store = createMemoryCitySaveStore({ failures });
@@ -949,6 +952,7 @@ describe("working save runtime loads", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const loadedSnapshot = createRustSnapshot({ budget: 321_000 });
     const fixture = createRuntimeFixture();
@@ -1025,6 +1029,7 @@ describe("working save runtime loads", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(loadedCity));
@@ -1055,6 +1060,7 @@ describe("working save runtime loads", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const delegate = createMemoryCitySaveStore();
     await seed(delegate, record(loadedCity));
@@ -1121,6 +1127,7 @@ describe("working save runtime loads", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const delegate = createMemoryCitySaveStore();
     await seed(delegate, record(loadedCity));
@@ -1177,6 +1184,7 @@ describe("working save runtime loads", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const loadedSnapshot = createRustSnapshot({ budget: 321_000 });
     const delegate = createMemoryCitySaveStore();
@@ -1225,6 +1233,7 @@ describe("working save runtime new cities", () => {
         createdAt: NEXT_SAVED_AT,
         savedAt: NEXT_SAVED_AT,
         templateId: "blankGrid",
+        chapter: null,
       },
     });
     expect(events.filter((event) => event !== "awaitGameplayIdle")).toEqual([
@@ -1241,6 +1250,7 @@ describe("working save runtime new cities", () => {
           name: "New City",
           createdAt: NEXT_SAVED_AT,
           templateId: "blankGrid",
+          chapter: null,
         },
         savedAt: NEXT_SAVED_AT,
       },
@@ -1325,6 +1335,7 @@ describe("working save runtime new cities", () => {
         createdAt: "2026-08-08T07:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-08T08:00:00.000Z",
+        chapter: null,
       }),
     );
     const fixture = createRuntimeFixture({ saveStore: store });
@@ -1468,6 +1479,7 @@ describe("working save runtime drain-race guard", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const delegate = createMemoryCitySaveStore();
     await seed(delegate, record(ACTIVE_CITY));
@@ -1535,6 +1547,7 @@ describe("working save runtime drain-race guard", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T11:30:00.000Z",
+      chapter: null,
     };
     const failures = createMemoryCitySaveStoreFailureControls();
     const base = createMemoryCitySaveStore({ failures });
@@ -1778,6 +1791,7 @@ describe("working save runtime city library mutations", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T09:00:00.000Z",
+      chapter: null,
     };
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(ACTIVE_CITY));
@@ -1843,6 +1857,7 @@ describe("working save runtime city library mutations", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T09:00:00.000Z",
+      chapter: null,
     };
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(ACTIVE_CITY));
@@ -1900,6 +1915,7 @@ describe("working save runtime city library mutations", () => {
       createdAt: "2026-08-08T08:00:00.000Z",
       templateId: "crossroads",
       savedAt: "2026-08-08T09:00:00.000Z",
+      chapter: null,
     };
     const fixture = createRuntimeFixture();
     await seed(fixture.saveStore!, record(ACTIVE_CITY));

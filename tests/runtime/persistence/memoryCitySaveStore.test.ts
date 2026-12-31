@@ -41,6 +41,7 @@ describe("MemoryCitySaveStore failure injection", () => {
       await store.updateCity("city-1", {
         savedAt: "2026-08-02T11:00:00.000Z",
         snapshot: { budget: 90_000 },
+        chapter: null,
       }),
     ).toMatchObject({
       ok: false,

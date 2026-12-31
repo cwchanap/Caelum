@@ -126,8 +126,9 @@ export function createMemoryCitySaveStore(options?: {
 
   // updateCity: require an existing record, clone the incoming update, build a
   // complete replacement that preserves the stored city identity (id/name/
-  // createdAt) so a prior rename is not reverted, apply injected failure, then
-  // commit. Building the candidate before the failure gate is safe — only
+  // createdAt/templateId) so a prior rename is not reverted, replaces the
+  // chapter mark from the update, applies injected failure, then commits.
+  // Building the candidate before the failure gate is safe — only
   // `records.set` commits, so a failed update leaves the prior record intact.
   const updateCity: CitySaveStore["updateCity"] = async (id, update) => {
     const existing = records.get(id);
@@ -136,7 +137,7 @@ export function createMemoryCitySaveStore(options?: {
     const clonedUpdate = cloneValue(update, "updateCity", id);
     if (!clonedUpdate.ok) return clonedUpdate;
     const replacement: CitySaveRecord = {
-      city: existing.city,
+      city: { ...existing.city, chapter: clonedUpdate.value.chapter },
       savedAt: clonedUpdate.value.savedAt,
       snapshot: clonedUpdate.value.snapshot,
     };

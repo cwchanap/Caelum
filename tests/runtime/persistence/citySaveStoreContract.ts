@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   sortCitySummaries,
+  type CityChapterMark,
   type CitySaveRecord,
   type CitySaveStore,
   type CitySaveStoreErrorCode,
@@ -38,6 +39,7 @@ export function makeCitySaveRecord(
     savedAt?: string;
     snapshot?: unknown;
     templateId?: CitySaveRecord["city"]["templateId"];
+    chapter?: CityChapterMark | null;
   } = {},
 ): CitySaveRecord {
   return {
@@ -46,6 +48,7 @@ export function makeCitySaveRecord(
       name,
       createdAt: overrides.createdAt ?? "2026-08-01T10:00:00.000Z",
       templateId: overrides.templateId ?? "crossroads",
+      chapter: overrides.chapter ?? null,
     },
     savedAt: overrides.savedAt ?? "2026-08-01T10:00:00.000Z",
     snapshot: overrides.snapshot ?? { budget: 120_000 },
@@ -73,6 +76,7 @@ export function defineCitySaveStoreContract(
         createdAt: "2026-08-01T10:00:00.000Z",
         savedAt: "2026-08-01T10:00:00.000Z",
         templateId: "crossroads",
+        chapter: null,
       });
 
       const listed = await expectCitySaveStoreOk(store.listCities());
@@ -113,6 +117,7 @@ export function defineCitySaveStoreContract(
         store.updateCity("city-1", {
           savedAt: "2026-08-02T11:00:00.000Z",
           snapshot: { budget: 90_000 },
+          chapter: null,
         }),
       );
       expect(summary.savedAt).toBe("2026-08-02T11:00:00.000Z");
@@ -128,6 +133,7 @@ export function defineCitySaveStoreContract(
         store.updateCity("missing", {
           savedAt: "2026-08-02T11:00:00.000Z",
           snapshot: { budget: 1 },
+          chapter: null,
         }),
         "notFound",
       );
@@ -152,9 +158,10 @@ export function defineCitySaveStoreContract(
         store.updateCity("city-1", {
           savedAt: "2026-08-02T11:00:00.000Z",
           snapshot: { budget: 90_000 },
+          chapter: null,
         }),
       );
-      // update carries only savedAt/snapshot; identity metadata is preserved.
+      // update carries savedAt/snapshot/chapter; identity metadata is preserved.
       expect(summary).toMatchObject({
         id: "city-1",
         name: "First",
@@ -169,6 +176,7 @@ export function defineCitySaveStoreContract(
         name: "First",
         createdAt: "2026-07-01T09:00:00.000Z",
         templateId: "crossroads",
+        chapter: null,
       });
     });
 
@@ -184,6 +192,7 @@ export function defineCitySaveStoreContract(
         store.updateCity("city-1", {
           savedAt: "2026-08-02T11:00:00.000Z",
           snapshot: { budget: 90_000 },
+          chapter: null,
         }),
       );
       expect(updated.templateId).toBe("smallTown");
@@ -198,6 +207,100 @@ export function defineCitySaveStoreContract(
 
       const listed = await expectCitySaveStoreOk(store.listCities());
       expect(listed.map((city) => city.templateId)).toEqual(["smallTown"]);
+    });
+
+    it("stores a chapter mark through create, list, read, and rename", async () => {
+      const store = createStore();
+      const mark: CityChapterMark = { id: "westEnd", finished: false };
+      const chapterRecord = makeCitySaveRecord("city-chapter", "West End", {
+        chapter: mark,
+      });
+      const ordinaryRecord = makeCitySaveRecord("city-ordinary", "Ordinary");
+
+      const created = await expectCitySaveStoreOk(
+        store.createCity(chapterRecord),
+      );
+      expect(created.chapter).toEqual(mark);
+      await expectCitySaveStoreOk(store.createCity(ordinaryRecord));
+
+      const listed = await expectCitySaveStoreOk(store.listCities());
+      expect(
+        listed.find((city) => city.id === "city-chapter")?.chapter,
+      ).toEqual(mark);
+      expect(
+        listed.find((city) => city.id === "city-ordinary")?.chapter,
+      ).toBeNull();
+
+      expect(
+        (await expectCitySaveStoreOk(store.readCity("city-chapter"))).city
+          .chapter,
+      ).toEqual(mark);
+
+      await expectCitySaveStoreOk(
+        store.renameCity("city-chapter", "West End Renamed"),
+      );
+      const renamed = await expectCitySaveStoreOk(
+        store.readCity("city-chapter"),
+      );
+      expect(renamed.city.name).toBe("West End Renamed");
+      expect(renamed.city.chapter).toEqual(mark);
+      expect(
+        (await expectCitySaveStoreOk(store.listCities())).find(
+          (city) => city.id === "city-chapter",
+        )?.chapter,
+      ).toEqual(mark);
+    });
+
+    it("replaces the chapter mark on update, including clearing it", async () => {
+      const store = createStore();
+      await expectCitySaveStoreOk(
+        store.createCity(makeCitySaveRecord("city-chapter", "West End")),
+      );
+
+      const opened = await expectCitySaveStoreOk(
+        store.updateCity("city-chapter", {
+          savedAt: "2026-08-02T11:00:00.000Z",
+          snapshot: { budget: 90_000 },
+          chapter: { id: "westEnd", finished: false },
+        }),
+      );
+      expect(opened.chapter).toEqual({ id: "westEnd", finished: false });
+      expect(
+        (await expectCitySaveStoreOk(store.listCities()))[0]?.chapter,
+      ).toEqual({ id: "westEnd", finished: false });
+
+      const finished = await expectCitySaveStoreOk(
+        store.updateCity("city-chapter", {
+          savedAt: "2026-08-02T12:00:00.000Z",
+          snapshot: { budget: 80_000 },
+          chapter: { id: "westEnd", finished: true },
+        }),
+      );
+      expect(finished.chapter).toEqual({ id: "westEnd", finished: true });
+      expect(
+        (await expectCitySaveStoreOk(store.readCity("city-chapter"))).city
+          .chapter,
+      ).toEqual({ id: "westEnd", finished: true });
+
+      const reopened = await expectCitySaveStoreOk(
+        store.updateCity("city-chapter", {
+          savedAt: "2026-08-02T13:00:00.000Z",
+          snapshot: { budget: 70_000 },
+          chapter: { id: "westEnd", finished: false },
+        }),
+      );
+      expect(reopened.chapter).toEqual({ id: "westEnd", finished: false });
+
+      const cleared = await expectCitySaveStoreOk(
+        store.updateCity("city-chapter", {
+          savedAt: "2026-08-02T14:00:00.000Z",
+          snapshot: { budget: 60_000 },
+          chapter: null,
+        }),
+      );
+      expect(cleared.chapter).toBeNull();
+      const read = await expectCitySaveStoreOk(store.readCity("city-chapter"));
+      expect(read.city.chapter).toBeNull();
     });
 
     it("does not revert a committed rename during update", async () => {
@@ -218,6 +321,7 @@ export function defineCitySaveStoreContract(
         store.updateCity("city-1", {
           savedAt: "2026-08-02T11:00:00.000Z",
           snapshot: { budget: 90_000 },
+          chapter: null,
         }),
       );
 
@@ -245,6 +349,7 @@ export function defineCitySaveStoreContract(
         createdAt: "2026-07-01T09:00:00.000Z",
         savedAt: "2026-08-01T10:00:00.000Z",
         templateId: "crossroads",
+        chapter: null,
       });
 
       const read = await expectCitySaveStoreOk(store.readCity("city-1"));
@@ -255,6 +360,7 @@ export function defineCitySaveStoreContract(
           name: "North Loop",
           createdAt: record.city.createdAt,
           templateId: record.city.templateId,
+          chapter: null,
         },
       });
     });
@@ -313,6 +419,7 @@ export function defineCitySaveStoreContract(
         createdAt: "2026-08-01T09:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-01T11:00:00.000Z",
+        chapter: null,
       };
       const tiedA: CitySummary = {
         id: "city-a",
@@ -320,6 +427,7 @@ export function defineCitySaveStoreContract(
         createdAt: "2026-08-01T09:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-01T10:00:00.000Z",
+        chapter: null,
       };
       const tiedB: CitySummary = {
         id: "city-b",
@@ -327,6 +435,7 @@ export function defineCitySaveStoreContract(
         createdAt: "2026-08-01T09:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-01T10:00:00.000Z",
+        chapter: null,
       };
       // Input order is deliberately not the sorted order.
       const input = [tiedB, newest, tiedA];
@@ -384,6 +493,7 @@ export function defineCitySaveStoreContract(
       const update = {
         savedAt: "2026-08-02T11:00:00.000Z",
         snapshot: { budget: 90_000 },
+        chapter: null,
       };
       await expectCitySaveStoreOk(store.updateCity("city-1", update));
       update.savedAt = "2026-08-09T11:00:00.000Z";

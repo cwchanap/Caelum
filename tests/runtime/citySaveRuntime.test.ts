@@ -32,6 +32,7 @@ const ACTIVE_CITY: CitySummary = {
   createdAt: "2026-08-08T09:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-08T09:30:00.000Z",
+  chapter: null,
 };
 
 const OTHER_CITY: CitySummary = {
@@ -40,6 +41,7 @@ const OTHER_CITY: CitySummary = {
   createdAt: "2026-08-08T08:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-08T09:45:00.000Z",
+  chapter: null,
 };
 
 const LOADED_CITY: CitySummary = {
@@ -48,6 +50,7 @@ const LOADED_CITY: CitySummary = {
   createdAt: "2026-08-08T07:00:00.000Z",
   templateId: "crossroads",
   savedAt: "2026-08-08T09:15:00.000Z",
+  chapter: null,
 };
 
 interface TestBackend extends GameBackend {
@@ -344,6 +347,7 @@ describe("runtime working-save integration", () => {
         createdAt: "2026-08-08T10:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-08T10:00:00.000Z",
+        chapter: null,
       },
     });
     expect(runtime.getSnapshot().persistence.activeCity).toMatchObject({
@@ -413,6 +417,7 @@ describe("runtime working-save integration", () => {
         createdAt: "2026-08-08T08:00:00.000Z",
         templateId: "crossroads",
         savedAt: "2026-08-08T08:30:00.000Z",
+        chapter: null,
       }),
     );
     const conflictRuntime = await runtimeWithStore(conflictStore);
@@ -604,6 +609,7 @@ describe("runtime autosave", () => {
     expect(updateCity).toHaveBeenCalledWith(ACTIVE_CITY.id, {
       savedAt: "2026-08-08T10:00:00.000Z",
       snapshot: expect.objectContaining({ paused: true }),
+      chapter: null,
     });
     expect(runtime.getSnapshot().persistence).toMatchObject({
       dirty: false,
@@ -803,6 +809,7 @@ describe("runtime autosave", () => {
     expect(updateCity).toHaveBeenCalledWith(ACTIVE_CITY.id, {
       savedAt: "2026-08-08T10:00:00.000Z",
       snapshot: expect.objectContaining({ paused: true }),
+      chapter: null,
     });
     expect(updateCity.mock.invocationCallOrder[0]).toBeLessThan(
       readCity.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,

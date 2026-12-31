@@ -2473,6 +2473,7 @@ describe("Game Runtime", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T10:00:00.000Z",
+      chapter: null,
     };
     const loadedSnapshot = fullRustSnapshot({ budget: 99_000 });
     await store.createCity({
@@ -2481,6 +2482,7 @@ describe("Game Runtime", () => {
         name: loadedCity.name,
         createdAt: loadedCity.createdAt,
         templateId: "crossroads" as const,
+        chapter: null,
       },
       savedAt: loadedCity.savedAt,
       snapshot: loadedSnapshot,
@@ -2818,6 +2820,7 @@ describe("Game Runtime", () => {
         createdAt: "2026-08-08T09:00:00.000Z",
         templateId: "crossroads" as const,
         savedAt: "2026-08-08T09:30:00.000Z",
+        chapter: null,
       };
       await delegate.createCity({
         city: {
@@ -2825,6 +2828,7 @@ describe("Game Runtime", () => {
           name: city.name,
           createdAt: city.createdAt,
           templateId: city.templateId,
+          chapter: null,
         },
         savedAt: "2026-08-08T09:30:00.000Z",
         snapshot: initial,
@@ -3166,6 +3170,7 @@ describe("Game Runtime", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-01T09:30:00.000Z",
+      chapter: null,
     };
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
@@ -3202,6 +3207,7 @@ describe("Game Runtime", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-01T09:30:00.000Z",
+      chapter: null,
     };
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
@@ -3238,6 +3244,7 @@ describe("Game Runtime", () => {
       createdAt: "2026-08-01T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-01T09:30:00.000Z",
+      chapter: null,
     };
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
@@ -3482,6 +3489,7 @@ describe("Game Runtime", () => {
         createdAt: "2026-08-08T09:00:00.000Z",
         templateId: "crossroads" as const,
         savedAt: "2026-08-08T09:30:00.000Z",
+        chapter: null,
       };
       await delegate.createCity({
         city: {
@@ -3489,6 +3497,7 @@ describe("Game Runtime", () => {
           name: city.name,
           createdAt: city.createdAt,
           templateId: city.templateId,
+          chapter: null,
         },
         savedAt: city.savedAt,
         snapshot: initial,
@@ -4153,6 +4162,7 @@ describe("Game Runtime", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     await delegate.createCity({
       city: {
@@ -4160,6 +4170,7 @@ describe("Game Runtime", () => {
         name: city.name,
         createdAt: city.createdAt,
         templateId: city.templateId,
+        chapter: null,
       },
       savedAt: city.savedAt,
       snapshot: initial,
@@ -4388,6 +4399,7 @@ describe("runtime undoLastBuild", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     await delegate.createCity({
       city: {
@@ -4395,6 +4407,7 @@ describe("runtime undoLastBuild", () => {
         name: city.name,
         createdAt: city.createdAt,
         templateId: city.templateId,
+        chapter: null,
       },
       savedAt: city.savedAt,
       snapshot: initial,
@@ -6789,6 +6802,7 @@ describe("route creation and management", () => {
         createdAt: "2026-08-08T09:00:00.000Z",
         templateId: "crossroads" as const,
         savedAt: "2026-08-08T09:30:00.000Z",
+        chapter: null,
       },
     });
     runtime.setTool("busRoute");
@@ -7852,6 +7866,7 @@ describe("route creation and management", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     const runtime = await createGameRuntime({
       createHost: createFakeGameHost,
@@ -7897,6 +7912,7 @@ describe("route creation and management", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     const { runtime } = await withTwoStops(backend, city);
     await flushPromises();
@@ -7982,6 +7998,7 @@ describe("route creation and management", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     const { runtime } = await withTwoStops(backend, city);
     await flushPromises();
@@ -8194,6 +8211,7 @@ describe("route creation and management", () => {
       createdAt: "2026-08-08T09:00:00.000Z",
       templateId: "crossroads" as const,
       savedAt: "2026-08-08T09:30:00.000Z",
+      chapter: null,
     };
     await delegate.createCity({
       city: {
@@ -8201,6 +8219,7 @@ describe("route creation and management", () => {
         name: city.name,
         createdAt: city.createdAt,
         templateId: city.templateId,
+        chapter: null,
       },
       savedAt: city.savedAt,
       snapshot: initial,
@@ -9745,6 +9764,7 @@ describe("day-end notice", () => {
         name: "Closed City",
         createdAt: "2026-12-11T09:00:00.000Z",
         templateId: "crossroads",
+        chapter: null,
       },
       savedAt: "2026-12-11T10:00:00.000Z",
       snapshot: fullRustSnapshot({ lastClosedDay: CLOSED_DAY }),

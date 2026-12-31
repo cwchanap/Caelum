@@ -323,7 +323,11 @@ export function createWorkingSaveRuntime(
 
       const savedAt = host.now();
       const saved = await callStore("updateCity", city.id, () =>
-        saveStore.updateCity(city.id, { savedAt, snapshot: captured.snapshot }),
+        saveStore.updateCity(city.id, {
+          savedAt,
+          snapshot: captured.snapshot,
+          chapter: city.chapter,
+        }),
       );
       if (!saved.ok) return saved;
       if (!isLive()) {
@@ -469,6 +473,7 @@ export function createWorkingSaveRuntime(
             name,
             createdAt,
             templateId: request.templateId,
+            chapter: null,
           },
           savedAt: createdAt,
           snapshot: candidate.snapshot,

@@ -16,6 +16,7 @@ export function record(
       name: city.name,
       createdAt: city.createdAt,
       templateId: city.templateId,
+      chapter: city.chapter,
     },
     savedAt: city.savedAt,
     snapshot,

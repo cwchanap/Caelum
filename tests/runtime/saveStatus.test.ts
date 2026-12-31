@@ -9,6 +9,7 @@ const view: RuntimePersistenceView = {
     createdAt: "2026-01-01T00:00:00.000Z",
     templateId: "crossroads",
     savedAt: "2026-01-01T00:00:00.000Z",
+    chapter: null,
   },
   busy: false,
   dirty: false,

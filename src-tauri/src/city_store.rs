@@ -6,11 +6,11 @@ use std::{
     path::PathBuf,
 };
 
-use caelum_core::model::SandboxTemplateId;
+use caelum_core::model::{ChapterId, SandboxTemplateId};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
-const CITY_DIRECTORY: &str = "cities-v16";
+const CITY_DIRECTORY: &str = "cities-v17";
 const CITY_PREFIX: &str = "city-";
 const CITY_SUFFIX: &str = ".json";
 const TEMP_SUFFIX: &str = ".tmp";
@@ -21,11 +21,19 @@ pub(crate) struct TestCityStoreRoot(pub(crate) PathBuf);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct CityChapterMark {
+    id: ChapterId,
+    finished: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct CityIdentity {
     id: String,
     name: String,
     created_at: String,
     template_id: SandboxTemplateId,
+    chapter: Option<CityChapterMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +49,7 @@ pub(crate) struct CitySaveRecord {
 pub(crate) struct CitySaveUpdate {
     saved_at: String,
     snapshot: serde_json::Value,
+    chapter: Option<CityChapterMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,6 +60,7 @@ pub(crate) struct CitySummary {
     created_at: String,
     saved_at: String,
     template_id: SandboxTemplateId,
+    chapter: Option<CityChapterMark>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,6 +117,7 @@ fn summary(record: &CitySaveRecord) -> CitySummary {
         created_at: record.city.created_at.clone(),
         saved_at: record.saved_at.clone(),
         template_id: record.city.template_id,
+        chapter: record.city.chapter.clone(),
     }
 }
 
@@ -179,6 +190,7 @@ impl CityFileStore {
                 created_at: record.city.created_at,
                 saved_at: record.saved_at,
                 template_id: record.city.template_id,
+                chapter: record.city.chapter,
             });
         }
 
@@ -275,7 +287,10 @@ impl CityFileStore {
     ) -> Result<CitySummary, CityStoreCommandError> {
         let existing = self.read_city(id)?;
         let replacement = CitySaveRecord {
-            city: existing.city,
+            city: CityIdentity {
+                chapter: update.chapter,
+                ..existing.city
+            },
             saved_at: update.saved_at,
             snapshot: update.snapshot,
         };
@@ -372,6 +387,7 @@ mod tests {
                 name: name.into(),
                 created_at: "2026-08-11T18:00:00.000Z".into(),
                 template_id: SandboxTemplateId::Crossroads,
+                chapter: None,
             },
             saved_at: "2026-08-11T19:00:00.000Z".into(),
             snapshot: json!({ "id": id }),
@@ -405,7 +421,8 @@ mod tests {
                 "name": "IPC City",
                 "createdAt": "2026-08-11T18:00:00.000Z",
                 "savedAt": "2026-08-11T19:00:00.000Z",
-                "templateId": "crossroads"
+                "templateId": "crossroads",
+                "chapter": null
             })
         );
         assert_eq!(
@@ -415,7 +432,8 @@ mod tests {
                     "id": "city-ipc",
                     "name": "IPC City",
                     "createdAt": "2026-08-11T18:00:00.000Z",
-                    "templateId": "crossroads"
+                    "templateId": "crossroads",
+                    "chapter": null
                 },
                 "savedAt": "2026-08-11T19:00:00.000Z",
                 "snapshot": { "id": "city-ipc" }
@@ -424,11 +442,17 @@ mod tests {
 
         let update: CitySaveUpdate = serde_json::from_value(json!({
             "savedAt": "2026-08-11T20:00:00.000Z",
-            "snapshot": { "revision": 2 }
+            "snapshot": { "revision": 2 },
+            "chapter": { "id": "westEnd", "finished": false }
         }))
         .expect("update deserializes");
         assert_eq!(update.saved_at, "2026-08-11T20:00:00.000Z");
         assert_eq!(update.snapshot, json!({ "revision": 2 }));
+        let mark = update.chapter.expect("chapter mark");
+        assert_eq!(
+            serde_json::to_value(&mark).expect("mark serializes"),
+            json!({ "id": "westEnd", "finished": false })
+        );
     }
 
     #[test]
@@ -453,6 +477,79 @@ mod tests {
         );
         assert_eq!(store.list_cities().expect("list"), vec![summary(&city)]);
         assert_eq!(store.read_city("city-1").expect("read"), city);
+    }
+
+    #[test]
+    fn chapter_mark_round_trips_through_create_list_update_and_rename() {
+        let temp = tempdir().expect("temp dir");
+        let store = CityFileStore::new(temp.path().join("cities"));
+        let base = record("city-chapter", "West End");
+        let mark = CityChapterMark {
+            id: ChapterId::WestEnd,
+            finished: false,
+        };
+        let created = CitySaveRecord {
+            city: CityIdentity {
+                chapter: Some(mark.clone()),
+                ..base.city.clone()
+            },
+            ..base
+        };
+        assert_eq!(
+            store.create_city(created.clone()).expect("create"),
+            summary(&created)
+        );
+        assert_eq!(store.list_cities().expect("list"), vec![summary(&created)]);
+        assert_eq!(store.read_city("city-chapter").expect("read"), created);
+
+        let finished = CityChapterMark {
+            id: ChapterId::WestEnd,
+            finished: true,
+        };
+        let update = CitySaveUpdate {
+            saved_at: "2026-08-11T20:00:00.000Z".into(),
+            snapshot: json!({ "updated": true }),
+            chapter: Some(finished.clone()),
+        };
+        let expected = CitySaveRecord {
+            city: CityIdentity {
+                chapter: Some(finished.clone()),
+                ..created.city.clone()
+            },
+            saved_at: update.saved_at.clone(),
+            snapshot: update.snapshot.clone(),
+        };
+        assert_eq!(
+            store.update_city("city-chapter", update).expect("update"),
+            summary(&expected)
+        );
+        assert_eq!(store.list_cities().expect("list"), vec![summary(&expected)]);
+        assert_eq!(store.read_city("city-chapter").expect("read"), expected);
+
+        let renamed = store
+            .rename_city("city-chapter", "Renamed".into())
+            .expect("rename");
+        assert_eq!(renamed.chapter, Some(finished.clone()));
+        assert_eq!(
+            store.read_city("city-chapter").expect("read").city.chapter,
+            Some(finished)
+        );
+
+        let cleared = store
+            .update_city(
+                "city-chapter",
+                CitySaveUpdate {
+                    saved_at: "2026-08-11T21:00:00.000Z".into(),
+                    snapshot: json!({ "ordinary": true }),
+                    chapter: None,
+                },
+            )
+            .expect("clear chapter");
+        assert_eq!(cleared.chapter, None);
+        assert_eq!(
+            store.read_city("city-chapter").expect("read").city.chapter,
+            None
+        );
     }
 
     #[test]
@@ -513,6 +610,7 @@ mod tests {
         let update = CitySaveUpdate {
             saved_at: "2026-08-11T20:00:00.000Z".into(),
             snapshot: json!({ "updated": true }),
+            chapter: None,
         };
 
         let expected = CitySaveRecord {
@@ -541,6 +639,7 @@ mod tests {
                 CitySaveUpdate {
                     saved_at: "2026-08-11T20:00:00.000Z".into(),
                     snapshot: json!({ "updated": true }),
+                    chapter: None,
                 },
             ),
             Err(CityStoreCommandError::Failed(_))
@@ -582,6 +681,7 @@ mod tests {
                 CitySaveUpdate {
                     saved_at: "2026-08-11T19:00:00.000Z".into(),
                     snapshot: json!({}),
+                    chapter: None,
                 },
             ),
             Err(CityStoreCommandError::NotFound)
@@ -684,28 +784,36 @@ mod tests {
     }
 
     #[test]
-    fn from_app_uses_app_data_schema_v16_cities_child() {
+    fn from_app_uses_app_data_schema_v17_cities_child() {
         let app = tauri::test::mock_app();
         let expected = app
             .handle()
             .path()
             .app_data_dir()
             .expect("app data dir")
-            .join("cities-v16");
+            .join("cities-v17");
 
         let store = CityFileStore::from_app(app.handle()).expect("store path");
         assert_eq!(store.root, expected);
     }
 
     #[test]
-    fn schema_v16_store_ignores_the_prior_cities_directory() {
+    fn schema_v17_store_ignores_the_prior_cities_directory() {
         let temp = tempdir().expect("temp dir");
-        let legacy = CityFileStore::new(temp.path().join("cities-v15"));
+        let legacy_root = temp.path().join("cities-v16");
+        let legacy = CityFileStore::new(legacy_root.clone());
+        let legacy_city = record("legacy", "Legacy");
         legacy
-            .create_city(record("legacy", "Legacy"))
+            .create_city(legacy_city.clone())
             .expect("seed legacy");
 
         let fresh = CityFileStore::new(temp.path().join(CITY_DIRECTORY));
         assert_eq!(fresh.list_cities().expect("list succeeds"), Vec::new());
+        assert_eq!(
+            CityFileStore::new(legacy_root)
+                .read_city("legacy")
+                .expect("legacy record stays untouched"),
+            legacy_city
+        );
     }
 }

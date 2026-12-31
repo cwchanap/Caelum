@@ -442,7 +442,8 @@ mod tests {
                 "id": "city-ipc",
                 "name": "IPC City",
                 "createdAt": "2026-08-11T18:00:00.000Z",
-                "templateId": "crossroads"
+                "templateId": "crossroads",
+                "chapter": null
             },
             "savedAt": "2026-08-11T19:00:00.000Z",
             "snapshot": { "revision": 1 }
@@ -455,7 +456,8 @@ mod tests {
                 "name": "IPC City",
                 "createdAt": "2026-08-11T18:00:00.000Z",
                 "savedAt": "2026-08-11T19:00:00.000Z",
-                "templateId": "crossroads"
+                "templateId": "crossroads",
+                "chapter": null
             })
         );
 
@@ -466,7 +468,8 @@ mod tests {
                 "id": "city-ipc",
                 "update": {
                     "savedAt": "2026-08-11T20:00:00.000Z",
-                    "snapshot": { "revision": 2 }
+                    "snapshot": { "revision": 2 },
+                    "chapter": null
                 }
             }),
         )
@@ -526,7 +529,8 @@ mod tests {
                     "id": "city-left",
                     "name": "Left City",
                     "createdAt": "2026-12-28T10:00:00.000Z",
-                    "templateId": "crossroads"
+                    "templateId": "crossroads",
+                    "chapter": null
                 },
                 "savedAt": "2026-12-28T10:00:00.000Z",
                 "snapshot": built
@@ -560,5 +564,87 @@ mod tests {
             .find(|tile| tile["x"] == 12 && tile["y"] == 8)
             .expect("Crossroads tile 12,8 in the restored scene");
         assert_eq!(west_arm_lane["oneWay"], "east");
+    }
+
+    #[test]
+    fn chapter_mark_and_restore_round_trip_through_ipc() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let app = with_commands(tauri::test::mock_builder())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app builds");
+        assert!(app.manage(Mutex::new(OwnedEngine {
+            engine: GameEngine::new(),
+            runtime_epoch: 0,
+        })));
+        assert!(app.manage(city_store::TestCityStoreRoot(temp.path().join("cities"))));
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview builds");
+
+        let built = invoke_command(
+            &webview,
+            "game_build_sandbox_snapshot",
+            json!({ "request": { "kind": "chapter", "chapterId": "westEnd" } }),
+        )
+        .expect("chapter build IPC succeeds");
+        assert_eq!(built["schemaVersion"], 22);
+        assert_eq!(built["chapter"]["id"], "westEnd");
+
+        let mark = json!({ "id": "westEnd", "finished": false });
+        let created = invoke_command(
+            &webview,
+            "city_store_create",
+            json!({ "record": {
+                "city": {
+                    "id": "city-chapter",
+                    "name": "West End",
+                    "createdAt": "2026-12-31T10:00:00.000Z",
+                    "templateId": "westEnd",
+                    "chapter": mark
+                },
+                "savedAt": "2026-12-31T10:00:00.000Z",
+                "snapshot": built
+            } }),
+        )
+        .expect("chapter create IPC succeeds");
+        assert_eq!(created["chapter"], mark);
+
+        let listed =
+            invoke_command(&webview, "city_store_list", json!({})).expect("list IPC succeeds");
+        let listed = listed.as_array().expect("summary array");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["chapter"], mark);
+
+        let finished = json!({ "id": "westEnd", "finished": true });
+        let updated = invoke_command(
+            &webview,
+            "city_store_update",
+            json!({
+                "id": "city-chapter",
+                "update": {
+                    "savedAt": "2026-12-31T11:00:00.000Z",
+                    "snapshot": built,
+                    "chapter": finished
+                }
+            }),
+        )
+        .expect("chapter update IPC succeeds");
+        assert_eq!(updated["chapter"], finished);
+
+        let loaded = invoke_command(&webview, "city_store_read", json!({ "id": "city-chapter" }))
+            .expect("chapter read IPC succeeds");
+        assert_eq!(loaded["city"]["chapter"], finished);
+
+        let restored = invoke_command(
+            &webview,
+            "game_restore_snapshot",
+            json!({
+                "snapshot": loaded["snapshot"],
+                "runtimeEpoch": 0,
+            }),
+        )
+        .expect("chapter restore IPC succeeds");
+        assert_eq!(restored["frame"]["chapter"]["id"], "westEnd");
+        assert_eq!(restored["frame"]["chapter"]["finished"], false);
     }
 }
