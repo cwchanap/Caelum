@@ -268,6 +268,9 @@
           cities !== null &&
           cities.length > 0
         ) {
+          // Drop an explicit restored first-launch state so the library and
+          // its cityActionError recovery path can render.
+          openMenu = null;
           cityActionError = message;
           newCityError = null;
         }
