@@ -1,5 +1,9 @@
 import { tileId } from "../../src/domain/ids";
-import { SNAPSHOT_SCHEMA_VERSION } from "../../src/domain/types";
+import {
+  SNAPSHOT_SCHEMA_VERSION,
+  type ChapterProgress,
+  type ChapterState,
+} from "../../src/domain/types";
 import { MAP_SIZES } from "../../src/scenario/sandbox";
 import type {
   GameBackend,
@@ -7,6 +11,25 @@ import type {
   RustGameSnapshot,
   RustTransitNetwork,
 } from "../../src/runtime/backend/types";
+
+const CHAPTER_GOAL_KINDS = ["streets", "residents", "transitShare"] as const;
+
+function createChapterState(
+  chapter: ChapterProgress | null | undefined,
+): ChapterState | null {
+  if (chapter == null) return null;
+  return {
+    id: chapter.id,
+    goals: chapter.metGoals.map((met, index) => ({
+      kind: CHAPTER_GOAL_KINDS[index] ?? "streets",
+      met,
+      value: met ? 1 : 0,
+      target: 1,
+    })),
+    finished: chapter.metGoals.length > 0 && chapter.metGoals.every(Boolean),
+    growthWaitingForJobs: false,
+  };
+}
 
 // Build a full in-bounds empty grid so this minimal fixture is valid on its own,
 // instead of an empty `tiles` array that every downstream helper had to patch.
@@ -135,7 +158,7 @@ export function createPresentationUpdate(
       paused: snapshot.paused,
       budget: snapshot.budget,
       lastClosedDay: snapshot.lastClosedDay ?? null,
-      chapter: null,
+      chapter: createChapterState(snapshot.chapter),
       metrics: {
         lateTrips: snapshot.metrics.lateTrips,
         unservedTrips: snapshot.metrics.unservedTrips,
@@ -201,6 +224,16 @@ export function previewBackendStubs(): Pick<
         return {
           ok: true,
           snapshot: createRustSnapshot({
+            budget: 90_000,
+            rules: {
+              economyPreset: "standard",
+              sandbox: {
+                templateId: "westEnd",
+                mapSize: "medium",
+                startingCapital: 90_000,
+                demandMultiplier: 1,
+              },
+            },
             chapter: { id: request.chapterId, metGoals: [false, false, false] },
           }),
         };

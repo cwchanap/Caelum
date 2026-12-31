@@ -166,6 +166,10 @@ function createRuntimeHarness(
         ok: true as const,
         value: { ...defaultSummary, name: request.name },
       })),
+      startChapter: vi.fn(async () => ({
+        ok: true as const,
+        value: defaultSummary,
+      })),
       renameCity: vi.fn(async (cityId, name) => ({
         ok: true as const,
         value: {
