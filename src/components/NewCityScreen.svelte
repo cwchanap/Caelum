@@ -25,9 +25,13 @@
     cities: CitySummary[] | null;
     onCreate: (request: NewCityRequest) => void;
     onCancel?: () => void;
+    /** First launch only: opens the Campaign screen in the slot where the
+     *  over-game Cancel action sits. */
+    onOpenCampaign?: () => void;
   }
 
-  let { busy, error, cities, onCreate, onCancel }: Props = $props();
+  let { busy, error, cities, onCreate, onCancel, onOpenCampaign }: Props =
+    $props();
   let name = $state("");
   let economyPreset = $state<EconomyPreset>(NEW_CITY_DEFAULTS.economyPreset);
   let templateId = $state<SandboxTemplateId>(NEW_CITY_DEFAULTS.templateId);
@@ -259,6 +263,13 @@
           {#if onCancel !== undefined}
             <button class="btn" type="button" disabled={busy} onclick={onCancel}
               >Cancel</button
+            >
+          {:else if onOpenCampaign !== undefined}
+            <button
+              class="btn new-city-campaign"
+              type="button"
+              disabled={busy}
+              onclick={onOpenCampaign}>Campaign</button
             >
           {/if}
         </div>

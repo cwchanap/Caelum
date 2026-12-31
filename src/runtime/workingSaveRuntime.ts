@@ -15,6 +15,7 @@ import type {
   SandboxTemplateId,
 } from "../domain/types";
 import { findDuplicateCityName } from "../domain/cityName";
+import { CHAPTER_CITY_BASE_NAMES } from "../domain/catalog/chapters";
 import type {
   GameBackend,
   PresentationUpdate,
@@ -51,10 +52,6 @@ export interface NewCityRequest {
 // Chromium New City smoke; Rust's strict missing/null validation remains intact.
 const NEW_CITY_STARTING_CAPITAL = 120_000;
 const NEW_CITY_DEMAND_MULTIPLIER = 1;
-
-const CHAPTER_CITY_BASE_NAMES: Record<ChapterId, string> = {
-  westEnd: "West End",
-};
 
 function freeChapterCityName(
   chapterId: ChapterId,

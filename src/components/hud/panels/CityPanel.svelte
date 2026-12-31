@@ -27,6 +27,7 @@
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
     onNewCity: () => void;
+    onCampaign: () => void;
     onRetryList?: () => void;
   }
 
@@ -44,6 +45,7 @@
     onRename,
     onDelete,
     onNewCity,
+    onCampaign,
     onRetryList,
   }: Props = $props();
 
@@ -83,6 +85,12 @@
     if ((await cityList?.flushCityNames()) === false || destroyed) return;
     if (!(await flushHeaderName()) || destroyed) return;
     onNewCity();
+  }
+
+  async function handleCampaign(): Promise<void> {
+    if ((await cityList?.flushCityNames()) === false || destroyed) return;
+    if (!(await flushHeaderName()) || destroyed) return;
+    onCampaign();
   }
 
   async function handleSave(): Promise<void> {
@@ -150,6 +158,13 @@
         disabled={busy}
         onmousedown={(event) => event.preventDefault()}
         onclick={() => void handleNewCity()}>New City</button
+      >
+      <button
+        type="button"
+        class="btn"
+        disabled={busy}
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => void handleCampaign()}>Campaign</button
       >
     </div>
 

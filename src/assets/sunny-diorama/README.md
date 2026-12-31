@@ -284,6 +284,10 @@ The `Blank Grid` and `Small Town` cards use full Small-map captures from the cur
 
 The built-in image generator used the City Library art for both chapter cards and `build-categories/transit.webp` for the badge. The cards are 800×512 WebPs (quality 92) for 167×107 slots. The 512×512 lossless badge has a transparent margin and displays at 84×84.
 
+The West End map picture used on the Campaign screen is captured from the game:
+
+- `campaign/west-end-map.webp` — 1600×1029 lossy WebP (quality 82, ~61 KiB), the large Campaign screen picture, captured from a fresh West End city (Medium, 56×36) at 1440×900, DPR 2, camera Fit, through the dev-only `debugCaptureFrame` seam (no HUD, no map names). Cropped to the playable 56×36 board interior inside the decorative rim (2118×1362 device pixels) and scaled to 1600×1029. The Campaign screen displays it with `object-fit: cover` in a 7:4 frame.
+
 For both cards, start with the [reusable prompt prefix](#reusable-prompt-prefix), then append the following and the scene below.
 
 > Create one full-bleed landscape chapter illustration, 25:16. Match the RIGHT half of the City Library reference across the WHOLE frame. Zoom in to a handful of large blocks readable at 167×107. Square-on grid, slate #5f6d75 streets, warm #4c3a34 outlines, #f7eedf trim, terracotta hipped roofs, blue-grey glass rooftop panels, round leafy trees. No letters, numbers, logos, flags, UI or frame.

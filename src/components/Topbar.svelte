@@ -7,6 +7,7 @@
     shell: ShellTopbarState;
     command: ShellCommandState;
     cityName: string;
+    campaignCity: boolean;
     busy: boolean;
     status: SaveStatus;
     paused: boolean;
@@ -21,6 +22,7 @@
     shell,
     command,
     cityName,
+    campaignCity,
     busy,
     status,
     paused,
@@ -56,7 +58,9 @@
 <section class="topbar" data-testid="topbar">
   <div class="card topbar-cluster topbar-cluster--city">
     <div class="topbar-city">
-      <span class="readout-label">Active city</span>
+      <span class="readout-label"
+        >{campaignCity ? "Campaign city" : "Active city"}</span
+      >
       <span
         class="topbar-city-name"
         data-testid="topbar-city-name"

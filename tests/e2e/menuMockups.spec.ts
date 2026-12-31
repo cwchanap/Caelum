@@ -93,9 +93,8 @@ test.describe("New City reference composition", () => {
         { selector: ".choice-tile", count: 11 },
         { selector: "input[autocomplete='off']", count: 1 },
         { selector: "button[type='submit']", count: 1 },
-        // The standalone screen renders only Create; Cancel exists solely in
-        // the City-panel flow.
-        { selector: ".new-city-actions button", count: 1 },
+        // The standalone first-launch screen renders Create and Campaign.
+        { selector: ".new-city-actions button", count: 2 },
       ]);
       await expect(page.getByTestId("new-city-preview")).toBeVisible();
       const previewLoaded = await page.evaluate(() => {
@@ -258,7 +257,7 @@ test.describe("City Library reference composition", () => {
         { selector: ".city-library-card", count: 1 },
         { selector: "img[src*='app-icon']", count: 1 },
         { selector: ".city-library-continue", count: 1 },
-        { selector: ".city-library-actions button", count: 2 },
+        { selector: ".city-library-actions button", count: 3 },
         { selector: "[data-testid^='city-row-']", count: 3 },
         { selector: "[data-testid='city-avatar']", count: 3 },
         { selector: ".inline-name-value", count: 3 },
