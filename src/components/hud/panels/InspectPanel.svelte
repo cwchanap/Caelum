@@ -2,7 +2,10 @@
   import { formatClockDuration } from "../../../format";
   import type { GameMap } from "../../../domain/types";
   import type { Camera } from "../../../render/boardTransform";
-  import { placeInspectorPopover } from "../../../render/inspectorPlacement";
+  import {
+    placeInspectorPopover,
+    type InspectorOccluder,
+  } from "../../../render/inspectorPlacement";
   import { parseSelectedPoint } from "../../../runtime/runtimeSelectors";
   import type {
     ShellInspectorState,
@@ -18,6 +21,8 @@
     stageHeight: number;
     /** Left board inset reserved by the open chapter goals card. */
     leftInset?: number;
+    /** Real on-stage HUD box (the goals card) that hides an anchor behind it. */
+    occluder?: InspectorOccluder;
     onAssignRouteToPlatform: (
       nodeId: string,
       routeId: string,
@@ -35,6 +40,7 @@
     stageWidth,
     stageHeight,
     leftInset = 0,
+    occluder,
     onAssignRouteToPlatform,
     onOpenServiceControls,
     onClose,
@@ -55,6 +61,7 @@
       tile: point,
       map,
       camera,
+      occluder,
     });
   });
 

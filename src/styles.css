@@ -2997,6 +2997,14 @@ body {
   pointer-events: none;
 }
 
+/* Chapter cities: start the notice band right of the goals card so a notice
+ * (especially the day-end card) never covers the card header or fold toggle,
+ * including narrow docked layouts where the centered band would overlap it.
+ * --goals-card-clear is GOALS_CARD_MARGIN * 2 + GOALS_CARD_WIDTH. */
+.stage-notices--chapter {
+  left: var(--goals-card-clear);
+}
+
 /* Ordinary full-width row in .stage-notices: an empty slot has zero height
  * (the sr-only live region is absolutely positioned), so the first visible
  * card keeps the band's original top position. */

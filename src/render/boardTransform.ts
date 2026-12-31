@@ -101,6 +101,9 @@ const PAN_STEP_FRACTION = 0.2;
 
 export const HUD_INSET = { top: 72, bottom: 128 } as const;
 
+/** Stage-local top of the goals card: under the top HUD band plus 12px. */
+export const GOALS_CARD_TOP = HUD_INSET.top + 12;
+
 /**
  * World-px thickness of the decorative board rim drawn outside the playable
  * interior on all four sides (outer visual bounds are [-e, W+e] x [-e, H+e]).

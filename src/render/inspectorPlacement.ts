@@ -12,11 +12,22 @@ interface Size {
   height: number;
 }
 
+/** Stage-local rectangle of a HUD element that can cover the selected tile
+ *  (currently the chapter goals card); separate from the board's reserved
+ *  left inset so a tile below the card stays inspectable. */
+export interface InspectorOccluder {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 interface InspectorAnchorInput {
   stage: BoardSize;
   tile: Point;
   map: Pick<GameMap, "width" | "height">;
   camera: Camera | null;
+  occluder?: InspectorOccluder;
 }
 
 interface InspectorPopoverInput extends InspectorAnchorInput {
@@ -27,11 +38,27 @@ function isPositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+function insideOccluder(
+  centerX: number,
+  centerY: number,
+  occluder: InspectorOccluder,
+): boolean {
+  return (
+    occluder.width > 0 &&
+    occluder.height > 0 &&
+    centerX >= occluder.left &&
+    centerX <= occluder.left + occluder.width &&
+    centerY >= occluder.top &&
+    centerY <= occluder.top + occluder.height
+  );
+}
+
 function visibleInspectorAnchor({
   stage,
   tile,
   map,
   camera,
+  occluder,
 }: InspectorAnchorInput): {
   centerX: number;
   centerY: number;
@@ -63,10 +90,11 @@ function visibleInspectorAnchor({
   const centerX = transform.offsetX + (tile.x + 0.5) * tileCssSize;
   const centerY = transform.offsetY + (tile.y + 0.5) * tileCssSize;
   if (
-    centerX < leftInset ||
+    centerX < 0 ||
     centerX > stage.width ||
     centerY < safeTop ||
-    centerY > safeBottom
+    centerY > safeBottom ||
+    (occluder !== undefined && insideOccluder(centerX, centerY, occluder))
   ) {
     return null;
   }
@@ -83,7 +111,8 @@ function visibleInspectorAnchor({
 }
 
 /** Whether the selected tile's center is in the part of the stage the
- *  Inspector treats as visible (not off-stage or under the HUD bands). */
+ *  Inspector treats as visible (not off-stage, under the HUD bands, or
+ *  behind an explicit occluder such as the chapter goals card). */
 export function inspectorAnchorVisible(input: InspectorAnchorInput): boolean {
   return visibleInspectorAnchor(input) !== null;
 }
@@ -114,6 +143,7 @@ export function placeInspectorPopover({
   tile,
   map,
   camera,
+  occluder,
 }: InspectorPopoverInput): {
   left: number;
   top: number;
@@ -124,7 +154,13 @@ export function placeInspectorPopover({
   if (!isPositive(card.width) || !isPositive(card.height)) {
     return null;
   }
-  const anchor = visibleInspectorAnchor({ stage, tile, map, camera });
+  const anchor = visibleInspectorAnchor({
+    stage,
+    tile,
+    map,
+    camera,
+    occluder,
+  });
   if (anchor === null) {
     return null;
   }

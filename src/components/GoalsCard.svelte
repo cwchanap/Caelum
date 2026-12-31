@@ -5,6 +5,7 @@
     chapterGoalsFolded,
     chapterGoalsInset,
     GOALS_CARD_MARGIN,
+    GOALS_CARD_TOP,
     GOALS_CARD_WIDTH,
   } from "../render/boardTransform";
 
@@ -15,9 +16,18 @@
     /** Map area width in CSS px; narrow areas start folded. */
     mapWidth: number;
     onSetFolded: (folded: boolean) => void;
+    /** Reports the measured card height so the Inspector can treat only the
+     *  real card box as occlusion, not the whole reserved left column. */
+    onHeightChange?: (height: number) => void;
   }
 
-  let { chapter, folded, mapWidth, onSetFolded }: Props = $props();
+  let { chapter, folded, mapWidth, onSetFolded, onHeightChange }: Props =
+    $props();
+  let cardHeight = $state(0);
+
+  $effect(() => {
+    onHeightChange?.(chapter === null ? 0 : cardHeight);
+  });
 
   const resolvedFolded = $derived(
     chapter !== null && chapterGoalsFolded(folded, mapWidth),
@@ -70,7 +80,9 @@
     data-folded={resolvedFolded ? "true" : "false"}
     data-reserves-map={reservedInset > 0 ? "true" : "false"}
     style:left={`${GOALS_CARD_MARGIN}px`}
+    style:top={`${GOALS_CARD_TOP}px`}
     style:width={`${GOALS_CARD_WIDTH}px`}
+    bind:offsetHeight={cardHeight}
     aria-label="Chapter goals"
   >
     <div class="goals-card-head">
