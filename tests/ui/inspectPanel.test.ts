@@ -640,6 +640,60 @@ describe("InspectPanel visibility and placement", () => {
     }
   });
 
+  it("inspects a tile below the goals card and keeps its card clear of the inset", () => {
+    const offsetWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+      .mockReturnValue(240);
+    const offsetHeightSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockReturnValue(160);
+    const goalsCard = { left: 16, top: 84, width: 300, height: 220 };
+    try {
+      const view = render(InspectPanel, {
+        props: {
+          inspector: buildingInspector(),
+          selectedId: "0,8",
+          map: { width: 28, height: 18 },
+          camera: { zoom: 2, center: { x: 12, y: 9 } },
+          stageWidth: 1000,
+          stageHeight: 800,
+          leftInset: 332,
+          occluder: goalsCard,
+          onAssignRouteToPlatform: vi.fn(),
+          onOpenServiceControls: vi.fn(),
+          onClose: vi.fn(),
+        },
+      });
+      const card = screen.getByTestId("panel-inspect");
+      expect(card).not.toHaveClass("inspection-card--hidden");
+      expect(parseFloat(card.style.left)).toBeGreaterThanOrEqual(332);
+
+      // A tile inside the real card box is still hidden.
+      view.unmount();
+      render(InspectPanel, {
+        props: {
+          inspector: buildingInspector(),
+          selectedId: "0,3",
+          map: { width: 28, height: 18 },
+          camera: { zoom: 2, center: { x: 12, y: 9 } },
+          stageWidth: 1000,
+          stageHeight: 800,
+          leftInset: 332,
+          occluder: goalsCard,
+          onAssignRouteToPlatform: vi.fn(),
+          onOpenServiceControls: vi.fn(),
+          onClose: vi.fn(),
+        },
+      });
+      expect(screen.getByTestId("panel-inspect")).toHaveClass(
+        "inspection-card--hidden",
+      );
+    } finally {
+      offsetWidthSpy.mockRestore();
+      offsetHeightSpy.mockRestore();
+    }
+  });
+
   it("stays hidden when card dimensions are not measured yet", () => {
     render(InspectPanel, {
       props: {

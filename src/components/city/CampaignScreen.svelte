@@ -263,7 +263,7 @@
             <div class="campaign-detail-footer">
               {#if confirmingStartOver && chapterCity !== null}
                 <p class="campaign-confirm">
-                  {`Start over? ${chapter.cityName} goes back to its starting map. Your lines and roads there are lost.`}
+                  {`Start over? ${chapterCity.name} goes back to its starting map. Your lines and roads there are lost.`}
                 </p>
                 <div class="campaign-actions">
                   <button

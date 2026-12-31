@@ -200,6 +200,26 @@ describe("CampaignScreen", () => {
     expect(onStartOver).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { id: "city-renamed", name: "Harbour Heights" },
+    { id: "city-numbered", name: "West End 2" },
+  ])(
+    "names the saved city ($name) in the Start over confirmation",
+    async ({ id, name }) => {
+      const city = { ...CHAPTER_CITY, id, name };
+      const { onStartOver } = renderCampaign({ cities: [city] });
+
+      await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+      expect(
+        screen.getByText(
+          `Start over? ${name} goes back to its starting map. Your lines and roads there are lost.`,
+        ),
+      ).toBeVisible();
+      await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+      await waitFor(() => expect(onStartOver).toHaveBeenCalledWith(id));
+    },
+  );
+
   it("shows loading, error, load-failure and busy states in the library conventions", async () => {
     renderCampaign({ cities: null });
     expect(screen.getAllByText("Loading cities…").length).toBeGreaterThan(0);

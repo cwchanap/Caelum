@@ -338,25 +338,46 @@ describe("placeInspectorPopover", () => {
     ).toBeNull();
   });
 
-  it("moves the safe left edge and anchor visibility by the board inset", () => {
+  it("uses the measured goals card as occlusion instead of the whole left column", () => {
     const stage = { width: 1000, height: 800, leftInset: 332 };
     const camera = { zoom: 2, center: { x: 12, y: 9 } };
     const wideCard = { width: 700, height: 120 };
-
-    // Tile x=0 is drawn left of the inset under the open goals card: hidden.
+    const goalsCard = { left: 16, top: 84, width: 300, height: 220 };
     const transform = getBoardTransform(stage, WIDE_MAP, camera);
     const size = tileSize * transform.scale;
-    const hiddenCenterX = transform.offsetX + 0.5 * size;
-    expect(hiddenCenterX).toBeLessThan(stage.leftInset);
+    const centerX = transform.offsetX + 0.5 * size;
+    const hiddenY = transform.offsetY + 3.5 * size;
+    const visibleY = transform.offsetY + 8.5 * size;
+
+    // Tile (0,3) sits inside the real goals card box: hidden.
+    expect(centerX).toBeLessThan(stage.leftInset);
+    expect(hiddenY).toBeGreaterThanOrEqual(goalsCard.top);
+    expect(hiddenY).toBeLessThanOrEqual(goalsCard.top + goalsCard.height);
     expect(
       placeInspectorPopover({
         stage,
         card: CARD,
-        tile: { x: 0, y: 8 },
+        tile: { x: 0, y: 3 },
         map: WIDE_MAP,
         camera,
+        occluder: goalsCard,
       }),
     ).toBeNull();
+
+    // Tile (0,8) is left of the inset but plainly visible below the card: the
+    // anchor stays inspectable and its popover is placed clear of the inset.
+    expect(visibleY).toBeGreaterThan(goalsCard.top + goalsCard.height);
+    expect(visibleY).toBeLessThanOrEqual(stage.height - HUD_INSET.bottom);
+    const belowCard = placeInspectorPopover({
+      stage,
+      card: CARD,
+      tile: { x: 0, y: 8 },
+      map: WIDE_MAP,
+      camera,
+      occluder: goalsCard,
+    });
+    expect(belowCard).not.toBeNull();
+    expect(belowCard!.left).toBeGreaterThanOrEqual(stage.leftInset);
 
     // A visible tile beside the right edge keeps its card right of the inset.
     const result = placeInspectorPopover({
@@ -365,6 +386,7 @@ describe("placeInspectorPopover", () => {
       tile: { x: 8, y: 8 },
       map: WIDE_MAP,
       camera,
+      occluder: goalsCard,
     });
     expect(result).not.toBeNull();
     expect(result!.left).toBeGreaterThanOrEqual(stage.leftInset);

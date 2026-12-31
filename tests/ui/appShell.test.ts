@@ -4378,6 +4378,7 @@ describe("App command shell", () => {
       .getByTestId("game-stage")
       .querySelector(".stage-notices");
     expect(stack).not.toBeNull();
+    expect(stack).not.toHaveClass("stage-notices--chapter");
     // Day-end follows ActionFeedback and the draft-blocked hint in the one
     // shared top-centre band.
     expect(stack!.lastElementChild).toBe(
@@ -5122,6 +5123,140 @@ describe("App command shell", () => {
     );
   });
 
+  it("refreshes Campaign after a create-only Start chapter refusal and shows In progress", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [],
+    });
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValue({ ok: true as const, value: [CHAPTER_CITY] });
+    harness.runtime.persistence.startChapter = vi.fn(async () => ({
+      ok: false as const,
+      error: { kind: "chapterExists" as const },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("new-city-screen");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+    await screen.findByTestId("campaign-screen");
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Start chapter" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This chapter already has a saved city.",
+    );
+    expect(await screen.findByTestId("campaign-badge")).toHaveTextContent(
+      "In progress",
+    );
+    expect(screen.queryByRole("button", { name: "Start chapter" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(
+      screen.getByText(
+        "Start over? West End goes back to its starting map. Your lines and roads there are lost.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("does not offer Start chapter against stale metadata while Campaign refresh is pending", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [],
+    });
+    const pendingRefresh = deferred<{
+      ok: true;
+      value: CitySummary[];
+    }>();
+    const listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: {
+          kind: "store" as const,
+          error: { operation: "listCities" as const, code: "failed" as const },
+        },
+      })
+      .mockReturnValueOnce(pendingRefresh.promise);
+    harness.runtime.persistence.listCities = listCities;
+    harness.runtime.persistence.startChapter = vi.fn(async () => {
+      harness.setPersistence({
+        activeCity: CHAPTER_CITY,
+        dirty: true,
+        playerDirty: true,
+      });
+      return { ok: true as const, value: CHAPTER_CITY };
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("new-city-screen");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+    await screen.findByTestId("campaign-screen");
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Start chapter" }),
+    );
+    expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start chapter" })).toBeNull();
+    expect(screen.getAllByText("Loading cities…").length).toBeGreaterThan(0);
+
+    pendingRefresh.resolve({ ok: true, value: [CHAPTER_CITY] });
+    expect(await screen.findByTestId("campaign-badge")).toHaveTextContent(
+      "In progress",
+    );
+    expect(screen.queryByRole("button", { name: "Start chapter" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(
+      screen.getByText(
+        "Start over? West End goes back to its starting map. Your lines and roads there are lost.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows a retryable list error instead of stale Ready when Campaign refresh fails", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW],
+    });
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true as const,
+        value: [CITY_NEW],
+      })
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: {
+          kind: "store" as const,
+          error: { operation: "listCities" as const, code: "failed" as const },
+        },
+      });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Retry city list" }),
+    ).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load the city list.",
+    );
+    expect(screen.queryByRole("button", { name: "Start chapter" })).toBeNull();
+    expect(screen.queryByTestId("campaign-badge")).toBeNull();
+  });
+
   it("clears the failed-load badge and message after a failed Continue and successful Start over", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: null },
@@ -5155,6 +5290,7 @@ describe("App command shell", () => {
     expect(await screen.findByTestId("city-library-screen")).toBeVisible();
     expect(harness.runtime.persistence.startChapter).toHaveBeenCalledWith(
       "westEnd",
+      "city-chapter",
     );
     expect(screen.queryByTestId("city-load-badge-city-chapter")).toBeNull();
     expect(screen.queryByTestId("city-load-failure")).toBeNull();
@@ -5267,6 +5403,12 @@ describe("App command shell", () => {
     expect(screen.getByTestId("goals-card-count").textContent).toBe(
       "0 of 3 goals",
     );
+    expect(
+      screen.getByTestId("game-stage").querySelector(".stage-notices"),
+    ).toHaveClass("stage-notices--chapter");
+    expect(screen.getByTestId("game-shell").getAttribute("style")).toContain(
+      "--goals-card-clear: 332px",
+    );
 
     await fireEvent.click(screen.getByRole("button", { name: "Open goals" }));
     expect(chapterHarness.runtime.setGoalsCardFolded).toHaveBeenCalledWith(
@@ -5282,6 +5424,9 @@ describe("App command shell", () => {
     const ordinaryHarness = createRuntimeHarness();
     render(App, { props: { runtime: ordinaryHarness.runtime } });
     expect(screen.queryByTestId("goals-card")).toBeNull();
+    expect(
+      screen.getByTestId("game-stage").querySelector(".stage-notices"),
+    ).not.toHaveClass("stage-notices--chapter");
   });
 
   it("disables the results card buttons during a slow save and works after a failed save", async () => {
@@ -5300,7 +5445,7 @@ describe("App command shell", () => {
     render(App, { props: { runtime: harness.runtime } });
 
     expect(
-      screen.getByRole("dialog", { name: WEST_END_CHAPTER.chapterTitle }),
+      screen.getByRole("dialog", { name: WEST_END_CHAPTER.completeTitle }),
     ).toBeVisible();
     expect(screen.getByTestId("chapter-results-day")).toHaveTextContent(
       "Day 4",
@@ -5403,7 +5548,7 @@ describe("App command shell", () => {
     });
     render(App, { props: { runtime: harness.runtime } });
     const dialog = screen.getByRole("dialog", {
-      name: WEST_END_CHAPTER.chapterTitle,
+      name: WEST_END_CHAPTER.completeTitle,
     });
     const keepPlaying = screen.getByRole("button", {
       name: "Keep playing this city",
@@ -5500,7 +5645,7 @@ describe("App command shell", () => {
     });
     render(App, { props: { runtime: harness.runtime } });
     const dialog = screen.getByRole("dialog", {
-      name: WEST_END_CHAPTER.chapterTitle,
+      name: WEST_END_CHAPTER.completeTitle,
     });
     expect(dialog).toHaveFocus();
 

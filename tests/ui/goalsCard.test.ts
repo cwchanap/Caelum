@@ -4,6 +4,17 @@ import GoalsCard from "../../src/components/GoalsCard.svelte";
 import { WEST_END_CHAPTER } from "../../src/domain/catalog/chapters";
 import type { ChapterState } from "../../src/domain/types";
 
+// jsdom ships no ResizeObserver; Svelte's bind:offsetHeight only needs a
+// mountable one to track the measured card height.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  },
+);
+
 const CHAPTER: ChapterState = {
   id: "westEnd",
   goals: [

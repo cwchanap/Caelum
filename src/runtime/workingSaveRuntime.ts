@@ -77,6 +77,8 @@ export type WorkingSaveError =
   | { kind: "loadFailed"; error: CitySaveStoreError | SnapshotError }
   | { kind: "emptyName" }
   | { kind: "duplicateName"; name: string }
+  | { kind: "chapterExists" }
+  | { kind: "chapterMismatch" }
   | { kind: "store"; error: CitySaveStoreError }
   | { kind: "backend"; error: SnapshotError | SandboxHostError }
   | { kind: "sandbox"; error: SandboxCreationError };
@@ -106,7 +108,10 @@ export interface RuntimePersistenceController {
   save(): Promise<WorkingSaveResult<CitySummary>>;
   load(cityId: string): Promise<WorkingSaveResult<CitySummary>>;
   createCity(request: NewCityRequest): Promise<WorkingSaveResult<CitySummary>>;
-  startChapter(chapterId: ChapterId): Promise<WorkingSaveResult<CitySummary>>;
+  startChapter(
+    chapterId: ChapterId,
+    replaceCityId?: string,
+  ): Promise<WorkingSaveResult<CitySummary>>;
   renameCity(
     cityId: string,
     name: string,
@@ -546,6 +551,7 @@ export function createWorkingSaveRuntime(
 
   const startChapter = (
     chapterId: ChapterId,
+    replaceCityId?: string,
   ): Promise<WorkingSaveResult<CitySummary>> =>
     runExclusive("error", async () => {
       const listed = await listCities();
@@ -559,6 +565,16 @@ export function createWorkingSaveRuntime(
       const existing = listed.value.find(
         (city) => city.chapter?.id === chapterId,
       );
+      // Create-only never replaces a chapter city; Start over must name the
+      // city the player confirmed. Both refusals happen before the dirty
+      // pre-save or any write, so neither changes active or saved state.
+      if (replaceCityId === undefined) {
+        if (existing !== undefined) {
+          return { ok: false, error: { kind: "chapterExists" } };
+        }
+      } else if (existing === undefined || existing.id !== replaceCityId) {
+        return { ok: false, error: { kind: "chapterMismatch" } };
+      }
       // Start over on the already-open chapter city discards that city's
       // pending edits; only another open city is saved before switching.
       if (dirty && (existing === undefined || activeCity?.id !== existing.id)) {

@@ -23,7 +23,10 @@ import {
   type Camera,
   type CameraAction,
 } from "../render/boardTransform";
-import { inspectorAnchorVisible } from "../render/inspectorPlacement";
+import {
+  inspectorAnchorVisible,
+  type InspectorOccluder,
+} from "../render/inspectorPlacement";
 import {
   SOLID_VERTEX_FLOATS,
   shapeTriangleCountsOf,
@@ -1022,6 +1025,23 @@ export function createGameHostWithRenderer(
     if (rect === undefined || !(rect.width > 0) || !(rect.height > 0)) {
       return false;
     }
+    // The goals card is a DOM sibling of the board surface; measure its real
+    // box so only the card itself hides an anchor, not the whole left column.
+    let occluder: InspectorOccluder | undefined;
+    const goalsCard = surfaceHost
+      ?.closest(".game-stage")
+      ?.querySelector<HTMLElement>('[data-testid="goals-card"]');
+    if (goalsCard !== null && goalsCard !== undefined) {
+      const cardRect = goalsCard.getBoundingClientRect();
+      if (cardRect.width > 0 && cardRect.height > 0) {
+        occluder = {
+          left: cardRect.left - rect.left,
+          top: cardRect.top - rect.top,
+          width: cardRect.width,
+          height: cardRect.height,
+        };
+      }
+    }
     return inspectorAnchorVisible({
       stage: {
         width: rect.width,
@@ -1031,6 +1051,7 @@ export function createGameHostWithRenderer(
       tile: point,
       map: ctx.getState().map,
       camera: ctx.getCamera(),
+      occluder,
     });
   };
 

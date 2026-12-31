@@ -324,6 +324,10 @@ export function workingSaveErrorMessage(error: WorkingSaveError): string {
       // error.name is the existing city's stored spelling, so this names
       // the same city the inline hints do.
       return duplicateCityNameMessage(error.name);
+    case "chapterExists":
+      return "This chapter already has a saved city.";
+    case "chapterMismatch":
+      return "That saved chapter city changed. Refresh and try again.";
     case "sandbox":
       return "Could not create that city setup.";
     case "backend":

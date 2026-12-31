@@ -1,8 +1,72 @@
 import { expect, test, type Page } from "@playwright/test";
+import { GAME_DAY_SECONDS } from "../../src/format";
 import {
   DATABASE_VERSION,
   DEFAULT_DATABASE_NAME,
 } from "../../src/persistence/indexedDbCitySaveStore";
+import {
+  clickMapTile,
+  openCommandDestination,
+  selectTool,
+  settleLayout,
+} from "./helpers";
+
+async function startChapter(
+  page: Page,
+  width = 1440,
+  height = 900,
+): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto("/");
+  await expect(page.getByTestId("new-city-screen")).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Campaign", exact: true }).click();
+  await expect(page.getByTestId("campaign-screen")).toBeVisible();
+  await expect(page.getByTestId("campaign-badge")).toHaveText("Ready");
+  await page.getByRole("button", { name: "Start chapter" }).click();
+  await expect(page.getByTestId("game-canvas-host")).toBeVisible();
+}
+
+async function crossNextDayBoundary(page: Page): Promise<void> {
+  await page.evaluate(async (daySeconds) => {
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime: {
+          getSnapshot: () => {
+            state: { time: number; paused: boolean };
+          };
+          togglePause: () => Promise<unknown>;
+          setSpeed: (speed: 1) => Promise<unknown>;
+          tick: (delta: number) => Promise<unknown>;
+        };
+      }
+    ).__caelumRuntime;
+    await runtime.setSpeed(1);
+    let snapshot = runtime.getSnapshot();
+    if (snapshot.state.paused) {
+      await runtime.togglePause();
+      snapshot = runtime.getSnapshot();
+    }
+    const boundary =
+      (Math.floor(snapshot.state.time / daySeconds) + 1) * daySeconds;
+    await runtime.tick(boundary - snapshot.state.time + 5);
+    snapshot = runtime.getSnapshot();
+    if (!snapshot.state.paused) await runtime.togglePause();
+  }, GAME_DAY_SECONDS);
+}
+
+function boxesIntersect(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
 
 async function seedInvalidChapterCity(page: Page): Promise<void> {
   await page.evaluate(
@@ -95,4 +159,72 @@ test("keeps failed Continue recovery buttons reachable at supported viewports", 
       page.getByRole("button", { name: "Start over" }),
     ).toBeInViewport();
   }
+});
+
+test("keeps the day-end notice clear of the goals card in a narrow docked chapter", async ({
+  page,
+}) => {
+  await startChapter(page, 1024, 768);
+  await openCommandDestination(page, "city");
+  const goalsCard = page.getByTestId("goals-card");
+  await expect(goalsCard).toHaveAttribute("data-folded", "true");
+
+  await crossNextDayBoundary(page);
+  const notice = page.getByTestId("day-end-notice");
+  await expect(notice).toBeVisible();
+  const noticeBox = await notice.boundingBox();
+  const foldedBox = await goalsCard.boundingBox();
+  const toggleBox = await page.getByTestId("goals-card-open").boundingBox();
+  expect(noticeBox).not.toBeNull();
+  expect(foldedBox).not.toBeNull();
+  expect(toggleBox).not.toBeNull();
+  expect(boxesIntersect(noticeBox!, foldedBox!)).toBe(false);
+  expect(boxesIntersect(noticeBox!, toggleBox!)).toBe(false);
+
+  await page.getByTestId("goals-card-open").click();
+  await expect(goalsCard).toHaveAttribute("data-folded", "false");
+  await settleLayout(page);
+  await crossNextDayBoundary(page);
+  await expect(notice).toBeVisible();
+  const openNoticeBox = await notice.boundingBox();
+  const openGoalsBox = await goalsCard.boundingBox();
+  expect(openNoticeBox).not.toBeNull();
+  expect(openGoalsBox).not.toBeNull();
+  expect(boxesIntersect(openNoticeBox!, openGoalsBox!)).toBe(false);
+});
+
+test("inspects a building visibly below the open goals card at x < inset", async ({
+  page,
+}) => {
+  await startChapter(page);
+  const goalsCard = page.getByTestId("goals-card");
+  await expect(goalsCard).toHaveAttribute("data-folded", "false");
+  await expect(goalsCard).toHaveAttribute("data-reserves-map", "true");
+
+  await selectTool(page, "select");
+  await page.evaluate(() => {
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime: {
+          adjustCamera: (action: {
+            kind: "centerOn";
+            point: { x: number; y: number };
+          }) => unknown;
+        };
+      }
+    ).__caelumRuntime;
+    // The starting supermarket at (10,24) draws left of the 332px inset and
+    // below the open goals card.
+    runtime.adjustCamera({ kind: "centerOn", point: { x: 32, y: 20 } });
+  });
+  await settleLayout(page);
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  await clickMapTile(canvas, { x: 10, y: 24 });
+
+  const inspector = page.getByTestId("panel-inspect");
+  await expect(inspector).toBeVisible();
+  await expect(inspector).not.toHaveClass(/inspection-card--hidden/);
+  const inspectorBox = await inspector.boundingBox();
+  expect(inspectorBox).not.toBeNull();
+  expect(inspectorBox!.x).toBeGreaterThanOrEqual(332);
 });

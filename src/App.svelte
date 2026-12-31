@@ -45,7 +45,13 @@
     readLastPlayedCityId,
     writeLastPlayedCityId,
   } from "./ui/lastPlayedCity";
-  import { chapterGoalsInset, HUD_INSET } from "./render/boardTransform";
+  import {
+    chapterGoalsInset,
+    GOALS_CARD_MARGIN,
+    GOALS_CARD_TOP,
+    GOALS_CARD_WIDTH,
+    HUD_INSET,
+  } from "./render/boardTransform";
   import {
     findBuildGroup,
     type BuildGroup,
@@ -95,6 +101,7 @@
   >(null);
   let campaignOrigin = $state<"library" | "newCity" | "city" | null>(null);
   let campaignError = $state<string | null>(null);
+  let goalsCardHeight = $state(0);
   let chapterResultsPending = $state(false);
   const chapterMusic = createChapterMusic();
   let musicEnabled = $state(chapterMusic.isEnabled());
@@ -158,6 +165,19 @@
       isChapter: snapshot?.state.chapter != null,
       folded: snapshot?.ui.goalsCardFolded ?? null,
     }),
+  );
+
+  // The Inspector treats only the measured card box as occlusion; the open
+  // card's reserved left inset still keeps popover placement clear of it.
+  const goalsCardOccluder = $derived(
+    snapshot?.state.chapter != null && goalsCardHeight > 0
+      ? {
+          left: GOALS_CARD_MARGIN,
+          top: GOALS_CARD_TOP,
+          width: GOALS_CARD_WIDTH,
+          height: goalsCardHeight,
+        }
+      : undefined,
   );
 
   const campaignBackLabel = $derived(
@@ -380,6 +400,9 @@
     }
     campaignError = null;
     campaignOrigin = origin;
+    // Chapter actions need fresh saved metadata: drop the cached list so the
+    // screen shows loading (or a retryable error) until the read settles.
+    cities = null;
     openMenu = "campaign";
     void refreshCities();
   }
@@ -404,6 +427,7 @@
         campaignError = saveError;
       }
       campaignOrigin = "city";
+      cities = null;
       openMenu = "campaign";
       void refreshCities();
     } finally {
@@ -502,7 +526,10 @@
       return;
     }
     campaignError = workingSaveErrorMessage(result.error);
-    void refreshCities(true);
+    // A refused create-only start (or another action error) can mean the
+    // chapter now exists; reload before offering chapter actions again.
+    cities = null;
+    void refreshCities();
   }
 
   async function handleCampaignStartOver(cityId: string): Promise<void> {
@@ -513,7 +540,7 @@
     const destination = cities?.find((city) => city.id === cityId);
     beginPersistenceMutation();
     campaignError = null;
-    const result = await runtime.persistence.startChapter("westEnd");
+    const result = await runtime.persistence.startChapter("westEnd", cityId);
     if (result.ok) {
       failedIds.delete(cityId);
       failedIds.delete(result.value.id);
@@ -531,10 +558,12 @@
     }
     if (result.error.kind === "loadFailed") {
       markLoadFailure(cityId, destination?.name ?? cityId, result.error.error);
+      void refreshCities(true);
     } else {
       campaignError = workingSaveErrorMessage(result.error);
+      cities = null;
+      void refreshCities();
     }
-    void refreshCities(true);
   }
 
   async function handleLoadCity(cityId: string): Promise<void> {
@@ -741,6 +770,10 @@
     if (runtime !== null) {
       setSnapshot(runtime.setGoalsCardFolded(folded));
     }
+  }
+
+  function handleGoalsCardHeightChange(height: number): void {
+    goalsCardHeight = height;
   }
 
   function handleSelectBuildItem(action: BuildItemAction): void {
@@ -1371,7 +1404,7 @@
     class="shell"
     data-testid="game-shell"
     data-command-destination={snapshot?.ui.activeCommandDestination ?? "none"}
-    style={`--hud-top: ${HUD_INSET.top}px; --hud-bottom: ${HUD_INSET.bottom}px;`}
+    style={`--hud-top: ${HUD_INSET.top}px; --hud-bottom: ${HUD_INSET.bottom}px; --goals-card-clear: ${GOALS_CARD_MARGIN * 2 + GOALS_CARD_WIDTH}px;`}
   >
     {#if snapshot !== null}
       {@const currentSnapshot = snapshot}
@@ -1417,6 +1450,7 @@
               folded={snapshot.ui.goalsCardFolded}
               mapWidth={stageWidth}
               onSetFolded={handleSetGoalsCardFolded}
+              onHeightChange={handleGoalsCardHeightChange}
             />
           {/if}
 
@@ -1429,6 +1463,7 @@
               {stageWidth}
               {stageHeight}
               leftInset={goalsInset}
+              occluder={goalsCardOccluder}
               onAssignRouteToPlatform={handleAssignRouteToPlatform}
               onOpenServiceControls={handleOpenServiceControls}
               onClose={handleClearSelection}
@@ -1441,7 +1476,9 @@
                slots are ordinary full-width rows, so an empty slot adds zero
                vertical space and a visible card keeps the band's original
                top position. -->
-          <div class="stage-notices">
+          <div
+            class={`stage-notices${currentSnapshot.state.chapter !== null ? " stage-notices--chapter" : ""}`}
+          >
             <ActionFeedback
               feedback={snapshot.shell.actionFeedback}
               onDismiss={handleDismissRejection}
