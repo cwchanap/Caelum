@@ -4783,6 +4783,108 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("campaign-screen")).toBeNull();
   });
 
+  it("returns to first-launch New City after Campaign even when the city list fails", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [],
+    });
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValue({
+        ok: false as const,
+        error: {
+          kind: "store" as const,
+          error: {
+            operation: "listCities" as const,
+            code: "failed" as const,
+          },
+        },
+      });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("new-city-screen");
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+    await screen.findByTestId("campaign-screen");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to New City" }),
+    );
+    expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+    expect(screen.queryByTestId("city-library-screen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Campaign" })).toBeVisible();
+  });
+
+  it("returns to first-launch New City after a chapter start that wrote a city but could not open it", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [],
+    });
+    const writtenCity = {
+      ...CHAPTER_CITY,
+      createdAt: "2026-08-10T12:00:00.000Z",
+      savedAt: "2026-08-10T12:00:00.000Z",
+    };
+    const listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValue({ ok: true as const, value: [writtenCity] });
+    harness.runtime.persistence.listCities = listCities;
+    harness.runtime.persistence.startChapter = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "hostFailure" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("new-city-screen");
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+    await screen.findByTestId("campaign-screen");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start chapter" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not apply the city state.",
+    );
+    await waitFor(() => expect(listCities).toHaveBeenCalledTimes(3));
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to New City" }),
+    );
+    expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+    expect(screen.queryByTestId("city-library-screen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Campaign" })).toBeVisible();
+  });
+
+  it("returns to City library from Campaign even when the list is now empty", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true as const,
+        value: [CITY_NEW, CITY_OLD],
+      })
+      .mockResolvedValueOnce({ ok: true as const, value: [] })
+      .mockResolvedValue({ ok: true as const, value: [] });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    await screen.findByTestId("campaign-screen");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to City library" }),
+    );
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+    expect(screen.queryByTestId("new-city-screen")).toBeNull();
+  });
+
   it("opens Campaign from the active City panel and returns to the open city panel", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CITY_NEW },
