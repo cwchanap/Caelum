@@ -321,6 +321,7 @@ mod tests {
         status: TripStatus,
     ) -> ActiveTrip {
         ActiveTrip {
+            used_transit: false,
             id: id.to_string(),
             sim_id: sim_id.to_string(),
             purpose,

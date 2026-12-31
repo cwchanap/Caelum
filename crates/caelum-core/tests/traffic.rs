@@ -48,6 +48,7 @@ fn road_path(positions: &[Point]) -> TransitPath {
 
 fn driving_trip(id: &str, status: TripStatus, path: TransitPath) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: id.to_string(),
         sim_id: format!("sim-{id}"),
         purpose: TripPurpose::CommuteOutbound,

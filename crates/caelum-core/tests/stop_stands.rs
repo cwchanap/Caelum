@@ -186,6 +186,7 @@ fn waiting_rider(
     direction: ServiceDirection,
 ) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: trip_label.to_string(),
         sim_id: sim_id.to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -250,6 +251,7 @@ fn walking_bus_rider(
         y: f64::from(stop.y),
     };
     ActiveTrip {
+        used_transit: false,
         id: trip_label.to_string(),
         sim_id: sim_id.to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -816,6 +818,7 @@ fn boarding_and_alighting_in_one_substep_leaves_no_wait_on_the_next_leg() {
         let mut state = engine.snapshot();
         state.sims = vec![rider_sim("sim-001", Point { x: 5, y: 4 })];
         state.active_trips = vec![ActiveTrip {
+            used_transit: false,
             id: "trip-001".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1613,6 +1616,7 @@ fn a_rider_whose_patience_expires_before_departure_does_not_board_regardless_of_
     let stop = Point { x: 2, y: 4 };
     let far = Point { x: 12, y: 4 };
     assert_expired_rider_not_boarded(ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,

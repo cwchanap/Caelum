@@ -508,6 +508,7 @@ fn active_trip(
     let position = point(12, 4).into();
     let current_leg_index = legs.len().saturating_sub(1);
     caelum_core::model::ActiveTrip {
+        used_transit: false,
         id: id.to_string(),
         sim_id: sim_id.to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -560,7 +561,17 @@ fn trip_counts_leave_out_unserved_trips_and_start_again_at_midnight() {
         travelling_worker_sim("sim-001", point(2, 3)),
         travelling_worker_sim("sim-002", point(4, 3)),
         travelling_worker_sim("sim-003", point(6, 3)),
+        travelling_worker_sim("sim-004", point(8, 3)),
     ];
+    let mut planless = active_trip(
+        "trip-planless",
+        "sim-004",
+        point(13, 4),
+        vec![walk_leg()],
+        TripStatus::Idle,
+        MIDNIGHT + 900.0,
+    );
+    planless.route_plan = None;
     snapshot.active_trips = vec![
         active_trip(
             "trip-walk",
@@ -586,6 +597,7 @@ fn trip_counts_leave_out_unserved_trips_and_start_again_at_midnight() {
             TripStatus::Walking,
             0.0,
         ),
+        planless,
     ];
     let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
     unpause(&mut engine);
@@ -598,10 +610,10 @@ fn trip_counts_leave_out_unserved_trips_and_start_again_at_midnight() {
             day: 0,
             fares: 200,
             running_costs: 0,
-            trips: 2,
+            trips: 3,
             transit_trips: 1,
         }),
-        "finished walking and transit trips count; the unserved trip does not"
+        "finished walking, planless and transit trips count; only transit counts as transit and the unserved trip does not"
     );
     assert_eq!(state.day_trips, 0, "the new day starts with no trips");
     assert_eq!(state.day_transit_trips, 0);
@@ -631,6 +643,90 @@ fn creative_closes_no_day_and_counts_no_trips() {
     assert_eq!(state.day_fares, 0);
     assert_eq!(state.day_trips, 0);
     assert_eq!(state.day_transit_trips, 0);
+}
+
+#[test]
+fn a_rider_who_boarded_still_counts_as_transit_after_the_line_is_deleted() {
+    let mut base =
+        GameEngine::from_sandbox_request(sandbox_request("blankGrid", "small", "standard"))
+            .unwrap();
+    apply(
+        &mut base,
+        GameIntent::LayRoadLine {
+            points: (2..=8).map(|x| point(x, 5)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    let line_id = add_bus_loop(&mut base, &[(2, 4), (8, 4)], 1);
+    let mut snapshot = base.snapshot();
+    snapshot.time = MIDNIGHT - 300.0;
+    snapshot.paused = true;
+    snapshot.sims = vec![travelling_worker_sim("sim-001", point(2, 3))];
+    snapshot.active_trips = vec![caelum_core::model::ActiveTrip {
+        id: "trip-bus-then-walk".to_string(),
+        sim_id: "sim-001".to_string(),
+        purpose: TripPurpose::CommuteOutbound,
+        origin: point(2, 4),
+        destination: point(8, 4),
+        position: point(2, 4).into(),
+        status: TripStatus::Waiting,
+        deadline: MIDNIGHT + 600.0,
+        route_plan: Some(RoutePlan {
+            legs: vec![RouteLeg {
+                mode: TransitMode::Bus,
+                from: point(2, 4),
+                to: point(8, 4),
+                line_id: Some(line_id.clone()),
+                service_direction: Some(ServiceDirection::Loop),
+                board_itinerary_index: Some(0),
+                alight_itinerary_index: Some(0),
+            }],
+            estimated_seconds: 20.0,
+        }),
+        current_leg_index: 0,
+        patience_remaining: 240.0,
+        current_leg_wait_seconds: 0.0,
+        used_transit: false,
+        private_car_trip: None,
+    }];
+    let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
+    unpause(&mut engine);
+    engine.tick(2.0);
+    let waiting = engine.snapshot();
+    assert!(
+        waiting.active_trips.iter().any(|trip| {
+            trip.id == "trip-bus-then-walk"
+                && trip.status == TripStatus::Riding
+                && trip.used_transit
+        }),
+        "the rider boarded a bus before the line was deleted"
+    );
+
+    let deleted = engine.dispatch(GameIntent::DeleteRoute { route_id: line_id });
+    assert!(
+        deleted.applied,
+        "route deletion applies: {:?}",
+        deleted.rejection
+    );
+    assert!(engine.snapshot().active_trips.iter().any(|trip| {
+        trip.id == "trip-bus-then-walk"
+            && trip.status == TripStatus::Idle
+            && trip.route_plan.is_none()
+    }));
+
+    engine.tick(400.0);
+    let state = engine.snapshot();
+    assert_eq!(
+        state.last_closed_day,
+        Some(ClosedDayEconomy {
+            day: 0,
+            fares: 0,
+            running_costs: 0,
+            trips: 1,
+            transit_trips: 1,
+        }),
+        "the replanned walk still counts as a transit trip, with fare semantics unchanged"
+    );
 }
 
 #[test]
@@ -734,6 +830,60 @@ fn the_80th_resident_arriving_at_a_growth_time_finishes_and_pauses_in_the_same_t
     let chapter = result.update.frame.chapter.expect("chapter frame");
     assert!(chapter.finished);
     assert!(chapter.goals.iter().all(|goal| goal.met));
+}
+
+#[test]
+fn the_finishing_tick_drains_a_trip_due_at_its_growth_time_before_pausing() {
+    let mut snapshot = chapter_snapshot();
+    snapshot.buildings.retain(|building| {
+        building_definition(&building.building_type)
+            .is_none_or(|definition| definition.resident_capacity == 0)
+    });
+    let workplace = snapshot
+        .buildings
+        .iter()
+        .find_map(|building| {
+            building_definition(&building.building_type)
+                .is_some_and(|definition| definition.job_capacity > 0)
+                .then_some(building.occupied_tiles[0])
+        })
+        .expect("West End has a starting job building");
+    let home = point(5, 20);
+    let mut commuter = idle_sim(1, 1_200.0);
+    commuter.home = home;
+    commuter.position = home;
+    commuter.routine = CitizenRoutine::Worker {
+        shift_template: "standard".to_string(),
+        workplace: Some(workplace),
+    };
+    commuter.next_activity = Some(ScheduledActivity {
+        kind: ScheduledActivityKind::DailyRoutine,
+        due_time: 300.0,
+    });
+    snapshot.sims = std::iter::once(commuter)
+        .chain((2..=80).map(|index| idle_sim(index, 1_200.0)))
+        .collect();
+    snapshot.next_citizen_ordinal = 81;
+    snapshot.time = 250.0;
+    snapshot.chapter = Some(ChapterProgress {
+        id: ChapterId::WestEnd,
+        met_goals: vec![true, false, true],
+    });
+
+    let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
+    unpause(&mut engine);
+    let result = engine.tick(50.0);
+    assert!(result.update.frame.paused, "the last goal pauses at 06:00");
+    assert_eq!(engine.snapshot().time, 300.0);
+    let saved = engine.snapshot_for_save();
+    assert!(
+        saved
+            .active_trips
+            .iter()
+            .any(|trip| trip.sim_id == "sim-001"),
+        "the demand due at the finishing growth time was spawned before pausing"
+    );
+    GameEngine::from_snapshot(saved).expect("the saved finishing snapshot loads");
 }
 
 #[test]

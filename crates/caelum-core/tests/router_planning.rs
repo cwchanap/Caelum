@@ -478,6 +478,7 @@ fn bus_route_plan_eta_reflects_current_car_flow_without_rebuilding_path() {
     let stored_path_seconds = path.total_travel_seconds();
     snapshot.active_trips = (0..6)
         .map(|id| ActiveTrip {
+            used_transit: false,
             id: format!("car-trip-{id:03}"),
             sim_id: format!("car-sim-{id:03}"),
             purpose: TripPurpose::CommuteOutbound,

@@ -6,6 +6,7 @@ use caelum_core::{platforms, GameEngine};
 
 fn waiting_trip(id: &str, position: Point, line_id: &str, patience_remaining: f64) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: id.to_string(),
         sim_id: format!("sim-{id}"),
         purpose: TripPurpose::CommuteOutbound,

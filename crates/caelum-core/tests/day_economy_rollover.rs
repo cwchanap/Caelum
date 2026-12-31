@@ -58,6 +58,7 @@ fn blank_engine_with_two_bus_fleet() -> GameEngine {
 /// `WALK_SECONDS_PER_TILE` (20s) after the state time it is injected at.
 fn final_leg_walk_trip(start_time: f64) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-rollover-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,

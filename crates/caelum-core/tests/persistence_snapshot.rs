@@ -91,6 +91,7 @@ fn travelling_sim_without_next_activity_round_trips_through_save_and_restore() {
         next_activity: None,
     }];
     snapshot.active_trips = vec![caelum_core::model::ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: caelum_core::model::TripPurpose::CommuteOutbound,

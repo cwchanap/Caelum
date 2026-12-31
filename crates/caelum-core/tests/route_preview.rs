@@ -205,6 +205,7 @@ fn congested_serpentine_engine() -> GameEngine {
             next_activity: None,
         });
         snapshot.active_trips.push(ActiveTrip {
+            used_transit: false,
             id: format!("traffic-{index:03}"),
             sim_id,
             purpose: TripPurpose::CommuteOutbound,

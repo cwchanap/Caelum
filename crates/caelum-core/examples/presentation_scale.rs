@@ -36,6 +36,7 @@ fn active_trip(index: usize, destination_count: usize) -> ActiveTrip {
         y: (destination_index / 28) as i32,
     };
     ActiveTrip {
+        used_transit: false,
         id: format!("trip-{index:06}"),
         sim_id: format!("sim-{index:06}"),
         purpose: TripPurpose::CommuteOutbound,

@@ -162,6 +162,7 @@ mod tests {
 
     fn walking_trip(sim_id: &str) -> crate::model::ActiveTrip {
         crate::model::ActiveTrip {
+            used_transit: false,
             id: "trip-day-0-trip-001".to_string(),
             sim_id: sim_id.to_string(),
             purpose: crate::model::TripPurpose::CommuteOutbound,

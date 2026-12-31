@@ -15,6 +15,7 @@ mod common;
 
 fn trip(id: &str, status: TripStatus, position: TripPosition, destination: Point) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: id.to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -237,6 +238,7 @@ fn bus_fractional_progress_fixture() -> (GameSnapshot, f64) {
     state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = (0..4)
         .map(|id| ActiveTrip {
+            used_transit: false,
             id: format!("seed-car-trip-{id:03}"),
             sim_id: format!("sim-{:03}", id + 2),
             purpose: TripPurpose::CommuteOutbound,
@@ -295,6 +297,7 @@ fn bus_arrival_order_fixture() -> GameSnapshot {
         .clone()
         .expect("bus route has a path");
     let make_car = |id: usize, arrival_time: f64| ActiveTrip {
+        used_transit: false,
         id: format!("arrival-car-trip-{id:03}"),
         sim_id: format!("sim-{id:03}"),
         purpose: TripPurpose::CommuteOutbound,
@@ -340,6 +343,7 @@ fn staggered_car_arrival_fixture(offsets: &[f64]) -> GameSnapshot {
         .iter()
         .enumerate()
         .map(|(index, &offset)| ActiveTrip {
+            used_transit: false,
             id: format!("trip-day-0-trip-{:03}", index + 1),
             sim_id: format!("sim-{index:03}"),
             purpose: TripPurpose::CommuteOutbound,
@@ -363,6 +367,7 @@ fn staggered_car_arrival_fixture(offsets: &[f64]) -> GameSnapshot {
 
 fn driving_trip_without_payload() -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -439,6 +444,7 @@ fn same_time_worker_sees_prior_selected_car_flow_in_stable_sim_order() {
     let fixture_time = state.time;
     state.active_trips = (0..4)
         .map(|index| ActiveTrip {
+            used_transit: false,
             id: format!("seed-trip-{index}"),
             sim_id: format!("sim-{:03}", index + 2),
             purpose: TripPurpose::CommuteOutbound,
@@ -1204,6 +1210,7 @@ fn riding_arrival_outcome_uses_vehicle_stop_boundary_time() {
     let mut state = engine.snapshot();
     state.paused = false;
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1268,6 +1275,7 @@ fn just_disembarked_trip_does_not_consume_ride_time_as_walking_time() {
     let starting_budget = state.budget;
     state.paused = false;
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1361,6 +1369,7 @@ fn waiting_trip_that_boards_and_disembarks_does_not_advance_the_following_walk()
     let mut state = engine.snapshot();
     state.paused = false;
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1465,6 +1474,7 @@ fn large_tick_consumes_all_duration_until_the_next_stop() {
     state.transit.vehicles[0].step_progress = 0.2;
     state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1525,6 +1535,7 @@ fn cursor_resets_progress_at_path_step_boundary() {
     state.transit.vehicles[0].step_progress = 0.6;
     state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1569,6 +1580,7 @@ fn previous_day_outbound_arriving_after_midnight_does_not_unlock_current_day_ret
         next_activity: None,
     }];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1699,6 +1711,7 @@ fn unserved_same_day_outbound_is_not_respawned_after_pruning() {
     state.paused = false;
     state.sims = vec![travelling_worker_sim("sim-001", home)];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1755,6 +1768,7 @@ fn unserved_same_day_return_is_not_respawned_after_pruning() {
         next_activity: None,
     }];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -1882,6 +1896,7 @@ fn return_trip_in_progress_across_midnight_does_not_trigger_stranded_guard() {
     }];
     // Active return trip from day 0, walking home, 1 tile away from arrival.
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -1954,6 +1969,7 @@ fn return_trip_crossing_midnight_does_not_spawn_phantom_home_to_home_return() {
     }];
     // Active return trip from day 0, walking home, 1 tile away from arrival.
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-003".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -2034,6 +2050,7 @@ fn spawned_return_uses_monotonic_trip_sequence_after_pruning() {
         }),
     }];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-002".to_string(),
         sim_id: "sim-002".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -2775,6 +2792,7 @@ fn failed_optional_return_recovers_at_the_next_daily_routine() {
             700.0,
         );
         state.active_trips = vec![ActiveTrip {
+            used_transit: false,
             id: "trip-day-0-trip-001".to_string(),
             sim_id: "sim-003".to_string(),
             purpose: TripPurpose::OptionalReturn,

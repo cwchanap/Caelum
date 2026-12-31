@@ -926,6 +926,7 @@ fn mid_outbound_trip(
     destination: Point,
 ) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: sim_id.to_string(),
         purpose,

@@ -35,6 +35,7 @@ fn one_step_road_path(position: Point, travel_seconds: f64) -> TransitPath {
 
 fn driving_car(id: usize, path: TransitPath) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: format!("car-trip-{id:03}"),
         sim_id: format!("car-sim-{id:03}"),
         purpose: TripPurpose::CommuteOutbound,
@@ -334,6 +335,7 @@ fn bus_route_vehicle_carries_commute_trip() {
 
     let mut snapshot = engine.snapshot();
     snapshot.active_trips.push(ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,

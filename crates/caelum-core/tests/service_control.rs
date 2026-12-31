@@ -238,6 +238,7 @@ fn waiting_transit_trip(
     patience_remaining: f64,
 ) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: id.to_string(),
         sim_id: sim_id.to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1288,6 +1289,7 @@ fn shortfall_bus_engine() -> GameEngine {
             next_activity: None,
         });
         slowed.active_trips.push(ActiveTrip {
+            used_transit: false,
             id: format!("traffic-{suffix}"),
             sim_id,
             purpose: TripPurpose::CommuteOutbound,
@@ -2929,6 +2931,7 @@ fn traffic_on_a_bus_line_makes_its_wait_longer() {
         .expect("bus route has a captured path");
     snapshot.active_trips = (0..12)
         .map(|id| ActiveTrip {
+            used_transit: false,
             id: format!("car-trip-{id:03}"),
             sim_id: format!("sim-{:03}", 100 + id),
             purpose: TripPurpose::CommuteOutbound,

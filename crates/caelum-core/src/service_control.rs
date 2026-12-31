@@ -934,6 +934,7 @@ mod tests {
 
     fn waiting_trip(id: &str, line_id: &str, position: Point, wait_seconds: f64) -> ActiveTrip {
         ActiveTrip {
+            used_transit: false,
             id: id.to_string(),
             sim_id: format!("sim-{id}"),
             purpose: TripPurpose::CommuteOutbound,
@@ -1055,6 +1056,7 @@ mod tests {
 
         let transfer_position = Point::from((6, 6));
         let transfer_trip = ActiveTrip {
+            used_transit: false,
             id: "transfer-rider".to_string(),
             sim_id: "sim-transfer".to_string(),
             purpose: TripPurpose::CommuteOutbound,

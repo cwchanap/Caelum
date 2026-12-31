@@ -39,6 +39,7 @@ fn bus_leg_trip_fixture() -> caelum_core::GameSnapshot {
     sim.next_activity = None; // the hand-authored trip owns the citizen
     snapshot.sims = vec![sim];
     snapshot.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: caelum_core::model::TripPurpose::CommuteOutbound,

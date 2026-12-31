@@ -1020,6 +1020,10 @@ pub struct ActiveTrip {
     /// health. Distinct from the trip-wide `patience_remaining` budget, which
     /// drives abandonment and is never reset on transfer.
     pub current_leg_wait_seconds: f64,
+    /// Durable fact that the rider actually boarded a transit vehicle during
+    /// this trip. Preserved when a line edit clears and replans the route so
+    /// a trip that used transit still counts as a transit trip at arrival.
+    pub used_transit: bool,
     pub private_car_trip: Option<PrivateCarTrip>,
 }
 

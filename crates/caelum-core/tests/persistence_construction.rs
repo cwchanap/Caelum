@@ -43,6 +43,7 @@ fn driving_path() -> TransitPath {
 
 fn driving_trip() -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-driving".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,

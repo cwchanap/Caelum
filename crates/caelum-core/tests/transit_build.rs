@@ -159,6 +159,7 @@ fn breaking_shuttle_return_leg_parks_vehicle_at_legs_from_waypoint() {
     state.transit.vehicles[0].itinerary_index = 3;
     state.transit.vehicles[0].passenger_ids = vec!["trip-001".to_string()];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -1492,6 +1493,7 @@ fn removing_destination_keeps_return_trip_targeting_home() {
     sim.next_activity = None; // the mid-return trip owns the citizen
     state.sims = vec![sim];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -1561,6 +1563,7 @@ fn removing_destination_keeps_outbound_trip_for_reconciliation() {
     sim.next_activity = None; // the mid-outbound trip owns the citizen
     state.sims = vec![sim];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1689,6 +1692,7 @@ fn deleting_earlier_leg_line_leaves_transferred_trip_riding_other_line() {
         },
     ];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1773,6 +1777,7 @@ fn deleting_future_leg_line_clears_ghost_passenger_from_current_vehicle() {
         parked_position: None,
     }];
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,

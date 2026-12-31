@@ -1176,6 +1176,7 @@ fn only_identical_preexisting_broken_directional_legs_may_carry_forward() {
 
 fn riding_trip(route_id: &str, passenger_id: &str) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: passenger_id.into(),
         sim_id: "sim-001".into(),
         purpose: TripPurpose::CommuteOutbound,
@@ -1205,6 +1206,7 @@ fn riding_trip(route_id: &str, passenger_id: &str) -> ActiveTrip {
 
 fn trip_with_future_route_leg(route_id: &str) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-002".into(),
         sim_id: "sim-002".into(),
         purpose: TripPurpose::CommuteOutbound,

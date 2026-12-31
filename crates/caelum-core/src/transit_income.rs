@@ -77,6 +77,7 @@ mod tests {
             .collect();
 
         ActiveTrip {
+            used_transit: false,
             id: "trip-income-fixture".to_string(),
             sim_id: "sim-income-fixture".to_string(),
             purpose,

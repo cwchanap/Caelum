@@ -1638,6 +1638,7 @@ fn board_vehicle(
     for trip in active_trips {
         if boarding_set.contains(trip.id.as_str()) {
             trip.status = TripStatus::Riding;
+            trip.used_transit = true;
         }
     }
     passenger_ids.extend(boarding_trip_ids);

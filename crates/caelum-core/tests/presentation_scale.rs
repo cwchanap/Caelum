@@ -39,6 +39,7 @@ fn trip(index: usize, destination_count: usize) -> ActiveTrip {
     assert!((1..=504).contains(&destination_count));
     let destination_index = index % destination_count;
     ActiveTrip {
+        used_transit: false,
         id: format!("trip-{index:06}"),
         sim_id: format!("sim-{index:06}"),
         purpose: TripPurpose::CommuteOutbound,

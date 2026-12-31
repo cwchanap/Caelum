@@ -863,6 +863,7 @@ mod tests {
         }];
 
         let riding_trip = ActiveTrip {
+            used_transit: false,
             id: "trip-001".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -900,6 +901,7 @@ mod tests {
             private_car_trip: None,
         };
         let planless_trip = ActiveTrip {
+            used_transit: false,
             id: "trip-002".to_string(),
             sim_id: "sim-002".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -979,6 +981,7 @@ mod tests {
         // A metro passenger waiting at the shared coordinate. Their current
         // leg is a Metro leg, not a Bus leg.
         let metro_passenger = ActiveTrip {
+            used_transit: false,
             id: "trip-metro".to_string(),
             sim_id: "sim-metro".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1006,6 +1009,7 @@ mod tests {
         };
         // A bus passenger waiting at the same coordinate for the bus route.
         let bus_passenger = ActiveTrip {
+            used_transit: false,
             id: "trip-bus".to_string(),
             sim_id: "sim-bus".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1089,6 +1093,7 @@ mod tests {
         // and alighting at stop-A
         // (alight_itinerary_index = 1 → legs[1].to_waypoint_id = "stop-A").
         let trip = ActiveTrip {
+            used_transit: false,
             id: "trip-001".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1213,6 +1218,7 @@ mod tests {
         // A passenger waiting at the shared coordinate with null itinerary
         // indexes — the legacy fallback path.
         let trip = ActiveTrip {
+            used_transit: false,
             id: "trip-001".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1338,6 +1344,7 @@ mod tests {
         // shared coordinate, so the fallback must refuse to match and the
         // trip must remain untouched by either stop's migration.
         let trip = ActiveTrip {
+            used_transit: false,
             id: "trip-001".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,
