@@ -506,6 +506,7 @@ mod tests {
             &webview,
             "game_build_sandbox_snapshot",
             json!({ "request": {
+                "kind": "sandbox",
                 "templateId": "crossroads",
                 "mapSize": "small",
                 "drivingSide": "left",
