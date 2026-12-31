@@ -260,6 +260,10 @@ pub(crate) fn tick_trips(
                 population::population_count(world),
             )
         {
+            // Keep the same post-substep invariant as the normal end-of-tick
+            // path: any activity consumed at this moment must spawn its trip
+            // before the finishing snapshot is saved.
+            drain_and_spawn(&mut next, road_topology, world);
             return TickAdvance {
                 snapshot: next,
                 population_changed,
@@ -532,11 +536,12 @@ fn advance_active_trips_with_zero_delta_ids(
         .iter()
         .filter(|result| result.completed_trips > 0)
         .filter(|result| {
-            result
-                .trip
-                .route_plan
-                .as_ref()
-                .is_some_and(plan_used_transit)
+            result.trip.used_transit
+                || result
+                    .trip
+                    .route_plan
+                    .as_ref()
+                    .is_some_and(plan_used_transit)
         })
         .count() as u32;
 
@@ -792,6 +797,7 @@ fn build_trip(
     scheduled_time: f64,
 ) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: next_trip_id_for_day(state),
         sim_id: sim_id.to_string(),
         purpose,
@@ -1216,6 +1222,7 @@ mod tests {
 
     fn trip_with_private_car_payload() -> ActiveTrip {
         ActiveTrip {
+            used_transit: false,
             id: "trip-driving".to_string(),
             sim_id: "sim-driving".to_string(),
             purpose: TripPurpose::CommuteOutbound,
@@ -1245,6 +1252,7 @@ mod tests {
         };
 
         ActiveTrip {
+            used_transit: false,
             id: id.to_string(),
             sim_id: format!("sim-{id}"),
             purpose: TripPurpose::CommuteOutbound,

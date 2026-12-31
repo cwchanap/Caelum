@@ -135,6 +135,7 @@ fn rider_shuttle_state() -> caelum_core::model::GameSnapshot {
     };
 
     state.active_trips = vec![ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,
@@ -198,6 +199,7 @@ fn metro_transit_plan(
 
 fn trip(plan: RoutePlan, status: TripStatus, position: (i32, i32)) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-001".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteReturn,

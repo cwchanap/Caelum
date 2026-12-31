@@ -557,6 +557,7 @@ fn driving_trip_serializes_private_car_payload_with_road_path() {
         total_travel_seconds: 2.5,
     };
     let trip = ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-1".to_string(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -644,6 +645,7 @@ fn route_revision_exhausted_rejection_uses_stable_camel_case_wire_name() {
 
 fn active_trip_with(status: TripStatus, purpose: TripPurpose) -> ActiveTrip {
     ActiveTrip {
+        used_transit: false,
         id: "trip-day-0-trip-1".to_string(),
         sim_id: "sim-001".to_string(),
         purpose,

@@ -2142,6 +2142,7 @@ mod tests {
         };
         snapshot.sims[0].next_activity = None;
         snapshot.active_trips.push(ActiveTrip {
+            used_transit: false,
             id: "trip-day-5-trip-1".to_string(),
             sim_id: "sim-001".to_string(),
             purpose: TripPurpose::CommuteOutbound,

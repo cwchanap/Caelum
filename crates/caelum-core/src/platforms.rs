@@ -328,6 +328,7 @@ mod tests {
 
     fn waiting_trip(id: &str, position: Point, status: TripStatus) -> ActiveTrip {
         ActiveTrip {
+            used_transit: false,
             id: id.to_string(),
             sim_id: format!("sim-{id}"),
             purpose: TripPurpose::CommuteOutbound,
@@ -362,6 +363,7 @@ mod tests {
         patience_remaining: f64,
     ) -> ActiveTrip {
         ActiveTrip {
+            used_transit: false,
             id: id.to_string(),
             sim_id: format!("sim-{id}"),
             purpose: TripPurpose::CommuteOutbound,

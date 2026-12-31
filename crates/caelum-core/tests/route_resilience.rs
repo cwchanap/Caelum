@@ -175,6 +175,7 @@ fn moving_vehicle_with_rider_fixture() -> BrokenServiceFixture {
     state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = vec![rider_id.clone()];
     state.active_trips.push(ActiveTrip {
+        used_transit: false,
         id: rider_id.clone(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -253,6 +254,7 @@ fn route_with_alternate_path_and_rider() -> AlternateRouteFixture {
     state.transit.vehicles[0].stood_seconds = transit::BUS_STOP_STAND_SECONDS;
     state.transit.vehicles[0].passenger_ids = vec![rider_id.clone()];
     state.active_trips.push(ActiveTrip {
+        used_transit: false,
         id: rider_id.clone(),
         sim_id: "sim-001".to_string(),
         purpose: TripPurpose::CommuteOutbound,
@@ -520,6 +522,7 @@ fn mutations_while_already_broken_do_not_repeat_break_side_effects() {
     let fixture = moving_vehicle_with_rider_fixture();
     let mut broken = recompute_after_removal(&fixture.state, point(6, 5));
     broken.active_trips.push(ActiveTrip {
+        used_transit: false,
         id: "trip-after-break".to_string(),
         sim_id: "sim-002".to_string(),
         purpose: TripPurpose::CommuteOutbound,
