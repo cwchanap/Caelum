@@ -16,6 +16,8 @@
     camera: Camera | null;
     stageWidth: number;
     stageHeight: number;
+    /** Left board inset reserved by the open chapter goals card. */
+    leftInset?: number;
     onAssignRouteToPlatform: (
       nodeId: string,
       routeId: string,
@@ -32,6 +34,7 @@
     camera,
     stageWidth,
     stageHeight,
+    leftInset = 0,
     onAssignRouteToPlatform,
     onOpenServiceControls,
     onClose,
@@ -47,7 +50,7 @@
     const point = parseSelectedPoint(selectedId);
     if (point === null) return null;
     return placeInspectorPopover({
-      stage: { width: stageWidth, height: stageHeight },
+      stage: { width: stageWidth, height: stageHeight, leftInset },
       card: { width: cardWidth, height: cardHeight },
       tile: point,
       map,

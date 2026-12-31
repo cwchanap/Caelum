@@ -27,6 +27,10 @@ describe("createUiState build menu defaults", () => {
     expect("activeHudCategory" in ui).toBe(false);
     expect("buildCategory" in ui).toBe(false);
   });
+
+  it("starts the goals card fold choice unchosen", () => {
+    expect(createUiState().goalsCardFolded).toBeNull();
+  });
 });
 
 describe("heldRoadPreviewVisible", () => {

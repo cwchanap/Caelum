@@ -10816,3 +10816,53 @@ describe("chapter finish", () => {
     expect(initialRuntime.getSnapshot().ui.chapterResultsOpen).toBe(false);
   });
 });
+
+describe("goals card fold state", () => {
+  it("starts unchosen, stores the player's choice, and resets on resetUi/reset", async () => {
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+    });
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBeNull();
+
+    runtime.setGoalsCardFolded(true);
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBe(true);
+    runtime.setGoalsCardFolded(false);
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBe(false);
+
+    runtime.setGoalsCardFolded(true);
+    runtime.resetUi();
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBeNull();
+
+    runtime.setGoalsCardFolded(true);
+    await runtime.reset();
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBeNull();
+  });
+
+  it("starts fresh when a city is loaded", async () => {
+    const store = createMemoryCitySaveStore();
+    const city: CitySummary = {
+      id: "city-fold-load",
+      name: "Fold Load",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      templateId: "crossroads",
+      savedAt: "2026-12-01T10:00:00.000Z",
+      chapter: null,
+    };
+    await seed(store, record(city, fullRustSnapshot()));
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: backendSpy(),
+      saveStore: store,
+      initialCity: null,
+    });
+
+    runtime.setGoalsCardFolded(true);
+    await expect(runtime.persistence.load(city.id)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(runtime.getSnapshot().ui.goalsCardFolded).toBeNull();
+  });
+});

@@ -48,6 +48,8 @@ import {
   BOARD_FRAME_OUTSET_PX,
   canvasToWorld,
   getBoardTransform,
+  GOALS_CARD_MARGIN,
+  GOALS_CARD_WIDTH,
   HUD_INSET,
   tileSize,
   type Camera,
@@ -66,7 +68,7 @@ import {
   createUiState,
   type UiState,
 } from "../../src/ui/uiState";
-import { createTestGameState } from "../helpers/gameState";
+import { createTestGameState, createTestMap } from "../helpers/gameState";
 import { withOneWayRoads, withRoads, withTracks } from "../helpers/mapFixtures";
 import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import { createFakeDevice, type FakeHarness } from "../helpers/fakeWebGpu";
@@ -4657,6 +4659,163 @@ describe("createGameHost grid mode scene caching", () => {
     expect(callsForState(state)).toBe(2);
 
     fx.host.stop();
+  });
+});
+
+describe("chapter goals inset", () => {
+  const CHAPTER = {
+    id: "westEnd" as const,
+    goals: [
+      { kind: "streets" as const, met: false, value: 0, target: 3 },
+      { kind: "residents" as const, met: false, value: 0, target: 80 },
+      { kind: "transitShare" as const, met: false, value: 0, target: 50 },
+    ],
+    finished: false,
+    growthWaitingForJobs: false,
+  };
+  const INSET = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+  const MAP = createTestMap(56, 36);
+  const BOARD = {
+    width: 56 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+    height:
+      36 * tileSize +
+      2 * BOARD_FRAME_OUTSET_PX +
+      HUD_INSET.top +
+      HUD_INSET.bottom,
+  };
+
+  function clickPoint(
+    transform: ReturnType<typeof getBoardTransform>,
+    tile: { x: number; y: number },
+  ) {
+    return {
+      clientX: transform.offsetX + (tile.x + 0.5) * tileSize * transform.scale,
+      clientY: transform.offsetY + (tile.y + 0.5) * tileSize * transform.scale,
+    };
+  }
+
+  it("maps a click to the drawn tile with and without the inset", () => {
+    const tile = { x: 20, y: 15 };
+    const chapterFixture = createFixture({
+      state: createTestGameState({ chapter: CHAPTER, map: MAP }),
+      ui: { activeTool: "inspect", goalsCardFolded: false },
+    });
+    chapterFixture.fireFrame(0);
+    const openTransform = getBoardTransform(
+      { ...BOARD, leftInset: INSET },
+      MAP,
+      null,
+    );
+    chapterFixture.canvas.dispatchEvent(
+      new MouseEvent("click", {
+        ...clickPoint(openTransform, tile),
+        bubbles: true,
+      }),
+    );
+    expect(chapterFixture.callbacks.onTileClick).toHaveBeenLastCalledWith(
+      tile,
+      null,
+    );
+
+    const plainFixture = createFixture({
+      state: createTestGameState({ map: MAP }),
+      ui: { activeTool: "inspect" },
+    });
+    plainFixture.fireFrame(0);
+    const closedTransform = getBoardTransform(BOARD, MAP, null);
+    plainFixture.canvas.dispatchEvent(
+      new MouseEvent("click", {
+        ...clickPoint(closedTransform, tile),
+        bubbles: true,
+      }),
+    );
+    expect(plainFixture.callbacks.onTileClick).toHaveBeenLastCalledWith(
+      tile,
+      null,
+    );
+  });
+
+  it("keeps a zoomed map fixed when the goals card opens or folds", () => {
+    const zoomed: Camera = { zoom: 2, center: { x: 28, y: 18 } };
+    const { canvas, callbacks, setUi, host, fireFrame } = createFixture({
+      state: createTestGameState({ chapter: CHAPTER, map: MAP }),
+      ui: { activeTool: "inspect", goalsCardFolded: true },
+      camera: zoomed,
+    });
+    fireFrame(0);
+    const before = getBoardTransform(BOARD, MAP, zoomed);
+    const tile = { x: 28, y: 18 };
+    const point = clickPoint(before, tile);
+
+    setUi({ goalsCardFolded: false });
+    host.render();
+    fireFrame(16);
+    const openedCamera = callbacks.onCameraChange.mock.lastCall?.[0] as Camera;
+    expect(openedCamera).not.toBeNull();
+    const opened = getBoardTransform(
+      { ...BOARD, leftInset: INSET },
+      MAP,
+      openedCamera,
+    );
+    expect(opened.scale).toBeCloseTo(before.scale, 9);
+    expect(opened.offsetX).toBeCloseTo(before.offsetX, 6);
+    expect(opened.offsetY).toBeCloseTo(before.offsetY, 6);
+
+    canvas.dispatchEvent(new MouseEvent("click", { ...point, bubbles: true }));
+    expect(callbacks.onTileClick).toHaveBeenLastCalledWith(tile, null);
+
+    setUi({ goalsCardFolded: true });
+    host.render();
+    fireFrame(32);
+    const foldedCamera = callbacks.onCameraChange.mock.lastCall?.[0] as Camera;
+    const folded = getBoardTransform(BOARD, MAP, foldedCamera);
+    expect(folded.scale).toBeCloseTo(before.scale, 9);
+    expect(folded.offsetX).toBeCloseTo(before.offsetX, 6);
+    expect(folded.offsetY).toBeCloseTo(before.offsetY, 6);
+    canvas.dispatchEvent(new MouseEvent("click", { ...point, bubbles: true }));
+    expect(callbacks.onTileClick).toHaveBeenLastCalledWith(tile, null);
+  });
+
+  it("refits a fitted map right of the open card and centres it again when folded", () => {
+    const { canvas, callbacks, setUi, host, fireFrame } = createFixture({
+      state: createTestGameState({ chapter: CHAPTER, map: MAP }),
+      ui: { activeTool: "inspect", goalsCardFolded: true },
+    });
+    fireFrame(0);
+    callbacks.onCameraChange.mockClear();
+    const foldedFit = getBoardTransform(BOARD, MAP, null);
+
+    setUi({ goalsCardFolded: false });
+    host.render();
+    fireFrame(16);
+    expect(callbacks.onCameraChange).not.toHaveBeenCalled();
+    const openFit = getBoardTransform(
+      { ...BOARD, leftInset: INSET },
+      MAP,
+      null,
+    );
+    expect(openFit.offsetX).toBeGreaterThan(foldedFit.offsetX);
+    const tile = { x: 20, y: 15 };
+    canvas.dispatchEvent(
+      new MouseEvent("click", {
+        ...clickPoint(openFit, tile),
+        bubbles: true,
+      }),
+    );
+    expect(callbacks.onTileClick).toHaveBeenLastCalledWith(tile, null);
+
+    setUi({ goalsCardFolded: true });
+    host.render();
+    fireFrame(32);
+    const foldedAgain = getBoardTransform(BOARD, MAP, null);
+    expect(foldedAgain.offsetX).toBeCloseTo(foldedFit.offsetX, 6);
+    canvas.dispatchEvent(
+      new MouseEvent("click", {
+        ...clickPoint(foldedAgain, tile),
+        bubbles: true,
+      }),
+    );
+    expect(callbacks.onTileClick).toHaveBeenLastCalledWith(tile, null);
   });
 });
 

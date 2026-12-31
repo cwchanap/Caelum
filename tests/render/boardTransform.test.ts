@@ -2,10 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applyCameraAction,
   canvasToTile,
+  canvasToWorld,
+  chapterGoalsFolded,
+  chapterGoalsInset,
   clampCamera,
   BOARD_FRAME_OUTSET_PX,
   fitScale,
   getBoardTransform,
+  GOALS_CARD_MARGIN,
+  GOALS_CARD_MIN_MAP_WIDTH,
+  GOALS_CARD_WIDTH,
   HUD_INSET,
   maxZoom,
   panCamera,
@@ -901,6 +907,139 @@ describe("passive dock resize", () => {
     expect(afterFull.offsetX).toBeGreaterThanOrEqual(0);
     expect(afterFull.offsetX + afterFull.width).toBeLessThanOrEqual(
       largeBoard.width,
+    );
+  });
+});
+
+describe("chapter goals dot", () => {
+  const map = createTestGameState().map;
+  const width = 1280;
+  const height = 800;
+  const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+  const openBoard = { width, height, leftInset: inset };
+  const closedBoard = { width, height };
+
+  it("resolves folded state and reserves room only for an open chapter card on a wide map", () => {
+    expect(chapterGoalsFolded(null, GOALS_CARD_MIN_MAP_WIDTH - 1)).toBe(true);
+    expect(chapterGoalsFolded(null, GOALS_CARD_MIN_MAP_WIDTH)).toBe(false);
+    expect(chapterGoalsFolded(false, GOALS_CARD_MIN_MAP_WIDTH - 1)).toBe(false);
+    expect(chapterGoalsFolded(true, GOALS_CARD_MIN_MAP_WIDTH)).toBe(true);
+
+    expect(
+      chapterGoalsInset({
+        width: GOALS_CARD_MIN_MAP_WIDTH,
+        isChapter: true,
+        folded: false,
+      }),
+    ).toBe(inset);
+    expect(
+      chapterGoalsInset({
+        width: GOALS_CARD_MIN_MAP_WIDTH - 1,
+        isChapter: true,
+        folded: false,
+      }),
+    ).toBe(0);
+    expect(chapterGoalsInset({ width, isChapter: true, folded: true })).toBe(0);
+    expect(chapterGoalsInset({ width, isChapter: true, folded: null })).toBe(
+      inset,
+    );
+    expect(chapterGoalsInset({ width, isChapter: false, folded: false })).toBe(
+      0,
+    );
+  });
+
+  it("fits and centers the map inside the safe area right of the inset", () => {
+    const transform = getBoardTransform(openBoard, map);
+    const safe = {
+      x: inset,
+      y: HUD_INSET.top,
+      width: width - inset,
+      height: height - HUD_INSET.top - HUD_INSET.bottom,
+    };
+    expect(transform.scale).toBeCloseTo(fitScale(openBoard, map), 9);
+    expect(transform.offsetX).toBeCloseTo(
+      safe.x + (safe.width - transform.width) / 2,
+      6,
+    );
+    expect(transform.offsetY).toBeCloseTo(
+      safe.y + (safe.height - transform.height) / 2,
+      6,
+    );
+  });
+
+  it("maps a click to the same tile with and without the inset", () => {
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(canvas, "getBoundingClientRect", {
+      value: () => mockRect(width, height),
+    });
+    const tile = { x: 5, y: 3 };
+    const point = (transform: ReturnType<typeof getBoardTransform>) => ({
+      clientX: transform.offsetX + (tile.x + 0.5) * tileSize * transform.scale,
+      clientY: transform.offsetY + (tile.y + 0.5) * tileSize * transform.scale,
+    });
+    const openTransform = getBoardTransform(openBoard, map);
+    const closedTransform = getBoardTransform(closedBoard, map);
+
+    expect(
+      canvasToWorld(
+        canvas,
+        point(openTransform).clientX,
+        point(openTransform).clientY,
+        map,
+        openTransform,
+      )?.tile,
+    ).toEqual(tile);
+    expect(
+      canvasToWorld(
+        canvas,
+        point(closedTransform).clientX,
+        point(closedTransform).clientY,
+        map,
+        closedTransform,
+      )?.tile,
+    ).toEqual(tile);
+    expect(point(openTransform).clientX).not.toBeCloseTo(
+      point(closedTransform).clientX,
+      1,
+    );
+  });
+
+  it("keeps a zoomed map's pixels and refits a fitted map across the inset", () => {
+    // Width-limited so the inset shrinks the fit scale and the rebased zoom
+    // has to compensate to preserve drawn pixels.
+    const wideClosed = { width, height: 1200 };
+    const wideOpen = { width, height: 1200, leftInset: inset };
+    const zoomed = zoomCameraAt(wideClosed, map, null, 2, { x: 500, y: 400 })!;
+    const before = getBoardTransform(wideClosed, map, zoomed);
+    const rebased = rebaseCameraForResize(wideClosed, wideOpen, map, zoomed);
+    expect(rebased).not.toBeNull();
+    const opened = getBoardTransform(wideOpen, map, rebased);
+    expect(opened.scale).toBeCloseTo(before.scale, 9);
+    expect(opened.offsetX).toBeCloseTo(before.offsetX, 6);
+    expect(opened.offsetY).toBeCloseTo(before.offsetY, 6);
+    expect(rebased?.zoom).not.toBeCloseTo(zoomed.zoom, 6);
+
+    const foldedBack = rebaseCameraForResize(
+      wideOpen,
+      wideClosed,
+      map,
+      rebased,
+    );
+    const back = getBoardTransform(wideClosed, map, foldedBack);
+    expect(back.scale).toBeCloseTo(before.scale, 9);
+    expect(back.offsetX).toBeCloseTo(before.offsetX, 6);
+    expect(back.offsetY).toBeCloseTo(before.offsetY, 6);
+
+    // Canonical Fit stays null and refits to the space right of the card,
+    // then centres again on the full board when folded.
+    expect(rebaseCameraForResize(wideClosed, wideOpen, map, null)).toBeNull();
+    const openFit = getBoardTransform(wideOpen, map, null);
+    const closedFit = getBoardTransform(wideClosed, map, null);
+    expect(rebaseCameraForResize(wideOpen, wideClosed, map, null)).toBeNull();
+    expect(openFit.offsetX).toBeGreaterThan(closedFit.offsetX);
+    expect(getBoardTransform(wideClosed, map, null).offsetX).toBeCloseTo(
+      closedFit.offsetX,
+      6,
     );
   });
 });

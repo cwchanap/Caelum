@@ -11,6 +11,7 @@
   import type { GameState } from "../domain/types";
   import type { UiState } from "../ui/uiState";
   import {
+    chapterGoalsInset,
     getBoardTransform,
     HUD_INSET,
     tileSize,
@@ -91,13 +92,28 @@
     maxWidth: number | null;
   };
 
+  const leftInset = $derived(
+    box === null
+      ? 0
+      : chapterGoalsInset({
+          width: box.width,
+          isChapter: game.chapter !== null,
+          folded: ui.goalsCardFolded,
+        }),
+  );
+
   const placed = $derived.by(() => {
     const transform =
-      box === null ? null : getBoardTransform(box, game.map, camera);
+      box === null
+        ? null
+        : getBoardTransform({ ...box, leftInset }, game.map, camera);
     if (transform === null) {
       return [] as PlacedItem[];
     }
     const boardWidth = box?.width ?? 0;
+    const safeWidth = Math.max(0, boardWidth - leftInset);
+    const safeLeft = leftInset + EDGE_PX;
+    const safeRight = Math.max(safeLeft, boardWidth - EDGE_PX);
     const safeHeight = Math.max(
       0,
       (box?.height ?? 0) - HUD_INSET.top - HUD_INSET.bottom,
@@ -105,11 +121,17 @@
     return items.map((item): PlacedItem => {
       const viewportAnchor =
         item.kind === "cursorBadge" ? item.viewportAnchor : undefined;
-      const left =
+      const anchorLeft =
         viewportAnchor === undefined
           ? transform.offsetX +
             (item.anchor.x + 0.5) * tileSize * transform.scale
-          : viewportAnchor.x * boardWidth;
+          : leftInset + viewportAnchor.x * safeWidth;
+      // Waypoint numbers stay centered on their drawn handle; labels stay in
+      // the safe area right of the goals-card inset.
+      const left =
+        item.kind === "routeWaypoint"
+          ? anchorLeft
+          : Math.min(Math.max(anchorLeft, safeLeft), safeRight);
       if (item.kind === "routeWaypoint") {
         // Centered inside the GPU-drawn handle circle.
         return {
@@ -152,8 +174,8 @@
       const width =
         Math.max(item.text.length + reasonChars, note?.length ?? 0) * CHAR_PX +
         PAD_PX;
-      const spaceLeft = Math.max(0, left - EDGE_PX);
-      const spaceRight = Math.max(0, boardWidth - left - EDGE_PX);
+      const spaceLeft = Math.max(0, left - safeLeft);
+      const spaceRight = Math.max(0, safeRight - left);
       const spaceCenter = Math.max(0, Math.min(2 * spaceLeft, 2 * spaceRight));
       const side =
         width <= spaceCenter
@@ -188,14 +210,14 @@
   const mapNames = $derived.by(() => {
     if (box === null || game.mapNames.length === 0) return [];
     const { offsetX, offsetY, scale } = getBoardTransform(
-      box,
+      { ...box, leftInset },
       game.map,
       camera,
     );
     const tilePx = tileSize * scale;
     if (tilePx < MIN_NAME_TILE_PX) return [];
     return placeMapNames(game.mapNames, game.map, {
-      minX: -offsetX / tilePx,
+      minX: (leftInset - offsetX) / tilePx,
       minY: (HUD_INSET.top - offsetY) / tilePx,
       maxX: (box.width - offsetX) / tilePx,
       maxY: (box.height - HUD_INSET.bottom - offsetY) / tilePx,

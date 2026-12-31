@@ -192,6 +192,10 @@ function createRuntimeHarness(
     stop: vi.fn(),
     dispose: vi.fn(),
     isRunning: vi.fn(() => false),
+    setGoalsCardFolded: vi.fn((folded: boolean) => {
+      ui = { ...ui, goalsCardFolded: folded };
+      return publish();
+    }),
     setCommandDestination: vi.fn((destination) => {
       if (
         ui.routeDraft !== null &&
@@ -5125,5 +5129,47 @@ describe("App command shell", () => {
     render(App, { props: { runtime: ordinaryHarness.runtime } });
     expect(screen.getByText("Active city")).toBeVisible();
     expect(screen.queryByText("Campaign city")).toBeNull();
+  });
+
+  it("renders the goals card only in a chapter city and wires its fold action", async () => {
+    const chapterState = createTestGameState({
+      chapter: {
+        id: "westEnd",
+        goals: [
+          { kind: "streets", met: false, value: 1, target: 3 },
+          { kind: "residents", met: false, value: 12, target: 80 },
+          { kind: "transitShare", met: false, value: 10, target: 50 },
+        ],
+        finished: false,
+        growthWaitingForJobs: false,
+      },
+    });
+    const chapterHarness = createRuntimeHarness({
+      state: chapterState,
+      persistence: { activeCity: CHAPTER_CITY },
+      cities: [CHAPTER_CITY],
+    });
+    const view = render(App, {
+      props: { runtime: chapterHarness.runtime },
+    });
+    expect(screen.getByTestId("goals-card")).toBeVisible();
+    expect(screen.getByTestId("goals-card-count").textContent).toBe(
+      "0 of 3 goals",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open goals" }));
+    expect(chapterHarness.runtime.setGoalsCardFolded).toHaveBeenCalledWith(
+      false,
+    );
+    expect(screen.getByTestId("goals-card-goal-streets")).toBeVisible();
+    await fireEvent.click(screen.getByRole("button", { name: "Fold goals" }));
+    expect(chapterHarness.runtime.setGoalsCardFolded).toHaveBeenLastCalledWith(
+      true,
+    );
+    view.unmount();
+
+    const ordinaryHarness = createRuntimeHarness();
+    render(App, { props: { runtime: ordinaryHarness.runtime } });
+    expect(screen.queryByTestId("goals-card")).toBeNull();
   });
 });

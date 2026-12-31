@@ -1,5 +1,5 @@
 import { getBoardTransform, HUD_INSET, tileSize } from "./boardTransform";
-import type { Camera } from "./boardTransform";
+import type { BoardSize, Camera } from "./boardTransform";
 import type { GameMap, Point } from "../domain/types";
 
 /** Horizontal breathing room from the stage edges. */
@@ -13,7 +13,7 @@ interface Size {
 }
 
 interface InspectorAnchorInput {
-  stage: Size;
+  stage: BoardSize;
   tile: Point;
   map: Pick<GameMap, "width" | "height">;
   camera: Camera | null;
@@ -45,7 +45,8 @@ function visibleInspectorAnchor({
     return null;
   }
 
-  const safeLeft = INSPECTOR_POPOVER_EDGE;
+  const leftInset = Math.max(0, stage.leftInset ?? 0);
+  const safeLeft = Math.max(INSPECTOR_POPOVER_EDGE, leftInset);
   const safeTop = HUD_INSET.top;
   const safeRight = stage.width - INSPECTOR_POPOVER_EDGE;
   const safeBottom = stage.height - HUD_INSET.bottom;
@@ -62,7 +63,7 @@ function visibleInspectorAnchor({
   const centerX = transform.offsetX + (tile.x + 0.5) * tileCssSize;
   const centerY = transform.offsetY + (tile.y + 0.5) * tileCssSize;
   if (
-    centerX < 0 ||
+    centerX < leftInset ||
     centerX > stage.width ||
     centerY < safeTop ||
     centerY > safeBottom

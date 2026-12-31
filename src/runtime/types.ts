@@ -434,6 +434,8 @@ export interface RuntimeController {
     destination: CommandDestination | null,
   ) => RuntimeSnapshot;
   setBuildGroup: (group: BuildGroup | null) => RuntimeSnapshot;
+  /** Record the player's chapter goals card fold choice. */
+  setGoalsCardFolded: (folded: boolean) => RuntimeSnapshot;
   armRoad: (preset: RoadPreset) => RuntimeSnapshot;
   armRoundabout: (size: RoundaboutSize) => RuntimeSnapshot;
   startDrag: (point: Point) => RuntimeSnapshot;

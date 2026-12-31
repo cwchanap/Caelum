@@ -132,6 +132,9 @@ export interface UiState {
   /** Set once when the running chapter changes to finished; cleared by the
    *  results card and fresh with each city. Never saved. */
   chapterResultsOpen: boolean;
+  /** Chapter goals card fold choice; null means the player has not chosen
+   *  yet, so narrow map areas start folded. Fresh with each city, never saved. */
+  goalsCardFolded: boolean | null;
   selectedRouteId: string | null;
   routeFailureFocus: { routeId: string; legIndex: number } | null;
   activeCommandDestination: CommandDestination | null;
@@ -208,6 +211,7 @@ export function createUiState(): UiState {
     trackTapNotice: null,
     dayEndNotice: null,
     chapterResultsOpen: false,
+    goalsCardFolded: null,
     selectedRouteId: null,
     routeFailureFocus: null,
     activeCommandDestination: null,

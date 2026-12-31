@@ -2210,6 +2210,12 @@ export async function createGameRuntime(
         ? commit(state, ui)
         : commit(state, { ...ui, activeBuildGroup: group });
     },
+    setGoalsCardFolded(folded) {
+      if (dead) return getSnapshot();
+      return folded === ui.goalsCardFolded
+        ? commit(state, ui)
+        : commit(state, { ...ui, goalsCardFolded: folded });
+    },
     armRoad(preset) {
       if (dead) return getSnapshot();
       if (workingSave.isBusy()) return getSnapshot();

@@ -18,9 +18,52 @@ export function tileCenter(point: Point): Point {
   };
 }
 
-interface BoardSize {
+export interface BoardSize {
   width: number;
   height: number;
+  /** CSS px reserved on the left for the open chapter goals card. */
+  leftInset?: number;
+}
+
+/** Chapter goals card width and its margin from the map side and left edge. */
+export const GOALS_CARD_WIDTH = 300;
+export const GOALS_CARD_MARGIN = 16;
+export const GOALS_CARD_MIN_MAP_WIDTH = 900;
+
+/** Whether the chapter goals card is folded. A player choice sticks; with no
+ *  choice yet, a map area under 900 px starts folded. */
+export function chapterGoalsFolded(
+  folded: boolean | null,
+  width: number,
+): boolean {
+  if (folded !== null) return folded;
+  return !(Number.isFinite(width) && width >= GOALS_CARD_MIN_MAP_WIDTH);
+}
+
+/** Left inset reserved by the open chapter goals card. Only a chapter city
+ *  with the card resolved open on a map at least 900 px wide reserves room. */
+export function chapterGoalsInset({
+  width,
+  isChapter,
+  folded,
+}: {
+  width: number;
+  isChapter: boolean;
+  folded: boolean | null;
+}): number {
+  if (
+    !isChapter ||
+    !Number.isFinite(width) ||
+    width < GOALS_CARD_MIN_MAP_WIDTH ||
+    chapterGoalsFolded(folded, width)
+  ) {
+    return 0;
+  }
+  return GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+}
+
+function boardLeftInset(board: BoardSize): number {
+  return Math.max(0, board.leftInset ?? 0);
 }
 
 type MapSize = Pick<GameMap, "width" | "height">;
@@ -74,10 +117,11 @@ interface SafeRect {
 }
 
 function safeRect(board: BoardSize): SafeRect {
+  const x = boardLeftInset(board);
   return {
-    x: 0,
+    x,
     y: HUD_INSET.top,
-    width: board.width,
+    width: Math.max(0, board.width - x),
     height: Math.max(0, board.height - HUD_INSET.top - HUD_INSET.bottom),
   };
 }

@@ -608,6 +608,38 @@ describe("InspectPanel visibility and placement", () => {
     expect(scrollRegion).toContainElement(screen.getByTestId("platform-panel"));
   });
 
+  it("keeps the card right of the board inset and uses the inset transform", () => {
+    const offsetWidthSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+      .mockReturnValue(240);
+    const offsetHeightSpy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockReturnValue(160);
+    try {
+      render(InspectPanel, {
+        props: {
+          inspector: buildingInspector(),
+          selectedId: "4,4",
+          map: { width: 28, height: 18 },
+          camera: null,
+          stageWidth: 1000,
+          stageHeight: 800,
+          leftInset: 332,
+          onAssignRouteToPlatform: vi.fn(),
+          onOpenServiceControls: vi.fn(),
+          onClose: vi.fn(),
+        },
+      });
+
+      const card = screen.getByTestId("panel-inspect");
+      expect(card).not.toHaveClass("inspection-card--hidden");
+      expect(parseFloat(card.style.left)).toBeGreaterThanOrEqual(332);
+    } finally {
+      offsetWidthSpy.mockRestore();
+      offsetHeightSpy.mockRestore();
+    }
+  });
+
   it("stays hidden when card dimensions are not measured yet", () => {
     render(InspectPanel, {
       props: {

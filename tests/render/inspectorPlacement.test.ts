@@ -337,4 +337,38 @@ describe("placeInspectorPopover", () => {
       }),
     ).toBeNull();
   });
+
+  it("moves the safe left edge and anchor visibility by the board inset", () => {
+    const stage = { width: 1000, height: 800, leftInset: 332 };
+    const camera = { zoom: 2, center: { x: 12, y: 9 } };
+    const wideCard = { width: 700, height: 120 };
+
+    // Tile x=0 is drawn left of the inset under the open goals card: hidden.
+    const transform = getBoardTransform(stage, WIDE_MAP, camera);
+    const size = tileSize * transform.scale;
+    const hiddenCenterX = transform.offsetX + 0.5 * size;
+    expect(hiddenCenterX).toBeLessThan(stage.leftInset);
+    expect(
+      placeInspectorPopover({
+        stage,
+        card: CARD,
+        tile: { x: 0, y: 8 },
+        map: WIDE_MAP,
+        camera,
+      }),
+    ).toBeNull();
+
+    // A visible tile beside the right edge keeps its card right of the inset.
+    const result = placeInspectorPopover({
+      stage,
+      card: wideCard,
+      tile: { x: 8, y: 8 },
+      map: WIDE_MAP,
+      camera,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.left).toBeGreaterThanOrEqual(stage.leftInset);
+    expect(result!.left).toBe(stage.leftInset);
+    expect(result!.top).toBeGreaterThanOrEqual(HUD_INSET.top);
+  });
 });
