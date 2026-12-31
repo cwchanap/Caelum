@@ -738,6 +738,12 @@ body {
 
 /* Names that belong to the map: plain text with a pale edge, so the street,
    park or water under it stays visible. */
+.map-name-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .map-name {
   position: absolute;
   transform: translate(-50%, -50%);

@@ -852,7 +852,151 @@ describe("MapTextOverlay", () => {
     expect(centerLeft).toBeGreaterThan(inset);
     expect(centerLeft - (name.textContent!.length * 7) / 2).toBeLessThan(inset);
     const overlay = screen.getByTestId("map-text-overlay");
-    expect(overlay.style.clipPath).toBe(`inset(0 0 0 ${inset}px)`);
+    expect(overlay.style.clipPath).toBe("");
+    const nameLayer = document.querySelector(".map-name-layer") as HTMLElement;
+    expect(nameLayer).not.toBeNull();
+    expect(nameLayer.style.clipPath).toBe(`inset(0 0 0 ${inset}px)`);
+  });
+
+  it("keeps a waypoint number visible left of the inset below the card", async () => {
+    const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+    const chapter = {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: false, value: 0, target: 3 },
+        { kind: "residents" as const, met: false, value: 0, target: 80 },
+        {
+          kind: "transitShare" as const,
+          met: false,
+          value: 0,
+          target: 50,
+        },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    };
+    let state = createTestGameState({ chapter });
+    state = addTestBusStop(state, { x: 12, y: 12 });
+    state = addTestBusStop(state, { x: 14, y: 12 });
+    state = addTestBusRoute(state, ["stop-001", "stop-002"]);
+    const routeDraft = {
+      ...createDraft("bus", 1),
+      waypointIds: ["stop-001", "stop-002"],
+      selectedIndex: null,
+      interaction: "append" as const,
+      generation: 1,
+      previewPending: false,
+      preview: null,
+    };
+    const camera: Camera = { zoom: 2, center: { x: 20.75, y: 8 } };
+    await renderOverlay(
+      state,
+      { activeTool: "busRoute", routeDraft, goalsCardFolded: false },
+      camera,
+    );
+    const number = document.querySelector(
+      '.map-text-item[data-kind="routeWaypoint"]',
+    ) as HTMLElement;
+    expect(number).not.toBeNull();
+    const box = {
+      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: inset },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    expect(number.style.left).toBe(`${transform.offsetX + 12.5 * tilePx}px`);
+    expect(number.style.top).toBe(`${transform.offsetY + 12.5 * tilePx}px`);
+    // The visible handle sits left of the inset but below the card; its
+    // number stays unclipped and centred on that handle.
+    expect(parseFloat(number.style.left)).toBeLessThan(inset);
+    expect(parseFloat(number.style.top)).toBeGreaterThan(400);
+    expect(number.closest("[style*='clip-path']")).toBeNull();
+    expect(screen.getByTestId("map-text-overlay").style.clipPath).toBe("");
+  });
+
+  it("keeps a failed-leg label for a marker centre inside the top safe edge", async () => {
+    const base = createTestGameState();
+    const state = {
+      ...base,
+      transit: {
+        ...base.transit,
+        stops: ["a", "b"].map((id, index) => ({
+          id,
+          kind: "busStop" as const,
+          status: "present" as const,
+          position: { x: 1 + index * 4, y: 1 },
+          platforms: [],
+        })),
+        routes: [
+          {
+            id: "route-001",
+            name: "Route 1",
+            color: "#e04f39",
+            stopIds: ["a", "b"],
+            vehicleIds: [],
+            active: true,
+            pattern: "loop" as const,
+            revision: 1,
+            legs: [
+              {
+                fromWaypointId: "a",
+                toWaypointId: "b",
+                direction: "loop" as const,
+                kind: "service" as const,
+                status: "networkDisconnected" as const,
+                currentPath: null,
+                lastValidPath: null,
+                estimatedSeconds: null,
+                failureReason: "networkDisconnected" as const,
+              },
+            ],
+            pathBroken: true,
+            targetHeadwaySeconds: null,
+            serviceMetrics: null,
+          },
+        ],
+      },
+    };
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(464);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(504);
+    const camera: Camera = { zoom: 2, center: { x: 9, y: 6.125 } };
+    render(MapTextOverlay, {
+      props: {
+        state,
+        ui: { ...createUiState(), selectedRouteId: "route-001" },
+        camera,
+      },
+    });
+    await tick();
+    const transform = getBoardTransform(
+      { width: 464, height: 504 },
+      state.map,
+      camera,
+    );
+    const markerCenterY = transform.offsetY + 1.5 * tileSize * transform.scale;
+    const tileTop = transform.offsetY + 1 * tileSize * transform.scale;
+    // The marker centre is inside the safe area while the tile top is under
+    // the top HUD band; the label flips below the tile into view.
+    expect(markerCenterY).toBeCloseTo(76, 6);
+    expect(tileTop).toBeCloseTo(60, 6);
+    const failure = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(failure).not.toBeNull();
+    expect(failure.classList.contains("map-text-below")).toBe(true);
+    expect(failure.style.left).toBe(
+      `${transform.offsetX + 3.5 * tileSize * transform.scale}px`,
+    );
+    expect(parseFloat(failure.style.top)).toBeCloseTo(92, 6);
+    expect(parseFloat(failure.style.top)).toBeGreaterThanOrEqual(HUD_INSET.top);
   });
 
   it("hides off-screen route failures instead of clamping them into view", async () => {
