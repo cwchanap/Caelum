@@ -35,7 +35,11 @@ import {
   createJsdomGameHost,
   lastFakeHost,
 } from "../helpers/gameHost";
-import { createMemoryCitySaveStore } from "../../src/persistence/memoryCitySaveStore";
+import {
+  createMemoryCitySaveStore,
+  createMemoryCitySaveStoreFailureControls,
+} from "../../src/persistence/memoryCitySaveStore";
+import type { CitySummary } from "../../src/persistence/citySaveStore";
 import type {
   RuntimeController,
   RuntimeSnapshot,
@@ -50,6 +54,7 @@ import {
   createTestServiceMetrics,
 } from "../helpers/gameState";
 import { createDelayedCitySaveStore } from "./delayedCitySaveStore";
+import { record, seed } from "../fixtures/citySave";
 
 const TEST_REJECTION: GameplayRejection = {
   code: "blockedTile",
@@ -1195,6 +1200,10 @@ async function flushPromises(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
+}
+
+async function flushAllPromises(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) await Promise.resolve();
 }
 
 describe("Game Runtime", () => {
@@ -10385,5 +10394,282 @@ describe("default game host", () => {
     await expect(createGameRuntime({ backend: backendSpy() })).rejects.toThrow(
       "Image is not defined",
     );
+  });
+});
+
+describe("chapter finish", () => {
+  const CHAPTER_CITY: CitySummary = {
+    id: "city-chapter",
+    name: "West End",
+    createdAt: "2026-12-01T09:00:00.000Z",
+    templateId: "westEnd",
+    savedAt: "2026-12-01T10:00:00.000Z",
+    chapter: { id: "westEnd", finished: false },
+  };
+  const FINISHED_SAVED_AT = "2026-12-31T12:05:00.000Z";
+  const OPEN_CHAPTER = {
+    id: "westEnd" as const,
+    metGoals: [false, false, false],
+  };
+  const FINISHED_CHAPTER = {
+    id: "westEnd" as const,
+    metGoals: [true, true, true],
+  };
+
+  function createChapterBackend(
+    chapter: { id: "westEnd"; metGoals: boolean[] },
+    paused = false,
+  ) {
+    const base = backendSpy(fullRustSnapshot({ paused, chapter }));
+    return {
+      ...base,
+      async snapshotForSave() {
+        return { ok: true as const, snapshot: base.snapshotInternal() };
+      },
+    };
+  }
+
+  it("opens the results card, marks the city player-edited, and saves the finish at once without waiting for autosave", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const updateCity = vi.spyOn(store, "updateCity");
+    const backend = createChapterBackend(OPEN_CHAPTER);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    await runtime.tick(1);
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { chapter: { id: "westEnd", finished: true } },
+      ui: { chapterResultsOpen: true },
+    });
+
+    await flushAllPromises();
+
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: { chapter: { id: "westEnd", finished: true } },
+        savedAt: FINISHED_SAVED_AT,
+        snapshot: {
+          chapter: { id: "westEnd", metGoals: [true, true, true] },
+        },
+      },
+    });
+    expect(runtime.getSnapshot()).toMatchObject({
+      ui: { chapterResultsOpen: true },
+      persistence: {
+        busy: false,
+        dirty: false,
+        playerDirty: false,
+        save: "idle",
+      },
+    });
+  });
+
+  it("does not start a second save when an in-flight save already stores the finish", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const updateCity = vi.spyOn(store, "updateCity");
+    const backend = createChapterBackend(OPEN_CHAPTER);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    const tick = runtime.tick(1);
+    const save = runtime.persistence.save();
+    await expect(save).resolves.toMatchObject({
+      ok: true,
+      value: { chapter: { id: "westEnd", finished: true } },
+    });
+    await tick;
+    await flushAllPromises();
+
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      busy: false,
+      dirty: false,
+      playerDirty: false,
+      save: "idle",
+    });
+  });
+
+  it("keeps the results card and player-edited leave prompt when the immediate finish save fails", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const backend = createChapterBackend(OPEN_CHAPTER);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    failures.failNext("updateCity", "failed");
+    await runtime.tick(1);
+    await flushAllPromises();
+
+    expect(runtime.getSnapshot()).toMatchObject({
+      ui: { chapterResultsOpen: true },
+      persistence: {
+        busy: false,
+        dirty: true,
+        playerDirty: true,
+        save: "failed",
+      },
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: { chapter: { id: "westEnd", finished: false } },
+        savedAt: CHAPTER_CITY.savedAt,
+      },
+    });
+  });
+
+  it("saves the finished chapter once after a rename holding the gate releases", async () => {
+    const baseStore = createMemoryCitySaveStore();
+    await seed(
+      baseStore,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const store = createDelayedCitySaveStore(baseStore);
+    store.defer("renameCity");
+    const backend = createChapterBackend(OPEN_CHAPTER);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+    const updateCity = vi.spyOn(store, "updateCity");
+
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    const tick = runtime.tick(1);
+    const rename = runtime.persistence.renameCity(
+      CHAPTER_CITY.id,
+      "Renamed West End",
+    );
+    await store.waitForActive("renameCity");
+
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { chapter: { finished: true } },
+      ui: { chapterResultsOpen: true },
+      persistence: { busy: true, playerDirty: true },
+    });
+    expect(updateCity).not.toHaveBeenCalled();
+
+    store.releaseNext("renameCity");
+    await rename;
+    await tick;
+    await flushAllPromises();
+
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(store.mutationOrder()).toEqual(["renameCity", "updateCity"]);
+    await expect(baseStore.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: {
+          name: "Renamed West End",
+          chapter: { id: "westEnd", finished: true },
+        },
+        savedAt: FINISHED_SAVED_AT,
+      },
+    });
+  });
+
+  it("never opens the results card or saves when a finished chapter city is loaded", async () => {
+    const store = createMemoryCitySaveStore();
+    const finishedCity: CitySummary = {
+      ...CHAPTER_CITY,
+      chapter: { id: "westEnd", finished: true },
+    };
+    const finishedSnapshot = fullRustSnapshot({
+      paused: true,
+      chapter: FINISHED_CHAPTER,
+    });
+    await seed(store, record(finishedCity, finishedSnapshot));
+    const updateCity = vi.spyOn(store, "updateCity");
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: createChapterBackend(OPEN_CHAPTER),
+      saveStore: store,
+      initialCity: null,
+    });
+    expect(runtime.getSnapshot().ui.chapterResultsOpen).toBe(false);
+
+    await expect(runtime.persistence.load(finishedCity.id)).resolves.toEqual({
+      ok: true,
+      value: finishedCity,
+    });
+    await flushAllPromises();
+
+    expect(runtime.getSnapshot()).toMatchObject({
+      state: { chapter: { id: "westEnd", finished: true } },
+      ui: { chapterResultsOpen: false },
+    });
+    expect(updateCity).not.toHaveBeenCalled();
+    await expect(store.readCity(finishedCity.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: CHAPTER_CITY.savedAt },
+    });
+
+    const initialRuntime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend: createChapterBackend(FINISHED_CHAPTER, true),
+      saveStore: store,
+      initialCity: finishedCity,
+    });
+    expect(initialRuntime.getSnapshot().ui.chapterResultsOpen).toBe(false);
   });
 });

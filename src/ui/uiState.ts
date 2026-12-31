@@ -129,6 +129,9 @@ export interface UiState {
    *  replacement; restore/reset install fresh UI and never replay a saved
    *  summary. Independent from gameplay feedback and its timer. */
   dayEndNotice: ClosedDayEconomy | null;
+  /** Set once when the running chapter changes to finished; cleared by the
+   *  results card and fresh with each city. Never saved. */
+  chapterResultsOpen: boolean;
   selectedRouteId: string | null;
   routeFailureFocus: { routeId: string; legIndex: number } | null;
   activeCommandDestination: CommandDestination | null;
@@ -204,6 +207,7 @@ export function createUiState(): UiState {
     roadDirectionNotice: null,
     trackTapNotice: null,
     dayEndNotice: null,
+    chapterResultsOpen: false,
     selectedRouteId: null,
     routeFailureFocus: null,
     activeCommandDestination: null,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  CityChapterMark,
   CitySaveStore,
   CitySummary,
 } from "../../src/persistence/citySaveStore";
@@ -81,6 +82,7 @@ function createRuntime(
     installRestoredGameplay: () => undefined,
     publish: () => undefined,
     isRuntimeDead: () => false,
+    chapterMark: () => null,
   });
 }
 
@@ -142,6 +144,16 @@ function createTestBackend(
           sandboxOutcome ?? {
             ok: true,
             snapshot: createRustSnapshot({
+              budget: 90_000,
+              rules: {
+                economyPreset: "standard",
+                sandbox: {
+                  templateId: "westEnd",
+                  mapSize: "medium",
+                  startingCapital: 90_000,
+                  demandMultiplier: 1,
+                },
+              },
               chapter: {
                 id: request.chapterId,
                 metGoals: [false, false, false],
@@ -211,6 +223,7 @@ function createRuntimeFixture(
     now?: () => string;
     createCityId?: () => string;
     awaitGameplayIdle?: () => Promise<void>;
+    chapterMark?: () => CityChapterMark | null;
     events?: string[];
   } = {},
 ): RuntimeFixture {
@@ -252,6 +265,7 @@ function createRuntimeFixture(
       publishedViews.push(runtime.getView());
     },
     isRuntimeDead: () => runtimeDead,
+    chapterMark: options.chapterMark ?? (() => null),
   });
 
   return {
@@ -845,6 +859,7 @@ describe("working save runtime save status", () => {
         if (publications === 1) throw new Error("subscriber exploded");
       },
       isRuntimeDead: () => false,
+      chapterMark: () => null,
     });
 
     await expect(runtime.controller.save()).resolves.toMatchObject({
@@ -1966,6 +1981,441 @@ describe("working save runtime city library mutations", () => {
     expect(fixture.runtime.getView()).toMatchObject({
       dirty: true,
       playerDirty: true,
+    });
+  });
+});
+
+describe("working save runtime chapters", () => {
+  const CHAPTER_CITY: CitySummary = {
+    id: "city-chapter",
+    name: "West End",
+    createdAt: "2026-08-01T09:00:00.000Z",
+    templateId: "westEnd",
+    savedAt: "2026-08-08T10:00:00.000Z",
+    chapter: { id: "westEnd", finished: false },
+  };
+
+  const OLD_CHAPTER_SNAPSHOT = createRustSnapshot({
+    paused: true,
+    budget: 5_000,
+    chapter: { id: "westEnd", metGoals: [true, false, false] },
+  });
+
+  it("saves the running game's chapter mark", async () => {
+    const fixture = createRuntimeFixture({
+      chapterMark: () => ({ id: "westEnd", finished: true }),
+    });
+    await seed(
+      fixture.saveStore!,
+      record({
+        ...ACTIVE_CITY,
+        chapter: { id: "westEnd", finished: false },
+      }),
+    );
+    fixture.runtime.markDirty();
+
+    const result = await fixture.runtime.controller.save();
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { chapter: { id: "westEnd", finished: true } },
+    });
+    await expect(
+      fixture.saveStore!.readCity(ACTIVE_CITY.id),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { city: { chapter: { id: "westEnd", finished: true } } },
+    });
+  });
+
+  it("sends null when the running game is an ordinary city", async () => {
+    const fixture = createRuntimeFixture({ chapterMark: () => null });
+    await seed(
+      fixture.saveStore!,
+      record({
+        ...ACTIVE_CITY,
+        chapter: { id: "westEnd", finished: true },
+      }),
+    );
+    fixture.runtime.markDirty();
+
+    const result = await fixture.runtime.controller.save();
+
+    expect(result).toMatchObject({ ok: true, value: { chapter: null } });
+    await expect(
+      fixture.saveStore!.readCity(ACTIVE_CITY.id),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { city: { chapter: null } },
+    });
+  });
+
+  it("creates a new chapter city with the next free West End name and an unfinished mark", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(
+      store,
+      record({ ...ACTIVE_CITY, id: "city-west-1", name: "West End" }),
+    );
+    await seed(
+      store,
+      record({ ...ACTIVE_CITY, id: "city-west-2", name: "West End 2" }),
+    );
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: null,
+    });
+
+    const result = await fixture.runtime.controller.startChapter("westEnd");
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        id: "city-new",
+        name: "West End 3",
+        templateId: "westEnd",
+        chapter: { id: "westEnd", finished: false },
+        savedAt: NEXT_SAVED_AT,
+      },
+    });
+    expect(fixture.backend.sandboxRequests).toEqual([
+      { kind: "chapter", chapterId: "westEnd" },
+    ]);
+    await expect(store.readCity("city-new")).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: {
+          id: "city-new",
+          name: "West End 3",
+          templateId: "westEnd",
+          chapter: { id: "westEnd", finished: false },
+        },
+        savedAt: NEXT_SAVED_AT,
+        snapshot: {
+          chapter: { id: "westEnd", metGoals: [false, false, false] },
+        },
+      },
+    });
+    expect(fixture.installedUpdate).not.toBeNull();
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: { id: "city-new", name: "West End 3" },
+      dirty: false,
+      playerDirty: false,
+      save: "idle",
+    });
+  });
+
+  it("starts over the chapter city with the same id, name, and createdAt and clears finished", async () => {
+    const store = createMemoryCitySaveStore();
+    const finishedCity: CitySummary = {
+      id: "city-chapter-old",
+      name: "My West End",
+      createdAt: "2026-07-01T08:00:00.000Z",
+      templateId: "westEnd",
+      savedAt: "2026-08-08T10:00:00.000Z",
+      chapter: { id: "westEnd", finished: true },
+    };
+    await seed(store, record(finishedCity, OLD_CHAPTER_SNAPSHOT));
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: finishedCity,
+    });
+
+    const result = await fixture.runtime.controller.startChapter("westEnd");
+
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        ...finishedCity,
+        savedAt: NEXT_SAVED_AT,
+        chapter: { id: "westEnd", finished: false },
+      },
+    });
+    await expect(store.readCity(finishedCity.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: {
+          id: finishedCity.id,
+          name: "My West End",
+          createdAt: finishedCity.createdAt,
+          templateId: "westEnd",
+          chapter: { id: "westEnd", finished: false },
+        },
+        savedAt: NEXT_SAVED_AT,
+        snapshot: {
+          budget: 90_000,
+          chapter: { id: "westEnd", metGoals: [false, false, false] },
+        },
+      },
+    });
+    await expect(store.listCities()).resolves.toMatchObject({
+      ok: true,
+      value: [expect.objectContaining({ id: finishedCity.id })],
+    });
+    expect(fixture.runtime.getView().activeCity).toEqual(
+      result.ok ? result.value : null,
+    );
+  });
+
+  it("saves another open city with unsaved changes before starting the chapter", async () => {
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    const store = createDelayedCitySaveStore(delegate);
+    const fixture = createRuntimeFixture({ saveStore: store });
+    fixture.runtime.markDirty();
+
+    const result = await fixture.runtime.controller.startChapter("westEnd");
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        id: "city-new",
+        name: "West End",
+        chapter: { id: "westEnd", finished: false },
+      },
+    });
+    expect(store.mutationOrder()).toEqual(["updateCity", "createCity"]);
+    await expect(delegate.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: NEXT_SAVED_AT },
+    });
+  });
+
+  it("saves another open city with unsaved changes before Start over", async () => {
+    const delegate = createMemoryCitySaveStore();
+    await seed(delegate, record(ACTIVE_CITY));
+    await seed(delegate, record(CHAPTER_CITY, OLD_CHAPTER_SNAPSHOT));
+    const updates: string[] = [];
+    const store: CitySaveStore = {
+      ...delegate,
+      updateCity(id, update) {
+        updates.push(id);
+        return delegate.updateCity(id, update);
+      },
+    };
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: ACTIVE_CITY,
+    });
+    fixture.runtime.markDirty();
+
+    const result = await fixture.runtime.controller.startChapter("westEnd");
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        id: CHAPTER_CITY.id,
+        name: CHAPTER_CITY.name,
+        chapter: { id: "westEnd", finished: false },
+      },
+    });
+    expect(updates).toEqual([ACTIVE_CITY.id, CHAPTER_CITY.id]);
+    await expect(delegate.readCity(ACTIVE_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: NEXT_SAVED_AT },
+    });
+  });
+
+  it("stops without changing anything when the city list cannot be read", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(store, record(ACTIVE_CITY));
+    const fixture = createRuntimeFixture({ saveStore: store });
+    fixture.runtime.markDirty();
+    failures.failNext("listCities", "failed");
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "store", error: { operation: "listCities" } },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: ACTIVE_CITY,
+      dirty: true,
+      playerDirty: true,
+    });
+    expect(fixture.backend.calls).toEqual([]);
+    await expect(store.readCity("city-new")).resolves.toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("changes nothing when creating the chapter city fails to write", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(store, record(ACTIVE_CITY));
+    const fixture = createRuntimeFixture({ saveStore: store });
+    failures.failNext("createCity", "failed");
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "store", error: { operation: "createCity" } },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: ACTIVE_CITY,
+      dirty: false,
+      playerDirty: false,
+    });
+    expect(fixture.backend.calls).toEqual(["buildSandboxSnapshot"]);
+    await expect(store.listCities()).resolves.toMatchObject({
+      ok: true,
+      value: [expect.objectContaining({ id: ACTIVE_CITY.id })],
+    });
+  });
+
+  it("leaves the open chapter city and its save intact when Start over cannot be written", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(store, record(CHAPTER_CITY, OLD_CHAPTER_SNAPSHOT));
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+    });
+    fixture.runtime.markDirty();
+    failures.failNext("updateCity", "failed");
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: {
+        kind: "store",
+        error: { operation: "updateCity", code: "failed" },
+      },
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: { chapter: { id: "westEnd", finished: false } },
+        savedAt: CHAPTER_CITY.savedAt,
+        snapshot: { budget: OLD_CHAPTER_SNAPSHOT.budget },
+      },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: CHAPTER_CITY,
+      dirty: true,
+      playerDirty: true,
+      save: "idle",
+    });
+    expect(fixture.backend.calls).toEqual(["buildSandboxSnapshot"]);
+  });
+
+  it("detaches the open chapter city when Start over is written but cannot be opened", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(CHAPTER_CITY, OLD_CHAPTER_SNAPSHOT));
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+    });
+    fixture.runtime.markDirty();
+    fixture.backend.setRestoreOutcome({
+      ok: false,
+      error: { code: "invalidSnapshot" },
+    });
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: "loadFailed",
+        error: { code: "invalidSnapshot" },
+      },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: null,
+      dirty: false,
+      playerDirty: false,
+      save: "idle",
+    });
+    const written = await store.readCity(CHAPTER_CITY.id);
+    expect(written).toMatchObject({
+      ok: true,
+      value: {
+        savedAt: NEXT_SAVED_AT,
+        snapshot: { budget: 90_000 },
+      },
+    });
+
+    await expect(fixture.runtime.controller.save()).resolves.toEqual({
+      ok: false,
+      error: { kind: "noActiveCity" },
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toEqual(written);
+  });
+
+  it("keeps an unrelated open city when Start over is written but cannot be opened", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(ACTIVE_CITY));
+    await seed(store, record(CHAPTER_CITY, OLD_CHAPTER_SNAPSHOT));
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: ACTIVE_CITY,
+    });
+    fixture.backend.setRestoreOutcome({
+      ok: false,
+      error: { code: "invalidSnapshot" },
+    });
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: "loadFailed",
+        error: { code: "invalidSnapshot" },
+      },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: ACTIVE_CITY,
+      dirty: false,
+      playerDirty: false,
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: { chapter: { id: "westEnd", finished: false } },
+        savedAt: NEXT_SAVED_AT,
+        snapshot: { budget: 90_000 },
+      },
+    });
+    await expect(fixture.runtime.controller.save()).resolves.toMatchObject({
+      ok: true,
+      value: { id: ACTIVE_CITY.id },
+    });
+  });
+
+  it("clears active identity after a thrown Start over restore", async () => {
+    const store = createMemoryCitySaveStore();
+    await seed(store, record(CHAPTER_CITY, OLD_CHAPTER_SNAPSHOT));
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+    });
+    fixture.backend.setRestoreOutcome(new Error("restore response was lost"));
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: "loadFailed",
+        error: {
+          code: "hostFailure",
+          diagnostic: "restore response was lost",
+        },
+      },
+    });
+    expect(fixture.runtime.getView()).toMatchObject({
+      activeCity: null,
+      dirty: false,
+      playerDirty: false,
+    });
+    await expect(store.readCity(CHAPTER_CITY.id)).resolves.toMatchObject({
+      ok: true,
+      value: { savedAt: NEXT_SAVED_AT },
     });
   });
 });

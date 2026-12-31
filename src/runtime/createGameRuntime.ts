@@ -326,6 +326,9 @@ export async function createGameRuntime(
   let backendError: string | null = null;
   let rejection: GameplayRejection | null = null;
   let sandboxResetError: SandboxResetError | null = null;
+  // Set when a chapter finish lands while another persistence action holds the
+  // gate; the working-save publish hook flushes it once when the gate frees.
+  let pendingFinishSave = false;
   const previewCoordinator = createPreviewCoordinator(backend);
   let nextRouteDraftInstanceId = 1;
   const activeRouteSaveTokens = new Set<string>();
@@ -680,6 +683,14 @@ export async function createGameRuntime(
         nextUi = { ...nextUi, dayEndNotice: closed };
       }
     }
+    const chapterJustFinished =
+      result.applied &&
+      nextState.chapter?.finished === true &&
+      state.chapter?.finished !== true;
+    if (chapterJustFinished) {
+      workingSave.markDirty("player");
+      nextUi = { ...nextUi, chapterResultsOpen: true };
+    }
     if (intent !== undefined) {
       // The broken-line comparison direction clicks use, shared by road
       // strokes: a route that was connected before the dispatch and is
@@ -815,6 +826,7 @@ export async function createGameRuntime(
         sendRoadMutationPreviewRequest(nextMutation, generation);
         if (refreshedRouteDraft !== null)
           requestRoutePreview(refreshedRouteDraft);
+        if (chapterJustFinished) requestChapterFinishSave();
         return snapshot;
       }
       // Throttle instead of sending per tick: mark the armed preview stale
@@ -831,6 +843,7 @@ export async function createGameRuntime(
     }
     const snapshot = commit(nextState, nextUi);
     if (refreshedRouteDraft !== null) requestRoutePreview(refreshedRouteDraft);
+    if (chapterJustFinished) requestChapterFinishSave();
     return snapshot;
   };
 
@@ -1910,9 +1923,36 @@ export async function createGameRuntime(
       // re-issue it or the badge keeps its cleared verdict until the pointer
       // moves again.
       reissueRoadMutationPreview();
+      if (pendingFinishSave && !workingSave.isBusy()) {
+        pendingFinishSave = false;
+        requestChapterFinishSave();
+      }
     },
     isRuntimeDead: () => dead,
+    chapterMark: () =>
+      state.chapter === null
+        ? null
+        : { id: state.chapter.id, finished: state.chapter.finished },
   });
+
+  const chapterFinishIsStored = (): boolean => {
+    const active = workingSave.getView().activeCity;
+    const chapter = state.chapter;
+    if (active === null || chapter === null) return true;
+    return (
+      active.chapter?.id === chapter.id &&
+      active.chapter.finished === chapter.finished
+    );
+  };
+
+  const requestChapterFinishSave = (): void => {
+    if (dead || chapterFinishIsStored()) return;
+    if (workingSave.isBusy()) {
+      pendingFinishSave = true;
+      return;
+    }
+    void workingSave.controller.save();
+  };
 
   // Road clicks defer the lay-vs-cycle decision to execution time via
   // `enqueueComputedDispatch` below: an earlier queued dispatch (e.g. a road

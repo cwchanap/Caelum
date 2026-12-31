@@ -1,4 +1,5 @@
 import type {
+  CityChapterMark,
   CitySaveStore,
   CitySaveStoreError,
   CitySaveStoreOperation,
@@ -7,6 +8,7 @@ import type {
 } from "../persistence/citySaveStore";
 import { citySaveStoreError } from "../persistence/citySaveStore";
 import type {
+  ChapterId,
   DrivingSide,
   EconomyPreset,
   SandboxMapSize,
@@ -50,6 +52,24 @@ export interface NewCityRequest {
 const NEW_CITY_STARTING_CAPITAL = 120_000;
 const NEW_CITY_DEMAND_MULTIPLIER = 1;
 
+const CHAPTER_CITY_BASE_NAMES: Record<ChapterId, string> = {
+  westEnd: "West End",
+};
+
+function freeChapterCityName(
+  chapterId: ChapterId,
+  cities: ReadonlyArray<CitySummary>,
+): string {
+  const base = CHAPTER_CITY_BASE_NAMES[chapterId];
+  let name = base;
+  let suffix = 2;
+  while (findDuplicateCityName(name, cities) !== undefined) {
+    name = `${base} ${suffix}`;
+    suffix += 1;
+  }
+  return name;
+}
+
 export type WorkingSaveError =
   | { kind: "busy" }
   | { kind: "unavailable" }
@@ -89,6 +109,7 @@ export interface RuntimePersistenceController {
   save(): Promise<WorkingSaveResult<CitySummary>>;
   load(cityId: string): Promise<WorkingSaveResult<CitySummary>>;
   createCity(request: NewCityRequest): Promise<WorkingSaveResult<CitySummary>>;
+  startChapter(chapterId: ChapterId): Promise<WorkingSaveResult<CitySummary>>;
   renameCity(
     cityId: string,
     name: string,
@@ -106,6 +127,9 @@ export interface WorkingSaveRuntimeHost {
   installRestoredGameplay: (update: PresentationUpdate) => void;
   publish: () => void;
   isRuntimeDead: () => boolean;
+  /** The running game's chapter mark from presentation state; null for an
+   *  ordinary city. Never read from a stored snapshot. */
+  chapterMark: () => CityChapterMark | null;
 }
 
 export interface WorkingSaveRuntime {
@@ -281,6 +305,38 @@ export function createWorkingSaveRuntime(
     return { ok: true, value: undefined };
   };
 
+  // Written-but-cannot-open for startChapter: a definite restore/install
+  // failure leaves an unrelated open city alone, but the written city can no
+  // longer be the open city or its next Save would overwrite the new map with
+  // old progress. A thrown restore/install already cleared active identity in
+  // restoreAndInstall (the ambiguous-restore rule).
+  const openChapterCity = async (
+    snapshot: unknown,
+    summary: CitySummary,
+  ): Promise<WorkingSaveResult<CitySummary>> => {
+    const installed = await restoreAndInstall(snapshot);
+    if (!installed.ok) {
+      if (installed.error.kind === "backend") {
+        if (activeCity?.id === summary.id) {
+          activeCity = null;
+          dirty = false;
+          playerDirty = false;
+          saveStatus = "idle";
+        }
+        return {
+          ok: false,
+          error: { kind: "loadFailed", error: installed.error.error },
+        };
+      }
+      return installed;
+    }
+    activeCity = summary;
+    dirty = false;
+    playerDirty = false;
+    saveStatus = "idle";
+    return { ok: true, value: summary };
+  };
+
   const listCities = async (): Promise<WorkingSaveResult<CitySummary[]>> => {
     if (!isLive() || host.saveStore === undefined) {
       return { ok: false, error: { kind: "unavailable" } };
@@ -326,7 +382,7 @@ export function createWorkingSaveRuntime(
         saveStore.updateCity(city.id, {
           savedAt,
           snapshot: captured.snapshot,
-          chapter: city.chapter,
+          chapter: host.chapterMark(),
         }),
       );
       if (!saved.ok) return saved;
@@ -491,6 +547,75 @@ export function createWorkingSaveRuntime(
       return created;
     });
 
+  const startChapter = (
+    chapterId: ChapterId,
+  ): Promise<WorkingSaveResult<CitySummary>> =>
+    runExclusive("error", async () => {
+      const listed = await listCities();
+      if (!listed.ok) return listed;
+      if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
+      const saveStore = host.saveStore;
+      if (saveStore === undefined) {
+        return { ok: false, error: { kind: "unavailable" } };
+      }
+
+      const existing = listed.value.find(
+        (city) => city.chapter?.id === chapterId,
+      );
+      // Start over on the already-open chapter city discards that city's
+      // pending edits; only another open city is saved before switching.
+      if (dirty && (existing === undefined || activeCity?.id !== existing.id)) {
+        const saved = await saveActiveCity();
+        if (!saved.ok) {
+          return { ok: false, error: { kind: "switchSaveFailed" } };
+        }
+      }
+
+      // Build before replacing any existing save (the Start over risk rule).
+      const candidate = await host.backend.buildSandboxSnapshot({
+        kind: "chapter",
+        chapterId,
+      });
+      if (!candidate.ok) {
+        return {
+          ok: false,
+          error: { kind: "sandbox", error: candidate.error },
+        };
+      }
+
+      const chapter: CityChapterMark = { id: chapterId, finished: false };
+      if (existing !== undefined) {
+        const savedAt = host.now();
+        const updated = await callStore("updateCity", existing.id, () =>
+          saveStore.updateCity(existing.id, {
+            savedAt,
+            snapshot: candidate.snapshot,
+            chapter,
+          }),
+        );
+        if (!updated.ok) return updated;
+        return openChapterCity(candidate.snapshot, updated.value);
+      }
+
+      const createdAt = host.now();
+      const cityId = host.createCityId();
+      const created = await callStore("createCity", cityId, () =>
+        saveStore.createCity({
+          city: {
+            id: cityId,
+            name: freeChapterCityName(chapterId, listed.value),
+            createdAt,
+            templateId: candidate.snapshot.rules.sandbox.templateId,
+            chapter,
+          },
+          savedAt: createdAt,
+          snapshot: candidate.snapshot,
+        }),
+      );
+      if (!created.ok) return created;
+      return openChapterCity(candidate.snapshot, created.value);
+    });
+
   const renameCity = (
     cityId: string,
     requestedName: string,
@@ -575,6 +700,7 @@ export function createWorkingSaveRuntime(
     save,
     load,
     createCity,
+    startChapter,
     renameCity,
     deleteCity,
   };
