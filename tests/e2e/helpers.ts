@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
+  chapterGoalsInset,
   getBoardTransform,
   tileSize,
   type BoardTransform,
@@ -356,11 +357,16 @@ export async function selectTool(
   }
 }
 
-/** The live map size and camera, read from the runtime (not the whole
- *  snapshot, which is large on bigger maps). */
-async function boardView(
-  page: Page,
-): Promise<{ map: { width: number; height: number }; camera: Camera | null }> {
+/** The live map size, camera, chapter and goals-card fold state, read from
+ *  the runtime (not the whole snapshot, which is large on bigger maps). */
+interface BoardView {
+  map: { width: number; height: number };
+  camera: Camera | null;
+  isChapter: boolean;
+  folded: boolean | null;
+}
+
+async function boardView(page: Page): Promise<BoardView> {
   return page.evaluate(() => {
     const runtime = (
       window as unknown as {
@@ -377,8 +383,25 @@ async function boardView(
         height: snapshot.state.map.height,
       },
       camera: snapshot.camera,
+      isChapter: snapshot.state.chapter !== null,
+      folded: snapshot.ui.goalsCardFolded,
     };
   });
+}
+
+function boardSizeForView(
+  box: { width: number; height: number },
+  view: BoardView,
+) {
+  return {
+    width: box.width,
+    height: box.height,
+    leftInset: chapterGoalsInset({
+      width: box.width,
+      isChapter: view.isChapter,
+      folded: view.folded,
+    }),
+  };
 }
 
 /** The expected CSS board transform computed from this canvas box, the
@@ -389,7 +412,7 @@ async function boardTransform(
   box: { width: number; height: number },
 ): Promise<BoardTransform> {
   const view = await boardView(page);
-  return getBoardTransform(box, view.map, view.camera);
+  return getBoardTransform(boardSizeForView(box, view), view.map, view.camera);
 }
 
 export async function mapTileViewportPoint(
@@ -606,7 +629,7 @@ export async function sampleFrameTransform(
   if (box === null) return null;
   const view = await boardView(page);
   const { scale, offsetX, offsetY } = getBoardTransform(
-    box,
+    boardSizeForView(box, view),
     view.map,
     view.camera,
   );
@@ -753,7 +776,7 @@ export async function sampleTilePixels(
   }
   const view = await boardView(page);
   const { scale, offsetX, offsetY } = getBoardTransform(
-    box,
+    boardSizeForView(box, view),
     view.map,
     view.camera,
   );
@@ -834,7 +857,7 @@ export async function sampleWorldPixels(
   }
   const view = await boardView(page);
   const { scale, offsetX, offsetY } = getBoardTransform(
-    box,
+    boardSizeForView(box, view),
     view.map,
     view.camera,
   );

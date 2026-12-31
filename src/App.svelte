@@ -11,6 +11,7 @@
   import CityPanel from "./components/hud/panels/CityPanel.svelte";
   import InspectPanel from "./components/hud/panels/InspectPanel.svelte";
   import GameCanvas from "./components/GameCanvas.svelte";
+  import GoalsCard from "./components/GoalsCard.svelte";
   import Topbar from "./components/Topbar.svelte";
   import ActionFeedback from "./components/ActionFeedback.svelte";
   import DayEndNotice from "./components/DayEndNotice.svelte";
@@ -43,7 +44,7 @@
     readLastPlayedCityId,
     writeLastPlayedCityId,
   } from "./ui/lastPlayedCity";
-  import { HUD_INSET } from "./render/boardTransform";
+  import { chapterGoalsInset, HUD_INSET } from "./render/boardTransform";
   import {
     findBuildGroup,
     type BuildGroup,
@@ -136,6 +137,14 @@
       (snapshot?.persistence.error == null
         ? null
         : workingSaveErrorMessage(snapshot.persistence.error)),
+  );
+
+  const goalsInset = $derived(
+    chapterGoalsInset({
+      width: stageWidth,
+      isChapter: snapshot?.state.chapter != null,
+      folded: snapshot?.ui.goalsCardFolded ?? null,
+    }),
   );
 
   const campaignBackLabel = $derived(
@@ -648,6 +657,12 @@
   function handleSetBuildGroup(group: BuildGroup | null): void {
     if (runtime !== null) {
       setSnapshot(runtime.setBuildGroup(group));
+    }
+  }
+
+  function handleSetGoalsCardFolded(folded: boolean): void {
+    if (runtime !== null) {
+      setSnapshot(runtime.setGoalsCardFolded(folded));
     }
   }
 
@@ -1309,6 +1324,15 @@
             />
           {/key}
 
+          {#if snapshot.state.chapter !== null}
+            <GoalsCard
+              chapter={snapshot.state.chapter}
+              folded={snapshot.ui.goalsCardFolded}
+              mapWidth={stageWidth}
+              onSetFolded={handleSetGoalsCardFolded}
+            />
+          {/if}
+
           {#if snapshot.shell.inspector !== null}
             <InspectPanel
               inspector={snapshot.shell.inspector}
@@ -1317,6 +1341,7 @@
               camera={snapshot.camera}
               {stageWidth}
               {stageHeight}
+              leftInset={goalsInset}
               onAssignRouteToPlatform={handleAssignRouteToPlatform}
               onOpenServiceControls={handleOpenServiceControls}
               onClose={handleClearSelection}

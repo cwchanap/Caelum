@@ -9,6 +9,7 @@ import {
   applyCameraAction,
   applyCanvasPixelSize,
   canvasToWorld,
+  chapterGoalsInset,
   fitScale,
   getBoardTransform,
   panCamera,
@@ -17,6 +18,7 @@ import {
   tileSize,
   visibleWorldRect,
   zoomCameraAt,
+  type BoardSize,
   type BoardTransform,
   type Camera,
   type CameraAction,
@@ -198,6 +200,7 @@ export function createGameHostWithRenderer(
   /** CSS board size used by the latest draw; the camera is clamped against it. */
   let boardCssWidth = 0;
   let boardCssHeight = 0;
+  let boardLeftInset = 0;
   let resizeObserver: ResizeObserver | null = null;
   let activeDetach: (() => void) | null = null;
   let destroyed = false;
@@ -431,6 +434,19 @@ export function createGameHostWithRenderer(
     return filteredArrowsCache.arrows ?? sceneArrows;
   };
 
+  const goalsInsetFor = (width: number): number =>
+    chapterGoalsInset({
+      width,
+      isChapter: ctx.getState().chapter !== null,
+      folded: ctx.getUi().goalsCardFolded,
+    });
+
+  const boardSizeFor = (width: number, height: number): BoardSize => ({
+    width,
+    height,
+    leftInset: goalsInsetFor(width),
+  });
+
   const sameDevicePixelSize = (
     aWidth: number,
     aHeight: number,
@@ -475,12 +491,24 @@ export function createGameHostWithRenderer(
     const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
     const pixelHeight = Math.max(1, Math.round(cssHeight * dpr));
     const map = ctx.getState().map;
-    if (fitScale({ width: cssWidth, height: cssHeight }, map) > 0) {
+    const leftInset = goalsInsetFor(cssWidth);
+    if (
+      boardCssWidth > 0 &&
+      boardCssHeight > 0 &&
+      leftInset !== boardLeftInset
+    ) {
+      // The canvas box did not change; only the goals-card inset did. Rebase
+      // through the same camera path as a resize so a zoomed map keeps its
+      // drawn pixels while a canonical Fit refits.
+      rebaseForResize(cssWidth, cssHeight, leftInset);
+    }
+    if (fitScale({ width: cssWidth, height: cssHeight, leftInset }, map) > 0) {
       boardCssWidth = cssWidth;
       boardCssHeight = cssHeight;
+      boardLeftInset = leftInset;
     }
     const board = getBoardTransform(
-      { width: cssWidth, height: cssHeight },
+      { width: cssWidth, height: cssHeight, leftInset },
       map,
       ctx.getCamera(),
     );
@@ -514,7 +542,11 @@ export function createGameHostWithRenderer(
    *  canonical Fit must repaint now (no camera to publish), including a
    *  usable size restored over a zero-fit draw, so the canvas and the DOM
    *  overlay agree. */
-  const rebaseForResize = (nextWidth: number, nextHeight: number): boolean => {
+  const rebaseForResize = (
+    nextWidth: number,
+    nextHeight: number,
+    nextLeftInset: number = goalsInsetFor(nextWidth),
+  ): boolean => {
     if (!(boardCssWidth > 0 && boardCssHeight > 0)) {
       return false;
     }
@@ -531,7 +563,8 @@ export function createGameHostWithRenderer(
         boardCssWidth,
         boardCssHeight,
         dpr,
-      )
+      ) &&
+      nextLeftInset === boardLeftInset
     ) {
       // A zero-fit board painted the last observation while this usable
       // reference stayed put; restoring it must repaint now instead of
@@ -539,20 +572,35 @@ export function createGameHostWithRenderer(
       return (
         drawnTargets !== null &&
         !(drawnTargets.transform.scale > 0) &&
-        fitScale({ width: nextWidth, height: nextHeight }, map) > 0
+        fitScale(
+          { width: nextWidth, height: nextHeight, leftInset: nextLeftInset },
+          map,
+        ) > 0
       );
     }
-    if (!(fitScale({ width: nextWidth, height: nextHeight }, map) > 0)) {
+    if (
+      !(
+        fitScale(
+          { width: nextWidth, height: nextHeight, leftInset: nextLeftInset },
+          map,
+        ) > 0
+      )
+    ) {
       return false;
     }
     const rebased = rebaseCameraForResize(
-      { width: boardCssWidth, height: boardCssHeight },
-      { width: nextWidth, height: nextHeight },
+      {
+        width: boardCssWidth,
+        height: boardCssHeight,
+        leftInset: boardLeftInset,
+      },
+      { width: nextWidth, height: nextHeight, leftInset: nextLeftInset },
       map,
       ctx.getCamera(),
     );
     boardCssWidth = nextWidth;
     boardCssHeight = nextHeight;
+    boardLeftInset = nextLeftInset;
     if (rebased !== ctx.getCamera()) {
       ctx.onCameraChange(rebased);
       return rebased === null;
@@ -687,7 +735,11 @@ export function createGameHostWithRenderer(
       paused: latest.paused || latest.speed === 0,
       cssPxPerWorldPx: tileCssPx / tileSize,
       viewport: visibleWorldRect(
-        { width: boardCssWidth, height: boardCssHeight },
+        {
+          width: boardCssWidth,
+          height: boardCssHeight,
+          leftInset: boardLeftInset,
+        },
         map,
         ctx.getCamera(),
       ),
@@ -944,7 +996,11 @@ export function createGameHostWithRenderer(
       return undefined;
     }
     return applyCameraAction(
-      { width: boardCssWidth, height: boardCssHeight },
+      {
+        width: boardCssWidth,
+        height: boardCssHeight,
+        leftInset: boardLeftInset,
+      },
       ctx.getState().map,
       ctx.getCamera(),
       action,
@@ -967,7 +1023,11 @@ export function createGameHostWithRenderer(
       return false;
     }
     return inspectorAnchorVisible({
-      stage: { width: rect.width, height: rect.height },
+      stage: {
+        width: rect.width,
+        height: rect.height,
+        leftInset: goalsInsetFor(rect.width),
+      },
       tile: point,
       map: ctx.getState().map,
       camera: ctx.getCamera(),
@@ -1049,12 +1109,14 @@ export function createGameHostWithRenderer(
     // canonical Fit refit is painted synchronously in that callback, and a
     // framed camera is rebased to preserve its drawn pixels. Use the updated
     // size for zoom/pan math so wheel and drag gestures stay anchored.
-    const cameraBoardSize = (
-      rect: DOMRect,
-    ): { width: number; height: number } =>
+    const cameraBoardSize = (rect: DOMRect): BoardSize =>
       boardCssWidth > 0 && boardCssHeight > 0
-        ? { width: boardCssWidth, height: boardCssHeight }
-        : rect;
+        ? {
+            width: boardCssWidth,
+            height: boardCssHeight,
+            leftInset: boardLeftInset,
+          }
+        : boardSizeFor(rect.width, rect.height);
 
     /** The one position mapping every pointer path shares: the last drawn
      *  frame's transform and map while the drawn scene revision is current
@@ -1079,7 +1141,11 @@ export function createGameHostWithRenderer(
       const rect = boardRect();
       return {
         rect,
-        transform: getBoardTransform(rect, liveState.map, ctx.getCamera()),
+        transform: getBoardTransform(
+          boardSizeFor(rect.width, rect.height),
+          liveState.map,
+          ctx.getCamera(),
+        ),
         map: liveState.map,
       };
     };
@@ -1755,6 +1821,7 @@ export function createGameHostWithRenderer(
       // previous city's rendered size.
       boardCssWidth = 0;
       boardCssHeight = 0;
+      boardLeftInset = 0;
 
       canvas.removeEventListener("click", handleClick);
       canvas.removeEventListener("wheel", handleWheel);

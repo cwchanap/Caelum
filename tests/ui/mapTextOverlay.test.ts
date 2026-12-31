@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import MapTextOverlay, * as overlayModule from "../../src/components/MapTextOverlay.svelte";
 import {
   BOARD_FRAME_OUTSET_PX,
+  getBoardTransform,
+  GOALS_CARD_MARGIN,
+  GOALS_CARD_WIDTH,
   HUD_INSET,
   tileSize,
   type Camera,
@@ -15,7 +18,12 @@ import {
 } from "../helpers/gameState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createUiState, type UiState } from "../../src/ui/uiState";
-import { withRoads, withTracks } from "../helpers/mapFixtures";
+import {
+  pointsOnColumn,
+  pointsOnRow,
+  withRoads,
+  withTracks,
+} from "../helpers/mapFixtures";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -641,5 +649,163 @@ describe("MapTextOverlay", () => {
       hoverTile: { x: 2, y: 3 },
     });
     expect(() => unmount()).not.toThrow();
+  });
+
+  it("aligns labels and street names with the inset board", async () => {
+    const box = {
+      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+    const chapter = {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: false, value: 0, target: 3 },
+        { kind: "residents" as const, met: false, value: 0, target: 80 },
+        {
+          kind: "transitShare" as const,
+          met: false,
+          value: 0,
+          target: 50,
+        },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    };
+    const state = {
+      ...withRoads(createTestGameState({ chapter }), pointsOnRow(3, 2, 20)),
+      mapNames: [
+        {
+          name: "Davie Street",
+          kind: "street" as const,
+          from: { x: 2, y: 3 },
+          to: { x: 20, y: 3 },
+        },
+      ],
+    };
+    await renderOverlay(
+      state,
+      { activeTool: "road", hoverTile: { x: 5, y: 3 }, goalsCardFolded: false },
+      null,
+    );
+    const transform = getBoardTransform(
+      { ...box, leftInset: inset },
+      state.map,
+      null,
+    );
+    const tilePx = tileSize * transform.scale;
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(badge.style.left).toBe(`${transform.offsetX + 5.5 * tilePx}px`);
+    expect(badge.style.top).toBe(`${transform.offsetY + 3 * tilePx}px`);
+    const name = document.querySelector(".map-name") as HTMLElement;
+    expect(name).not.toBeNull();
+    expect(name.style.left).toBe(`${transform.offsetX + 11.5 * tilePx}px`);
+    expect(parseFloat(name.style.left)).toBeGreaterThan(inset);
+  });
+
+  it("keeps street names and cursor badges out from under the open card", async () => {
+    const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+    const chapter = {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: false, value: 0, target: 3 },
+        { kind: "residents" as const, met: false, value: 0, target: 80 },
+        {
+          kind: "transitShare" as const,
+          met: false,
+          value: 0,
+          target: 50,
+        },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    };
+    const state = {
+      ...withRoads(createTestGameState({ chapter }), pointsOnColumn(0, 0, 17)),
+      mapNames: [
+        {
+          name: "Burrard Street",
+          kind: "street" as const,
+          from: { x: 0, y: 0 },
+          to: { x: 0, y: 17 },
+        },
+      ],
+    };
+    const camera: Camera = { zoom: 2, center: { x: 8.3, y: 9 } };
+    // Height-limited when folded, width-limited when the open card takes room:
+    // the open view starts farther into the map, hiding the leftmost street.
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+    const ui = createUiState();
+    const { unmount } = render(MapTextOverlay, {
+      props: {
+        state,
+        ui: {
+          ...ui,
+          activeTool: "road",
+          hoverTile: { x: 0, y: 8 },
+          goalsCardFolded: false,
+        },
+        camera,
+      },
+    });
+    await tick();
+
+    expect(document.querySelector(".map-name")).toBeNull();
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(parseFloat(badge.style.left)).toBe(inset + 8);
+
+    unmount();
+    document.body.innerHTML = "";
+    render(MapTextOverlay, {
+      props: {
+        state,
+        ui: {
+          ...ui,
+          activeTool: "road",
+          hoverTile: { x: 0, y: 8 },
+          goalsCardFolded: true,
+        },
+        camera,
+      },
+    });
+    await tick();
+    expect(document.querySelector(".map-name")).not.toBeNull();
+    const foldedBadge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(parseFloat(foldedBadge.style.left)).toBe(8);
+  });
+
+  it("reserves no inset in a non-chapter city", async () => {
+    const box = {
+      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const state = createTestGameState();
+    await renderOverlay(
+      state,
+      { activeTool: "road", hoverTile: { x: 5, y: 3 }, goalsCardFolded: false },
+      null,
+    );
+    const transform = getBoardTransform(box, state.map, null);
+    const badge = document.querySelector(
+      '.map-text-item[data-kind="cursorBadge"]',
+    ) as HTMLElement;
+    expect(badge.style.left).toBe(
+      `${transform.offsetX + 5.5 * tileSize * transform.scale}px`,
+    );
   });
 });
