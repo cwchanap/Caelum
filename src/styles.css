@@ -4371,6 +4371,11 @@ body {
   flex-direction: column;
   min-height: 0;
   padding: 20px clamp(20px, 2.2vw, 30px) 22px;
+
+  /* Keep the error/instructions/actions reachable if content outgrows a
+     short viewport; the height-constrained picture below normally lets the
+     whole footer fit without scrolling. */
+  overflow-y: auto;
 }
 
 .campaign-eyebrow {
@@ -4635,6 +4640,10 @@ body {
 
   .campaign-detail-body {
     padding: 12px 18px 14px;
+  }
+
+  .campaign-detail-picture {
+    max-height: 46vh;
   }
 
   .campaign-eyebrow {

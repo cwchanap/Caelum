@@ -85,9 +85,11 @@
     detail: string;
   } | null>(null);
   let lastPlayedCityId = $state(readLastPlayedCityId());
-  // One open menu at a time: New City or Campaign replaces the shell until
-  // the player closes it or opens a city.
-  let openMenu = $state<"newCity" | "campaign" | null>(null);
+  // One value for the open menu or explicit restored screen: New City over
+  // the library/panel, Campaign, or the destination Campaign came from.
+  let openMenu = $state<
+    "newCity" | "newCityFirstLaunch" | "library" | "campaign" | null
+  >(null);
   let campaignOrigin = $state<"library" | "newCity" | "city" | null>(null);
   let campaignError = $state<string | null>(null);
   let newCityError = $state<string | null>(null);
@@ -142,6 +144,15 @@
       : campaignOrigin === "newCity"
         ? "New City"
         : (snapshot?.persistence.activeCity?.name ?? "Open city"),
+  );
+
+  const firstLaunchNewCityVisible = $derived(
+    openMenu === "newCityFirstLaunch" ||
+      (openMenu === null &&
+        snapshot?.persistence.activeCity == null &&
+        cities !== null &&
+        cities.length === 0 &&
+        cityListError === null),
   );
 
   function setSnapshot(nextSnapshot: RuntimeSnapshot): void {
@@ -342,7 +353,16 @@
   }
 
   function handleCampaignBack(): void {
-    openMenu = null;
+    const origin = campaignOrigin;
+    // Restore the destination explicitly instead of letting the list fallback
+    // decide: a refreshed list failure, a written-but-unopened city, or an
+    // empty list must not send Back to a different screen.
+    openMenu =
+      origin === "newCity"
+        ? "newCityFirstLaunch"
+        : origin === "library"
+          ? "library"
+          : null;
     campaignOrigin = null;
     campaignError = null;
     void refreshCities();
@@ -451,8 +471,10 @@
     // destination also refreshes — the dirty pre-save already advanced the
     // old city's durable savedAt — with the list error channel suppressed
     // so the destination error stays what the player sees.
-    if (result.ok) void refreshCities();
-    else {
+    if (result.ok) {
+      openMenu = null;
+      void refreshCities();
+    } else {
       if (result.error.kind === "loadFailed") {
         // Only a returned loadFailed marks the id and owns the card; busy,
         // unavailable and switchSaveFailed keep their existing surfaces.
@@ -535,6 +557,7 @@
       cities = cities.filter((city) => city.id !== cityId);
     }
     failedIds.delete(cityId);
+    if (openMenu === "library") openMenu = null;
 
     await refreshCities();
   }
@@ -1215,33 +1238,31 @@
     onStartOver={(cityId) => handleCampaignStartOver(cityId)}
     onRetry={cityListError === null ? undefined : () => void refreshCities()}
   />
+{:else if firstLaunchNewCityVisible}
+  <NewCityScreen
+    busy={snapshot?.persistence.busy ?? false}
+    {cities}
+    error={newCityError}
+    onCreate={(request) => void handleCreateCity(request)}
+    onOpenCampaign={() => void handleShowCampaign("newCity")}
+  />
 {:else if snapshot?.persistence.activeCity == null}
-  {#if cities !== null && cities.length === 0 && cityListError === null}
-    <NewCityScreen
-      busy={snapshot?.persistence.busy ?? false}
-      {cities}
-      error={newCityError}
-      onCreate={(request) => void handleCreateCity(request)}
-      onOpenCampaign={() => void handleShowCampaign("newCity")}
-    />
-  {:else}
-    <CityLibraryScreen
-      {cities}
-      activeCityId={null}
-      {lastPlayedCityId}
-      failedCityIds={failedIds}
-      loadFailure={lastLoadFailure}
-      busy={snapshot?.persistence.busy ?? false}
-      error={cityError}
-      onContinue={(cityId) => void handleLoadCity(cityId)}
-      onLoad={(cityId) => void handleLoadCity(cityId)}
-      onRename={handleRenameCity}
-      onDelete={(cityId) => void handleDeleteCity(cityId)}
-      onNewCity={handleShowNewCity}
-      onCampaign={() => void handleShowCampaign("library")}
-      onRetry={cityListError === null ? undefined : () => void refreshCities()}
-    />
-  {/if}
+  <CityLibraryScreen
+    {cities}
+    activeCityId={null}
+    {lastPlayedCityId}
+    failedCityIds={failedIds}
+    loadFailure={lastLoadFailure}
+    busy={snapshot?.persistence.busy ?? false}
+    error={cityError}
+    onContinue={(cityId) => void handleLoadCity(cityId)}
+    onLoad={(cityId) => void handleLoadCity(cityId)}
+    onRename={handleRenameCity}
+    onDelete={(cityId) => void handleDeleteCity(cityId)}
+    onNewCity={handleShowNewCity}
+    onCampaign={() => void handleShowCampaign("library")}
+    onRetry={cityListError === null ? undefined : () => void refreshCities()}
+  />
 {:else}
   <main
     class="shell"
