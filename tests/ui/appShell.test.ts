@@ -414,6 +414,15 @@ const CITY_OLD: CitySummary = {
   chapter: null,
 };
 
+const CHAPTER_CITY: CitySummary = {
+  id: "city-chapter",
+  name: "West End",
+  createdAt: "2026-08-08T12:00:00.000Z",
+  templateId: "westEnd",
+  savedAt: "2026-08-08T13:00:00.000Z",
+  chapter: { id: "westEnd", finished: false },
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -4733,5 +4742,276 @@ describe("App command shell", () => {
 
     expect(detach).toHaveBeenCalledTimes(1);
     expect(runtime.mountCanvas).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens Campaign from the City library and returns to it", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(screen.getByTestId("campaign-badge")).toHaveTextContent("Ready");
+    expect(screen.queryByTestId("city-library-screen")).toBeNull();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to City library" }),
+    );
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+    expect(screen.queryByTestId("campaign-screen")).toBeNull();
+  });
+
+  it("opens Campaign from first-launch New City and returns to it", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("new-city-screen");
+
+    // First launch has no Cancel; Campaign occupies that slot.
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to New City" }),
+    );
+    expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+    expect(screen.queryByTestId("campaign-screen")).toBeNull();
+  });
+
+  it("opens Campaign from the active City panel and returns to the open city panel", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    expect(screen.getByTestId("panel-city")).toBeVisible();
+
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to Maple Junction" }),
+    );
+    expect(await screen.findByTestId("game-canvas-host")).toBeVisible();
+    expect(screen.getByTestId("panel-city")).toBeVisible();
+    expect(screen.queryByTestId("campaign-screen")).toBeNull();
+  });
+
+  it("saves an open chapter city's unsaved changes before showing Campaign", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CHAPTER_CITY, dirty: true, playerDirty: true },
+      cities: [CHAPTER_CITY],
+    });
+    const savedAt = "2026-08-09T10:00:00.000Z";
+    const savedCity = { ...CHAPTER_CITY, savedAt };
+    let campaignVisibleDuringSave = true;
+    harness.runtime.persistence.save = vi.fn(async () => {
+      campaignVisibleDuringSave =
+        screen.queryByTestId("campaign-screen") !== null;
+      harness.setPersistence({
+        activeCity: savedCity,
+        dirty: false,
+        playerDirty: false,
+      });
+      return { ok: true as const, value: savedCity };
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    expect(harness.runtime.persistence.save).toHaveBeenCalledTimes(1);
+    expect(campaignVisibleDuringSave).toBe(false);
+  });
+
+  it("keeps the game open and surfaces a failed save before Campaign opens", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CHAPTER_CITY, dirty: true, playerDirty: true },
+      cities: [CHAPTER_CITY],
+    });
+    harness.runtime.persistence.save = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "store" as const,
+        error: { operation: "updateCity" as const, code: "failed" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not save the city.",
+    );
+    expect(screen.queryByTestId("campaign-screen")).toBeNull();
+    expect(screen.getByTestId("game-canvas-host")).toBeVisible();
+    expect(screen.getByTestId("panel-city")).toBeVisible();
+  });
+
+  it("shows a Start chapter failure on Campaign and keeps it open", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW],
+    });
+    harness.runtime.persistence.startChapter = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "store" as const,
+        error: { operation: "createCity" as const, code: "failed" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    await screen.findByTestId("campaign-screen");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start chapter" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not save the new city.",
+    );
+    expect(screen.getByTestId("campaign-screen")).toBeVisible();
+    expect(harness.runtime.persistence.startChapter).toHaveBeenCalledWith(
+      "westEnd",
+    );
+  });
+
+  it("clears the failed-load badge and message after a failed Continue and successful Start over", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CHAPTER_CITY],
+    });
+    harness.runtime.persistence.load = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    await screen.findByTestId("campaign-screen");
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByTestId("city-load-failure")).toHaveTextContent(
+      "West End couldn't be opened",
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(
+      screen.getByText(
+        "Start over? West End goes back to its starting map. Your lines and roads there are lost.",
+      ),
+    ).toBeVisible();
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+    expect(harness.runtime.persistence.startChapter).toHaveBeenCalledWith(
+      "westEnd",
+    );
+    expect(screen.queryByTestId("city-load-badge-city-chapter")).toBeNull();
+    expect(screen.queryByTestId("city-load-failure")).toBeNull();
+    expect(
+      within(screen.getByTestId("city-row-city-chapter")).getByRole("button", {
+        name: "Load West End",
+      }),
+    ).toBeVisible();
+  });
+
+  it("turns game shortcuts off while New City or Campaign is open", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CITY_NEW },
+      cities: [CITY_NEW, CITY_OLD],
+    });
+    const { runtime } = harness;
+    render(App, { props: { runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    await fireEvent.click(screen.getByRole("button", { name: "New City" }));
+    expect(await screen.findByTestId("new-city-screen")).toBeVisible();
+
+    const clearShortcutMocks = (): void => {
+      vi.mocked(runtime.setCommandDestination).mockClear();
+      vi.mocked(runtime.togglePause).mockClear();
+      vi.mocked(runtime.setTool).mockClear();
+      vi.mocked(runtime.adjustCamera).mockClear();
+      vi.mocked(runtime.undoLastBuild).mockClear();
+      vi.mocked(runtime.handleEscape).mockClear();
+    };
+    const fireShortcuts = async (): Promise<void> => {
+      for (const key of ["b", "r", "t", "d", "v", "p", " ", "+", "0"]) {
+        await fireEvent.keyDown(window, { key });
+      }
+      await fireEvent.keyDown(window, { key: "ArrowRight" });
+      await fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      await fireEvent.keyDown(window, { key: "Escape" });
+    };
+    const expectNoShortcut = (): void => {
+      expect(runtime.setCommandDestination).not.toHaveBeenCalled();
+      expect(runtime.togglePause).not.toHaveBeenCalled();
+      expect(runtime.setTool).not.toHaveBeenCalled();
+      expect(runtime.adjustCamera).not.toHaveBeenCalled();
+      expect(runtime.undoLastBuild).not.toHaveBeenCalled();
+      expect(runtime.handleEscape).not.toHaveBeenCalled();
+    };
+
+    clearShortcutMocks();
+    await fireShortcuts();
+    expectNoShortcut();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByTestId("panel-city")).toBeVisible();
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+    clearShortcutMocks();
+    await fireShortcuts();
+    expectNoShortcut();
+  });
+
+  it("labels a chapter city as Campaign city in the top bar and leaves ordinary West End sandboxes unchanged", () => {
+    const chapterHarness = createRuntimeHarness({
+      persistence: { activeCity: CHAPTER_CITY },
+      cities: [CHAPTER_CITY],
+    });
+    const view = render(App, { props: { runtime: chapterHarness.runtime } });
+    expect(screen.getByText("Campaign city")).toBeVisible();
+    expect(screen.queryByText("Active city")).toBeNull();
+    view.unmount();
+
+    const ordinaryCity: CitySummary = {
+      ...CITY_NEW,
+      name: "West End",
+      templateId: "westEnd",
+    };
+    const ordinaryHarness = createRuntimeHarness({
+      persistence: { activeCity: ordinaryCity },
+      cities: [ordinaryCity],
+    });
+    render(App, { props: { runtime: ordinaryHarness.runtime } });
+    expect(screen.getByText("Active city")).toBeVisible();
+    expect(screen.queryByText("Campaign city")).toBeNull();
   });
 });

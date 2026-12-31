@@ -27,6 +27,7 @@
     onRename: (cityId: string, name: string) => Promise<boolean>;
     onDelete: (cityId: string) => void;
     onNewCity: () => void;
+    onCampaign: () => void;
     onRetry?: () => void;
   }
 
@@ -43,6 +44,7 @@
     onRename,
     onDelete,
     onNewCity,
+    onCampaign,
     onRetry,
   }: Props = $props();
 
@@ -118,6 +120,11 @@
     if (busy) return;
     void flushThen(onNewCity);
   }
+
+  function campaignWithFlush(): void {
+    if (busy) return;
+    void flushThen(onCampaign);
+  }
 </script>
 
 <main
@@ -143,6 +150,9 @@
         </button>
         <button type="button" disabled={busy} onclick={onNewCity}>
           New City
+        </button>
+        <button type="button" disabled={busy} onclick={onCampaign}>
+          Campaign
         </button>
       </div>
     {:else}
@@ -198,30 +208,57 @@
               </span>
             </button>
           {/if}
-          <button
-            type="button"
-            class="btn city-library-new"
-            aria-disabled={busy ? "true" : undefined}
-            onmousedown={(event) => event.preventDefault()}
-            onclick={newCityWithFlush}
-          >
-            <svg
-              class="city-library-action-icon"
-              viewBox="0 0 16 16"
-              aria-hidden="true"
+          <div class="city-library-secondary-actions">
+            <button
+              type="button"
+              class="btn city-library-new"
+              aria-disabled={busy ? "true" : undefined}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={newCityWithFlush}
             >
-              <path
-                d="M8 2v12M2 8h12"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              />
-            </svg>
-            <span class="city-library-action-body">
-              <span class="city-library-action-label">New City</span>
-              <span class="city-library-action-hint">{newCityHint}</span>
-            </span>
-          </button>
+              <svg
+                class="city-library-action-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M8 2v12M2 8h12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                />
+              </svg>
+              <span class="city-library-action-body">
+                <span class="city-library-action-label">New City</span>
+                <span class="city-library-action-hint">{newCityHint}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="btn city-library-campaign"
+              aria-disabled={busy ? "true" : undefined}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={campaignWithFlush}
+            >
+              <svg
+                class="city-library-action-icon"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 2v12M3 3.5h9l-1.5 2.5L12 8.5H3"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span class="city-library-action-body">
+                <span class="city-library-action-label">Campaign</span>
+                <span class="city-library-action-hint">Play West End</span>
+              </span>
+            </button>
+          </div>
         </div>
         <h2 class="city-library-list-head">
           Your cities

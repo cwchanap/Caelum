@@ -16,7 +16,13 @@
   import DayEndNotice from "./components/DayEndNotice.svelte";
   import NewCityScreen from "./components/NewCityScreen.svelte";
   import CityLibraryScreen from "./components/city/CityLibraryScreen.svelte";
-  import type { Overlay, ServicePattern, Tool } from "./domain/types";
+  import CampaignScreen from "./components/city/CampaignScreen.svelte";
+  import type {
+    ChapterId,
+    Overlay,
+    ServicePattern,
+    Tool,
+  } from "./domain/types";
   import type {
     RouteDraft,
     RuntimeCommandResult,
@@ -79,7 +85,11 @@
     detail: string;
   } | null>(null);
   let lastPlayedCityId = $state(readLastPlayedCityId());
-  let showNewCity = $state(false);
+  // One open menu at a time: New City or Campaign replaces the shell until
+  // the player closes it or opens a city.
+  let openMenu = $state<"newCity" | "campaign" | null>(null);
+  let campaignOrigin = $state<"library" | "newCity" | "city" | null>(null);
+  let campaignError = $state<string | null>(null);
   let newCityError = $state<string | null>(null);
   let stageEl: HTMLDivElement | null = $state(null);
   let stageWidth = $state(0);
@@ -124,6 +134,14 @@
       (snapshot?.persistence.error == null
         ? null
         : workingSaveErrorMessage(snapshot.persistence.error)),
+  );
+
+  const campaignBackLabel = $derived(
+    campaignOrigin === "library"
+      ? "City library"
+      : campaignOrigin === "newCity"
+        ? "New City"
+        : (snapshot?.persistence.activeCity?.name ?? "Open city"),
   );
 
   function setSnapshot(nextSnapshot: RuntimeSnapshot): void {
@@ -234,7 +252,7 @@
         // replacing the create error so the first-city form can recover it.
         await refreshCities(true);
         if (
-          !showNewCity &&
+          openMenu !== "newCity" &&
           snapshot?.persistence.activeCity == null &&
           cities !== null &&
           cities.length > 0
@@ -245,13 +263,13 @@
       }
       return;
     }
-    showNewCity = false;
+    openMenu = null;
     newCityError = null;
     await refreshCities();
   }
 
   function handleCancelNewCity(): void {
-    showNewCity = false;
+    openMenu = null;
     newCityError = null;
     // Always re-fetch: handleShowNewCity clears cityListError, so cancelling
     // must restore the list (and any list error/Retry) for both the library
@@ -267,7 +285,154 @@
     // retires the load-failure card.
     beginPersistenceMutation();
     newCityError = null;
-    showNewCity = true;
+    openMenu = "newCity";
+  }
+
+  function waitForPersistenceIdle(): Promise<void> {
+    const currentRuntime = runtime;
+    if (
+      currentRuntime === null ||
+      !currentRuntime.getSnapshot().persistence.busy
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const unsubscribe = currentRuntime.subscribe((next) => {
+        if (!next.persistence.busy) {
+          unsubscribe();
+          resolve();
+        }
+      });
+      if (!currentRuntime.getSnapshot().persistence.busy) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  }
+
+  async function handleShowCampaign(
+    origin: "library" | "newCity" | "city",
+  ): Promise<void> {
+    if (runtime === null) return;
+    await renameInFlight;
+    if (runtime === null) return;
+    beginPersistenceMutation();
+    // A chapter city's finish mark can still be unsaved (a failed immediate
+    // save, or a save already in flight). Flush it before showing the list
+    // that reads the chapter state, and keep the menu closed if it fails.
+    if (origin === "city") {
+      await waitForPersistenceIdle();
+      if (runtime === null) return;
+      const current = runtime.getSnapshot();
+      if (
+        current.persistence.activeCity?.chapter != null &&
+        current.persistence.dirty
+      ) {
+        const result = await runtime.persistence.save();
+        if (!result.ok) {
+          cityActionError = workingSaveErrorMessage(result.error);
+          return;
+        }
+      }
+    }
+    campaignError = null;
+    campaignOrigin = origin;
+    openMenu = "campaign";
+    void refreshCities();
+  }
+
+  function handleCampaignBack(): void {
+    openMenu = null;
+    campaignOrigin = null;
+    campaignError = null;
+    void refreshCities();
+  }
+
+  function markLoadFailure(
+    cityId: string,
+    cityName: string,
+    cause: Parameters<typeof cityLoadFailureCopy>[1],
+  ): void {
+    failedIds.add(cityId);
+    lastLoadFailure = {
+      cityId,
+      cityName,
+      ...cityLoadFailureCopy(cityName, cause),
+    };
+  }
+
+  async function handleCampaignContinue(cityId: string): Promise<void> {
+    if (runtime === null) return;
+    await renameInFlight;
+    if (runtime === null) return;
+    beginPersistenceMutation();
+    campaignError = null;
+    const destination = cities?.find((city) => city.id === cityId);
+    const result = await runtime.persistence.load(cityId);
+    if (result.ok) {
+      failedIds.delete(cityId);
+      if (lastLoadFailure?.cityId === cityId) lastLoadFailure = null;
+      openMenu = null;
+      campaignOrigin = null;
+      void refreshCities();
+      return;
+    }
+    if (result.error.kind === "loadFailed") {
+      markLoadFailure(cityId, destination?.name ?? cityId, result.error.error);
+    } else {
+      campaignError = workingSaveErrorMessage(result.error);
+    }
+    void refreshCities(true);
+  }
+
+  async function handleCampaignStartChapter(
+    chapterId: ChapterId,
+  ): Promise<void> {
+    if (runtime === null) return;
+    await renameInFlight;
+    if (runtime === null) return;
+    beginPersistenceMutation();
+    campaignError = null;
+    const result = await runtime.persistence.startChapter(chapterId);
+    if (result.ok) {
+      openMenu = null;
+      campaignOrigin = null;
+      await refreshCities();
+      return;
+    }
+    campaignError = workingSaveErrorMessage(result.error);
+    void refreshCities(true);
+  }
+
+  async function handleCampaignStartOver(cityId: string): Promise<void> {
+    if (runtime === null) return;
+    await renameInFlight;
+    if (runtime === null) return;
+    const destination = cities?.find((city) => city.id === cityId);
+    beginPersistenceMutation();
+    campaignError = null;
+    const result = await runtime.persistence.startChapter("westEnd");
+    if (result.ok) {
+      failedIds.delete(cityId);
+      failedIds.delete(result.value.id);
+      if (
+        lastLoadFailure !== null &&
+        (lastLoadFailure.cityId === cityId ||
+          lastLoadFailure.cityId === result.value.id)
+      ) {
+        lastLoadFailure = null;
+      }
+      openMenu = null;
+      campaignOrigin = null;
+      await refreshCities();
+      return;
+    }
+    if (result.error.kind === "loadFailed") {
+      markLoadFailure(cityId, destination?.name ?? cityId, result.error.error);
+    } else {
+      campaignError = workingSaveErrorMessage(result.error);
+    }
+    void refreshCities(true);
   }
 
   async function handleLoadCity(cityId: string): Promise<void> {
@@ -292,12 +457,7 @@
         // Only a returned loadFailed marks the id and owns the card; busy,
         // unavailable and switchSaveFailed keep their existing surfaces.
         const cityName = destination?.name ?? cityId;
-        failedIds.add(cityId);
-        lastLoadFailure = {
-          cityId,
-          cityName,
-          ...cityLoadFailureCopy(cityName, result.error.error),
-        };
+        markLoadFailure(cityId, cityName, result.error.error);
       } else if (result.error.kind === "busy") {
         cityActionError = workingSaveErrorMessage(result.error);
       }
@@ -733,6 +893,11 @@
     if (shellError || runtime === null || event.isComposing) {
       return;
     }
+    // Game shortcuts (including Escape, pause, camera and build keys) are off
+    // in every menu and whenever no city is open.
+    if (openMenu !== null || snapshot?.persistence.activeCity == null) {
+      return;
+    }
 
     if (event.key === "Escape") {
       // An in-flight drag is abandoned first (spec §C/§G): drop the preview
@@ -793,7 +958,6 @@
 
     if (
       !targetIsInput &&
-      !showNewCity &&
       snapshot?.persistence.activeCity != null &&
       (event.metaKey || event.ctrlKey) &&
       !event.altKey &&
@@ -810,7 +974,7 @@
       return;
     }
 
-    if (!showNewCity && snapshot?.persistence.activeCity != null) {
+    if (snapshot?.persistence.activeCity != null) {
       const pan = PAN_KEYS[event.key];
       if (
         pan !== undefined &&
@@ -863,7 +1027,6 @@
     }
     if (
       key === PAUSE_KEY &&
-      !showNewCity &&
       snapshot?.persistence.activeCity != null &&
       !event.repeat
     ) {
@@ -915,7 +1078,7 @@
   // opening or closing a dock) so the Inspector does not spend a frame at the
   // previous stage width waiting for ResizeObserver.
   $effect(() => {
-    void showNewCity;
+    void openMenu;
     void snapshot?.persistence.activeCity;
     void snapshot?.ui.activeCommandDestination;
     if (stageEl === null) return;
@@ -1031,13 +1194,26 @@
       </button>
     </div>
   </main>
-{:else if showNewCity}
+{:else if openMenu === "newCity"}
   <NewCityScreen
     busy={snapshot?.persistence.busy ?? false}
     {cities}
     error={newCityError}
     onCreate={(request) => void handleCreateCity(request)}
     onCancel={handleCancelNewCity}
+  />
+{:else if openMenu === "campaign"}
+  <CampaignScreen
+    {cities}
+    backLabel={campaignBackLabel}
+    busy={snapshot?.persistence.busy ?? false}
+    error={campaignError ?? cityError}
+    loadFailure={lastLoadFailure}
+    onBack={handleCampaignBack}
+    onStartChapter={(chapterId) => handleCampaignStartChapter(chapterId)}
+    onContinue={(cityId) => handleCampaignContinue(cityId)}
+    onStartOver={(cityId) => handleCampaignStartOver(cityId)}
+    onRetry={cityListError === null ? undefined : () => void refreshCities()}
   />
 {:else if snapshot?.persistence.activeCity == null}
   {#if cities !== null && cities.length === 0 && cityListError === null}
@@ -1046,6 +1222,7 @@
       {cities}
       error={newCityError}
       onCreate={(request) => void handleCreateCity(request)}
+      onOpenCampaign={() => void handleShowCampaign("newCity")}
     />
   {:else}
     <CityLibraryScreen
@@ -1061,6 +1238,7 @@
       onRename={handleRenameCity}
       onDelete={(cityId) => void handleDeleteCity(cityId)}
       onNewCity={handleShowNewCity}
+      onCampaign={() => void handleShowCampaign("library")}
       onRetry={cityListError === null ? undefined : () => void refreshCities()}
     />
   {/if}
@@ -1079,6 +1257,8 @@
           shell={snapshot.shell.topbar}
           command={snapshot.shell.command}
           cityName={snapshot.persistence.activeCity?.name ?? ""}
+          campaignCity={snapshot.state.chapter !== null ||
+            snapshot.persistence.activeCity?.chapter != null}
           busy={snapshot.persistence.busy}
           {status}
           paused={snapshot.state.paused}
@@ -1291,6 +1471,7 @@
                     onRename={handleRenameCity}
                     onDelete={(cityId) => void handleDeleteCity(cityId)}
                     onNewCity={handleShowNewCity}
+                    onCampaign={() => void handleShowCampaign("city")}
                     onRetryList={cityListError === null
                       ? undefined
                       : () => void refreshCities()}

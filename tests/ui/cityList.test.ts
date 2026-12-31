@@ -81,6 +81,42 @@ describe("CityList", () => {
     await waitFor(() => expect(onLoad).toHaveBeenCalledWith("city-old"));
   });
 
+  it("labels a chapter city Campaign · Vancouver and leaves ordinary West End unchanged", () => {
+    const chapterCity: CitySummary = {
+      ...CITIES[0],
+      id: "city-chapter",
+      name: "West End",
+      templateId: "westEnd",
+      chapter: { id: "westEnd", finished: false },
+    };
+    const ordinaryWestEnd: CitySummary = {
+      ...CITIES[1],
+      templateId: "westEnd",
+      chapter: null,
+    };
+    render(CityList, {
+      props: {
+        cities: [chapterCity, ordinaryWestEnd],
+        activeCityId: null,
+        busy: false,
+        onLoad: vi.fn(),
+        onRename: vi.fn(async () => true),
+        onDelete: vi.fn(),
+      },
+    });
+
+    expect(
+      within(screen.getByTestId("city-row-city-chapter")).getByText(
+        "Campaign · Vancouver",
+      ),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId("city-row-city-old")).getByText(
+        SANDBOX_TEMPLATE_LABELS.westEnd,
+      ),
+    ).toBeVisible();
+  });
+
   it("marks a failed city with a Can't open badge and no Load button", async () => {
     vi.useFakeTimers();
     try {
@@ -1072,6 +1108,7 @@ describe("CityLibraryScreen", () => {
     const onContinue = vi.fn();
     const onLoad = vi.fn();
     const onNewCity = vi.fn();
+    const onCampaign = vi.fn();
     const props: ComponentProps<typeof CityLibraryScreen> = {
       cities: CITIES,
       activeCityId: null,
@@ -1085,6 +1122,7 @@ describe("CityLibraryScreen", () => {
       onRename,
       onDelete: vi.fn(),
       onNewCity,
+      onCampaign,
       ...overrides,
     };
     const rendered = render(CityLibraryScreen, { props });
@@ -1092,6 +1130,7 @@ describe("CityLibraryScreen", () => {
       onContinue,
       onLoad,
       onNewCity,
+      onCampaign,
       unmount: rendered.unmount,
       rerender: (next: Partial<ComponentProps<typeof CityLibraryScreen>>) =>
         rendered.rerender({ ...props, ...next }),
@@ -1112,6 +1151,18 @@ describe("CityLibraryScreen", () => {
     expect(screen.getByText("Your cities")).toBeVisible();
     expect(screen.getByText("Your cities")).toHaveTextContent("2");
     expect(screen.getByRole("button", { name: /^New City/ })).toBeVisible();
+  });
+
+  it("commits a pending row rename before opening Campaign", async () => {
+    const onRename = vi.fn(async () => true);
+    const { onCampaign } = renderLibrary(onRename);
+    const input = await openRowEditor("city-new", "Maple Junction");
+
+    await fireEvent.input(input, { target: { value: "Maple Central" } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+
+    expect(onRename).toHaveBeenCalledWith("city-new", "Maple Central");
+    await waitFor(() => expect(onCampaign).toHaveBeenCalledTimes(1));
   });
 
   it("uses the same default template and size in the library hint and New City form", () => {
@@ -1349,15 +1400,15 @@ describe("CityLibraryScreen", () => {
     expect(onContinue).not.toHaveBeenCalled();
   });
 
-  it("keeps Continue and New City aria-disabled, never natively disabled, while busy", async () => {
-    const { onContinue, onLoad, onNewCity, rerender } = renderLibrary(
-      vi.fn(async () => true),
-    );
+  it("keeps Continue, New City and Campaign aria-disabled, never natively disabled, while busy", async () => {
+    const { onContinue, onLoad, onNewCity, onCampaign, rerender } =
+      renderLibrary(vi.fn(async () => true));
 
     const continueButton = screen.getByRole("button", {
       name: /^Continue Maple Junction/,
     });
     const newCityButton = screen.getByRole("button", { name: /^New City/ });
+    const campaignButton = screen.getByRole("button", { name: /^Campaign/ });
     continueButton.focus();
 
     // A busy flip (autosave, an in-flight rename write) must not natively
@@ -1371,19 +1422,26 @@ describe("CityLibraryScreen", () => {
     expect(continueButton).toHaveFocus();
     expect(newCityButton).not.toBeDisabled();
     expect(newCityButton).toHaveAttribute("aria-disabled", "true");
+    expect(campaignButton).not.toBeDisabled();
+    expect(campaignButton).toHaveAttribute("aria-disabled", "true");
 
     await fireEvent.click(continueButton);
     await fireEvent.click(newCityButton);
+    await fireEvent.click(campaignButton);
     expect(onContinue).not.toHaveBeenCalled();
     expect(onNewCity).not.toHaveBeenCalled();
+    expect(onCampaign).not.toHaveBeenCalled();
 
     await rerender({ busy: false });
     expect(continueButton).not.toHaveAttribute("aria-disabled");
     expect(newCityButton).not.toHaveAttribute("aria-disabled");
+    expect(campaignButton).not.toHaveAttribute("aria-disabled");
     await fireEvent.click(continueButton);
     await waitFor(() => expect(onContinue).toHaveBeenCalledWith("city-new"));
     await fireEvent.click(newCityButton);
     await waitFor(() => expect(onNewCity).toHaveBeenCalledTimes(1));
+    await fireEvent.click(campaignButton);
+    await waitFor(() => expect(onCampaign).toHaveBeenCalledTimes(1));
     expect(onLoad).not.toHaveBeenCalled();
   });
 
@@ -1510,6 +1568,7 @@ describe("CityLibraryScreen", () => {
         onRename: vi.fn(async () => true),
         onDelete: vi.fn(),
         onNewCity: vi.fn(),
+        onCampaign: vi.fn(),
       },
     });
 
@@ -1652,5 +1711,37 @@ describe("CityLibraryScreen", () => {
       "placeholder",
       "Name your city",
     );
+  });
+
+  it("shows Campaign only on the first-launch New City screen", async () => {
+    const onOpenCampaign = vi.fn();
+    const first = render(NewCityScreen, {
+      props: {
+        busy: false,
+        error: null,
+        cities: [],
+        onCreate: vi.fn(),
+        onOpenCampaign,
+      },
+    });
+    const campaign = screen.getByRole("button", { name: "Campaign" });
+    expect(campaign).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await fireEvent.click(campaign);
+    expect(onOpenCampaign).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    render(NewCityScreen, {
+      props: {
+        busy: false,
+        error: null,
+        cities: [CITIES[0]],
+        onCreate: vi.fn(),
+        onCancel: vi.fn(),
+        onOpenCampaign,
+      },
+    });
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Campaign" })).toBeNull();
   });
 });

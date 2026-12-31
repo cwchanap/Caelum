@@ -60,6 +60,7 @@ function renderPanel(
   const onSave = vi.fn();
   const onLoad = vi.fn();
   const onNewCity = vi.fn();
+  const onCampaign = vi.fn();
   const props = {
     shell,
     activeCity,
@@ -82,6 +83,7 @@ function renderPanel(
     onRename,
     onDelete,
     onNewCity,
+    onCampaign,
     ...overrides,
   };
   const { rerender, unmount } = render(CityPanel, { props });
@@ -91,6 +93,7 @@ function renderPanel(
     onSave,
     onLoad,
     onNewCity,
+    onCampaign,
     unmount,
     rerender: (next: Partial<typeof props>) => rerender({ ...props, ...next }),
   };
@@ -117,6 +120,7 @@ describe("CityPanel", () => {
         onRename: vi.fn(async () => true),
         onDelete: vi.fn(),
         onNewCity: vi.fn(),
+        onCampaign: vi.fn(),
       },
     });
 
@@ -169,6 +173,7 @@ describe("CityPanel", () => {
         onRename: vi.fn(async () => true),
         onDelete: vi.fn(),
         onNewCity: vi.fn(),
+        onCampaign: vi.fn(),
       },
     });
 
@@ -354,6 +359,7 @@ describe("CityPanel", () => {
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "New City" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Campaign" })).toBeDisabled();
   });
 
   it("refuses an open header rename during busy and lands it only on retry", async () => {
@@ -506,6 +512,42 @@ describe("CityPanel", () => {
       expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
     );
     await waitFor(() => expect(onNewCity).toHaveBeenCalled());
+  });
+
+  it("commits an open header rename before opening Campaign", async () => {
+    const { onRename, onCampaign } = renderPanel();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Harbour Loop" }),
+    );
+    const input = screen.getByTestId("active-city-name") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Harbour Reef" } });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+
+    await waitFor(() =>
+      expect(onRename).toHaveBeenCalledWith("city-1", "Harbour Reef"),
+    );
+    await waitFor(() => expect(onCampaign).toHaveBeenCalled());
+  });
+
+  it("keeps the Campaign draft and skips the action when the row rename is refused", async () => {
+    const onRename = vi.fn(async () => false);
+    const { onCampaign } = renderPanel({ onRename });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Rename Dockside" }),
+    );
+    const input = screen.getByTestId("city-name-city-2") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Dockside Reef" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("city-name-city-2")).toHaveValue(
+        "Dockside Reef",
+      ),
+    );
+    expect(onCampaign).not.toHaveBeenCalled();
   });
 
   it("commits an open header rename before saving", async () => {
@@ -758,11 +800,16 @@ describe("CityPanel", () => {
     await waitFor(() => expect(load).not.toHaveAttribute("aria-disabled"));
   });
 
-  it("keeps Load, New City, and Save Now put when the header rename fails", async () => {
+  it("keeps Load, New City, Campaign, and Save Now put when the header rename fails", async () => {
     const onRename = vi.fn(async () => false);
-    const { onLoad, onNewCity, onSave } = renderPanel({ onRename });
+    const { onLoad, onNewCity, onCampaign, onSave } = renderPanel({ onRename });
 
-    for (const action of ["Save Now", "New City", "Load Dockside"]) {
+    for (const action of [
+      "Save Now",
+      "New City",
+      "Campaign",
+      "Load Dockside",
+    ]) {
       onRename.mockClear();
       await fireEvent.click(
         screen.getByRole("button", { name: "Rename Harbour Loop" }),
@@ -788,6 +835,7 @@ describe("CityPanel", () => {
 
     expect(onSave).not.toHaveBeenCalled();
     expect(onNewCity).not.toHaveBeenCalled();
+    expect(onCampaign).not.toHaveBeenCalled();
     expect(onLoad).not.toHaveBeenCalled();
   });
 

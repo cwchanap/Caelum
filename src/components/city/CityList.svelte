@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import type { CitySummary } from "../../persistence/citySaveStore";
   import { SANDBOX_TEMPLATE_LABELS } from "../../domain/catalog/sandboxTemplates";
+  import { CHAPTER_PLACES } from "../../domain/catalog/chapters";
   import { duplicateCityNameHint } from "../../domain/cityName";
   import InlineNameEditor from "./InlineNameEditor.svelte";
 
@@ -238,7 +239,9 @@
           <span class="city-delete-warning">Delete for good?</span>
         {:else}
           <span class="city-template">
-            {SANDBOX_TEMPLATE_LABELS[city.templateId]}
+            {city.chapter === null
+              ? SANDBOX_TEMPLATE_LABELS[city.templateId]
+              : `Campaign · ${CHAPTER_PLACES[city.chapter.id]}`}
           </span>
           {#if isFailed(city.id)}
             <span
