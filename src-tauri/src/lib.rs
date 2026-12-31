@@ -615,6 +615,8 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0]["chapter"], mark);
 
+        let mut finished_snapshot = built.clone();
+        finished_snapshot["chapter"]["metGoals"] = json!([true, true, true]);
         let finished = json!({ "id": "westEnd", "finished": true });
         let updated = invoke_command(
             &webview,
@@ -623,7 +625,7 @@ mod tests {
                 "id": "city-chapter",
                 "update": {
                     "savedAt": "2026-12-31T11:00:00.000Z",
-                    "snapshot": built,
+                    "snapshot": finished_snapshot,
                     "chapter": finished
                 }
             }),
@@ -634,6 +636,10 @@ mod tests {
         let loaded = invoke_command(&webview, "city_store_read", json!({ "id": "city-chapter" }))
             .expect("chapter read IPC succeeds");
         assert_eq!(loaded["city"]["chapter"], finished);
+        assert_eq!(
+            loaded["snapshot"]["chapter"]["metGoals"],
+            json!([true, true, true])
+        );
 
         let restored = invoke_command(
             &webview,
@@ -645,6 +651,6 @@ mod tests {
         )
         .expect("chapter restore IPC succeeds");
         assert_eq!(restored["frame"]["chapter"]["id"], "westEnd");
-        assert_eq!(restored["frame"]["chapter"]["finished"], false);
+        assert_eq!(restored["frame"]["chapter"]["finished"], true);
     }
 }
