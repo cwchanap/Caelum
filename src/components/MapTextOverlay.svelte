@@ -118,7 +118,7 @@
       0,
       (box?.height ?? 0) - HUD_INSET.top - HUD_INSET.bottom,
     );
-    return items.map((item): PlacedItem => {
+    return items.flatMap((item): PlacedItem[] => {
       const viewportAnchor =
         item.kind === "cursorBadge" ? item.viewportAnchor : undefined;
       const anchorLeft =
@@ -126,24 +126,20 @@
           ? transform.offsetX +
             (item.anchor.x + 0.5) * tileSize * transform.scale
           : leftInset + viewportAnchor.x * safeWidth;
-      // Waypoint numbers stay centered on their drawn handle; labels stay in
-      // the safe area right of the goals-card inset.
-      const left =
-        item.kind === "routeWaypoint"
-          ? anchorLeft
-          : Math.min(Math.max(anchorLeft, safeLeft), safeRight);
       if (item.kind === "routeWaypoint") {
         // Centered inside the GPU-drawn handle circle.
-        return {
-          ...item,
-          left,
-          top:
-            transform.offsetY +
-            (item.anchor.y + 0.5) * tileSize * transform.scale,
-          below: false,
-          side: "center",
-          maxWidth: null,
-        };
+        return [
+          {
+            ...item,
+            left: anchorLeft,
+            top:
+              transform.offsetY +
+              (item.anchor.y + 0.5) * tileSize * transform.scale,
+            below: false,
+            side: "center",
+            maxWidth: null,
+          },
+        ];
       }
       // Labels hover above their tile, flipping below it on the top visible
       // row, or lower when tiles are too short to hold the label's rise.
@@ -151,6 +147,26 @@
         viewportAnchor === undefined
           ? transform.offsetY + item.anchor.y * tileSize * transform.scale
           : HUD_INSET.top + viewportAnchor.y * safeHeight;
+      if (item.kind === "routeFailure") {
+        // Failure guidance stays on its failed leg; a leg outside the visible
+        // map must not be pulled into view and imply a visible failure. The
+        // overlay clips the remaining label edges at the safe left edge.
+        const bottomEdge = (box?.height ?? 0) - HUD_INSET.bottom;
+        if (
+          anchorLeft < leftInset ||
+          anchorLeft > boardWidth ||
+          tileTop < HUD_INSET.top ||
+          tileTop > bottomEdge
+        ) {
+          return [];
+        }
+      }
+      // Only cursor guidance is clamped into the safe viewport; map-anchored
+      // labels and waypoint numbers keep their tile positions.
+      const left =
+        item.kind === "cursorBadge"
+          ? Math.min(Math.max(anchorLeft, safeLeft), safeRight)
+          : anchorLeft;
       const note = item.kind === "cursorBadge" ? item.note : undefined;
       const below =
         viewportAnchor !== undefined
@@ -189,17 +205,19 @@
           : side === "left"
             ? spaceRight
             : spaceLeft;
-      return {
-        ...item,
-        left,
-        top: below
-          ? tileTop +
-            (viewportAnchor === undefined ? tileSize * transform.scale : 0)
-          : tileTop,
-        below,
-        side,
-        maxWidth,
-      };
+      return [
+        {
+          ...item,
+          left,
+          top: below
+            ? tileTop +
+              (viewportAnchor === undefined ? tileSize * transform.scale : 0)
+            : tileTop,
+          below,
+          side,
+          maxWidth,
+        },
+      ];
     });
   });
   // Below this tile size the names would run into each other. A whole Medium
@@ -249,6 +267,7 @@
   data-testid="map-text-overlay"
   use:measureHost
   aria-hidden="true"
+  style:clip-path={leftInset > 0 ? `inset(0 0 0 ${leftInset}px)` : undefined}
 >
   {#each mapNames as name (name.text)}
     <span

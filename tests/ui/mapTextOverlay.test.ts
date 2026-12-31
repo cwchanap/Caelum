@@ -808,4 +808,130 @@ describe("MapTextOverlay", () => {
       `${transform.offsetX + 5.5 * tileSize * transform.scale}px`,
     );
   });
+
+  it("clips a partially visible horizontal street name at the safe left edge", async () => {
+    const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+    const chapter = {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: false, value: 0, target: 3 },
+        { kind: "residents" as const, met: false, value: 0, target: 80 },
+        {
+          kind: "transitShare" as const,
+          met: false,
+          value: 0,
+          target: 50,
+        },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    };
+    const state = {
+      ...withRoads(createTestGameState({ chapter }), pointsOnRow(8, 0, 27)),
+      mapNames: [
+        {
+          name: "West Georgia Street",
+          kind: "street" as const,
+          from: { x: 0, y: 8 },
+          to: { x: 27, y: 8 },
+        },
+      ],
+    };
+    const camera: Camera = { zoom: 2, center: { x: 20.75, y: 9 } };
+    await renderOverlay(
+      state,
+      { activeTool: "inspect", goalsCardFolded: false },
+      camera,
+    );
+    const name = document.querySelector(".map-name") as HTMLElement;
+    expect(name).not.toBeNull();
+    expect(name.textContent).toBe("West Georgia St");
+    const centerLeft = parseFloat(name.style.left);
+    // The label's centre is inside the safe area, but its rendered left edge
+    // still crosses under the open card; the overlay clips it at the inset.
+    expect(centerLeft).toBeGreaterThan(inset);
+    expect(centerLeft - (name.textContent!.length * 7) / 2).toBeLessThan(inset);
+    const overlay = screen.getByTestId("map-text-overlay");
+    expect(overlay.style.clipPath).toBe(`inset(0 0 0 ${inset}px)`);
+  });
+
+  it("hides off-screen route failures instead of clamping them into view", async () => {
+    const base = createTestGameState();
+    const state = {
+      ...base,
+      transit: {
+        ...base.transit,
+        stops: ["a", "b"].map((id, index) => ({
+          id,
+          kind: "busStop" as const,
+          status: "present" as const,
+          position: { x: 1 + index * 4, y: 1 },
+          platforms: [],
+        })),
+        routes: [
+          {
+            id: "route-001",
+            name: "Route 1",
+            color: "#e04f39",
+            stopIds: ["a", "b"],
+            vehicleIds: [],
+            active: true,
+            pattern: "loop" as const,
+            revision: 1,
+            legs: [
+              {
+                fromWaypointId: "a",
+                toWaypointId: "b",
+                direction: "loop" as const,
+                kind: "service" as const,
+                status: "networkDisconnected" as const,
+                currentPath: null,
+                lastValidPath: null,
+                estimatedSeconds: null,
+                failureReason: "networkDisconnected" as const,
+              },
+            ],
+            pathBroken: true,
+            targetHeadwaySeconds: null,
+            serviceMetrics: null,
+          },
+        ],
+      },
+    };
+    const ui = { ...createUiState(), selectedRouteId: "route-001" };
+    const { unmount } = await renderOverlay(state, ui, {
+      zoom: 2,
+      center: { x: 20, y: 9 },
+    });
+    expect(
+      document.querySelector('.map-text-item[data-kind="routeFailure"]'),
+    ).toBeNull();
+
+    unmount();
+    document.body.innerHTML = "";
+    const visibleCamera: Camera = { zoom: 2, center: { x: 8, y: 4.75 } };
+    await renderOverlay(state, ui, visibleCamera);
+    const failure = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(failure).not.toBeNull();
+    const transform = getBoardTransform(
+      {
+        width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+        height:
+          18 * tileSize +
+          2 * BOARD_FRAME_OUTSET_PX +
+          HUD_INSET.top +
+          HUD_INSET.bottom,
+      },
+      state.map,
+      visibleCamera,
+    );
+    expect(failure.style.left).toBe(
+      `${transform.offsetX + 3.5 * tileSize * transform.scale}px`,
+    );
+    expect(failure.style.top).toBe(
+      `${transform.offsetY + 1 * tileSize * transform.scale}px`,
+    );
+  });
 });

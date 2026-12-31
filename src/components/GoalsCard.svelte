@@ -57,6 +57,10 @@
       ? `${goal.value}% / ${goal.target}%`
       : `${goal.value} / ${goal.target}`;
   }
+
+  function progressAriaValue(goal: ChapterGoalView): number {
+    return Math.min(Math.max(goal.value, 0), Math.max(0, goal.target));
+  }
 </script>
 
 {#if chapter !== null}
@@ -148,7 +152,8 @@
               aria-label={`${goal.title} progress`}
               aria-valuemin={0}
               aria-valuemax={goal.target}
-              aria-valuenow={goal.value}
+              aria-valuenow={progressAriaValue(goal)}
+              aria-valuetext={progressText(goal)}
             >
               <span
                 class={[
