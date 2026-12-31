@@ -18,7 +18,13 @@ function location(lineId: string, platformId: string): WaitingLocationView {
 
 describe("applyPresentationUpdate", () => {
   it("forwards a closed-day summary and normalizes an omitted one to null", () => {
-    const summary = { day: 3, fares: 800, runningCosts: 1_200 };
+    const summary = {
+      day: 3,
+      fares: 800,
+      runningCosts: 1_200,
+      trips: 40,
+      transitTrips: 18,
+    };
     const initialUpdate = createPresentationUpdate(createRustSnapshot(), true);
 
     const withSummary = applyPresentationUpdate(null, {
@@ -36,6 +42,36 @@ describe("applyPresentationUpdate", () => {
       },
     });
     expect(afterRollover.lastClosedDay).toBeNull();
+  });
+
+  it("folds the chapter frame and normalizes an omitted chapter to null", () => {
+    const chapter = {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: true, value: 3, target: 3 },
+        { kind: "residents" as const, met: false, value: 12, target: 80 },
+        { kind: "transitShare" as const, met: false, value: 0, target: 50 },
+      ],
+      finished: false,
+      growthWaitingForJobs: true,
+    };
+    const initialUpdate = createPresentationUpdate(createRustSnapshot(), true);
+
+    const withChapter = applyPresentationUpdate(null, {
+      ...initialUpdate,
+      frame: { ...initialUpdate.frame, chapter },
+    });
+    expect(withChapter.chapter).toEqual(chapter);
+
+    const afterLeave = applyPresentationUpdate(withChapter, {
+      scene: null,
+      frame: {
+        ...initialUpdate.frame,
+        // serde-wasm-bindgen omits a Rust `None` at runtime.
+        chapter: undefined,
+      },
+    });
+    expect(afterLeave.chapter).toBeNull();
   });
 
   it("replaces waiting locations on frame-only updates instead of accumulating", () => {

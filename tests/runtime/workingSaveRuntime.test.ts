@@ -136,6 +136,19 @@ function createTestBackend(
       events?.push("buildSandboxSnapshot");
       sandboxRequests.push(request);
       if (sandboxOutcome instanceof Error) throw sandboxOutcome;
+      if (request.kind === "chapter") {
+        return (
+          sandboxOutcome ?? {
+            ok: true,
+            snapshot: createRustSnapshot({
+              chapter: {
+                id: request.chapterId,
+                metGoals: [false, false, false],
+              },
+            }),
+          }
+        );
+      }
       return (
         sandboxOutcome ?? {
           ok: true,
@@ -1247,6 +1260,7 @@ describe("working save runtime new cities", () => {
 
     expect(fixture.backend.sandboxRequests).toEqual([
       {
+        kind: "sandbox",
         templateId: "blankGrid",
         mapSize: "small",
         drivingSide: "right",

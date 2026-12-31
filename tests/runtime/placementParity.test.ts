@@ -35,6 +35,7 @@ describe("placement validation parity with caelum-core", () => {
   it("predicts rejection codes for building, stop, station, and budget probes", async () => {
     const backend = await createWasmBackend();
     const city = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
       templateId: "blankGrid",
       mapSize: "small",
       drivingSide: "right",
@@ -285,6 +286,7 @@ describe("placement validation parity with caelum-core", () => {
   it("names a cause past the first tile the same on both sides", async () => {
     const backend = await createWasmBackend();
     const city = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
       templateId: "blankGrid",
       mapSize: "small",
       drivingSide: "right",
@@ -351,6 +353,7 @@ describe("placement validation parity with caelum-core", () => {
   it("names water on both sides for every tool that hovers over it", async () => {
     const backend = await createWasmBackend();
     const city = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
       templateId: "westEnd",
       mapSize: "medium",
       drivingSide: "right",

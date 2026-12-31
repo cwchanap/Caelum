@@ -1157,15 +1157,33 @@ async function rollAcrossNextDayBoundary(
   dayBefore: number;
   budgetBefore: number;
   fleetCost: number;
-  closedBefore: { day: number; fares: number; runningCosts: number } | null;
+  closedBefore: {
+    day: number;
+    fares: number;
+    runningCosts: number;
+    trips: number;
+    transitTrips: number;
+  } | null;
   dayAfter: number;
   timeAfter: number;
   budgetAfter: number;
-  closedAfter: { day: number; fares: number; runningCosts: number } | null;
+  closedAfter: {
+    day: number;
+    fares: number;
+    runningCosts: number;
+    trips: number;
+    transitTrips: number;
+  } | null;
   pausedAfter: boolean;
 }> {
   return page.evaluate(async (daySeconds) => {
-    type ClosedDay = { day: number; fares: number; runningCosts: number };
+    type ClosedDay = {
+      day: number;
+      fares: number;
+      runningCosts: number;
+      trips: number;
+      transitTrips: number;
+    };
     const runtime = (
       window as unknown as {
         __caelumRuntime?: {
@@ -1505,6 +1523,8 @@ test("rolls over a real Standard day and posts the fleet charge once", async ({
     day: rollover.dayBefore,
     fares: 0,
     runningCosts: rollover.fleetCost,
+    trips: 0,
+    transitTrips: 0,
   });
   expect(rollover.budgetAfter).toBe(rollover.budgetBefore - rollover.fleetCost);
 

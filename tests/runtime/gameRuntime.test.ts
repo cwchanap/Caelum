@@ -9653,7 +9653,13 @@ describe("day-end notice", () => {
     vi.useRealTimers();
   });
 
-  const CLOSED_DAY = { day: 0, fares: 5_400, runningCosts: 800 };
+  const CLOSED_DAY = {
+    day: 0,
+    fares: 5_400,
+    runningCosts: 800,
+    trips: 120,
+    transitTrips: 45,
+  };
 
   /** Tick backend whose applied ticks re-post the armed day as a fresh
    *  closed-day record, like the engine's per-frame record allocation. */
@@ -9667,11 +9673,7 @@ describe("day-end notice", () => {
         if (result.applied && repostDay !== null) {
           base.setSnapshot({
             ...base.snapshotInternal(),
-            lastClosedDay: {
-              day: repostDay,
-              fares: CLOSED_DAY.fares,
-              runningCosts: CLOSED_DAY.runningCosts,
-            },
+            lastClosedDay: { ...CLOSED_DAY, day: repostDay },
           });
           return {
             update: createPresentationUpdate(base.snapshotInternal(), false),
@@ -9761,11 +9763,7 @@ describe("day-end notice", () => {
     await runtime.tick(1);
     const stopped = runtime.getSnapshot();
     expect(stopped.state.lastClosedDay?.day).toBe(1);
-    expect(stopped.ui.dayEndNotice).toEqual({
-      day: 1,
-      fares: CLOSED_DAY.fares,
-      runningCosts: CLOSED_DAY.runningCosts,
-    });
+    expect(stopped.ui.dayEndNotice).toEqual({ ...CLOSED_DAY, day: 1 });
     vi.advanceTimersByTime(10_000);
     expect(runtime.getSnapshot().ui.dayEndNotice).not.toBeNull();
 

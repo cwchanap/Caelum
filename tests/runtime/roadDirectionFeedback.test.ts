@@ -11,6 +11,7 @@ describe("road direction feedback with the real core", () => {
   beforeEach(async () => {
     const backend = await createWasmBackend();
     const city = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
       templateId: "blankGrid",
       mapSize: "small",
       drivingSide: "right",

@@ -307,6 +307,7 @@ export function createTestGameState(
     paused: true,
     budget: 120_000,
     lastClosedDay: null,
+    chapter: null,
     map: createEmptyMap(),
     mapNames: [],
     buildings: [],

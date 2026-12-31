@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 21 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 22 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
@@ -8,6 +8,30 @@ export type SandboxTemplateId =
   | "westEnd";
 export type SandboxMapSize = "small" | "medium" | "large";
 export type DrivingSide = "right" | "left";
+export type ChapterId = "westEnd";
+export type ChapterGoalKind = "streets" | "residents" | "transitShare";
+
+/** Durable chapter progress on the snapshot: goals met, in declared order. */
+export interface ChapterProgress {
+  id: ChapterId;
+  metGoals: boolean[];
+}
+
+/** One live chapter goal row from the presentation frame; Rust owns every value. */
+export interface ChapterGoalView {
+  kind: ChapterGoalKind;
+  met: boolean;
+  value: number;
+  target: number;
+}
+
+/** Live chapter state folded into GameState; absent for ordinary cities. */
+export interface ChapterState {
+  id: ChapterId;
+  goals: ChapterGoalView[];
+  finished: boolean;
+  growthWaitingForJobs: boolean;
+}
 
 export interface GameRules {
   economyPreset: EconomyPreset;
@@ -477,6 +501,8 @@ export interface ActiveTrip {
   patienceRemaining: number;
   currentLegWaitSeconds: number;
   privateCarTrip: PrivateCarTrip | null;
+  /** Durable transit-use fact, set at boarding; survives route replanning. */
+  usedTransit: boolean;
 }
 
 export interface RouteLeg {
@@ -509,6 +535,10 @@ export interface ClosedDayEconomy {
   fares: number;
   /** Nonnegative posted boundary debit. */
   runningCosts: number;
+  /** Finished trips of the closed day, including transit trips. */
+  trips: number;
+  /** Finished trips of the closed day that used transit. */
+  transitTrips: number;
 }
 
 export interface BuildingOccupancyView {
@@ -570,6 +600,7 @@ export interface GameState {
   paused: boolean;
   budget: number;
   lastClosedDay: ClosedDayEconomy | null;
+  chapter: ChapterState | null;
   map: GameMap;
   mapNames: MapName[];
   buildings: PlacedBuilding[];
