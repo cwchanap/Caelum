@@ -108,6 +108,7 @@
     below: boolean;
     side: "left" | "center" | "right";
     maxWidth: number | null;
+    width?: number;
     floating?: boolean;
     leader?: {
       x1: number;
@@ -549,6 +550,7 @@
             below: false,
             side: "center",
             maxWidth: chosen.maxWidth,
+            width: chosen.right - chosen.left,
             floating: true,
             leader: {
               x1: left,
@@ -656,6 +658,7 @@
       ]}
       data-kind={item.kind}
       style="left: {item.left}px; top: {item.top}px"
+      style:width={item.width === undefined ? undefined : `${item.width}px`}
       style:max-width={item.maxWidth === null
         ? undefined
         : `${item.maxWidth}px`}

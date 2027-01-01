@@ -60,6 +60,23 @@ async function renderOverlay(
   return result;
 }
 
+function expectLeaderReachesLabel(label: HTMLElement, leader: HTMLElement) {
+  const rotation = /rotate\(([^)]+)rad\)/.exec(leader.style.transform);
+  expect(rotation).not.toBeNull();
+  const angle = Number(rotation?.[1]);
+  const length = parseFloat(leader.style.width);
+  const endX = parseFloat(leader.style.left) + Math.cos(angle) * length;
+  const endY = parseFloat(leader.style.top) + Math.sin(angle) * length;
+  const labelLeft = parseFloat(label.style.left);
+  const labelTop = parseFloat(label.style.top);
+  const labelWidth = parseFloat(label.style.width);
+  expect(labelWidth).toBeGreaterThan(0);
+  expect(endX).toBeGreaterThanOrEqual(labelLeft - 0.5);
+  expect(endX).toBeLessThanOrEqual(labelLeft + labelWidth + 0.5);
+  expect(endY).toBeGreaterThanOrEqual(labelTop - 0.5);
+  expect(endY).toBeLessThanOrEqual(labelTop + 22.5);
+}
+
 function pathThrough(
   from: { x: number; y: number },
   to: { x: number; y: number },
@@ -1546,6 +1563,7 @@ describe("MapTextOverlay", () => {
     expect(leader).not.toBeNull();
     expect(parseFloat(leader.style.left)).toBeCloseTo(markerX);
     expect(parseFloat(leader.style.width)).toBeGreaterThan(0);
+    expectLeaderReachesLabel(label, leader);
     unmount();
   });
 
@@ -1612,7 +1630,11 @@ describe("MapTextOverlay", () => {
     expect(parseFloat(label.style.maxWidth)).toBeGreaterThanOrEqual(
       estimatedWidth,
     );
+    expect(parseFloat(label.style.width)).toBeCloseTo(estimatedWidth);
     expect(parseFloat(label.style.top)).toBe(card.top + card.height + 8);
+    const leader = document.querySelector(".map-text-leader") as HTMLElement;
+    expect(leader).not.toBeNull();
+    expectLeaderReachesLabel(label, leader);
     unmount();
   });
 
@@ -1689,7 +1711,13 @@ describe("MapTextOverlay", () => {
     expect(new Set(tops).size).toBe(2);
     expect(Math.abs(tops[1]! - tops[0]!)).toBeGreaterThanOrEqual(20);
     expect(labels[0]!.textContent).not.toBe(labels[1]!.textContent);
-    expect(document.querySelectorAll(".map-text-leader")).toHaveLength(2);
+    const leaders = [
+      ...document.querySelectorAll(".map-text-leader"),
+    ] as HTMLElement[];
+    expect(leaders).toHaveLength(2);
+    labels.forEach((label, index) => {
+      expectLeaderReachesLabel(label, leaders[index]!);
+    });
     unmount();
   });
 
@@ -1755,6 +1783,7 @@ describe("MapTextOverlay", () => {
     expect(parseFloat(leader.style.left)).toBeCloseTo(markerX);
     expect(parseFloat(leader.style.top)).toBeCloseTo(markerY);
     expect(markerY).toBeLessThan(card.top);
+    expectLeaderReachesLabel(label, leader);
     unmount();
   });
 });
