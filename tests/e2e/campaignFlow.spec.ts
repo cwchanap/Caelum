@@ -39,7 +39,7 @@ const LOOP_STOPS = [
 
 const GROWTH_INTERVAL_SECONDS = GAME_DAY_SECONDS / 4;
 // Mirrors CHAPTER_MUSIC_STORAGE_KEY in src/audio/chapterMusic.ts; importing
-// that module would pull the WAV asset into Playwright's Node loader.
+// that module would pull the audio asset into Playwright's Node loader.
 const CHAPTER_MUSIC_STORAGE_KEY = "caelum.chapterMusicEnabled";
 
 interface ChapterGoalFacts {

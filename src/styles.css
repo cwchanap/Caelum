@@ -902,8 +902,19 @@ body {
   background: color-mix(in srgb, var(--warning) 12%, var(--surface-raised));
   color: var(--warning-ink);
   font-size: 12px;
-  font-weight: 600;
   line-height: 1.35;
+}
+
+.goals-card-hint p {
+  margin: 0;
+}
+
+.goals-card-hint-title {
+  font-weight: 600;
+}
+
+.goals-card-hint-line {
+  margin-top: 2px;
 }
 
 /* Map-local text rides above the GPU canvas in its own shared board box. */

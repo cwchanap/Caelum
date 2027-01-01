@@ -179,9 +179,10 @@
         {/each}
       </ol>
       {#if chapter.growthWaitingForJobs}
-        <p class="goals-card-hint" data-testid="goals-card-hint">
-          {WEST_END_CHAPTER.growthHint}
-        </p>
+        <div class="goals-card-hint" data-testid="goals-card-hint">
+          <p class="goals-card-hint-title">{WEST_END_CHAPTER.growthHint}</p>
+          <p class="goals-card-hint-line">{WEST_END_CHAPTER.growthHintLine}</p>
+        </div>
       {/if}
     {/if}
   </aside>

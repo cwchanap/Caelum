@@ -105,9 +105,9 @@ describe("GoalsCard", () => {
     const { rerender } = renderCard({
       chapter: { ...CHAPTER, growthWaitingForJobs: true },
     });
-    expect(screen.getByTestId("goals-card-hint").textContent?.trim()).toBe(
-      WEST_END_CHAPTER.growthHint,
-    );
+    const hint = screen.getByTestId("goals-card-hint");
+    expect(hint).toHaveTextContent(WEST_END_CHAPTER.growthHint);
+    expect(hint).toHaveTextContent(WEST_END_CHAPTER.growthHintLine);
 
     await rerender({
       chapter: { ...CHAPTER, growthWaitingForJobs: false },

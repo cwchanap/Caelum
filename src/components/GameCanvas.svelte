@@ -9,6 +9,7 @@
     onShellError: (message: string) => void;
     musicEnabled?: boolean;
     onToggleMusic?: () => void;
+    occluder?: { left: number; top: number; width: number; height: number };
   }
 
   let {
@@ -17,6 +18,7 @@
     onShellError,
     musicEnabled = true,
     onToggleMusic = () => {},
+    occluder,
   }: Props = $props();
   let host = $state<HTMLDivElement | null>(null);
 
@@ -56,6 +58,7 @@
       state={snapshot.state}
       ui={snapshot.ui}
       camera={snapshot.camera}
+      {occluder}
     />
     <OverlayLegend activeOverlay={snapshot.ui.activeOverlay} />
   {/if}

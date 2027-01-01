@@ -181,11 +181,11 @@
   );
 
   const campaignBackLabel = $derived(
-    campaignOrigin === "library"
-      ? "City library"
-      : campaignOrigin === "newCity"
-        ? "New City"
-        : (snapshot?.persistence.activeCity?.name ?? "Open city"),
+    campaignOrigin === "newCity"
+      ? "New City"
+      : campaignOrigin !== "library" && snapshot?.persistence.activeCity != null
+        ? snapshot.persistence.activeCity.name
+        : "City library",
   );
 
   const firstLaunchNewCityVisible = $derived(
@@ -1441,6 +1441,7 @@
               onShellError={handleShellError}
               {musicEnabled}
               onToggleMusic={handleToggleChapterMusic}
+              occluder={goalsCardOccluder}
             />
           {/key}
 
