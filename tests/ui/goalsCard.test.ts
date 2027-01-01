@@ -61,8 +61,13 @@ describe("GoalsCard", () => {
 
     for (const copy of WEST_END_CHAPTER.goals) {
       expect(screen.getByText(copy.title)).toBeVisible();
-      expect(screen.getByText(copy.description)).toBeVisible();
+      if (copy.kind !== "transitShare") {
+        expect(screen.getByText(copy.description)).toBeVisible();
+      }
     }
+    expect(
+      screen.getByText("55% of yesterday's trips by transit. Goal: 50%"),
+    ).toBeVisible();
 
     const streets = screen.getByTestId("goals-card-goal-streets");
     expect(streets).toHaveAttribute("data-met", "false");
