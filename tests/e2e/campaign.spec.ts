@@ -258,6 +258,25 @@ test("keeps the inspector clear of an open goals card in a narrow docked stage",
   expect(inspectorBox!.y).toBeGreaterThanOrEqual(
     goalsBox!.y + goalsBox!.height,
   );
+
+  // The taller Office Tower inspector used to disappear here: it missed the
+  // space below goals by only a few pixels and could not fit to their right.
+  await clickMapTile(canvas, { x: 47, y: 10 });
+  await expect(inspector).toBeVisible();
+  await expect(inspector).not.toHaveClass(/inspection-card--hidden/);
+  const towerBox = await inspector.boundingBox();
+  expect(towerBox).not.toBeNull();
+  expect(boxesIntersect(towerBox!, goalsBox!)).toBe(false);
+  expect(towerBox!.y).toBeGreaterThanOrEqual(goalsBox!.y + goalsBox!.height);
+  const scrollMetrics = await inspector
+    .locator(".inspection-scroll")
+    .evaluate((element) => ({
+      clientHeight: element.clientHeight,
+      scrollHeight: element.scrollHeight,
+    }));
+  expect(scrollMetrics.scrollHeight).toBeGreaterThan(
+    scrollMetrics.clientHeight,
+  );
 });
 
 test("keeps the overlay legend clear of the open and folded goals card", async ({

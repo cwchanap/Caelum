@@ -166,6 +166,8 @@ export function placeInspectorPopover({
   side: InspectorPopoverSide;
   /** Arrow position along its edge, in CSS px from the card's left/top. */
   arrowOffset: number;
+  /** Height limit applied when the card is placed below an occluder. */
+  maxHeight: number | undefined;
 } | null {
   if (!isPositive(card.width) || !isPositive(card.height)) {
     return null;
@@ -223,21 +225,29 @@ export function placeInspectorPopover({
     safeTop,
     Math.max(safeTop, safeBottom - card.height),
   );
+  let effectiveHeight = card.height;
+  let maxHeight: number | undefined;
   if (
     occluder !== undefined &&
     overlapsOccluder(placedLeft, placedTop, card, occluder)
   ) {
     const belowTop = occluder.top + occluder.height + INSPECTOR_POPOVER_GAP;
+    const belowHeight = safeBottom - belowTop;
+    const rightLeft = occluder.left + occluder.width + INSPECTOR_POPOVER_GAP;
     if (belowTop + card.height <= safeBottom) {
+      // Keep the limit after a capped measurement, or removing it would
+      // expand the same card and oscillate the placement.
       placedTop = belowTop;
-    } else {
-      // Very little vertical room remains under the card on a short stage;
-      // the only other clear rectangle is to its right.
-      const rightLeft = occluder.left + occluder.width + INSPECTOR_POPOVER_GAP;
-      if (rightLeft + card.width > safeRight) {
-        return null;
-      }
+      maxHeight = belowHeight;
+    } else if (rightLeft + card.width <= safeRight) {
+      // Keep the larger right-hand rectangle when the card fits there.
       placedLeft = rightLeft;
+    } else if (belowHeight > 0) {
+      placedTop = belowTop;
+      maxHeight = belowHeight;
+      effectiveHeight = belowHeight;
+    } else {
+      return null;
     }
   }
   // The arrow slides along its edge to the selected tile's center as the
@@ -247,12 +257,17 @@ export function placeInspectorPopover({
   const arrowOffset =
     side === "bottom"
       ? clamp(centerX - placedLeft, inset, Math.max(inset, card.width - inset))
-      : clamp(centerY - placedTop, inset, Math.max(inset, card.height - inset));
+      : clamp(
+          centerY - placedTop,
+          inset,
+          Math.max(inset, effectiveHeight - inset),
+        );
 
   return {
     left: placedLeft,
     top: placedTop,
     side,
     arrowOffset,
+    maxHeight,
   };
 }
