@@ -62,9 +62,9 @@
     items.find((item) => item.kind === "cursorBadge")?.a11yText ?? null,
   );
 
-  // How far a label rises above its anchor: the 8px gap, 16px line and 2px
-  // top/bottom padding of .map-text-item in styles.css.
-  const LABEL_RISE_PX = 28;
+  // How far a single-line label rises above its anchor: the 8px gap, 16px
+  // line, 4px vertical padding and 2px top/bottom border of .map-text-item.
+  const LABEL_RISE_PX = 30;
 
   // A readable label needs at least a few characters beyond its padding; a
   // clipped edge candidate must not win just because it misses the card.
