@@ -300,9 +300,16 @@
           addCandidate(!below, candidateSide);
         }
       }
+      const candidatesInSafeArea = candidates.filter(
+        (candidate) =>
+          candidate.top >= HUD_INSET.top &&
+          candidate.bottom <= (box?.height ?? 0) - HUD_INSET.bottom,
+      );
+      const placementPool =
+        candidatesInSafeArea.length > 0 ? candidatesInSafeArea : candidates;
       const chosen =
-        candidates.find((candidate) => cardOverlapArea(candidate) === 0) ??
-        candidates.reduce((best, candidate) =>
+        placementPool.find((candidate) => cardOverlapArea(candidate) === 0) ??
+        placementPool.reduce((best, candidate) =>
           cardOverlapArea(candidate) < cardOverlapArea(best) ? candidate : best,
         );
       return [
