@@ -333,15 +333,6 @@ export async function createGameRuntime(
   // dispatch is still pending the modal stays open, so a second action must
   // not queue another pause command behind it.
   let chapterResultsActionPending = false;
-  // Active city summary at the latest finish transition. A stored mark can be
-  // left over from an earlier run (reset clears goals, not the save), so only
-  // a summary updated after this transition proves its finish was saved.
-  let finishTransition: {
-    cityId: string;
-    chapterId: string;
-    savedAt: string;
-    chapterWasFinished: boolean;
-  } | null = null;
   const previewCoordinator = createPreviewCoordinator(backend);
   let nextRouteDraftInstanceId = 1;
   const activeRouteSaveTokens = new Set<string>();
@@ -703,19 +694,6 @@ export async function createGameRuntime(
       nextState.chapter?.finished === true &&
       state.chapter?.finished !== true;
     if (chapterJustFinished) {
-      const active = workingSave.getView().activeCity;
-      const chapter = nextState.chapter;
-      finishTransition =
-        active === null || chapter === null
-          ? null
-          : {
-              cityId: active.id,
-              chapterId: chapter.id,
-              savedAt: active.savedAt,
-              chapterWasFinished:
-                active.chapter?.id === chapter.id &&
-                active.chapter.finished === true,
-            };
       workingSave.markDirty("player");
       nextUi = { ...nextUi, chapterResultsOpen: true };
     }
@@ -1990,43 +1968,16 @@ export async function createGameRuntime(
         : { id: state.chapter.id, finished: state.chapter.finished },
   });
 
-  const chapterFinishIsStored = (): boolean => {
-    const active = workingSave.getView().activeCity;
-    const chapter = state.chapter;
-    if (active === null || chapter === null) return true;
-    const transition = finishTransition;
-    if (
-      transition === null ||
-      transition.cityId !== active.id ||
-      transition.chapterId !== chapter.id
-    ) {
-      return (
-        active.chapter?.id === chapter.id &&
-        active.chapter.finished === chapter.finished
-      );
-    }
-    if (chapter.finished !== true) return true;
-    const activeStoredFinished =
-      active.chapter?.id === chapter.id && active.chapter.finished === true;
-    if (!activeStoredFinished) return false;
-    if (!transition.chapterWasFinished) return true;
-    // A reset can start a new run while the old finished mark is still stored.
-    // Only a summary updated since the transition (new savedAt, or the
-    // successful save clearing the dirty flags) proves this finish was saved.
-    const view = workingSave.getView();
-    return (
-      active.savedAt !== transition.savedAt ||
-      (!view.dirty && !view.playerDirty)
-    );
-  };
-
+  // Finishing marks the city player-dirty; a save that captures the finish
+  // clears the dirty bit, so a still-dirty city is the one that needs storing.
   const requestChapterFinishSave = (): void => {
     if (dead) return;
     if (workingSave.isBusy()) {
       pendingFinishSave = true;
       return;
     }
-    if (chapterFinishIsStored()) return;
+    // Another path already stored the finish, or the city was replaced/removed.
+    if (!workingSave.getView().dirty) return;
     void workingSave.controller.save();
   };
 
