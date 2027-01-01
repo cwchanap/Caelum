@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { GAME_DAY_SECONDS } from "../../src/format";
+import type {
+  RuntimeController,
+  RuntimeTestSeam,
+} from "../../src/runtime/types";
 import {
   clickMapTile,
   createDefaultCity,
@@ -8,6 +12,13 @@ import {
   selectBuildLeaf,
   settleLayout,
 } from "./helpers";
+
+declare global {
+  interface Window {
+    /** The dev-only runtime handle `src/main.ts` installs for e2e. */
+    __caelumRuntime?: RuntimeController & RuntimeTestSeam;
+  }
+}
 
 // The 11-stop West End chapter loop from the plan: Davie, Burrard, Robson and
 // Denman each get one roadside stop, so one bus line serves all three goal
@@ -59,42 +70,7 @@ interface ChapterFacts {
 
 async function chapterFacts(page: Page): Promise<ChapterFacts> {
   return page.evaluate(() => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime?: {
-          getSnapshot: () => {
-            state: {
-              time: number;
-              day: number;
-              paused: boolean;
-              budget: number;
-              populationCount: number;
-              chapter: {
-                id: string;
-                finished: boolean;
-                growthWaitingForJobs: boolean;
-                goals: {
-                  kind: string;
-                  met: boolean;
-                  value: number;
-                  target: number;
-                }[];
-              } | null;
-              transit: {
-                routes: { id: string; vehicleIds: string[] }[];
-              };
-            };
-            persistence: {
-              activeCity: {
-                id: string;
-                name: string;
-                chapter: { id: string; finished: boolean } | null;
-              } | null;
-            };
-          };
-        };
-      }
-    ).__caelumRuntime;
+    const runtime = window.__caelumRuntime;
     if (!runtime) {
       throw new Error("window.__caelumRuntime is unavailable");
     }
@@ -123,26 +99,24 @@ async function chapterFacts(page: Page): Promise<ChapterFacts> {
 
 async function presentStopPositions(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime: {
-          getSnapshot: () => {
-            state: {
-              transit: {
-                stops: {
-                  status: string;
-                  position: { x: number; y: number };
-                }[];
-              };
-            };
-          };
-        };
-      }
-    ).__caelumRuntime;
+    const runtime = window.__caelumRuntime;
+    if (!runtime) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
     return runtime
       .getSnapshot()
       .state.transit.stops.filter((stop) => stop.status === "present")
       .map((stop) => `${stop.position.x},${stop.position.y}`);
+  });
+}
+
+async function listCities(page: Page) {
+  return page.evaluate(async () => {
+    const runtime = window.__caelumRuntime;
+    if (!runtime) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
+    return runtime.persistence.listCities();
   });
 }
 
@@ -296,15 +270,10 @@ async function pauseIfRunning(page: Page): Promise<void> {
 
 async function tickToNextGrowthMark(page: Page): Promise<ChapterFacts> {
   await page.evaluate(async (interval) => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime: {
-          getSnapshot: () => { state: { time: number; paused: boolean } };
-          togglePause: () => Promise<unknown>;
-          tick: (deltaSeconds: number) => Promise<unknown>;
-        };
-      }
-    ).__caelumRuntime;
+    const runtime = window.__caelumRuntime;
+    if (!runtime) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
     let snapshot = runtime.getSnapshot();
     if (snapshot.state.paused) {
       await runtime.togglePause();
@@ -323,17 +292,10 @@ async function tickToTime(
 ): Promise<ChapterFacts> {
   await page.evaluate(
     async ({ targetTime: target }) => {
-      const runtime = (
-        window as unknown as {
-          __caelumRuntime: {
-            getSnapshot: () => {
-              state: { time: number; paused: boolean; chapter: unknown };
-            };
-            togglePause: () => Promise<unknown>;
-            tick: (deltaSeconds: number) => Promise<unknown>;
-          };
-        }
-      ).__caelumRuntime;
+      const runtime = window.__caelumRuntime;
+      if (!runtime) {
+        throw new Error("window.__caelumRuntime is unavailable");
+      }
       let snapshot = runtime.getSnapshot();
       if (snapshot.state.paused) {
         await runtime.togglePause();
@@ -353,21 +315,10 @@ async function tickToTime(
 
 async function tickUntilChapterFinished(page: Page): Promise<ChapterFacts> {
   await page.evaluate(async () => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime: {
-          getSnapshot: () => {
-            state: {
-              time: number;
-              paused: boolean;
-              chapter: { finished: boolean } | null;
-            };
-          };
-          togglePause: () => Promise<unknown>;
-          tick: (deltaSeconds: number) => Promise<unknown>;
-        };
-      }
-    ).__caelumRuntime;
+    const runtime = window.__caelumRuntime;
+    if (!runtime) {
+      throw new Error("window.__caelumRuntime is unavailable");
+    }
     let snapshot = runtime.getSnapshot();
     if (snapshot.state.paused && snapshot.state.chapter?.finished !== true) {
       await runtime.togglePause();
@@ -644,21 +595,7 @@ test("names a new chapter city West End 2 when an ordinary West End city exists"
   expect(facts.activeCityName).toBe("West End 2");
   expect(facts.activeCityChapter).toEqual({ id: "westEnd", finished: false });
 
-  const listed = await page.evaluate(async () => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime: {
-          persistence: {
-            listCities: () => Promise<
-              | { ok: true; value: { name: string; chapter: unknown }[] }
-              | { ok: false; error: unknown }
-            >;
-          };
-        };
-      }
-    ).__caelumRuntime;
-    return runtime.persistence.listCities();
-  });
+  const listed = await listCities(page);
   expect(listed.ok).toBe(true);
   if (!listed.ok) throw new Error("listCities failed");
   const ordinary = listed.value.find((city) => city.name === "West End");
@@ -679,21 +616,7 @@ test("ordinary New City on the West End map has no chapter UI or chapter mark", 
   expect(facts.chapter).toBeNull();
   expect(facts.activeCityChapter).toBeNull();
 
-  const listed = await page.evaluate(async () => {
-    const runtime = (
-      window as unknown as {
-        __caelumRuntime: {
-          persistence: {
-            listCities: () => Promise<
-              | { ok: true; value: { name: string; chapter: unknown }[] }
-              | { ok: false; error: unknown }
-            >;
-          };
-        };
-      }
-    ).__caelumRuntime;
-    return runtime.persistence.listCities();
-  });
+  const listed = await listCities(page);
   expect(listed.ok).toBe(true);
   if (!listed.ok) throw new Error("listCities failed");
   expect(listed.value).toHaveLength(1);
