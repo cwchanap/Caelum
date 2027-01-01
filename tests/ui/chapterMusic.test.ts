@@ -203,4 +203,24 @@ describe("chapterMusic", () => {
     expect(context.sources).toHaveLength(0);
     music.dispose();
   });
+
+  it("retries a transient fetch failure when music is activated again", async () => {
+    const { options, fetchAudio } = fakeAudio();
+    fetchAudio.mockRejectedValueOnce(new Error("network down"));
+    const context = new FakeAudioContext();
+    const music = createChapterMusic({
+      ...options(),
+      createAudioContext: () => context as unknown as AudioContext,
+    });
+    music.setActive(true);
+    await vi.waitFor(() => expect(fetchAudio).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(context.sources).toHaveLength(0);
+
+    music.setActive(false);
+    music.setActive(true);
+    await vi.waitFor(() => expect(context.sources).toHaveLength(1));
+    expect(fetchAudio).toHaveBeenCalledTimes(2);
+    music.dispose();
+  });
 });

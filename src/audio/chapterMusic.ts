@@ -128,7 +128,10 @@ export function createChapterMusic(
         decodedBuffer = buffer;
         return buffer;
       } catch {
-        // Fetch, decode or playback failure leaves the game silent.
+        // Fetch, decode or playback failure leaves the game silent. The next
+        // activation may retry: a transient network or decode failure is not a
+        // permanent negative cache.
+        loadPromise = null;
         return null;
       }
     })();
