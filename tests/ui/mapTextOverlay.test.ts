@@ -1222,4 +1222,119 @@ describe("MapTextOverlay", () => {
     ).toBeNull();
     covered.unmount();
   });
+
+  it("moves a failed-leg label beside the goals card when neither tile side clears it", async () => {
+    const base = createTestGameState();
+    const state = {
+      ...base,
+      transit: {
+        ...base.transit,
+        stops: ["a", "b"].map((id, index) => ({
+          id,
+          kind: "busStop" as const,
+          status: "present" as const,
+          position: { x: 12 + index * 4, y: 12 },
+          platforms: [],
+        })),
+        routes: [
+          {
+            id: "route-001",
+            name: "Route 1",
+            color: "#e04f39",
+            stopIds: ["a", "b"],
+            vehicleIds: [],
+            active: true,
+            pattern: "loop" as const,
+            revision: 1,
+            legs: [
+              {
+                fromWaypointId: "a",
+                toWaypointId: "b",
+                direction: "loop" as const,
+                kind: "service" as const,
+                status: "networkDisconnected" as const,
+                currentPath: null,
+                lastValidPath: null,
+                estimatedSeconds: null,
+                failureReason: "networkDisconnected" as const,
+              },
+            ],
+            pathBroken: true,
+            targetHeadwaySeconds: null,
+            serviceMetrics: null,
+          },
+        ],
+      },
+      chapter: {
+        id: "westEnd" as const,
+        goals: [
+          { kind: "streets" as const, met: false, value: 0, target: 3 },
+          { kind: "residents" as const, met: false, value: 0, target: 80 },
+          {
+            kind: "transitShare" as const,
+            met: false,
+            value: 0,
+            target: 50,
+          },
+        ],
+        finished: false,
+        growthWaitingForJobs: false,
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = { zoom: 2, center: { x: 15.7, y: 12.5 } };
+    // Narrower than the 900px inset threshold: the open card overlaps the map
+    // without reserving a left inset.
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 0 },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerX = transform.offsetX + 14.5 * tilePx;
+    const markerY = transform.offsetY + 12.5 * tilePx;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeGreaterThan(card.left + card.width);
+    expect(markerY).toBeGreaterThan(card.top);
+    expect(markerY).toBeLessThan(card.top + card.height);
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    // The centred label overlaps the card above and below; extending to the
+    // right of the marker clears the card horizontally.
+    expect(label.classList.contains("map-text-side-left")).toBe(true);
+    expect(label.classList.contains("map-text-below")).toBe(false);
+    expect(parseFloat(label.style.left)).toBeCloseTo(markerX);
+    expect(parseFloat(label.style.left)).toBeGreaterThan(
+      card.left + card.width,
+    );
+    expect(parseFloat(label.style.top)).toBeCloseTo(
+      transform.offsetY + 12 * tilePx,
+    );
+    unmount();
+  });
 });

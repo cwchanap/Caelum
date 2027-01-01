@@ -215,43 +215,107 @@
           : spaceRight >= spaceLeft
             ? ("left" as const)
             : ("right" as const);
-      const maxWidth =
-        side === "center"
-          ? spaceCenter
-          : side === "left"
-            ? spaceRight
-            : spaceLeft;
-      // A visible label must not sit behind the measured goals card: when its
-      // normal (above-tile) box intersects the card, flip it below the tile.
-      const renderedWidth = Math.min(width, maxWidth);
-      const labelLeft =
-        side === "center"
-          ? left - renderedWidth / 2
-          : side === "left"
-            ? left
-            : left - renderedWidth;
       const labelHeight =
         LABEL_RISE_PX - 8 + (note === undefined ? 0 : NOTE_LINE_PX);
-      const aboveTop = tileTop - LABEL_RISE_PX;
-      const overlapsCard =
-        occluder !== undefined &&
-        !below &&
-        labelLeft < occluder.left + occluder.width &&
-        labelLeft + renderedWidth > occluder.left &&
-        aboveTop < occluder.top + occluder.height &&
-        aboveTop + labelHeight > occluder.top;
-      const placedBelow = below || overlapsCard;
+      const sideMaxWidth = (candidateSide: "left" | "center" | "right") =>
+        candidateSide === "center"
+          ? spaceCenter
+          : candidateSide === "left"
+            ? spaceRight
+            : spaceLeft;
+      const labelBox = (
+        candidateBelow: boolean,
+        candidateSide: "left" | "center" | "right",
+      ) => {
+        const candidateMaxWidth = sideMaxWidth(candidateSide);
+        const renderedWidth = Math.min(width, candidateMaxWidth);
+        const labelLeft =
+          candidateSide === "center"
+            ? left - renderedWidth / 2
+            : candidateSide === "left"
+              ? left
+              : left - renderedWidth;
+        const boxTop = candidateBelow
+          ? tileTop +
+            (viewportAnchor === undefined ? tileSize * transform.scale : 0) +
+            8
+          : tileTop - LABEL_RISE_PX - (note === undefined ? 0 : NOTE_LINE_PX);
+        return {
+          below: candidateBelow,
+          side: candidateSide,
+          maxWidth: candidateMaxWidth,
+          left: labelLeft,
+          right: labelLeft + renderedWidth,
+          top: boxTop,
+          bottom: boxTop + labelHeight,
+        };
+      };
+      const cardOverlapArea = (candidate: ReturnType<typeof labelBox>) => {
+        if (occluder === undefined) return 0;
+        const overlapWidth =
+          Math.min(candidate.right, occluder.left + occluder.width) -
+          Math.max(candidate.left, occluder.left);
+        const overlapHeight =
+          Math.min(candidate.bottom, occluder.top + occluder.height) -
+          Math.max(candidate.top, occluder.top);
+        return overlapWidth > 0 && overlapHeight > 0
+          ? overlapWidth * overlapHeight
+          : 0;
+      };
+      // A visible label must not sit behind the measured goals card: prefer
+      // its normal placement, then the opposite tile side, then the side
+      // facing away from the card, and keep the smallest overlap as a last
+      // resort when no placement clears it.
+      const candidates = [labelBox(below, side)];
+      const addCandidate = (
+        candidateBelow: boolean,
+        candidateSide: "left" | "center" | "right",
+      ) => {
+        if (
+          !candidates.some(
+            (candidate) =>
+              candidate.below === candidateBelow &&
+              candidate.side === candidateSide,
+          )
+        ) {
+          candidates.push(labelBox(candidateBelow, candidateSide));
+        }
+      };
+      if (occluder !== undefined) {
+        addCandidate(!below, side);
+        const awaySide =
+          left > occluder.left + occluder.width
+            ? ("left" as const)
+            : left < occluder.left
+              ? ("right" as const)
+              : undefined;
+        for (const candidateSide of [
+          awaySide,
+          "left",
+          "right",
+          "center",
+        ] as const) {
+          if (candidateSide === undefined) continue;
+          addCandidate(below, candidateSide);
+          addCandidate(!below, candidateSide);
+        }
+      }
+      const chosen =
+        candidates.find((candidate) => cardOverlapArea(candidate) === 0) ??
+        candidates.reduce((best, candidate) =>
+          cardOverlapArea(candidate) < cardOverlapArea(best) ? candidate : best,
+        );
       return [
         {
           ...item,
           left,
-          top: placedBelow
+          top: chosen.below
             ? tileTop +
               (viewportAnchor === undefined ? tileSize * transform.scale : 0)
             : tileTop,
-          below: placedBelow,
-          side,
-          maxWidth,
+          below: chosen.below,
+          side: chosen.side,
+          maxWidth: chosen.maxWidth,
         },
       ];
     });
