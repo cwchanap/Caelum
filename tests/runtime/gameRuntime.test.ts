@@ -10666,6 +10666,49 @@ describe("chapter finish", () => {
     });
   });
 
+  it("does not immediately retry when an in-flight save capturing the finish fails", async () => {
+    const failures = createMemoryCitySaveStoreFailureControls();
+    const store = createMemoryCitySaveStore({ failures });
+    await seed(
+      store,
+      record(
+        CHAPTER_CITY,
+        fullRustSnapshot({ paused: true, chapter: OPEN_CHAPTER }),
+      ),
+    );
+    const updateCity = vi.spyOn(store, "updateCity");
+    const backend = createChapterBackend(OPEN_CHAPTER);
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+      saveStore: store,
+      initialCity: CHAPTER_CITY,
+      now: () => FINISHED_SAVED_AT,
+    });
+
+    backend.setSnapshot(
+      fullRustSnapshot({ paused: false, chapter: FINISHED_CHAPTER }),
+    );
+    failures.failNext("updateCity", "failed");
+    const tick = runtime.tick(1);
+    const save = runtime.persistence.save();
+    await expect(save).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "store", error: { operation: "updateCity" } },
+    });
+    await tick;
+    await flushAllPromises();
+
+    expect(updateCity).toHaveBeenCalledTimes(1);
+    expect(runtime.getSnapshot().persistence).toMatchObject({
+      busy: false,
+      dirty: true,
+      playerDirty: true,
+      save: "failed",
+    });
+  });
+
   it("keeps the results card and player-edited leave prompt when the immediate finish save fails", async () => {
     const failures = createMemoryCitySaveStoreFailureControls();
     const store = createMemoryCitySaveStore({ failures });

@@ -1962,10 +1962,16 @@ export async function createGameRuntime(
       }
     },
     isRuntimeDead: () => dead,
-    chapterMark: () =>
-      state.chapter === null
-        ? null
-        : { id: state.chapter.id, finished: state.chapter.finished },
+    chapterMark: () => {
+      if (state.chapter === null) return null;
+      const mark = { id: state.chapter.id, finished: state.chapter.finished };
+      // `chapterMark` is read only while a save captures the snapshot. Once
+      // that capture contains the finish, the in-flight save owns the write
+      // attempt even if the store fails; autosave or Retry owns recovery, so
+      // the busy-gate release must not fire a duplicate save back-to-back.
+      if (mark.finished) pendingFinishSave = false;
+      return mark;
+    },
   });
 
   // Finishing marks the city player-dirty; a save that captures the finish
