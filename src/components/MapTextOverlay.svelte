@@ -149,7 +149,7 @@
     );
     const safeTop = HUD_INSET.top;
     const safeBottom = safeTop + safeHeight;
-    const placedFloatingBoxes: Array<{
+    const placedFailureBoxes: Array<{
       left: number;
       right: number;
       top: number;
@@ -284,6 +284,21 @@
           leaderCrossesCard: false,
         };
       };
+      const placedFailureOverlapArea = (candidate: LabelPlacement) => {
+        let area = 0;
+        for (const placedBox of placedFailureBoxes) {
+          const overlapWidth =
+            Math.min(candidate.right, placedBox.right) -
+            Math.max(candidate.left, placedBox.left);
+          const overlapHeight =
+            Math.min(candidate.bottom, placedBox.bottom) -
+            Math.max(candidate.top, placedBox.top);
+          if (overlapWidth > 0 && overlapHeight > 0) {
+            area += overlapWidth * overlapHeight;
+          }
+        }
+        return area;
+      };
       const cardOverlapArea = (candidate: LabelPlacement) => {
         if (occluder === undefined) return 0;
         const overlapWidth =
@@ -386,7 +401,7 @@
             const renderedWidth = Math.min(width, availableWidth);
             const boxRight = boxLeft + renderedWidth;
             const collidesWithPlaced = (candidateTop: number) =>
-              placedFloatingBoxes.some(
+              placedFailureBoxes.some(
                 (placedBox) =>
                   boxLeft < placedBox.right &&
                   boxRight > placedBox.left &&
@@ -500,13 +515,20 @@
       const clearCandidates = clearPool.filter(
         (candidate) => cardOverlapArea(candidate) === 0,
       );
-      const clearWithoutHiddenLeader = clearCandidates.filter(
+      const placedClearCandidates = clearCandidates.filter(
+        (candidate) => placedFailureOverlapArea(candidate) === 0,
+      );
+      const clearAvailable =
+        placedClearCandidates.length > 0
+          ? placedClearCandidates
+          : clearCandidates;
+      const clearWithoutHiddenLeader = clearAvailable.filter(
         (candidate) => !candidate.leaderCrossesCard,
       );
       const clearChoice =
         clearWithoutHiddenLeader.length > 0
           ? clearWithoutHiddenLeader
-          : clearCandidates;
+          : clearAvailable;
       // Keep a readable clear placement that fits the guidance ahead of an
       // anchored edge candidate that would only show a few characters.
       const clearFit = clearChoice.find(
@@ -536,7 +558,7 @@
         );
         const dx = targetX - left;
         const dy = targetY - markerCenterY;
-        placedFloatingBoxes.push({
+        placedFailureBoxes.push({
           left: chosen.left,
           right: chosen.right,
           top: chosen.top,
@@ -560,6 +582,14 @@
             },
           },
         ];
+      }
+      if (item.kind === "routeFailure") {
+        placedFailureBoxes.push({
+          left: chosen.left,
+          right: chosen.right,
+          top: chosen.top,
+          bottom: chosen.bottom,
+        });
       }
       return [
         {
