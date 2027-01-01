@@ -70,6 +70,17 @@
   // clipped edge candidate must not win just because it misses the card.
   const MIN_LABEL_WIDTH_PX = PAD_PX + CHAR_PX * 4;
 
+  type LabelPlacement = {
+    below: boolean;
+    side: "left" | "center" | "right";
+    maxWidth: number;
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    floating: boolean;
+  };
+
   // A cursor-badge note renders as a second block line, so the rise gains
   // exactly one .map-text-item line height (16px in styles.css).
   const NOTE_LINE_PX = 16;
@@ -96,6 +107,13 @@
     below: boolean;
     side: "left" | "center" | "right";
     maxWidth: number | null;
+    floating?: boolean;
+    leader?: {
+      x1: number;
+      y1: number;
+      length: number;
+      angle: number;
+    };
   };
 
   const leftInset = $derived(
@@ -127,6 +145,8 @@
       0,
       (box?.height ?? 0) - HUD_INSET.top - HUD_INSET.bottom,
     );
+    const safeTop = HUD_INSET.top;
+    const safeBottom = safeTop + safeHeight;
     return items.flatMap((item): PlacedItem[] => {
       const viewportAnchor =
         item.kind === "cursorBadge" ? item.viewportAnchor : undefined;
@@ -230,7 +250,7 @@
       const labelBox = (
         candidateBelow: boolean,
         candidateSide: "left" | "center" | "right",
-      ) => {
+      ): LabelPlacement => {
         const candidateMaxWidth = sideMaxWidth(candidateSide);
         const renderedWidth = Math.min(width, candidateMaxWidth);
         const labelLeft =
@@ -252,9 +272,10 @@
           right: labelLeft + renderedWidth,
           top: boxTop,
           bottom: boxTop + labelHeight,
+          floating: false,
         };
       };
-      const cardOverlapArea = (candidate: ReturnType<typeof labelBox>) => {
+      const cardOverlapArea = (candidate: LabelPlacement) => {
         if (occluder === undefined) return 0;
         const overlapWidth =
           Math.min(candidate.right, occluder.left + occluder.width) -
@@ -268,9 +289,10 @@
       };
       // A visible label must not sit behind the measured goals card: prefer
       // its normal placement, then the opposite tile side, then the side
-      // facing away from the card, and keep the smallest overlap as a last
-      // resort when no placement clears it.
-      const candidates = [labelBox(below, side)];
+      // facing away from the card. If all anchored placements are covered or
+      // clipped, place the failed-leg guidance outside the card, aligned to
+      // its marker, and keep that marker-to-label leader visible.
+      const candidates: LabelPlacement[] = [labelBox(below, side)];
       const addCandidate = (
         candidateBelow: boolean,
         candidateSide: "left" | "center" | "right",
@@ -303,11 +325,101 @@
           addCandidate(below, candidateSide);
           addCandidate(!below, candidateSide);
         }
+        if (item.kind === "routeFailure") {
+          const tilePx = tileSize * transform.scale;
+          const cardRight = occluder.left + occluder.width;
+          const cardBottom = occluder.top + occluder.height;
+          const stripWidth = safeRight - safeLeft;
+          const addFloating = (
+            boxLeft: number,
+            boxTop: number,
+            availableWidth: number,
+          ) => {
+            const renderedWidth = Math.min(width, availableWidth);
+            candidates.push({
+              below: false,
+              side: "center",
+              maxWidth: availableWidth,
+              left: boxLeft,
+              right: boxLeft + renderedWidth,
+              top: boxTop,
+              bottom: boxTop + labelHeight,
+              floating: true,
+            });
+          };
+          const belowTop = cardBottom + EDGE_PX;
+          if (
+            stripWidth >= MIN_LABEL_WIDTH_PX &&
+            safeBottom - belowTop >= labelHeight
+          ) {
+            const renderedWidth = Math.min(width, stripWidth);
+            addFloating(
+              Math.min(
+                Math.max(left - renderedWidth / 2, safeLeft),
+                safeRight - renderedWidth,
+              ),
+              belowTop,
+              stripWidth,
+            );
+          }
+          const aboveBottom = occluder.top - EDGE_PX;
+          if (
+            stripWidth >= MIN_LABEL_WIDTH_PX &&
+            aboveBottom - safeTop >= labelHeight
+          ) {
+            const renderedWidth = Math.min(width, stripWidth);
+            addFloating(
+              Math.min(
+                Math.max(left - renderedWidth / 2, safeLeft),
+                safeRight - renderedWidth,
+              ),
+              aboveBottom - labelHeight,
+              stripWidth,
+            );
+          }
+          const clampedBoxTop = (candidateBelow: boolean) => {
+            const preferredTop = candidateBelow
+              ? tileTop + tilePx + 8
+              : tileTop - LABEL_RISE_PX;
+            if (
+              preferredTop >= safeTop &&
+              preferredTop + labelHeight <= safeBottom
+            ) {
+              return preferredTop;
+            }
+            const flippedTop = candidateBelow
+              ? tileTop - LABEL_RISE_PX
+              : tileTop + tilePx + 8;
+            if (
+              flippedTop >= safeTop &&
+              flippedTop + labelHeight <= safeBottom
+            ) {
+              return flippedTop;
+            }
+            return Math.min(
+              Math.max(preferredTop, safeTop),
+              Math.max(safeTop, safeBottom - labelHeight),
+            );
+          };
+          const rightLeft = cardRight + EDGE_PX;
+          const rightWidth = safeRight - rightLeft;
+          if (rightWidth >= MIN_LABEL_WIDTH_PX) {
+            addFloating(rightLeft, clampedBoxTop(below), rightWidth);
+          }
+          const leftWidth = occluder.left - EDGE_PX - safeLeft;
+          if (leftWidth >= MIN_LABEL_WIDTH_PX) {
+            const renderedWidth = Math.min(width, leftWidth);
+            addFloating(
+              occluder.left - EDGE_PX - renderedWidth,
+              clampedBoxTop(below),
+              leftWidth,
+            );
+          }
+        }
       }
       const candidatesInSafeArea = candidates.filter(
         (candidate) =>
-          candidate.top >= HUD_INSET.top &&
-          candidate.bottom <= (box?.height ?? 0) - HUD_INSET.bottom,
+          candidate.top >= safeTop && candidate.bottom <= safeBottom,
       );
       const placementPool =
         candidatesInSafeArea.length > 0 ? candidatesInSafeArea : candidates;
@@ -320,6 +432,35 @@
         clearPool.reduce((best, candidate) =>
           cardOverlapArea(candidate) < cardOverlapArea(best) ? candidate : best,
         );
+      if (chosen.floating) {
+        const markerCenterY =
+          transform.offsetY +
+          (item.anchor.y + 0.5) * tileSize * transform.scale;
+        const targetX = Math.min(Math.max(left, chosen.left), chosen.right);
+        const targetY = Math.min(
+          Math.max(markerCenterY, chosen.top),
+          chosen.bottom,
+        );
+        const dx = targetX - left;
+        const dy = targetY - markerCenterY;
+        return [
+          {
+            ...item,
+            left: chosen.left,
+            top: chosen.top,
+            below: false,
+            side: "center",
+            maxWidth: chosen.maxWidth,
+            floating: true,
+            leader: {
+              x1: left,
+              y1: markerCenterY,
+              length: Math.hypot(dx, dy),
+              angle: Math.atan2(dy, dx),
+            },
+          },
+        ];
+      }
       return [
         {
           ...item,
@@ -394,12 +535,20 @@
     {/each}
   </div>
   {#each placed as item, index (index)}
+    {#if item.leader}
+      <span
+        class="map-text-leader"
+        style="left: {item.leader.x1}px; top: {item.leader.y1}px; width: {item
+          .leader.length}px; transform: rotate({item.leader.angle}rad)"
+      ></span>
+    {/if}
     <span
       class={[
         "map-text-item",
-        item.below && "map-text-below",
-        item.side === "left" && "map-text-side-left",
-        item.side === "right" && "map-text-side-right",
+        !item.floating && item.below && "map-text-below",
+        !item.floating && item.side === "left" && "map-text-side-left",
+        !item.floating && item.side === "right" && "map-text-side-right",
+        item.floating && "map-text-away",
         item.kind === "cursorBadge" &&
           item.tone === "warning" &&
           "map-text-warning",
