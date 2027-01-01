@@ -59,6 +59,63 @@ async function renderOverlay(
   return result;
 }
 
+function brokenChapterState(
+  stops: [{ x: number; y: number }, { x: number; y: number }],
+) {
+  const base = createTestGameState();
+  return {
+    ...base,
+    transit: {
+      ...base.transit,
+      stops: stops.map((position, index) => ({
+        id: index === 0 ? "a" : "b",
+        kind: "busStop" as const,
+        status: "present" as const,
+        position,
+        platforms: [],
+      })),
+      routes: [
+        {
+          id: "route-001",
+          name: "Route 1",
+          color: "#e04f39",
+          stopIds: ["a", "b"],
+          vehicleIds: [],
+          active: true,
+          pattern: "loop" as const,
+          revision: 1,
+          legs: [
+            {
+              fromWaypointId: "a",
+              toWaypointId: "b",
+              direction: "loop" as const,
+              kind: "service" as const,
+              status: "networkDisconnected" as const,
+              currentPath: null,
+              lastValidPath: null,
+              estimatedSeconds: null,
+              failureReason: "networkDisconnected" as const,
+            },
+          ],
+          pathBroken: true,
+          targetHeadwaySeconds: null,
+          serviceMetrics: null,
+        },
+      ],
+    },
+    chapter: {
+      id: "westEnd" as const,
+      goals: [
+        { kind: "streets" as const, met: false, value: 0, target: 3 },
+        { kind: "residents" as const, met: false, value: 0, target: 80 },
+        { kind: "transitShare" as const, met: false, value: 0, target: 50 },
+      ],
+      finished: false,
+      growthWaitingForJobs: false,
+    },
+  };
+}
+
 describe("MapTextOverlay", () => {
   it("keeps a name longer than its street inside the map", async () => {
     const state = withRoads(createTestGameState(), [
@@ -1334,6 +1391,70 @@ describe("MapTextOverlay", () => {
     );
     expect(parseFloat(label.style.top)).toBeCloseTo(
       transform.offsetY + 12 * tilePx,
+    );
+    unmount();
+  });
+
+  it("keeps a near-top failed-leg label out of the top HUD and off the goals card", async () => {
+    const state = brokenChapterState([
+      { x: 12, y: 0 },
+      { x: 16, y: 0 },
+    ]);
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = { zoom: 2, center: { x: 15.7, y: 5.2 } };
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 0 },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerX = transform.offsetX + 14.5 * tilePx;
+    const markerY = transform.offsetY + 0.5 * tilePx;
+    const tileTop = transform.offsetY;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeGreaterThan(card.left + card.width);
+    expect(markerY).toBeGreaterThanOrEqual(HUD_INSET.top);
+    expect(markerY).toBeLessThan(card.top + card.height);
+    expect(tileTop - 28).toBeLessThan(HUD_INSET.top);
+    expect(tileTop + tilePx + 8).toBeGreaterThan(card.top);
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    // Above the tile would clear the card but sit under the top HUD, so the
+    // label stays below and extends to the right of the marker.
+    expect(label.classList.contains("map-text-below")).toBe(true);
+    expect(label.classList.contains("map-text-side-left")).toBe(true);
+    expect(parseFloat(label.style.left)).toBeCloseTo(markerX);
+    expect(parseFloat(label.style.left)).toBeGreaterThan(
+      card.left + card.width,
+    );
+    expect(parseFloat(label.style.top)).toBeCloseTo(tileTop + tilePx);
+    expect(parseFloat(label.style.top) + 8).toBeGreaterThanOrEqual(
+      HUD_INSET.top,
     );
     unmount();
   });
