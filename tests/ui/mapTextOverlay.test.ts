@@ -18,6 +18,7 @@ import {
 } from "../helpers/gameState";
 import { createDraft } from "../../src/ui/routeDraft";
 import { createUiState, type UiState } from "../../src/ui/uiState";
+import type { TransitPath } from "../../src/domain/types";
 import {
   pointsOnColumn,
   pointsOnRow,
@@ -59,8 +60,29 @@ async function renderOverlay(
   return result;
 }
 
+function pathThrough(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): TransitPath {
+  return {
+    kind: "road",
+    steps: [
+      {
+        position: from,
+        enteringHeading: "east",
+        leavingHeading: "east",
+        movement: "straight",
+        geometry: { kind: "line", from, to },
+        travelSeconds: 1,
+      },
+    ],
+    totalTravelSeconds: 1,
+  };
+}
+
 function brokenChapterState(
   stops: [{ x: number; y: number }, { x: number; y: number }],
+  failureReason: "networkDisconnected" | "roadCut" = "networkDisconnected",
 ) {
   const base = createTestGameState();
   return {
@@ -94,7 +116,7 @@ function brokenChapterState(
               currentPath: null,
               lastValidPath: null,
               estimatedSeconds: null,
-              failureReason: "networkDisconnected" as const,
+              failureReason,
             },
           ],
           pathBroken: true,
@@ -1524,6 +1546,215 @@ describe("MapTextOverlay", () => {
     expect(leader).not.toBeNull();
     expect(parseFloat(leader.style.left)).toBeCloseTo(markerX);
     expect(parseFloat(leader.style.width)).toBeGreaterThan(0);
+    unmount();
+  });
+
+  it("prefers a full floating label over a clipped right-edge failed-leg label", async () => {
+    const state = brokenChapterState(
+      [
+        { x: 1, y: 12 },
+        { x: 5, y: 12 },
+      ],
+      "roadCut",
+    );
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = {
+      zoom: 2,
+      center: { x: -2.84, y: 16.31 },
+      retained: true,
+    };
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 0 },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerX = transform.offsetX + 3.5 * tilePx;
+    const markerY = transform.offsetY + 12.5 * tilePx;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeGreaterThan(card.left + card.width);
+    expect(markerX).toBeGreaterThan(box.width - 8 - 50);
+    expect(markerY).toBeGreaterThan(card.top);
+    expect(markerY).toBeLessThan(card.top + card.height);
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    const estimatedWidth = (label.textContent?.length ?? 0) * 7.5 + 16;
+    // The 46px right-edge place would show only a truncated stub; the
+    // full-width floating placement below the card is readable.
+    expect(estimatedWidth).toBeGreaterThan(600);
+    expect(label.classList.contains("map-text-away")).toBe(true);
+    expect(label.classList.contains("map-text-side-left")).toBe(false);
+    expect(parseFloat(label.style.maxWidth)).toBeGreaterThanOrEqual(
+      estimatedWidth,
+    );
+    expect(parseFloat(label.style.top)).toBe(card.top + card.height + 8);
+    unmount();
+  });
+
+  it("separates floating labels for two failed legs near the left edge", async () => {
+    const baseState = brokenChapterState([
+      { x: 1, y: 1 },
+      { x: 5, y: 1 },
+    ]);
+    const route = baseState.transit.routes[0];
+    const state = {
+      ...baseState,
+      transit: {
+        ...baseState.transit,
+        routes: [
+          {
+            ...route,
+            legs: [
+              {
+                ...route.legs[0],
+                fromWaypointId: "a",
+                toWaypointId: "b",
+                failureReason: "roadCut" as const,
+                lastValidPath: pathThrough({ x: 1, y: 1 }, { x: 5, y: 1 }),
+              },
+              {
+                ...route.legs[0],
+                fromWaypointId: "b",
+                toWaypointId: "a",
+                failureReason: "oneWayNoReturn" as const,
+                lastValidPath: pathThrough({ x: 1, y: 5 }, { x: 5, y: 5 }),
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = {
+      zoom: 2,
+      center: { x: 10.68, y: 5.31 },
+      retained: true,
+    };
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const labels = [
+      ...document.querySelectorAll('.map-text-item[data-kind="routeFailure"]'),
+    ] as HTMLElement[];
+    expect(labels).toHaveLength(2);
+    expect(
+      labels.every((label) => label.classList.contains("map-text-away")),
+    ).toBe(true);
+    const tops = labels.map((label) => parseFloat(label.style.top));
+    expect(new Set(tops).size).toBe(2);
+    expect(Math.abs(tops[1]! - tops[0]!)).toBeGreaterThanOrEqual(20);
+    expect(labels[0]!.textContent).not.toBe(labels[1]!.textContent);
+    expect(document.querySelectorAll(".map-text-leader")).toHaveLength(2);
+    unmount();
+  });
+
+  it("keeps the leader clear when the marker sits above the goals card", async () => {
+    const state = brokenChapterState([
+      { x: 1, y: 0 },
+      { x: 5, y: 0 },
+    ]);
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = {
+      zoom: 2,
+      center: { x: 8.22, y: 5.524 },
+      retained: true,
+    };
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 0 },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerX = transform.offsetX + 3.5 * tilePx;
+    const markerY = transform.offsetY + 0.5 * tilePx;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeGreaterThan(card.left);
+    expect(markerX).toBeLessThan(card.left + card.width);
+    expect(markerY).toBeGreaterThanOrEqual(HUD_INSET.top);
+    expect(markerY).toBeLessThan(card.top);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    expect(label.classList.contains("map-text-away")).toBe(true);
+    const labelLeft = parseFloat(label.style.left);
+    const labelTop = parseFloat(label.style.top);
+    // Side placement beside the card keeps the horizontal leader above it.
+    expect(labelLeft).toBeGreaterThan(card.left + card.width);
+    expect(labelTop).toBeGreaterThanOrEqual(HUD_INSET.top);
+    expect(labelTop + 20).toBeGreaterThan(markerY);
+    const leader = document.querySelector(".map-text-leader") as HTMLElement;
+    expect(leader).not.toBeNull();
+    expect(parseFloat(leader.style.left)).toBeCloseTo(markerX);
+    expect(parseFloat(leader.style.top)).toBeCloseTo(markerY);
+    expect(markerY).toBeLessThan(card.top);
     unmount();
   });
 });
