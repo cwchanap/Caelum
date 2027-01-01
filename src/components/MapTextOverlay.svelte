@@ -221,15 +221,35 @@
           : side === "left"
             ? spaceRight
             : spaceLeft;
+      // A visible label must not sit behind the measured goals card: when its
+      // normal (above-tile) box intersects the card, flip it below the tile.
+      const renderedWidth = Math.min(width, maxWidth);
+      const labelLeft =
+        side === "center"
+          ? left - renderedWidth / 2
+          : side === "left"
+            ? left
+            : left - renderedWidth;
+      const labelHeight =
+        LABEL_RISE_PX - 8 + (note === undefined ? 0 : NOTE_LINE_PX);
+      const aboveTop = tileTop - LABEL_RISE_PX;
+      const overlapsCard =
+        occluder !== undefined &&
+        !below &&
+        labelLeft < occluder.left + occluder.width &&
+        labelLeft + renderedWidth > occluder.left &&
+        aboveTop < occluder.top + occluder.height &&
+        aboveTop + labelHeight > occluder.top;
+      const placedBelow = below || overlapsCard;
       return [
         {
           ...item,
           left,
-          top: below
+          top: placedBelow
             ? tileTop +
               (viewportAnchor === undefined ? tileSize * transform.scale : 0)
             : tileTop,
-          below,
+          below: placedBelow,
           side,
           maxWidth,
         },

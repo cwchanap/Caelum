@@ -184,7 +184,7 @@ export function createChapterMusic(
       next.loopStart = loopStart;
       next.loopEnd = loopEnd;
       next.connect(audioContext.destination);
-      next.start(loopStart);
+      next.start(0, loopStart);
       source = next;
     } catch {
       stopSource();

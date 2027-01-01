@@ -1169,10 +1169,42 @@ describe("MapTextOverlay", () => {
       props: { state, ui, camera, occluder: card },
     });
     await tick();
-    expect(
-      document.querySelector('.map-text-item[data-kind="routeFailure"]'),
-    ).not.toBeNull();
+    const clear = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(clear).not.toBeNull();
+    expect(clear.classList.contains("map-text-below")).toBe(false);
+    expect(parseFloat(clear.style.top)).toBeCloseTo(
+      transform.offsetY + 12 * tileSize * transform.scale,
+    );
     below.unmount();
+    document.body.innerHTML = "";
+
+    // A marker just below the card is visible, but its normal label above
+    // the tile would sit behind the card. Flip that label below the tile.
+    const tileTop = transform.offsetY + 12 * tileSize * transform.scale;
+    const tilePx = tileSize * transform.scale;
+    const overlapCard = {
+      ...card,
+      height: Math.floor(tileTop - 12 - card.top),
+    };
+    expect(markerY).toBeGreaterThan(overlapCard.top + overlapCard.height);
+    expect(markerY).toBeLessThan(box.height - HUD_INSET.bottom);
+    pinOverlayBox();
+    const flipped = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: overlapCard },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    expect(label.classList.contains("map-text-below")).toBe(true);
+    expect(parseFloat(label.style.top)).toBeCloseTo(tileTop + tilePx);
+    expect(parseFloat(label.style.top) + 8).toBeGreaterThanOrEqual(
+      overlapCard.top + overlapCard.height,
+    );
+    flipped.unmount();
     document.body.innerHTML = "";
 
     pinOverlayBox();
