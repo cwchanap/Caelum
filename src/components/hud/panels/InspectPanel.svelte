@@ -109,6 +109,9 @@
     : `${placement.arrowOffset}px`}
   style:left={placement === null ? undefined : `${placement.left}px`}
   style:top={placement === null ? undefined : `${placement.top}px`}
+  style:max-height={placement?.maxHeight === undefined
+    ? undefined
+    : `${placement.maxHeight}px`}
   bind:offsetWidth={cardWidth}
   bind:offsetHeight={cardHeight}
   data-testid="panel-inspect"

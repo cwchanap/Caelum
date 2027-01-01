@@ -430,4 +430,62 @@ describe("placeInspectorPopover", () => {
       stage.height - HUD_INSET.bottom,
     );
   });
+
+  it("uses the clear space right of the goals card when a taller popover fits there", () => {
+    const stage = { width: 1000, height: 768 };
+    const westEnd = { width: 56, height: 36 };
+    const card = { width: 360, height: 500 };
+    const goalsCard = { left: 16, top: 84, width: 300, height: 280 };
+    const input = {
+      stage,
+      card,
+      tile: { x: 31, y: 2 },
+      map: westEnd,
+      camera: null,
+    };
+    const overlaps = (placed: { left: number; top: number }): boolean =>
+      placed.left < goalsCard.left + goalsCard.width &&
+      placed.left + card.width > goalsCard.left &&
+      placed.top < goalsCard.top + goalsCard.height &&
+      placed.top + card.height > goalsCard.top;
+
+    const unprotected = placeInspectorPopover(input);
+    expect(unprotected).not.toBeNull();
+    expect(overlaps(unprotected!)).toBe(true);
+
+    const result = placeInspectorPopover({ ...input, occluder: goalsCard });
+    expect(result).not.toBeNull();
+    expect(result!.left).toBe(
+      goalsCard.left + goalsCard.width + INSPECTOR_POPOVER_GAP,
+    );
+    expect(result!.maxHeight).toBeUndefined();
+    expect(overlaps(result!)).toBe(false);
+  });
+
+  it("caps a taller popover into the available space below the goals card", () => {
+    const stage = { width: 664, height: 768 };
+    const westEnd = { width: 56, height: 36 };
+    const card = { width: 360, height: 276 };
+    const goalsCard = { left: 16, top: 84, width: 300, height: 280 };
+    const belowTop = goalsCard.top + goalsCard.height + INSPECTOR_POPOVER_GAP;
+    const availableHeight = stage.height - HUD_INSET.bottom - belowTop;
+    expect(availableHeight).toBeGreaterThan(0);
+    expect(availableHeight).toBeLessThan(card.height);
+
+    const result = placeInspectorPopover({
+      stage,
+      card,
+      tile: { x: 47, y: 10 },
+      map: westEnd,
+      camera: null,
+      occluder: goalsCard,
+    });
+
+    expect(result).not.toBeNull();
+    expect(result!.top).toBe(belowTop);
+    expect(result!.maxHeight).toBe(availableHeight);
+    expect(result!.top + availableHeight).toBeLessThanOrEqual(
+      stage.height - HUD_INSET.bottom,
+    );
+  });
 });
