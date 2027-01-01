@@ -17,6 +17,7 @@
   import ActionFeedback from "./components/ActionFeedback.svelte";
   import DayEndNotice from "./components/DayEndNotice.svelte";
   import NewCityScreen from "./components/NewCityScreen.svelte";
+  import { createNewCityDraft } from "./components/newCityDraft";
   import CityLibraryScreen from "./components/city/CityLibraryScreen.svelte";
   import CampaignScreen from "./components/city/CampaignScreen.svelte";
   import type {
@@ -114,6 +115,9 @@
   );
   onDestroy(() => chapterMusic.dispose());
   let newCityError = $state<string | null>(null);
+  // Only the first-launch form retains its draft while the player looks at
+  // Campaign. A created city or started chapter clears it.
+  let firstLaunchNewCityDraft = $state(createNewCityDraft());
   let stageEl: HTMLDivElement | null = $state(null);
   let stageWidth = $state(0);
   let stageHeight = $state(0);
@@ -167,8 +171,8 @@
     }),
   );
 
-  // The Inspector treats only the measured card box as occlusion; the open
-  // card's reserved left inset still keeps popover placement clear of it.
+  // The Inspector and legend treat only the measured card box as occlusion;
+  // the open card's reserved left inset still keeps popover placement clear.
   const goalsCardOccluder = $derived(
     snapshot?.state.chapter != null && goalsCardHeight > 0
       ? {
@@ -321,6 +325,7 @@
     }
     openMenu = null;
     newCityError = null;
+    firstLaunchNewCityDraft = createNewCityDraft();
     await refreshCities();
   }
 
@@ -522,6 +527,7 @@
     if (result.ok) {
       openMenu = null;
       campaignOrigin = null;
+      firstLaunchNewCityDraft = createNewCityDraft();
       await refreshCities();
       return;
     }
@@ -562,6 +568,7 @@
       }
       openMenu = null;
       campaignOrigin = null;
+      firstLaunchNewCityDraft = createNewCityDraft();
       await refreshCities();
       return;
     }
@@ -1395,6 +1402,7 @@
     error={newCityError}
     onCreate={(request) => void handleCreateCity(request)}
     onOpenCampaign={() => void handleShowCampaign("newCity")}
+    bind:draft={firstLaunchNewCityDraft}
   />
 {:else if snapshot?.persistence.activeCity == null}
   <CityLibraryScreen

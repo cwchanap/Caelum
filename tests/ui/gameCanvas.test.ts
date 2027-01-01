@@ -174,6 +174,49 @@ describe("GameCanvas", () => {
     expect(runtime.mountCanvas).toHaveBeenCalledTimes(1);
   });
 
+  it("positions the legend below the measured goals card in both card states", async () => {
+    const runtime = {
+      mountCanvas: vi.fn(() => () => {}),
+      adjustCamera: vi.fn(),
+    };
+    const initial = snapshotFixture();
+    const snapshot = {
+      ...initial,
+      ui: { ...initial.ui, activeOverlay: "coverage" as const },
+    };
+    const expandedCard = { left: 16, top: 84, width: 300, height: 220 };
+    const { rerender } = render(GameCanvas, {
+      props: {
+        runtime,
+        snapshot,
+        onShellError: vi.fn(),
+        occluder: expandedCard,
+      },
+    });
+
+    const legend = screen.getByRole("region", { name: "Coverage legend" });
+    expect((legend as HTMLElement).style.top).toBe("312px");
+    expect(parseFloat((legend as HTMLElement).style.top)).toBeGreaterThan(
+      expandedCard.top + expandedCard.height,
+    );
+
+    await rerender({
+      runtime,
+      snapshot,
+      onShellError: vi.fn(),
+      occluder: { ...expandedCard, height: 32 },
+    });
+    expect((legend as HTMLElement).style.top).toBe("124px");
+
+    await rerender({
+      runtime,
+      snapshot,
+      onShellError: vi.fn(),
+      occluder: undefined,
+    });
+    expect((legend as HTMLElement).style.top).toBe("");
+  });
+
   it("zoom buttons ask the runtime to move the camera", async () => {
     const runtime = {
       mountCanvas: vi.fn(() => () => {}),

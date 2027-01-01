@@ -6,6 +6,7 @@ import {
   BOARD_FRAME_OUTSET_PX,
   getBoardTransform,
   GOALS_CARD_MARGIN,
+  GOALS_CARD_MIN_MAP_WIDTH,
   GOALS_CARD_WIDTH,
   HUD_INSET,
   tileSize,
@@ -31,13 +32,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-// Pin the overlay's measured CSS box so the framed board is 1:1 inside the
-// safe viewport: CSS position = world pixels shifted by the rim outset and
-// the top HUD band (DPR 1, framed map fills the safe box exactly).
-function pinOverlayBox(): void {
-  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
-    28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
-  );
+// Pin the overlay's measured CSS box. The default makes the framed board 1:1
+// inside the safe viewport; inset cases pass a width that can reserve the card.
+function pinOverlayBox(
+  width = 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+): void {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
     18 * tileSize +
       2 * BOARD_FRAME_OUTSET_PX +
@@ -50,8 +50,9 @@ async function renderOverlay(
   state = createTestGameState(),
   ui?: Partial<UiState>,
   camera: Camera | null = null,
+  width?: number,
 ) {
-  pinOverlayBox();
+  pinOverlayBox(width);
   const mergedUi = { ...createUiState(), ...ui };
   const result = render(MapTextOverlay, {
     props: { state, ui: mergedUi, camera },
@@ -749,7 +750,7 @@ describe("MapTextOverlay", () => {
 
   it("aligns labels and street names with the inset board", async () => {
     const box = {
-      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      width: GOALS_CARD_MIN_MAP_WIDTH,
       height:
         18 * tileSize +
         2 * BOARD_FRAME_OUTSET_PX +
@@ -787,6 +788,7 @@ describe("MapTextOverlay", () => {
       state,
       { activeTool: "road", hoverTile: { x: 5, y: 3 }, goalsCardFolded: false },
       null,
+      GOALS_CARD_MIN_MAP_WIDTH,
     );
     const transform = getBoardTransform(
       { ...box, leftInset: inset },
@@ -938,6 +940,7 @@ describe("MapTextOverlay", () => {
       state,
       { activeTool: "inspect", goalsCardFolded: false },
       camera,
+      GOALS_CARD_MIN_MAP_WIDTH,
     );
     const name = document.querySelector(".map-name") as HTMLElement;
     expect(name).not.toBeNull();
@@ -989,13 +992,14 @@ describe("MapTextOverlay", () => {
       state,
       { activeTool: "busRoute", routeDraft, goalsCardFolded: false },
       camera,
+      GOALS_CARD_MIN_MAP_WIDTH,
     );
     const number = document.querySelector(
       '.map-text-item[data-kind="routeWaypoint"]',
     ) as HTMLElement;
     expect(number).not.toBeNull();
     const box = {
-      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      width: GOALS_CARD_MIN_MAP_WIDTH,
       height:
         18 * tileSize +
         2 * BOARD_FRAME_OUTSET_PX +
@@ -1241,7 +1245,7 @@ describe("MapTextOverlay", () => {
     };
     const camera: Camera = { zoom: 2, center: { x: 13.6, y: 6 } };
     const box = {
-      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      width: GOALS_CARD_MIN_MAP_WIDTH,
       height:
         18 * tileSize +
         2 * BOARD_FRAME_OUTSET_PX +
@@ -1260,7 +1264,7 @@ describe("MapTextOverlay", () => {
     expect(markerY).toBeGreaterThan(card.top + card.height);
     expect(markerY).toBeLessThan(box.height - HUD_INSET.bottom);
 
-    pinOverlayBox();
+    pinOverlayBox(GOALS_CARD_MIN_MAP_WIDTH);
     const below = render(MapTextOverlay, {
       props: { state, ui, camera, occluder: card },
     });
@@ -1286,7 +1290,7 @@ describe("MapTextOverlay", () => {
     };
     expect(markerY).toBeGreaterThan(overlapCard.top + overlapCard.height);
     expect(markerY).toBeLessThan(box.height - HUD_INSET.bottom);
-    pinOverlayBox();
+    pinOverlayBox(GOALS_CARD_MIN_MAP_WIDTH);
     const flipped = render(MapTextOverlay, {
       props: { state, ui, camera, occluder: overlapCard },
     });
@@ -1303,7 +1307,7 @@ describe("MapTextOverlay", () => {
     flipped.unmount();
     document.body.innerHTML = "";
 
-    pinOverlayBox();
+    pinOverlayBox(GOALS_CARD_MIN_MAP_WIDTH);
     const covered = render(MapTextOverlay, {
       props: {
         state,
@@ -1498,7 +1502,7 @@ describe("MapTextOverlay", () => {
       goalsCardFolded: false,
     };
     const camera: Camera = { zoom: 2, center: { x: 15.7, y: 12.5 } };
-    // Narrower than the 900px inset threshold: the open card overlaps the map
+    // Narrower than the 959px inset threshold: the open card overlaps the map
     // without reserving a left inset.
     const box = {
       width: 860,

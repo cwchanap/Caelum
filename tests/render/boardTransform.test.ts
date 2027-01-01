@@ -948,6 +948,27 @@ describe("chapter goals dot", () => {
     );
   });
 
+  it("auto-folds a 924 px Build stage before West End street names fall below their floor", () => {
+    const westEnd = { width: 56, height: 36 };
+    const buildStage = { width: 924, height: 768 };
+
+    expect(
+      chapterGoalsInset({
+        width: buildStage.width,
+        isChapter: true,
+        folded: null,
+      }),
+    ).toBe(0);
+    expect(fitScale(buildStage, westEnd) * tileSize).toBeGreaterThanOrEqual(11);
+
+    const openAtThreshold = {
+      width: GOALS_CARD_MIN_MAP_WIDTH,
+      height: buildStage.height,
+      leftInset: GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2,
+    };
+    expect(fitScale(openAtThreshold, westEnd) * tileSize).toBeCloseTo(11, 5);
+  });
+
   it("fits and centers the map inside the safe area right of the inset", () => {
     const transform = getBoardTransform(openBoard, map);
     const safe = {

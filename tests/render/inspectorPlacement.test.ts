@@ -393,4 +393,41 @@ describe("placeInspectorPopover", () => {
     expect(result!.left).toBe(stage.leftInset);
     expect(result!.top).toBeGreaterThanOrEqual(HUD_INSET.top);
   });
+
+  it("shifts a narrow-stage popover below the measured goals card", () => {
+    const stage = { width: 664, height: 768 };
+    const westEnd = { width: 56, height: 36 };
+    const card = { width: 360, height: 240 };
+    const goalsCard = { left: 16, top: 84, width: 300, height: 280 };
+    const tile = { x: 31, y: 2 };
+    const overlaps = (
+      placed: { left: number; top: number },
+      box = goalsCard,
+    ): boolean =>
+      placed.left < box.left + box.width &&
+      placed.left + card.width > box.left &&
+      placed.top < box.top + box.height &&
+      placed.top + card.height > box.top;
+    const input = {
+      stage,
+      card,
+      tile,
+      map: westEnd,
+      camera: null,
+    };
+
+    const unprotected = placeInspectorPopover(input);
+    expect(unprotected).not.toBeNull();
+    expect(overlaps(unprotected!)).toBe(true);
+
+    const result = placeInspectorPopover({ ...input, occluder: goalsCard });
+    expect(result).not.toBeNull();
+    expect(result!.top).toBe(
+      goalsCard.top + goalsCard.height + INSPECTOR_POPOVER_GAP,
+    );
+    expect(overlaps(result!)).toBe(false);
+    expect(result!.top + card.height).toBeLessThanOrEqual(
+      stage.height - HUD_INSET.bottom,
+    );
+  });
 });

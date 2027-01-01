@@ -121,6 +121,22 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+function overlapsOccluder(
+  left: number,
+  top: number,
+  card: Size,
+  occluder: InspectorOccluder,
+): boolean {
+  return (
+    occluder.width > 0 &&
+    occluder.height > 0 &&
+    left < occluder.left + occluder.width &&
+    left + card.width > occluder.left &&
+    top < occluder.top + occluder.height &&
+    top + card.height > occluder.top
+  );
+}
+
 /** Which edge of the card carries the arrow pointing at the selected tile. */
 export type InspectorPopoverSide = "left" | "right" | "bottom";
 
@@ -197,16 +213,33 @@ export function placeInspectorPopover({
       ? "bottom"
       : "left";
 
-  const placedLeft = clamp(
+  let placedLeft = clamp(
     left,
     safeLeft,
     Math.max(safeLeft, safeRight - card.width),
   );
-  const placedTop = clamp(
+  let placedTop = clamp(
     top,
     safeTop,
     Math.max(safeTop, safeBottom - card.height),
   );
+  if (
+    occluder !== undefined &&
+    overlapsOccluder(placedLeft, placedTop, card, occluder)
+  ) {
+    const belowTop = occluder.top + occluder.height + INSPECTOR_POPOVER_GAP;
+    if (belowTop + card.height <= safeBottom) {
+      placedTop = belowTop;
+    } else {
+      // Very little vertical room remains under the card on a short stage;
+      // the only other clear rectangle is to its right.
+      const rightLeft = occluder.left + occluder.width + INSPECTOR_POPOVER_GAP;
+      if (rightLeft + card.width > safeRight) {
+        return null;
+      }
+      placedLeft = rightLeft;
+    }
+  }
   // The arrow slides along its edge to the selected tile's center as the
   // final clamped card sees it, so a diagonal or nudged card still points at
   // the tile instead of at the edge midpoint.

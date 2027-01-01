@@ -60,7 +60,7 @@
       camera={snapshot.camera}
       {occluder}
     />
-    <OverlayLegend activeOverlay={snapshot.ui.activeOverlay} />
+    <OverlayLegend activeOverlay={snapshot.ui.activeOverlay} {occluder} />
   {/if}
   {#if snapshot !== null && snapshot.state.chapter !== null}
     <button

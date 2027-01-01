@@ -3005,6 +3005,28 @@ describe("ShellCommandState and ShellCityState", () => {
       "networkSummary",
     );
   });
+
+  it("uses the chapter city mode in the city panel while sandbox labels stay unchanged", () => {
+    const chapterState = createTestGameState({
+      chapter: {
+        id: "westEnd",
+        goals: [
+          { kind: "streets", met: false, value: 0, target: 3 },
+          { kind: "residents", met: false, value: 0, target: 80 },
+          { kind: "transitShare", met: false, value: 0, target: 50 },
+        ],
+        finished: false,
+        growthWaitingForJobs: false,
+      },
+    });
+
+    expect(selectShellState(chapterState, createUiState()).city.title).toBe(
+      "Campaign city",
+    );
+    expect(
+      selectShellState(createTestGameState(), createUiState()).city.title,
+    ).toBe("Standard Sandbox");
+  });
 });
 
 describe("selectShellState vacant zone", () => {
