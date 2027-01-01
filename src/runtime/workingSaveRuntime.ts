@@ -74,7 +74,13 @@ export type WorkingSaveError =
   | { kind: "switchSaveFailed" }
   // A load's destination read/restore failed for this city alone; kept out
   // of the shared `error` so callers can name the city in their own card.
-  | { kind: "loadFailed"; error: CitySaveStoreError | SnapshotError }
+  // `startChapter` includes the freshly written summary because its create-only
+  // caller cannot know the new id or name before the write.
+  | {
+      kind: "loadFailed";
+      error: CitySaveStoreError | SnapshotError;
+      city?: CitySummary;
+    }
   | { kind: "emptyName" }
   | { kind: "duplicateName"; name: string }
   | { kind: "chapterExists" }
@@ -327,7 +333,11 @@ export function createWorkingSaveRuntime(
         }
         return {
           ok: false,
-          error: { kind: "loadFailed", error: installed.error.error },
+          error: {
+            kind: "loadFailed",
+            error: installed.error.error,
+            city: summary,
+          },
         };
       }
       return installed;

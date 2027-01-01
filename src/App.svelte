@@ -525,6 +525,15 @@
       await refreshCities();
       return;
     }
+    if (result.error.kind === "loadFailed" && result.error.city !== undefined) {
+      markLoadFailure(
+        result.error.city.id,
+        result.error.city.name,
+        result.error.error,
+      );
+      void refreshCities(true);
+      return;
+    }
     campaignError = workingSaveErrorMessage(result.error);
     // A refused create-only start (or another action error) can mean the
     // chapter now exists; reload before offering chapter actions again.
@@ -557,7 +566,12 @@
       return;
     }
     if (result.error.kind === "loadFailed") {
-      markLoadFailure(cityId, destination?.name ?? cityId, result.error.error);
+      const failedCity = result.error.city;
+      markLoadFailure(
+        failedCity?.id ?? cityId,
+        failedCity?.name ?? destination?.name ?? cityId,
+        result.error.error,
+      );
       void refreshCities(true);
     } else {
       campaignError = workingSaveErrorMessage(result.error);
