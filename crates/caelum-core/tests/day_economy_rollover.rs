@@ -163,6 +163,43 @@ fn midnight_rollover_closes_the_old_day_and_the_00_00_fare_belongs_to_the_new_da
 }
 
 #[test]
+fn a_strictly_pre_midnight_arrival_inside_epsilon_stays_on_the_old_day() {
+    let engine = blank_engine_with_two_bus_fleet();
+    let mut state = engine.snapshot();
+
+    // The final one-tile walk ends 0.8 µs before midnight. That is inside the
+    // growth-boundary epsilon, but it is still strictly part of day zero.
+    let midnight = GAME_DAY_SECONDS;
+    let arrival = midnight - 0.000_000_8;
+    state.time = arrival - 20.0;
+    state.day = 0;
+    state.clock_minutes = caelum_core::clock::clock_minutes(state.time);
+    state.paused = false;
+    state.sims = vec![travelling_worker_sim("sim-001", (20, 3).into())];
+    state.active_trips = vec![final_leg_walk_trip(state.time)];
+    let mut engine = common::running_engine_from_fixture(state);
+
+    let result = engine.tick(21.0);
+    assert!(result.rejection.is_none());
+    let snapshot = engine.snapshot();
+    assert_eq!(snapshot.day, 1);
+    assert_eq!(
+        snapshot.last_closed_day,
+        Some(ClosedDayEconomy {
+            day: 0,
+            fares: 200,
+            running_costs: 800,
+            trips: 1,
+            transit_trips: 1,
+        }),
+        "the pre-midnight arrival is scored before the day-zero ledger closes"
+    );
+    assert_eq!(snapshot.day_fares, 0);
+    assert_eq!(snapshot.day_trips, 0);
+    assert_eq!(snapshot.day_transit_trips, 0);
+}
+
+#[test]
 fn zero_cost_zero_fare_day_still_closes_a_real_summary() {
     let mut request = caelum_core::canonical_default_request();
     let caelum_core::SandboxCreationRequest::Sandbox { template_id, .. } = &mut request else {

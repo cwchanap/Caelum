@@ -233,9 +233,15 @@ pub(crate) fn tick_trips(
             next = transit::settle_due_zero_time_vehicle_events(&next, &road_flow);
         }
 
-        let substep_end = next_boundary_after(&next, &road_flow, world)
+        let next_boundary = next_boundary_after(&next, &road_flow, world);
+        let substep_end = next_boundary
             .map(|boundary| boundary.min(final_time))
             .unwrap_or(final_time);
+        // Epsilon snapping exists for a tick whose own end lands a rounding
+        // error short of a growth instant. An event boundary strictly before
+        // that instant keeps its exact timestamp so pre-midnight arrivals are
+        // scored on the old day.
+        let snap_end_to_growth_time = next_boundary.is_none_or(|boundary| final_time < boundary);
         let mut substep_delta = (substep_end - next.time).max(0.0);
         debug_assert!(
             substep_delta > EPSILON,
@@ -248,8 +254,13 @@ pub(crate) fn tick_trips(
             substep_delta = final_time - next.time;
         }
 
-        let (advanced, resolution_changed, crossed_growth_time) =
-            advance_tick_substep(&next, &road_flow, substep_delta, world);
+        let (advanced, resolution_changed, crossed_growth_time) = advance_tick_substep(
+            &next,
+            &road_flow,
+            substep_delta,
+            world,
+            snap_end_to_growth_time,
+        );
         next = advanced;
         population_changed |= resolution_changed;
         steps += 1;
@@ -343,11 +354,14 @@ fn advance_tick_substep(
     flow: &traffic::RoadFlow,
     delta_seconds: f64,
     world: &mut World,
+    snap_end_to_growth_time: bool,
 ) -> (GameSnapshot, bool, Option<f64>) {
     let previous_day = state.day;
     let mut next = state.clone();
     next.time += delta_seconds;
-    next.time = crate::growth::snap_to_growth_time(next.time);
+    if snap_end_to_growth_time {
+        next.time = crate::growth::snap_to_growth_time(next.time);
+    }
     let delta_seconds = next.time - state.time;
     sync_clock(&mut next);
     crate::operating_cost::apply_day_boundary_charge(&mut next, previous_day);
