@@ -1510,14 +1510,20 @@ describe("MapTextOverlay", () => {
       '.map-text-item[data-kind="routeFailure"]',
     ) as HTMLElement;
     expect(label).not.toBeNull();
-    // Extending left would be a zero-width clipped box; the readable label
-    // extends right instead of letting the card erase it.
-    expect(label.classList.contains("map-text-below")).toBe(true);
-    expect(label.classList.contains("map-text-side-left")).toBe(true);
+    // No anchored placement clears the card readably, so the guidance moves
+    // outside the card aligned with the marker and keeps a visible leader.
+    expect(label.classList.contains("map-text-away")).toBe(true);
+    expect(label.classList.contains("map-text-below")).toBe(false);
+    expect(label.classList.contains("map-text-side-left")).toBe(false);
     expect(label.classList.contains("map-text-side-right")).toBe(false);
     expect(parseFloat(label.style.maxWidth)).toBeGreaterThanOrEqual(40);
-    expect(parseFloat(label.style.left)).toBeCloseTo(markerX);
-    expect(parseFloat(label.style.top)).toBeCloseTo(tileTop + tilePx);
+    expect(parseFloat(label.style.left)).toBeGreaterThanOrEqual(8);
+    expect(parseFloat(label.style.top)).toBe(card.top + card.height + 8);
+    expect(parseFloat(label.style.top)).toBeGreaterThan(card.top + card.height);
+    const leader = document.querySelector(".map-text-leader") as HTMLElement;
+    expect(leader).not.toBeNull();
+    expect(parseFloat(leader.style.left)).toBeCloseTo(markerX);
+    expect(parseFloat(leader.style.width)).toBeGreaterThan(0);
     unmount();
   });
 });
