@@ -291,6 +291,8 @@ For both cards, start with the [reusable prompt prefix](#reusable-prompt-prefix)
 - `campaign/chapter-west-end.webp` — Vancouver West End on a sunny morning. A graceful crescent of warm sand, white foam and clear blue water fills the lower left corner. A lush green park with a winding cream path hugs the beach. A single large blue and cream city bus seen from above on the central horizontal avenue is the focal point. Low houses and a pair of taller office towers on the right.
 - `campaign/chapter-later.webp` — An inland district waiting to be explored, deliberately anonymous. Quiet colours of sage, dusty terracotta and misty blue. Soft, sunlit, translucent banks of light cloud drift over the upper left and lower right corners, partly obscuring rooftops. Keep a crossroads, homes and trees clearly visible in the middle. Peaceful, inviting. No landmarks, coast or vehicles.
 
+Before export, we covered the letter-like marks on the West End bus with a clean patch of its cream roof. For the later chapters, we reduced saturation to 55% and blended 28% cream (`#f0eada`) across the entire scene so the locked cards look quieter at 167×107.
+
 For `campaign/chapter-complete.webp` use this standalone prompt.
 
 > Square chapter completion badge for Sunny Diorama. One perfectly round leaf-green enamel disc with warm dark brown #4c3a34 outline and thin cream inset ring. On it a friendly simplified front view of the reference blue and cream transit bus, with a large bold ivory check mark immediately below it. Strong clean silhouette, generous spacing, legible at 84×84. Flat colours and subtle edge highlights. No train, lettering, route sign, numbers, logo, ribbon, stars or shadow. Centre the entire disc with a small clear margin on transparent background.
