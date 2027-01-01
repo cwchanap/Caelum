@@ -28,10 +28,13 @@ export interface BoardSize {
 /** Chapter goals card width and its margin from the map side and left edge. */
 export const GOALS_CARD_WIDTH = 300;
 export const GOALS_CARD_MARGIN = 16;
-export const GOALS_CARD_MIN_MAP_WIDTH = 900;
+// 959 px leaves 627 px for the West End map beside the 332 px open card,
+// exactly the map-text overlay's 11 CSS px/tile street-name floor (56 tiles
+// plus one tile of frame). Below it the fitted chapter map loses every name.
+export const GOALS_CARD_MIN_MAP_WIDTH = 959;
 
 /** Whether the chapter goals card is folded. A player choice sticks; with no
- *  choice yet, a map area under 900 px starts folded. */
+ *  choice yet, a map area under 959 px starts folded. */
 export function chapterGoalsFolded(
   folded: boolean | null,
   width: number,
@@ -41,7 +44,7 @@ export function chapterGoalsFolded(
 }
 
 /** Left inset reserved by the open chapter goals card. Only a chapter city
- *  with the card resolved open on a map at least 900 px wide reserves room. */
+ *  with the card resolved open on a map at least 959 px wide reserves room. */
 export function chapterGoalsInset({
   width,
   isChapter,

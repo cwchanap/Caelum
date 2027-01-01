@@ -63,7 +63,7 @@ Each checkpoint ends with a green `cargo test --workspace && bun run check && bu
 ### CP4 — Goals card, results card and music (D7, D8)
 
 - [ ] `GoalsCard.svelte`: goals, progress bars, hint, and fold.
-- [ ] `uiState.ts`: whether the card is folded, with a third value for "not chosen yet", which folds it by itself under 900 px.
+- [ ] `uiState.ts`: whether the card is folded, with a third value for "not chosen yet", which folds it by itself under 959 px.
 - [ ] `boardTransform.ts`: a left inset as part of the board size, and one function that works it out. It has four users: `createGameHost.ts`, `MapTextOverlay.svelte`, `InspectPanel.svelte` with `inspectorPlacement.ts`, and `GoalsCard.svelte`.
   - `MapTextOverlay.svelte`: the inset also limits where street names and the cursor label may go.
   - `inspectorPlacement.ts`: the inset also moves the left edge of the free area.

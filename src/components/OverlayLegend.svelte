@@ -4,11 +4,20 @@
 
   interface Props {
     activeOverlay: Overlay | null;
+    /** Measured chapter goals card box in board CSS px, if it is visible. */
+    occluder?: { left: number; top: number; width: number; height: number };
   }
 
-  let { activeOverlay }: Props = $props();
+  let { activeOverlay, occluder }: Props = $props();
   const descriptor = $derived(
     activeOverlay === null ? null : OVERLAY_CATALOG[activeOverlay],
+  );
+  // The chapter goals card owns the legend's usual top-left slot. In both
+  // card states the legend starts just below the measured box instead.
+  const top = $derived(
+    occluder === undefined
+      ? undefined
+      : `${occluder.top + occluder.height + 8}px`,
   );
 </script>
 
@@ -18,6 +27,7 @@
     data-testid="overlay-legend"
     role="region"
     aria-label="{descriptor.label} legend"
+    style:top
   >
     <h2 class="overlay-legend__title">{descriptor.label}</h2>
     <p class="overlay-legend__copy">{descriptor.legendText}</p>

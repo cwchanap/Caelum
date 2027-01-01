@@ -1273,9 +1273,11 @@ export function selectShellState(
     command,
     city: {
       title:
-        state.rules.economyPreset === "creative"
-          ? "Creative Sandbox"
-          : "Standard Sandbox",
+        state.chapter !== null
+          ? "Campaign city"
+          : state.rules.economyPreset === "creative"
+            ? "Creative Sandbox"
+            : "Standard Sandbox",
       template: templateLabel,
       simulation: state.paused ? "Paused" : "Running",
       population: `${state.populationCount}`,

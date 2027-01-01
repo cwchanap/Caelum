@@ -142,8 +142,8 @@ describe("GoalsCard", () => {
     expect(onSetFolded).toHaveBeenLastCalledWith(false);
   });
 
-  it("auto-folds under 900 px until the player chooses, and keeps their choice", async () => {
-    const { rerender } = renderCard({ folded: null, mapWidth: 899 });
+  it("auto-folds under 959 px until the player chooses, and keeps their choice", async () => {
+    const { rerender } = renderCard({ folded: null, mapWidth: 958 });
     const card = screen.getByTestId("goals-card");
     expect(card).toHaveAttribute("data-folded", "true");
     expect(card).toHaveAttribute("data-reserves-map", "false");
@@ -152,7 +152,7 @@ describe("GoalsCard", () => {
     await rerender({
       chapter: CHAPTER,
       folded: null,
-      mapWidth: 900,
+      mapWidth: 959,
       onSetFolded: vi.fn(),
     });
     expect(screen.getByTestId("goals-card")).toHaveAttribute(

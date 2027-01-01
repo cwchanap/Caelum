@@ -509,12 +509,14 @@ goals; ordinary West End sandboxes have no chapter.
 `GoalsCard.svelte` sits under the top bar on the left for chapter cities and
 shows the three goals, progress bars and the growth hint, folding to one row.
 Its fold state is unsaved UI state (`UiState.goalsCardFolded`, `null` until the
-player chooses, so map areas under 900 px start folded). While open on a map at
-least 900 px wide it reserves a left inset computed once by
+player chooses, so map areas under 959 px start folded). While open on a map at
+least 959 px wide it reserves a left inset computed once by
 `chapterGoalsInset`/`chapterGoalsFolded` in `boardTransform.ts`; the display
 host, DOM map-text overlay, Inspector placement and the card use the same
-inset. Opening or folding leaves a zoomed map where it is and refits a fitted
-map to the remaining space.
+inset. The measured card box is a separate occlusion input: the overlay legend
+starts below it, and the Inspector shifts clear when its clamped popover would
+overlap it. Opening or folding leaves a zoomed map where it is and refits a
+fitted map to the remaining space.
 
 `ChapterResultsCard.svelte` opens only when the running city's chapter first
 becomes finished, never on load. It is a focus-holding modal showing the same

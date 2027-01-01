@@ -12,9 +12,10 @@
     SandboxTemplateId,
   } from "../domain/types";
   import type { CitySummary } from "../persistence/citySaveStore";
-  import { MAP_SIZES, NEW_CITY_DEFAULTS } from "../scenario/sandbox";
+  import { MAP_SIZES } from "../scenario/sandbox";
   import { SANDBOX_TEMPLATE_LABELS } from "../domain/catalog/sandboxTemplates";
   import type { NewCityRequest } from "../runtime/workingSaveRuntime";
+  import { createNewCityDraft, type NewCityDraft } from "./newCityDraft";
 
   interface Props {
     busy: boolean;
@@ -28,26 +29,32 @@
     /** First launch only: opens the Campaign screen in the slot where the
      *  over-game Cancel action sits. */
     onOpenCampaign?: () => void;
+    /** Form state. First launch binds it so Campaign can interrupt and
+     *  restore the screen; unbound uses get a private default draft. */
+    draft?: NewCityDraft;
   }
 
-  let { busy, error, cities, onCreate, onCancel, onOpenCampaign }: Props =
-    $props();
-  let name = $state("");
-  let economyPreset = $state<EconomyPreset>(NEW_CITY_DEFAULTS.economyPreset);
-  let templateId = $state<SandboxTemplateId>(NEW_CITY_DEFAULTS.templateId);
-  let pickedMapSize = $state<SandboxMapSize>(NEW_CITY_DEFAULTS.mapSize);
-  let pickedDrivingSide = $state<DrivingSide>(NEW_CITY_DEFAULTS.drivingSide);
+  let {
+    busy,
+    error,
+    cities,
+    onCreate,
+    onCancel,
+    onOpenCampaign,
+    draft = $bindable(createNewCityDraft()),
+  }: Props = $props();
+
   // West End is traced from real streets, so it comes in one size. The
   // player's own pick returns when they choose another template.
-  const sizeLocked = $derived(templateId === "westEnd");
+  const sizeLocked = $derived(draft.templateId === "westEnd");
   const mapSize = $derived<SandboxMapSize>(
-    sizeLocked ? "medium" : pickedMapSize,
+    sizeLocked ? "medium" : draft.pickedMapSize,
   );
   // West End's traced streets are real-world right-side roads, so the
   // choice is hidden there and the side is fixed; the player's own pick
   // returns when they choose another template.
   const drivingSide = $derived<DrivingSide>(
-    templateId === "westEnd" ? "right" : pickedDrivingSide,
+    draft.templateId === "westEnd" ? "right" : draft.pickedDrivingSide,
   );
   const mapSizeIds = Object.keys(MAP_SIZES) as SandboxMapSize[];
   // Radio tiles are ordered Blank Grid, Crossroads, Small Town, West End so native
@@ -92,15 +99,15 @@
     { id: "left", label: "Left", note: "Like Tokyo or London" },
   ];
   const previewArt = $derived(
-    templateChoices.find((choice) => choice.id === templateId)?.art ??
+    templateChoices.find((choice) => choice.id === draft.templateId)?.art ??
       crossroadsArt,
   );
   const previewCaption = $derived(
-    `${SANDBOX_TEMPLATE_LABELS[templateId]} · ` +
+    `${SANDBOX_TEMPLATE_LABELS[draft.templateId]} · ` +
       `${MAP_SIZES[mapSize].width}×${MAP_SIZES[mapSize].height} · ` +
-      `${economyChoices.find((choice) => choice.id === economyPreset)?.label}`,
+      `${economyChoices.find((choice) => choice.id === draft.economyPreset)?.label}`,
   );
-  const trimmedName = $derived(name.trim());
+  const trimmedName = $derived(draft.name.trim());
   // New City has no own ID to exclude, so every existing name collides.
   const duplicateHint = $derived(
     cities === null || trimmedName.length === 0
@@ -121,8 +128,8 @@
     if (!canCreate) return;
     onCreate({
       name: trimmedName,
-      economyPreset,
-      templateId,
+      economyPreset: draft.economyPreset,
+      templateId: draft.templateId,
       mapSize,
       drivingSide,
     });
@@ -145,7 +152,7 @@
           <label>
             <span>City name</span>
             <input
-              bind:value={name}
+              bind:value={draft.name}
               autocomplete="off"
               placeholder="Name your city"
               aria-invalid={duplicateHint === null ? undefined : "true"}
@@ -172,7 +179,7 @@
                   type="radio"
                   name="template"
                   value={choice.id}
-                  bind:group={templateId}
+                  bind:group={draft.templateId}
                 />
                 <img
                   src={choice.art}
@@ -200,7 +207,7 @@
                   value={id}
                   checked={mapSize === id}
                   disabled={sizeLocked && id !== mapSize}
-                  onchange={() => (pickedMapSize = id)}
+                  onchange={() => (draft.pickedMapSize = id)}
                 />
                 <span>{MAP_SIZES[id].label}</span>
                 <span class="choice-detail">
@@ -220,7 +227,7 @@
                   type="radio"
                   name="economy"
                   value={choice.id}
-                  bind:group={economyPreset}
+                  bind:group={draft.economyPreset}
                 />
                 <span>{choice.label}</span>
                 <span class="choice-detail">{choice.note}</span>
@@ -229,7 +236,7 @@
           </div>
         </fieldset>
 
-        {#if templateId !== "westEnd"}
+        {#if draft.templateId !== "westEnd"}
           <fieldset class="choice-group">
             <legend>Drive on the</legend>
             <div class="choice-tiles">
@@ -239,7 +246,7 @@
                     type="radio"
                     name="drivingSide"
                     value={choice.id}
-                    bind:group={pickedDrivingSide}
+                    bind:group={draft.pickedDrivingSide}
                   />
                   <span>{choice.label}</span>
                   <span class="choice-detail">{choice.note}</span>
@@ -280,14 +287,15 @@
           data-testid="new-city-preview"
           src={previewArt}
           alt=""
-          data-flipped={templateId === "crossroads" && drivingSide === "left"
+          data-flipped={draft.templateId === "crossroads" &&
+          drivingSide === "left"
             ? "true"
             : undefined}
         />
         <p class="new-city-caption" data-testid="new-city-caption">
           {previewCaption}
         </p>
-        {#if templateId === "westEnd"}
+        {#if draft.templateId === "westEnd"}
           <p class="new-city-credit">
             Map data © OpenStreetMap contributors (openstreetmap.org/copyright)
           </p>

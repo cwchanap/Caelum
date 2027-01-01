@@ -4890,7 +4890,7 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("campaign-screen")).toBeNull();
   });
 
-  it("opens Campaign from first-launch New City and returns to it", async () => {
+  it("opens Campaign from first-launch New City and returns with the draft intact", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: null },
     });
@@ -4899,6 +4899,17 @@ describe("App command shell", () => {
 
     // First launch has no Cancel; Campaign occupies that slot.
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await fireEvent.input(screen.getByLabelText("City name"), {
+      target: { value: "Sunset" },
+    });
+    await fireEvent.click(screen.getByRole("radio", { name: /^Small Town/ }));
+    await fireEvent.click(
+      screen.getByRole("radio", { name: "Creative Build for free" }),
+    );
+    await fireEvent.click(screen.getByRole("radio", { name: "Large 84×54" }));
+    await fireEvent.click(
+      screen.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    );
     await fireEvent.click(screen.getByRole("button", { name: "Campaign" }));
     expect(await screen.findByTestId("campaign-screen")).toBeVisible();
 
@@ -4907,6 +4918,15 @@ describe("App command shell", () => {
     );
     expect(await screen.findByTestId("new-city-screen")).toBeVisible();
     expect(screen.queryByTestId("campaign-screen")).toBeNull();
+    expect(screen.getByLabelText("City name")).toHaveValue("Sunset");
+    expect(screen.getByRole("radio", { name: /^Small Town/ })).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Creative Build for free" }),
+    ).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Large 84×54" })).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Left Like Tokyo or London" }),
+    ).toBeChecked();
   });
 
   it("returns to first-launch New City after Campaign even when the city list fails", async () => {

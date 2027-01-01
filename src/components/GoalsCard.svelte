@@ -16,8 +16,8 @@
     /** Map area width in CSS px; narrow areas start folded. */
     mapWidth: number;
     onSetFolded: (folded: boolean) => void;
-    /** Reports the measured card height so the Inspector can treat only the
-     *  real card box as occlusion, not the whole reserved left column. */
+    /** Reports the measured card height so the Inspector and overlay legend
+     *  can treat only the real card box as occlusion. */
     onHeightChange?: (height: number) => void;
   }
 

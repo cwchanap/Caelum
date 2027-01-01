@@ -228,3 +228,88 @@ test("inspects a building visibly below the open goals card at x < inset", async
   expect(inspectorBox).not.toBeNull();
   expect(inspectorBox!.x).toBeGreaterThanOrEqual(332);
 });
+
+test("keeps the inspector clear of an open goals card in a narrow docked stage", async ({
+  page,
+}) => {
+  await startChapter(page, 1024, 768);
+  await openCommandDestination(page, "city");
+  const goalsCard = page.getByTestId("goals-card");
+  await expect(goalsCard).toHaveAttribute("data-folded", "true");
+  await page.getByTestId("goals-card-open").click();
+  await expect(goalsCard).toHaveAttribute("data-folded", "false");
+  await expect(goalsCard).toHaveAttribute("data-reserves-map", "false");
+  await settleLayout(page);
+
+  await selectTool(page, "select");
+  const canvas = page.locator("canvas[data-runtime-canvas='true']");
+  // The starting supermarket at (31,2) sits near the map's top-right corner;
+  // its wide card used to clamp over the goals card at this supported size.
+  await clickMapTile(canvas, { x: 31, y: 2 });
+  const inspector = page.getByTestId("panel-inspect");
+  await expect(inspector).toBeVisible();
+  await expect(inspector).not.toHaveClass(/inspection-card--hidden/);
+
+  const inspectorBox = await inspector.boundingBox();
+  const goalsBox = await goalsCard.boundingBox();
+  expect(inspectorBox).not.toBeNull();
+  expect(goalsBox).not.toBeNull();
+  expect(boxesIntersect(inspectorBox!, goalsBox!)).toBe(false);
+  expect(inspectorBox!.y).toBeGreaterThanOrEqual(
+    goalsBox!.y + goalsBox!.height,
+  );
+});
+
+test("keeps the overlay legend clear of the open and folded goals card", async ({
+  page,
+}) => {
+  await startChapter(page);
+  // The activation path is irrelevant to the fixed-position legend; use the
+  // runtime seam so this geometry test does not depend on dock click timing.
+  await page.evaluate(() => {
+    const runtime = (
+      window as unknown as {
+        __caelumRuntime: {
+          setOverlay: (overlay: "coverage" | null) => unknown;
+        };
+      }
+    ).__caelumRuntime;
+    runtime.setOverlay("coverage");
+  });
+  const legend = page.getByTestId("overlay-legend");
+  const goalsCard = page.getByTestId("goals-card");
+  await expect(legend).toBeVisible();
+  await expect(goalsCard).toHaveAttribute("data-folded", "false");
+
+  let legendBox = await legend.boundingBox();
+  let goalsBox = await goalsCard.boundingBox();
+  expect(legendBox).not.toBeNull();
+  expect(goalsBox).not.toBeNull();
+  expect(boxesIntersect(legendBox!, goalsBox!)).toBe(false);
+
+  await page.getByTestId("goals-card-fold").click();
+  await expect(goalsCard).toHaveAttribute("data-folded", "true");
+  await settleLayout(page);
+  legendBox = await legend.boundingBox();
+  goalsBox = await goalsCard.boundingBox();
+  expect(legendBox).not.toBeNull();
+  expect(goalsBox).not.toBeNull();
+  expect(boxesIntersect(legendBox!, goalsBox!)).toBe(false);
+});
+
+test("keeps West End street names visible in a fitted 1320x768 Build stage", async ({
+  page,
+}) => {
+  await startChapter(page);
+  await page.setViewportSize({ width: 1320, height: 768 });
+  await openCommandDestination(page, "build");
+  await expect(page.getByTestId("goals-card")).toHaveAttribute(
+    "data-folded",
+    "true",
+  );
+
+  const names = page.getByTestId("map-text-overlay");
+  await expect(names.getByText("Robson St")).toBeVisible();
+  await expect(names.getByText("Denman St")).toBeVisible();
+  await expect(names.getByText("Davie St")).toBeVisible();
+});

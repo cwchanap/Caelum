@@ -152,7 +152,7 @@ The goals card is 300 px wide, under the top bar on the left, as in the mockup. 
   - The canvas, the map text and the Inspector card all use it. So clicks, labels and the Inspector stay on their tiles, and street names and the Inspector are not placed under the card.
   - When the player has zoomed or moved the map, opening or folding the card leaves the map where it is, as opening a panel does today. Only a fitted map is fitted again.
   - Folded, it reserves nothing.
-- In a map area under 900 px wide the card starts folded and reserves nothing when opened, as the map would get too small. This happens in a small window with a panel open.
+- In a map area under 959 px wide the card starts folded and reserves nothing when opened, as the map would get too small. This happens in a small window with a panel open.
 - Whether it is folded is part of the UI state. It is not saved, and it starts fresh with each city.
 
 The results card opens when the running game reports the chapter as finished for the first time. It covers the game like a dialog and takes the focus. Its two buttons are disabled while a save is running, because the game ignores commands during a save. "Keep playing this city" closes it and starts the clock again. "Back to campaign" opens the campaign screen with the city still loaded and paused. The chapter reads Done there, or the screen says that the city could not be saved. After a reload a finished city opens without the card, and the goals card shows three ticks.
