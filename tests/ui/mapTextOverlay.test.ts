@@ -1458,4 +1458,66 @@ describe("MapTextOverlay", () => {
     );
     unmount();
   });
+
+  it("keeps a readable failed-leg label near the left edge beside the card", async () => {
+    const state = brokenChapterState([
+      { x: 1, y: 0 },
+      { x: 5, y: 0 },
+    ]);
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = {
+      zoom: 2,
+      center: { x: 10.65, y: 5.2 },
+      retained: true,
+    };
+    const box = {
+      width: 860,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 0 },
+      state.map,
+      camera,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerX = transform.offsetX + 3.5 * tilePx;
+    const tileTop = transform.offsetY;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeGreaterThan(0);
+    expect(markerX).toBeLessThan(8);
+    expect(markerX).toBeLessThan(card.left);
+    expect(tileTop - 28).toBeLessThan(HUD_INSET.top);
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    // Extending left would be a zero-width clipped box; the readable label
+    // extends right instead of letting the card erase it.
+    expect(label.classList.contains("map-text-below")).toBe(true);
+    expect(label.classList.contains("map-text-side-left")).toBe(true);
+    expect(label.classList.contains("map-text-side-right")).toBe(false);
+    expect(parseFloat(label.style.maxWidth)).toBeGreaterThanOrEqual(40);
+    expect(parseFloat(label.style.left)).toBeCloseTo(markerX);
+    expect(parseFloat(label.style.top)).toBeCloseTo(tileTop + tilePx);
+    unmount();
+  });
 });

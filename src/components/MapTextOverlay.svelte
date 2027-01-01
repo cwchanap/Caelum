@@ -66,6 +66,10 @@
   // top/bottom padding of .map-text-item in styles.css.
   const LABEL_RISE_PX = 28;
 
+  // A readable label needs at least a few characters beyond its padding; a
+  // clipped edge candidate must not win just because it misses the card.
+  const MIN_LABEL_WIDTH_PX = PAD_PX + CHAR_PX * 4;
+
   // A cursor-badge note renders as a second block line, so the rise gains
   // exactly one .map-text-item line height (16px in styles.css).
   const NOTE_LINE_PX = 16;
@@ -307,9 +311,13 @@
       );
       const placementPool =
         candidatesInSafeArea.length > 0 ? candidatesInSafeArea : candidates;
+      const usablePool = placementPool.filter(
+        (candidate) => candidate.maxWidth >= MIN_LABEL_WIDTH_PX,
+      );
+      const clearPool = usablePool.length > 0 ? usablePool : placementPool;
       const chosen =
-        placementPool.find((candidate) => cardOverlapArea(candidate) === 0) ??
-        placementPool.reduce((best, candidate) =>
+        clearPool.find((candidate) => cardOverlapArea(candidate) === 0) ??
+        clearPool.reduce((best, candidate) =>
           cardOverlapArea(candidate) < cardOverlapArea(best) ? candidate : best,
         );
       return [
