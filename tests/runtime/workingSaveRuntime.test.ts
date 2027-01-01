@@ -2425,6 +2425,9 @@ describe("working save runtime chapters", () => {
       playerDirty: true,
       save: "idle",
     });
+    // Campaign owns the returned Start over error; it must not linger in the
+    // shared city-panel error after the player leaves the screen.
+    expect(fixture.runtime.getView().error).toBeNull();
     expect(fixture.backend.calls).toEqual(["buildSandboxSnapshot"]);
   });
 

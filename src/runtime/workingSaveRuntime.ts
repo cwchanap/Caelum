@@ -208,8 +208,9 @@ export function createWorkingSaveRuntime(
 
   // One busy gate serves every persistence operation. `channel` keeps the two
   // error surfaces apart: "error" operations own the generic `error`, while a
-  // "save" owns `save` and never clears or overwrites `error`. Create opts out
-  // of the shared error because NewCityScreen owns the result it is handed.
+  // "save" owns `save` and never clears or overwrites `error`. Create and
+  // chapter start opt out of the shared error because their screens own the
+  // result they are handed.
   const runExclusive = async <T>(
     channel: "error" | "save",
     work: () => Promise<WorkingSaveResult<T>>,
@@ -563,7 +564,7 @@ export function createWorkingSaveRuntime(
     chapterId: ChapterId,
     replaceCityId?: string,
   ): Promise<WorkingSaveResult<CitySummary>> =>
-    runExclusive("error", async () => {
+    runCreateExclusive(async () => {
       const listed = await listCities();
       if (!listed.ok) return listed;
       if (!isLive()) return { ok: false, error: { kind: "unavailable" } };
