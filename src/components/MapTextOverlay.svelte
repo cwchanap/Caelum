@@ -79,6 +79,7 @@
     top: number;
     bottom: number;
     floating: boolean;
+    leaderCrossesCard: boolean;
   };
 
   // A cursor-badge note renders as a second block line, so the rise gains
@@ -147,6 +148,12 @@
     );
     const safeTop = HUD_INSET.top;
     const safeBottom = safeTop + safeHeight;
+    const placedFloatingBoxes: Array<{
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+    }> = [];
     return items.flatMap((item): PlacedItem[] => {
       const viewportAnchor =
         item.kind === "cursorBadge" ? item.viewportAnchor : undefined;
@@ -273,6 +280,7 @@
           top: boxTop,
           bottom: boxTop + labelHeight,
           floating: false,
+          leaderCrossesCard: false,
         };
       };
       const cardOverlapArea = (candidate: LabelPlacement) => {
@@ -327,24 +335,93 @@
         }
         if (item.kind === "routeFailure") {
           const tilePx = tileSize * transform.scale;
+          const cardLeft = occluder.left;
           const cardRight = occluder.left + occluder.width;
+          const cardTop = occluder.top;
           const cardBottom = occluder.top + occluder.height;
           const stripWidth = safeRight - safeLeft;
+          const markerCenterY =
+            transform.offsetY + (item.anchor.y + 0.5) * tilePx;
+          const segmentCrossesCard = (
+            x1: number,
+            y1: number,
+            x2: number,
+            y2: number,
+          ) => {
+            let t0 = 0;
+            let t1 = 1;
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const checks: Array<[number, number]> = [
+              [-dx, x1 - cardLeft],
+              [dx, cardRight - x1],
+              [-dy, y1 - cardTop],
+              [dy, cardBottom - y1],
+            ];
+            for (const [p, q] of checks) {
+              if (p === 0) {
+                if (q < 0) return false;
+                continue;
+              }
+              const t = q / p;
+              if (p < 0) {
+                if (t > t1) return false;
+                t0 = Math.max(t0, t);
+              } else {
+                if (t < t0) return false;
+                t1 = Math.min(t1, t);
+              }
+            }
+            return t0 <= t1;
+          };
+          const step = labelHeight + 4;
           const addFloating = (
             boxLeft: number,
-            boxTop: number,
+            desiredTop: number,
             availableWidth: number,
+            minTop: number,
+            maxTop: number,
           ) => {
             const renderedWidth = Math.min(width, availableWidth);
+            const boxRight = boxLeft + renderedWidth;
+            const collidesWithPlaced = (candidateTop: number) =>
+              placedFloatingBoxes.some(
+                (placedBox) =>
+                  boxLeft < placedBox.right &&
+                  boxRight > placedBox.left &&
+                  candidateTop < placedBox.bottom &&
+                  candidateTop + labelHeight > placedBox.top,
+              );
+            const tops = [desiredTop];
+            for (let offset = step; offset <= maxTop - minTop; offset += step) {
+              const down = desiredTop + offset;
+              const up = desiredTop - offset;
+              if (down <= maxTop) tops.push(down);
+              if (up >= minTop) tops.push(up);
+            }
+            const boxTop =
+              tops.find((candidateTop) => !collidesWithPlaced(candidateTop)) ??
+              desiredTop;
+            const targetX = Math.min(Math.max(left, boxLeft), boxRight);
+            const targetY = Math.min(
+              Math.max(markerCenterY, boxTop),
+              boxTop + labelHeight,
+            );
             candidates.push({
               below: false,
               side: "center",
               maxWidth: availableWidth,
               left: boxLeft,
-              right: boxLeft + renderedWidth,
+              right: boxRight,
               top: boxTop,
               bottom: boxTop + labelHeight,
               floating: true,
+              leaderCrossesCard: segmentCrossesCard(
+                left,
+                markerCenterY,
+                targetX,
+                targetY,
+              ),
             });
           };
           const belowTop = cardBottom + EDGE_PX;
@@ -360,6 +437,8 @@
               ),
               belowTop,
               stripWidth,
+              belowTop,
+              safeBottom - labelHeight,
             );
           }
           const aboveBottom = occluder.top - EDGE_PX;
@@ -375,44 +454,34 @@
               ),
               aboveBottom - labelHeight,
               stripWidth,
+              safeTop,
+              aboveBottom - labelHeight,
             );
           }
-          const clampedBoxTop = (candidateBelow: boolean) => {
-            const preferredTop = candidateBelow
-              ? tileTop + tilePx + 8
-              : tileTop - LABEL_RISE_PX;
-            if (
-              preferredTop >= safeTop &&
-              preferredTop + labelHeight <= safeBottom
-            ) {
-              return preferredTop;
-            }
-            const flippedTop = candidateBelow
-              ? tileTop - LABEL_RISE_PX
-              : tileTop + tilePx + 8;
-            if (
-              flippedTop >= safeTop &&
-              flippedTop + labelHeight <= safeBottom
-            ) {
-              return flippedTop;
-            }
-            return Math.min(
-              Math.max(preferredTop, safeTop),
-              Math.max(safeTop, safeBottom - labelHeight),
-            );
-          };
+          const centeredTop = Math.min(
+            Math.max(markerCenterY - labelHeight / 2, safeTop),
+            Math.max(safeTop, safeBottom - labelHeight),
+          );
           const rightLeft = cardRight + EDGE_PX;
           const rightWidth = safeRight - rightLeft;
           if (rightWidth >= MIN_LABEL_WIDTH_PX) {
-            addFloating(rightLeft, clampedBoxTop(below), rightWidth);
+            addFloating(
+              rightLeft,
+              centeredTop,
+              rightWidth,
+              safeTop,
+              safeBottom - labelHeight,
+            );
           }
           const leftWidth = occluder.left - EDGE_PX - safeLeft;
           if (leftWidth >= MIN_LABEL_WIDTH_PX) {
             const renderedWidth = Math.min(width, leftWidth);
             addFloating(
               occluder.left - EDGE_PX - renderedWidth,
-              clampedBoxTop(below),
+              centeredTop,
               leftWidth,
+              safeTop,
+              safeBottom - labelHeight,
             );
           }
         }
@@ -427,8 +496,31 @@
         (candidate) => candidate.maxWidth >= MIN_LABEL_WIDTH_PX,
       );
       const clearPool = usablePool.length > 0 ? usablePool : placementPool;
+      const clearCandidates = clearPool.filter(
+        (candidate) => cardOverlapArea(candidate) === 0,
+      );
+      const clearWithoutHiddenLeader = clearCandidates.filter(
+        (candidate) => !candidate.leaderCrossesCard,
+      );
+      const clearChoice =
+        clearWithoutHiddenLeader.length > 0
+          ? clearWithoutHiddenLeader
+          : clearCandidates;
+      // Keep a readable clear placement that fits the guidance ahead of an
+      // anchored edge candidate that would only show a few characters.
+      const clearFit = clearChoice.find(
+        (candidate) => candidate.maxWidth >= width,
+      );
+      const widestClear = clearChoice.reduce<LabelPlacement | undefined>(
+        (best, candidate) =>
+          best === undefined || candidate.maxWidth > best.maxWidth
+            ? candidate
+            : best,
+        undefined,
+      );
       const chosen =
-        clearPool.find((candidate) => cardOverlapArea(candidate) === 0) ??
+        clearFit ??
+        widestClear ??
         clearPool.reduce((best, candidate) =>
           cardOverlapArea(candidate) < cardOverlapArea(best) ? candidate : best,
         );
@@ -443,6 +535,12 @@
         );
         const dx = targetX - left;
         const dy = targetY - markerCenterY;
+        placedFloatingBoxes.push({
+          left: chosen.left,
+          right: chosen.right,
+          top: chosen.top,
+          bottom: chosen.bottom,
+        });
         return [
           {
             ...item,
