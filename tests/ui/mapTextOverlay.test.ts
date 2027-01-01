@@ -1078,4 +1078,116 @@ describe("MapTextOverlay", () => {
       `${transform.offsetY + 1 * tileSize * transform.scale}px`,
     );
   });
+
+  it("keeps a failed-leg label visible below the goals card but hides it under the card", async () => {
+    const inset = GOALS_CARD_WIDTH + GOALS_CARD_MARGIN * 2;
+    const base = createTestGameState();
+    const state = {
+      ...base,
+      transit: {
+        ...base.transit,
+        stops: ["a", "b"].map((id, index) => ({
+          id,
+          kind: "busStop" as const,
+          status: "present" as const,
+          position: { x: 1 + index * 4, y: 12 },
+          platforms: [],
+        })),
+        routes: [
+          {
+            id: "route-001",
+            name: "Route 1",
+            color: "#e04f39",
+            stopIds: ["a", "b"],
+            vehicleIds: [],
+            active: true,
+            pattern: "loop" as const,
+            revision: 1,
+            legs: [
+              {
+                fromWaypointId: "a",
+                toWaypointId: "b",
+                direction: "loop" as const,
+                kind: "service" as const,
+                status: "networkDisconnected" as const,
+                currentPath: null,
+                lastValidPath: null,
+                estimatedSeconds: null,
+                failureReason: "networkDisconnected" as const,
+              },
+            ],
+            pathBroken: true,
+            targetHeadwaySeconds: null,
+            serviceMetrics: null,
+          },
+        ],
+      },
+      chapter: {
+        id: "westEnd" as const,
+        goals: [
+          { kind: "streets" as const, met: false, value: 0, target: 3 },
+          { kind: "residents" as const, met: false, value: 0, target: 80 },
+          {
+            kind: "transitShare" as const,
+            met: false,
+            value: 0,
+            target: 50,
+          },
+        ],
+        finished: false,
+        growthWaitingForJobs: false,
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const camera: Camera = { zoom: 2, center: { x: 13.6, y: 6 } };
+    const box = {
+      width: 28 * tileSize + 2 * BOARD_FRAME_OUTSET_PX,
+      height:
+        18 * tileSize +
+        2 * BOARD_FRAME_OUTSET_PX +
+        HUD_INSET.top +
+        HUD_INSET.bottom,
+    };
+    const transform = getBoardTransform(
+      { ...box, leftInset: inset },
+      state.map,
+      camera,
+    );
+    const markerX = transform.offsetX + 3.5 * tileSize * transform.scale;
+    const markerY = transform.offsetY + 12.5 * tileSize * transform.scale;
+    const card = { left: 16, top: 84, width: 300, height: 360 };
+    expect(markerX).toBeLessThan(inset);
+    expect(markerY).toBeGreaterThan(card.top + card.height);
+    expect(markerY).toBeLessThan(box.height - HUD_INSET.bottom);
+
+    pinOverlayBox();
+    const below = render(MapTextOverlay, {
+      props: { state, ui, camera, occluder: card },
+    });
+    await tick();
+    expect(
+      document.querySelector('.map-text-item[data-kind="routeFailure"]'),
+    ).not.toBeNull();
+    below.unmount();
+    document.body.innerHTML = "";
+
+    pinOverlayBox();
+    const covered = render(MapTextOverlay, {
+      props: {
+        state,
+        ui,
+        camera,
+        occluder: { ...card, height: 700 },
+      },
+    });
+    await tick();
+    expect(
+      document.querySelector('.map-text-item[data-kind="routeFailure"]'),
+    ).toBeNull();
+    covered.unmount();
+  });
 });

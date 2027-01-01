@@ -27,11 +27,13 @@
     state: GameState;
     ui: UiState;
     camera: Camera | null;
+    /** Measured chapter goals card box in board CSS px, if it is visible. */
+    occluder?: { left: number; top: number; width: number; height: number };
   }
 
   // Renamed to `game` so the local binding does not collide with the
   // `$state` rune.
-  let { state: game, ui, camera }: Props = $props();
+  let { state: game, ui, camera, occluder }: Props = $props();
 
   let box = $state<{ width: number; height: number } | null>(null);
 
@@ -158,11 +160,19 @@
         const markerCenterY =
           transform.offsetY +
           (item.anchor.y + 0.5) * tileSize * transform.scale;
+        const underCard =
+          occluder === undefined
+            ? anchorLeft < leftInset
+            : anchorLeft >= occluder.left &&
+              anchorLeft <= occluder.left + occluder.width &&
+              markerCenterY >= occluder.top &&
+              markerCenterY <= occluder.top + occluder.height;
         if (
-          anchorLeft < leftInset ||
+          anchorLeft < 0 ||
           anchorLeft > boardWidth ||
           markerCenterY < HUD_INSET.top ||
-          markerCenterY > bottomEdge
+          markerCenterY > bottomEdge ||
+          underCard
         ) {
           return [];
         }

@@ -5066,6 +5066,39 @@ describe("App command shell", () => {
     expect(campaignVisibleDuringSave).toBe(false);
   });
 
+  it("relabels Campaign's back button to the library after a failed Start over clears the active city", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: CHAPTER_CITY },
+      cities: [CHAPTER_CITY],
+    });
+    harness.runtime.persistence.startChapter = vi.fn(async () => {
+      harness.setPersistence({ activeCity: null });
+      return {
+        ok: false as const,
+        error: {
+          kind: "loadFailed" as const,
+          error: { code: "hostFailure" as const },
+        },
+      };
+    });
+    render(App, { props: { runtime: harness.runtime } });
+    await fireEvent.click(screen.getByTestId("command-destination-city"));
+    await fireEvent.click(
+      within(screen.getByTestId("panel-city")).getByRole("button", {
+        name: "Campaign",
+      }),
+    );
+    expect(await screen.findByTestId("campaign-screen")).toBeVisible();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    expect(await screen.findByTestId("city-load-failure")).toBeVisible();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to City library" }),
+    );
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+  });
+
   it("keeps the game open and surfaces a failed save before Campaign opens", async () => {
     const harness = createRuntimeHarness({
       persistence: { activeCity: CHAPTER_CITY, dirty: true, playerDirty: true },
