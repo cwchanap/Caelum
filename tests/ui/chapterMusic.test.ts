@@ -94,7 +94,10 @@ describe("chapterMusic", () => {
     expect(source.loopEnd).toBe(CHAPTER_MUSIC_LOOP_END_SECONDS);
     expect(source.buffer).toBe(context.buffer);
     expect(source.connect).toHaveBeenCalledWith(context.destination);
-    expect(source.start).toHaveBeenCalledWith(1);
+    expect(source.start).toHaveBeenCalledWith(
+      0,
+      CHAPTER_MUSIC_LOOP_START_SECONDS,
+    );
     expect(context.resume).toHaveBeenCalled();
 
     music.setActive(false);
