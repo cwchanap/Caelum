@@ -2104,6 +2104,44 @@ describe("working save runtime chapters", () => {
     });
   });
 
+  it("returns the written summary when a new chapter city cannot be opened", async () => {
+    const store = createMemoryCitySaveStore();
+    const fixture = createRuntimeFixture({
+      saveStore: store,
+      initialCity: null,
+    });
+    fixture.backend.setRestoreOutcome({
+      ok: false,
+      error: { code: "invalidSnapshot" },
+    });
+
+    await expect(
+      fixture.runtime.controller.startChapter("westEnd"),
+    ).resolves.toEqual({
+      ok: false,
+      error: {
+        kind: "loadFailed",
+        error: { code: "invalidSnapshot" },
+        city: {
+          id: "city-new",
+          name: "West End",
+          createdAt: NEXT_SAVED_AT,
+          templateId: "westEnd",
+          savedAt: NEXT_SAVED_AT,
+          chapter: { id: "westEnd", finished: false },
+        },
+      },
+    });
+    await expect(store.readCity("city-new")).resolves.toMatchObject({
+      ok: true,
+      value: {
+        city: { id: "city-new", name: "West End" },
+        snapshot: { budget: 90_000 },
+      },
+    });
+    expect(fixture.runtime.getView().activeCity).toBeNull();
+  });
+
   it("starts over the chapter city with the same id, name, and createdAt and clears finished", async () => {
     const store = createMemoryCitySaveStore();
     const finishedCity: CitySummary = {
@@ -2410,6 +2448,10 @@ describe("working save runtime chapters", () => {
       error: {
         kind: "loadFailed",
         error: { code: "invalidSnapshot" },
+        city: {
+          ...CHAPTER_CITY,
+          savedAt: NEXT_SAVED_AT,
+        },
       },
     });
     expect(fixture.runtime.getView()).toMatchObject({
@@ -2454,6 +2496,10 @@ describe("working save runtime chapters", () => {
       error: {
         kind: "loadFailed",
         error: { code: "invalidSnapshot" },
+        city: {
+          ...CHAPTER_CITY,
+          savedAt: NEXT_SAVED_AT,
+        },
       },
     });
     expect(fixture.runtime.getView()).toMatchObject({
@@ -2493,6 +2539,10 @@ describe("working save runtime chapters", () => {
         error: {
           code: "hostFailure",
           diagnostic: "restore response was lost",
+        },
+        city: {
+          ...CHAPTER_CITY,
+          savedAt: NEXT_SAVED_AT,
         },
       },
     });

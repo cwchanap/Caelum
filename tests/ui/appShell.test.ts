@@ -4962,6 +4962,7 @@ describe("App command shell", () => {
       error: {
         kind: "loadFailed" as const,
         error: { code: "hostFailure" as const },
+        city: writtenCity,
       },
     }));
     render(App, { props: { runtime: harness.runtime } });
@@ -4972,8 +4973,8 @@ describe("App command shell", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start chapter" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not apply the city state.",
+    expect(await screen.findByTestId("city-load-failure")).toHaveTextContent(
+      "West End couldn't be opened",
     );
     await waitFor(() => expect(listCities).toHaveBeenCalledTimes(3));
 
@@ -4984,6 +4985,60 @@ describe("App command shell", () => {
     expect(screen.queryByTestId("city-library-screen")).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     expect(screen.getByRole("button", { name: "Campaign" })).toBeVisible();
+  });
+
+  it("marks a written create-only chapter city in the library when it cannot open", async () => {
+    const harness = createRuntimeHarness({
+      persistence: { activeCity: null },
+      cities: [CITY_NEW],
+    });
+    const writtenCity: CitySummary = {
+      ...CHAPTER_CITY,
+      id: "city-written-chapter",
+      createdAt: "2026-08-10T12:00:00.000Z",
+      savedAt: "2026-08-10T12:00:00.000Z",
+    };
+    harness.runtime.persistence.listCities = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true as const, value: [CITY_NEW] })
+      .mockResolvedValueOnce({ ok: true as const, value: [CITY_NEW] })
+      .mockResolvedValue({
+        ok: true as const,
+        value: [CITY_NEW, writtenCity],
+      });
+    harness.runtime.persistence.startChapter = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        kind: "loadFailed" as const,
+        error: { code: "invalidSnapshot" as const },
+        city: writtenCity,
+      },
+    }));
+    render(App, { props: { runtime: harness.runtime } });
+    await screen.findByTestId("city-library-screen");
+    await fireEvent.click(screen.getByRole("button", { name: /^Campaign/ }));
+    await screen.findByTestId("campaign-screen");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start chapter" }),
+    );
+    expect(await screen.findByTestId("city-load-failure")).toHaveTextContent(
+      "West End couldn't be opened",
+    );
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to City library" }),
+    );
+    expect(await screen.findByTestId("city-library-screen")).toBeVisible();
+    expect(
+      screen.getByTestId(`city-load-badge-${writtenCity.id}`),
+    ).toHaveTextContent("Can't open");
+    expect(
+      within(screen.getByTestId(`city-row-${writtenCity.id}`)).queryByRole(
+        "button",
+        { name: "Load West End" },
+      ),
+    ).toBeNull();
   });
 
   it("returns to City library from Campaign even when the list is now empty", async () => {
