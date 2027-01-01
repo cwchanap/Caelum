@@ -1319,6 +1319,121 @@ describe("MapTextOverlay", () => {
     covered.unmount();
   });
 
+  it("keeps colliding failed-leg labels near markers far from the goals card", async () => {
+    const baseState = brokenChapterState([
+      { x: 19, y: 4 },
+      { x: 21, y: 4 },
+    ]);
+    const route = baseState.transit.routes[0];
+    const state = {
+      ...baseState,
+      transit: {
+        ...baseState.transit,
+        routes: [
+          {
+            ...route,
+            legs: [0, 1, 2].map(() => ({ ...route.legs[0] })),
+          },
+        ],
+      },
+    };
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const box = { width: 1440, height: 900 };
+    const card = { left: 16, top: 84, width: 300, height: 300 };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 332 },
+      state.map,
+      null,
+    );
+    const tilePx = tileSize * transform.scale;
+    const markerCenterY = transform.offsetY + 4.5 * tilePx;
+    expect(transform.offsetX + 20.5 * tilePx).toBeGreaterThan(
+      card.left + card.width,
+    );
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera: null, occluder: card },
+    });
+    await tick();
+    const labels = [
+      ...document.querySelectorAll('.map-text-item[data-kind="routeFailure"]'),
+    ] as HTMLElement[];
+    expect(labels).toHaveLength(3);
+    const floating = labels.find((label) =>
+      label.classList.contains("map-text-away"),
+    );
+    expect(floating).toBeDefined();
+    const floatingTop = parseFloat(floating!.style.top);
+    expect(Math.abs(floatingTop + 11 - markerCenterY)).toBeLessThan(40);
+    expect(floatingTop).not.toBe(card.top + card.height + 8);
+    unmount();
+  });
+
+  it("floats a wide failed-leg label near its marker when the card does not cover it", async () => {
+    const state = brokenChapterState(
+      [
+        { x: 8, y: 14 },
+        { x: 9, y: 14 },
+      ],
+      "roadCut",
+    );
+    const ui = {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+      goalsCardFolded: false,
+    };
+    const box = { width: 1440, height: 900 };
+    const card = { left: 16, top: 84, width: 300, height: 300 };
+    const transform = getBoardTransform(
+      { ...box, leftInset: 332 },
+      state.map,
+      null,
+    );
+    const tilePx = tileSize * transform.scale;
+    const tileTop = transform.offsetY + 14 * tilePx;
+    // The marker sits clear of the card horizontally and vertically, so no
+    // card-edge strip applies.
+    expect(transform.offsetX + 9 * tilePx).toBeGreaterThan(
+      card.left + card.width,
+    );
+    expect(tileTop - 30).toBeGreaterThan(card.top + card.height);
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(
+      box.width,
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+      box.height,
+    );
+    const { unmount } = render(MapTextOverlay, {
+      props: { state, ui, camera: null, occluder: card },
+    });
+    await tick();
+    const label = document.querySelector(
+      '.map-text-item[data-kind="routeFailure"]',
+    ) as HTMLElement;
+    expect(label).not.toBeNull();
+    const estimatedWidth = (label.textContent?.length ?? 0) * 7.5 + 16;
+    // Too wide for every anchored side at this inset position, but readable
+    // at full width floating beside its own tile rather than at the card.
+    expect(label.classList.contains("map-text-away")).toBe(true);
+    expect(parseFloat(label.style.width)).toBeCloseTo(estimatedWidth);
+    expect(Math.abs(parseFloat(label.style.top) - (tileTop - 30))).toBeLessThan(
+      40,
+    );
+    expect(parseFloat(label.style.top)).not.toBe(card.top + card.height + 8);
+    unmount();
+  });
+
   it("moves a failed-leg label beside the goals card when neither tile side clears it", async () => {
     const base = createTestGameState();
     const state = {

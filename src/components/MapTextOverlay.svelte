@@ -313,9 +313,9 @@
       };
       // A visible label must not sit behind the measured goals card: prefer
       // its normal placement, then the opposite tile side, then the side
-      // facing away from the card. If all anchored placements are covered or
-      // clipped, place the failed-leg guidance outside the card, aligned to
-      // its marker, and keep that marker-to-label leader visible.
+      // facing away from the card. Failed-leg guidance that still cannot
+      // anchor floats near its marker with a visible leader — beside the
+      // card only when the card actually covers an anchored placement.
       const candidates: LabelPlacement[] = [labelBox(below, side)];
       const addCandidate = (
         candidateBelow: boolean,
@@ -349,98 +349,117 @@
           addCandidate(below, candidateSide);
           addCandidate(!below, candidateSide);
         }
-        if (item.kind === "routeFailure") {
-          const tilePx = tileSize * transform.scale;
+      }
+      if (item.kind === "routeFailure") {
+        const tilePx = tileSize * transform.scale;
+        const stripWidth = safeRight - safeLeft;
+        const markerCenterY =
+          transform.offsetY + (item.anchor.y + 0.5) * tilePx;
+        const segmentCrossesCard = (
+          x1: number,
+          y1: number,
+          x2: number,
+          y2: number,
+        ) => {
+          if (occluder === undefined) return false;
           const cardLeft = occluder.left;
           const cardRight = occluder.left + occluder.width;
           const cardTop = occluder.top;
           const cardBottom = occluder.top + occluder.height;
-          const stripWidth = safeRight - safeLeft;
-          const markerCenterY =
-            transform.offsetY + (item.anchor.y + 0.5) * tilePx;
-          const segmentCrossesCard = (
-            x1: number,
-            y1: number,
-            x2: number,
-            y2: number,
-          ) => {
-            let t0 = 0;
-            let t1 = 1;
-            const dx = x2 - x1;
-            const dy = y2 - y1;
-            const checks: Array<[number, number]> = [
-              [-dx, x1 - cardLeft],
-              [dx, cardRight - x1],
-              [-dy, y1 - cardTop],
-              [dy, cardBottom - y1],
-            ];
-            for (const [p, q] of checks) {
-              if (p === 0) {
-                if (q < 0) return false;
-                continue;
-              }
-              const t = q / p;
-              if (p < 0) {
-                if (t > t1) return false;
-                t0 = Math.max(t0, t);
-              } else {
-                if (t < t0) return false;
-                t1 = Math.min(t1, t);
-              }
+          let t0 = 0;
+          let t1 = 1;
+          const dx = x2 - x1;
+          const dy = y2 - y1;
+          const checks: Array<[number, number]> = [
+            [-dx, x1 - cardLeft],
+            [dx, cardRight - x1],
+            [-dy, y1 - cardTop],
+            [dy, cardBottom - y1],
+          ];
+          for (const [p, q] of checks) {
+            if (p === 0) {
+              if (q < 0) return false;
+              continue;
             }
-            return t0 <= t1;
-          };
-          const step = labelHeight + 4;
-          const addFloating = (
-            boxLeft: number,
-            desiredTop: number,
-            availableWidth: number,
-            minTop: number,
-            maxTop: number,
-          ) => {
-            const renderedWidth = Math.min(width, availableWidth);
-            const boxRight = boxLeft + renderedWidth;
-            const collidesWithPlaced = (candidateTop: number) =>
-              placedFailureBoxes.some(
-                (placedBox) =>
-                  boxLeft < placedBox.right &&
-                  boxRight > placedBox.left &&
-                  candidateTop < placedBox.bottom &&
-                  candidateTop + labelHeight > placedBox.top,
-              );
-            const tops = [desiredTop];
-            for (let offset = step; offset <= maxTop - minTop; offset += step) {
-              const down = desiredTop + offset;
-              const up = desiredTop - offset;
-              if (down <= maxTop) tops.push(down);
-              if (up >= minTop) tops.push(up);
+            const t = q / p;
+            if (p < 0) {
+              if (t > t1) return false;
+              t0 = Math.max(t0, t);
+            } else {
+              if (t < t0) return false;
+              t1 = Math.min(t1, t);
             }
-            const boxTop =
-              tops.find((candidateTop) => !collidesWithPlaced(candidateTop)) ??
-              desiredTop;
-            const targetX = Math.min(Math.max(left, boxLeft), boxRight);
-            const targetY = Math.min(
-              Math.max(markerCenterY, boxTop),
-              boxTop + labelHeight,
+          }
+          return t0 <= t1;
+        };
+        const step = labelHeight + 4;
+        const addFloating = (
+          boxLeft: number,
+          desiredTop: number,
+          availableWidth: number,
+          minTop: number,
+          maxTop: number,
+        ) => {
+          const renderedWidth = Math.min(width, availableWidth);
+          const boxRight = boxLeft + renderedWidth;
+          const collidesWithPlaced = (candidateTop: number) =>
+            placedFailureBoxes.some(
+              (placedBox) =>
+                boxLeft < placedBox.right &&
+                boxRight > placedBox.left &&
+                candidateTop < placedBox.bottom &&
+                candidateTop + labelHeight > placedBox.top,
             );
-            candidates.push({
-              below: false,
-              side: "center",
-              maxWidth: availableWidth,
-              left: boxLeft,
-              right: boxRight,
-              top: boxTop,
-              bottom: boxTop + labelHeight,
-              floating: true,
-              leaderCrossesCard: segmentCrossesCard(
-                left,
-                markerCenterY,
-                targetX,
-                targetY,
-              ),
-            });
-          };
-          const belowTop = cardBottom + EDGE_PX;
+          const tops = [desiredTop];
+          for (let offset = step; offset <= maxTop - minTop; offset += step) {
+            const down = desiredTop + offset;
+            const up = desiredTop - offset;
+            if (down <= maxTop) tops.push(down);
+            if (up >= minTop) tops.push(up);
+          }
+          const boxTop =
+            tops.find((candidateTop) => !collidesWithPlaced(candidateTop)) ??
+            desiredTop;
+          const targetX = Math.min(Math.max(left, boxLeft), boxRight);
+          const targetY = Math.min(
+            Math.max(markerCenterY, boxTop),
+            boxTop + labelHeight,
+          );
+          candidates.push({
+            below: false,
+            side: "center",
+            maxWidth: availableWidth,
+            left: boxLeft,
+            right: boxRight,
+            top: boxTop,
+            bottom: boxTop + labelHeight,
+            floating: true,
+            leaderCrossesCard: segmentCrossesCard(
+              left,
+              markerCenterY,
+              targetX,
+              targetY,
+            ),
+          });
+        };
+
+        // Card-edge strips answer a card conflict only. When the card is
+        // irrelevant and the collision is with another failure label, step the
+        // guidance vertically beside its own marker instead of pulling it
+        // across the board to the card.
+        const anchoredOverlapCard =
+          occluder !== undefined &&
+          candidates.some((candidate) => cardOverlapArea(candidate) > 0);
+        const anchoredBlockedByPlaced =
+          placedFailureBoxes.length > 0 &&
+          candidates.every(
+            (candidate) => placedFailureOverlapArea(candidate) > 0,
+          );
+        const anchoredAllClipped = !candidates.some(
+          (candidate) => candidate.maxWidth >= width,
+        );
+        if (occluder !== undefined && anchoredOverlapCard) {
+          const belowTop = occluder.top + occluder.height + EDGE_PX;
           if (
             stripWidth >= MIN_LABEL_WIDTH_PX &&
             safeBottom - belowTop >= labelHeight
@@ -478,7 +497,7 @@
             Math.max(markerCenterY - labelHeight / 2, safeTop),
             Math.max(safeTop, safeBottom - labelHeight),
           );
-          const rightLeft = cardRight + EDGE_PX;
+          const rightLeft = occluder.left + occluder.width + EDGE_PX;
           const rightWidth = safeRight - rightLeft;
           if (rightWidth >= MIN_LABEL_WIDTH_PX) {
             addFloating(
@@ -489,17 +508,27 @@
               safeBottom - labelHeight,
             );
           }
-          const leftWidth = occluder.left - EDGE_PX - safeLeft;
-          if (leftWidth >= MIN_LABEL_WIDTH_PX) {
-            const renderedWidth = Math.min(width, leftWidth);
-            addFloating(
-              occluder.left - EDGE_PX - renderedWidth,
-              centeredTop,
-              leftWidth,
-              safeTop,
-              safeBottom - labelHeight,
-            );
-          }
+        } else if (
+          (anchoredBlockedByPlaced || anchoredAllClipped) &&
+          stripWidth >= MIN_LABEL_WIDTH_PX &&
+          safeBottom - safeTop >= labelHeight
+        ) {
+          const renderedWidth = Math.min(width, stripWidth);
+          const localLeft = Math.min(
+            Math.max(left - renderedWidth / 2, safeLeft),
+            safeRight - renderedWidth,
+          );
+          const naturalTop = Math.min(
+            Math.max(candidates[0].top, safeTop),
+            Math.max(safeTop, safeBottom - labelHeight),
+          );
+          addFloating(
+            localLeft,
+            naturalTop,
+            stripWidth,
+            safeTop,
+            safeBottom - labelHeight,
+          );
         }
       }
       const candidatesInSafeArea = candidates.filter(
