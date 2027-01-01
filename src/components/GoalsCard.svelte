@@ -68,6 +68,12 @@
       : `${goal.value} / ${goal.target}`;
   }
 
+  function descriptionText(goal: ChapterGoalView, fallback: string): string {
+    return goal.kind === "transitShare"
+      ? `${goal.value}% of yesterday's trips by transit. Goal: ${goal.target}%`
+      : fallback;
+  }
+
   function progressAriaValue(goal: ChapterGoalView): number {
     return Math.min(Math.max(goal.value, 0), Math.max(0, goal.target));
   }
@@ -157,7 +163,9 @@
               <strong class="goals-card-goal-title">{goal.title}</strong>
               <span class="goals-card-value">{progressText(goal)}</span>
             </div>
-            <p class="goals-card-description">{goal.description}</p>
+            <p class="goals-card-description">
+              {descriptionText(goal, goal.description)}
+            </p>
             <div
               class="goals-card-bar"
               role="progressbar"
