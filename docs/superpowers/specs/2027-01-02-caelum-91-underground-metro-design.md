@@ -42,7 +42,11 @@ A station needs track below it and empty land: no road, water, building, stop or
 
 That exception goes because track may now lie under junctions and avenues. A station on a road would need rules for what happens when that road becomes a junction, gets wider or is demolished. Beside the street is enough, as for bus stops.
 
-On a street the refusal says what to do: a station goes on empty land beside the road. The other refusals keep their texts, and "Build track here first" stays for a tile without track.
+Bus stops need their own check here. Until now track kept stations and stops apart, because neither could be where the other was. With track below a stop, a station could be placed on top of it, and that city would not load again. The other surface rules already look for stops and stations themselves.
+
+**What is on the tile is checked before track.** "Build track here first" is only shown where a station could stand once the track is there. Otherwise the player would pay for track below a street or a house and then be refused again.
+
+A street gets its own rejection code, `stationNeedsEmptyLand`, like the one bus stops have for a road: "Place the station on empty land, not on a road." Buildings, stops and water keep the reasons they have. The load check asks for the same: empty land, with track.
 
 ## D3 — Removing track is its own tool
 
@@ -52,7 +56,8 @@ Demolish works on the surface only. On a street with track below, it now takes t
 
 - It is one new action in the core, `removeTrack`, with the preview every other stroke has. So the player sees beforehand which lines would break.
 - Undo treats it like Demolish: it can't be undone, and it ends the chance to undo the build before it.
-- Track under a station is skipped. If nothing else is in the drag, the message says to demolish the station first. This needs one new blocked reason, `station`, in the list the messages already use.
+- Track under a station is skipped. If nothing else is in the drag, the message says to demolish the station first. This needs one new blocked reason, `station`. Only this action sets it, so its text can speak about removing track.
+- Where a drag finds no track at all, the preview doesn't look for something in the way. "You can't build on water" would make no sense for a removal. Demolish has the same exception today.
 
 The choice against one tool for both: a player who clears a few houses would cut a metro line they can't see.
 
@@ -66,15 +71,17 @@ The view is on while one of these is true: the Track, Remove track or Metro Stat
 | Track | white casing with a purple dashed tunnel | not drawn |
 | Metro lines and trains | full strength | faint; full strength when the line is selected |
 | Stations | full strength | full strength |
-| Bus lines, buses, stops | very faint, without the arrows to the road | as today |
+| Bus lines, buses, stops | very faint | as today |
 
 - The veil and the tunnels are drawn between the buildings and the lines. Previews and lines stay above them, so a stroke shows clearly over a house.
 - Only the tunnel is dashed. A dashed metro _line_ already means a broken part, and that stays.
 - "Faint" is the strength that lines already get when another line is selected.
-- A Track preview leaves tiles that have track already as they are, instead of marking them red. Most strokes start at the end of existing track.
+- **Underground, the kind of line decides before the selection does.** Everything of a bus line is very faint, also when that line is selected: the line, its buses, and the face, ring and marks of its stops. Its halo, its direction arrows and the arrows from stops to the road are left out. Between metro lines, a selected or edited one stands out as today.
+- **Stations never fade,** neither face nor ring, whatever is selected. Today the ring takes the strength of its line, so the two have to be separated.
+- A Track preview leaves tiles that have track already as they are, instead of marking them red. Most strokes start at the end of existing track. Tiles the money doesn't reach stay red. A Remove track preview is red, like Demolish.
 - Selecting a metro line does not switch the view on. A line stays selected after "Save & run", and the city would stay veiled while the player watches it.
 
-The rail pictures on the map, straight and corner, are no longer used and go away with their place in the sprite atlas. The tunnel is plain geometry, so both renderers draw it from the same batch. Trees now stay on tiles with track.
+The rail pictures on the map, straight and corner, are no longer used and go away with their place in the sprite atlas and its special case for rail edges. The tunnel is plain geometry, so both renderers draw it from the same batch. Trees now stay on tiles with track.
 
 ## D5 — Saves
 
