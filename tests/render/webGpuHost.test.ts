@@ -70,7 +70,6 @@ import {
 } from "../../src/ui/uiState";
 import { createTestGameState, createTestMap } from "../helpers/gameState";
 import { withOneWayRoads, withRoads, withTracks } from "../helpers/mapFixtures";
-import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import { createFakeDevice, type FakeHarness } from "../helpers/fakeWebGpu";
 
 vi.mock("../../src/render/webgpu/mapBatch", async (importOriginal) => {
@@ -3952,7 +3951,7 @@ describe("createGameHost frame contents", () => {
     fx.host.stop();
   });
 
-  it("draws the reuse patch before track sprites while a repair preview is held", () => {
+  it("draws the reuse patch before the sprite stage and keeps normal overSprites order while a repair preview is held", () => {
     const state = withTracks(
       withRoads(createTestGameState(), [
         { x: 4, y: 5 },
@@ -4006,25 +4005,18 @@ describe("createGameHost frame contents", () => {
     fx.fireFrame(16);
     const frame = fx.renderer.frames.at(-1)!;
 
-    // The opaque patch is a solid before the sprite stage, so the track art
-    // painted afterwards remains continuous.
+    // The opaque patch is a solid before the sprite stage, and the road tool
+    // keeps the normal overSprites order with no underground tunnel batch.
     expect(frame.solids.map((batch) => batch.role)).toEqual([
       "structural",
       "dynamic",
     ]);
     expect(frame.solids[1]!.vertices.length).toBeGreaterThan(0);
-    const spriteRows = frame.sprites!.instances;
-    const layers: number[] = [];
-    for (
-      let offset = 0;
-      offset < spriteRows.length;
-      offset += SPRITE_INSTANCE_FLOATS
-    ) {
-      layers.push(spriteRows[offset + 7]!);
-    }
-    expect(layers.every((layer) => layer < TRANSIT_SPRITE_LAYERS.busStop)).toBe(
-      true,
-    );
+    expect(frame.overSprites!.map((batch) => batch.role)).toEqual([
+      "structural",
+      "dynamic",
+      "route",
+    ]);
 
     fx.host.stop();
   });

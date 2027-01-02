@@ -1545,6 +1545,75 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     expect(hasVertexNear(refused, colors.previewInvalid, 224, 160)).toBe(true);
   });
 
+  it("keeps rejected idle Remove track hovers neutral while accepted hovers and refused drags stay red", () => {
+    const state = withTracks(createTestGameState(), [{ x: 5, y: 5 }]);
+    const rejectedStationHoverUi = {
+      ...createUiState(),
+      activeTool: "removeTrack" as const,
+      hoverTile: { x: 5, y: 5 },
+      drag: null,
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "removeTrack" as const,
+          points: [{ x: 5, y: 5 }],
+        },
+        changedTiles: [{ x: 5, y: 5 }],
+        skippedTiles: [],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: {
+          code: "blockedTile" as const,
+          context: { point: { x: 5, y: 5 }, blockedReason: "station" as const },
+        },
+      },
+    };
+    const { underRoutes: rejectedHover } = buildOverlayRanges(
+      state,
+      rejectedStationHoverUi,
+    );
+    expect(verticesOfColor(rejectedHover, colors.previewInvalid)).toHaveLength(
+      0,
+    );
+    expect(hasVertexNear(rejectedHover, colors.hover, 162, 161)).toBe(true);
+    expect(hasVertexNear(rejectedHover, colors.hover, 190, 163)).toBe(true);
+
+    const acceptedHoverUi = {
+      ...rejectedStationHoverUi,
+      roadMutationPreview: {
+        ...rejectedStationHoverUi.roadMutationPreview,
+        rejection: null,
+      },
+    };
+    const { underRoutes: acceptedHover } = buildOverlayRanges(
+      state,
+      acceptedHoverUi,
+    );
+    expect(hasVertexNear(acceptedHover, colors.previewInvalid, 160, 160)).toBe(
+      true,
+    );
+
+    const rejectedDragUi = {
+      ...rejectedStationHoverUi,
+      drag: {
+        tool: "removeTrack" as const,
+        start: { x: 5, y: 5 },
+        current: { x: 5, y: 5 },
+      },
+    };
+    const { underRoutes: rejectedDrag } = buildOverlayRanges(
+      state,
+      rejectedDragUi,
+    );
+    expect(hasVertexNear(rejectedDrag, colors.previewInvalid, 160, 160)).toBe(
+      true,
+    );
+  });
+
   it("restores shaded ground where the candidate closes a live join", () => {
     const connections = new Map<string, string[]>();
     for (let x = 4; x <= 8; x += 1) {

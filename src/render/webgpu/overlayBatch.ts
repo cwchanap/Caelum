@@ -1386,14 +1386,20 @@ export function buildOverlayRanges(
     // pending, so draw nothing of the old verdict and let the current tile's
     // hover highlight through instead of suppressing it.
     if (!staleHeldRoadPreview(state, ui)) {
-      drawRoadMutationPreview(
-        g,
-        patch,
-        state,
-        ui,
-        ui.activeTool === "remove" || ui.activeTool === "removeTrack",
-      );
-      previewsRendered = ui.roadMutationPreview !== null;
+      const rejectedRemoveTrackHover =
+        ui.activeTool === "removeTrack" &&
+        ui.roadMutationPreview !== null &&
+        ui.roadMutationPreview.rejection !== null;
+      if (!rejectedRemoveTrackHover) {
+        drawRoadMutationPreview(
+          g,
+          patch,
+          state,
+          ui,
+          ui.activeTool === "remove" || ui.activeTool === "removeTrack",
+        );
+        previewsRendered = ui.roadMutationPreview !== null;
+      }
     }
   }
 
