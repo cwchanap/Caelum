@@ -42,6 +42,39 @@ export function isUndergroundView(ui: UiState): boolean {
   );
 }
 
+function emitArmRect(
+  g: SolidGeometry,
+  center: Point,
+  heading: Heading,
+  startDist: number,
+  length: number,
+  thickness: number,
+  color: readonly [number, number, number, number],
+): void {
+  const half = thickness / 2;
+  if (heading === "north") {
+    g.rect(
+      center.x - half,
+      center.y - startDist - length,
+      thickness,
+      length,
+      color,
+    );
+  } else if (heading === "east") {
+    g.rect(center.x + startDist, center.y - half, length, thickness, color);
+  } else if (heading === "south") {
+    g.rect(center.x - half, center.y + startDist, thickness, length, color);
+  } else {
+    g.rect(
+      center.x - startDist - length,
+      center.y - half,
+      length,
+      thickness,
+      color,
+    );
+  }
+}
+
 /** Draws the surface veil and white-cased dashed purple tunnels as plain solid
  *  geometry so WebGPU and Canvas2D paint the exact same batch below previews
  *  and transit lines. */
@@ -86,39 +119,15 @@ export function drawUndergroundView(
       UNDERGROUND_TUNNEL_CASING,
     );
     for (const heading of arms) {
-      if (heading === "north") {
-        g.rect(
-          center.x - casingHalf,
-          center.y - halfTile,
-          TUNNEL_CASING_WIDTH,
-          casingArmLength,
-          UNDERGROUND_TUNNEL_CASING,
-        );
-      } else if (heading === "east") {
-        g.rect(
-          center.x + casingHalf,
-          center.y - casingHalf,
-          casingArmLength,
-          TUNNEL_CASING_WIDTH,
-          UNDERGROUND_TUNNEL_CASING,
-        );
-      } else if (heading === "south") {
-        g.rect(
-          center.x - casingHalf,
-          center.y + casingHalf,
-          TUNNEL_CASING_WIDTH,
-          casingArmLength,
-          UNDERGROUND_TUNNEL_CASING,
-        );
-      } else {
-        g.rect(
-          center.x - halfTile,
-          center.y - casingHalf,
-          casingArmLength,
-          TUNNEL_CASING_WIDTH,
-          UNDERGROUND_TUNNEL_CASING,
-        );
-      }
+      emitArmRect(
+        g,
+        center,
+        heading,
+        casingHalf,
+        casingArmLength,
+        TUNNEL_CASING_WIDTH,
+        UNDERGROUND_TUNNEL_CASING,
+      );
     }
   }
 
@@ -135,75 +144,24 @@ export function drawUndergroundView(
       UNDERGROUND_TUNNEL,
     );
     for (const heading of arms) {
-      if (heading === "north") {
-        if (stubExtension > 0) {
-          g.rect(
-            center.x - dashHalf,
-            center.y - TUNNEL_CENTER_STUB,
-            TUNNEL_DASH_WIDTH,
-            stubExtension,
-            UNDERGROUND_TUNNEL,
-          );
-        }
-        g.rect(
-          center.x - dashHalf,
-          center.y - halfTile,
-          TUNNEL_DASH_WIDTH,
-          TUNNEL_EDGE_DASH,
-          UNDERGROUND_TUNNEL,
-        );
-      } else if (heading === "east") {
-        if (stubExtension > 0) {
-          g.rect(
-            center.x + dashHalf,
-            center.y - dashHalf,
-            stubExtension,
-            TUNNEL_DASH_WIDTH,
-            UNDERGROUND_TUNNEL,
-          );
-        }
-        g.rect(
-          center.x + edgeStart,
-          center.y - dashHalf,
-          TUNNEL_EDGE_DASH,
-          TUNNEL_DASH_WIDTH,
-          UNDERGROUND_TUNNEL,
-        );
-      } else if (heading === "south") {
-        if (stubExtension > 0) {
-          g.rect(
-            center.x - dashHalf,
-            center.y + dashHalf,
-            TUNNEL_DASH_WIDTH,
-            stubExtension,
-            UNDERGROUND_TUNNEL,
-          );
-        }
-        g.rect(
-          center.x - dashHalf,
-          center.y + edgeStart,
-          TUNNEL_DASH_WIDTH,
-          TUNNEL_EDGE_DASH,
-          UNDERGROUND_TUNNEL,
-        );
-      } else {
-        if (stubExtension > 0) {
-          g.rect(
-            center.x - TUNNEL_CENTER_STUB,
-            center.y - dashHalf,
-            stubExtension,
-            TUNNEL_DASH_WIDTH,
-            UNDERGROUND_TUNNEL,
-          );
-        }
-        g.rect(
-          center.x - halfTile,
-          center.y - dashHalf,
-          TUNNEL_EDGE_DASH,
-          TUNNEL_DASH_WIDTH,
-          UNDERGROUND_TUNNEL,
-        );
-      }
+      emitArmRect(
+        g,
+        center,
+        heading,
+        dashHalf,
+        stubExtension,
+        TUNNEL_DASH_WIDTH,
+        UNDERGROUND_TUNNEL,
+      );
+      emitArmRect(
+        g,
+        center,
+        heading,
+        edgeStart,
+        TUNNEL_EDGE_DASH,
+        TUNNEL_DASH_WIDTH,
+        UNDERGROUND_TUNNEL,
+      );
     }
   }
 }

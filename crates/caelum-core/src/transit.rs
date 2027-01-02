@@ -441,14 +441,6 @@ pub(crate) fn add_metro_station_costed(
                 Some(tile) if tile.kind == "road" => {
                     GameplayRejection::at(RejectionCode::StationNeedsEmptyLand, *point)
                 }
-                Some(tile)
-                    if tile.kind != "empty"
-                        || tile.road_structure_id.is_some()
-                        || is_building_occupied(state, point)
-                        || is_bus_stop_at(state, point) =>
-                {
-                    GameplayRejection::at(RejectionCode::BlockedTile, *point)
-                }
                 Some(tile) => {
                     if let Some(station) = state.transit.stations.iter().find(|station| {
                         is_present_node(station.status) && station.position == *point
@@ -457,6 +449,12 @@ pub(crate) fn add_metro_station_costed(
                             node_rejection(RejectionCode::NodeAlreadyExists, &station.id, None);
                         rejection.context.point = Some(*point);
                         rejection
+                    } else if tile.kind != "empty"
+                        || tile.road_structure_id.is_some()
+                        || is_building_occupied(state, point)
+                        || is_bus_stop_at(state, point)
+                    {
+                        GameplayRejection::at(RejectionCode::BlockedTile, *point)
                     } else if !tile.has_track {
                         GameplayRejection::at(RejectionCode::TrackRequired, *point)
                     } else {

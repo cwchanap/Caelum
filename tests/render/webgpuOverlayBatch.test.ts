@@ -1489,6 +1489,62 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     );
   });
 
+  it("marks only changed tiles in an accepted Remove track preview while keeping refused strokes red", () => {
+    const state = withTracks(createTestGameState(), [
+      { x: 5, y: 5 },
+      { x: 6, y: 5 },
+    ]);
+    const acceptedUi = {
+      ...createUiState(),
+      activeTool: "removeTrack" as const,
+      drag: {
+        tool: "removeTrack" as const,
+        start: { x: 5, y: 5 },
+        current: { x: 6, y: 5 },
+      },
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "removeTrack" as const,
+          points: [
+            { x: 5, y: 5 },
+            { x: 6, y: 5 },
+          ],
+        },
+        changedTiles: [{ x: 5, y: 5 }],
+        skippedTiles: [{ x: 6, y: 5 }],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes: accepted } = buildOverlayRanges(state, acceptedUi);
+    // Changed tile (5,5) covers [160..192, 160..192]; skipped tile (6,5) outer corner is (224,160).
+    expect(hasVertexNear(accepted, colors.previewInvalid, 160, 160)).toBe(true);
+    expect(hasVertexNear(accepted, colors.previewInvalid, 224, 160)).toBe(
+      false,
+    );
+
+    const refusedUi = {
+      ...acceptedUi,
+      roadMutationPreview: {
+        ...acceptedUi.roadMutationPreview,
+        changedTiles: [],
+        skippedTiles: [{ x: 6, y: 5 }],
+        rejection: {
+          code: "blockedTile" as const,
+          context: { point: { x: 6, y: 5 }, blockedReason: "station" as const },
+        },
+      },
+    };
+    const { underRoutes: refused } = buildOverlayRanges(state, refusedUi);
+    expect(hasVertexNear(refused, colors.previewInvalid, 224, 160)).toBe(true);
+  });
+
   it("restores shaded ground where the candidate closes a live join", () => {
     const connections = new Map<string, string[]>();
     for (let x = 4; x <= 8; x += 1) {

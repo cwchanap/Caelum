@@ -410,6 +410,32 @@ fn station_refused_on_bus_stop_above_track_and_reload_rejects_bad_stations() {
 }
 
 #[test]
+fn add_metro_station_on_building_backed_station_returns_node_already_exists() {
+    let mut engine = blank_engine("creative", 0.0);
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: vec![point(4, 4), point(5, 4)],
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::PlaceBuilding {
+            building_type: "metroStation".to_string(),
+            origin: point(4, 4),
+            rotation: 0,
+        },
+    );
+
+    let duplicate = engine.dispatch(GameIntent::AddMetroStation { point: point(4, 4) });
+    assert!(!duplicate.applied);
+    assert_eq!(
+        duplicate.rejection.as_ref().map(|r| &r.code),
+        Some(&RejectionCode::NodeAlreadyExists)
+    );
+}
+
+#[test]
 fn unaffordable_track_stroke_from_existing_track_rejects_for_budget_in_preview_and_commit() {
     let mut engine = engine_with_water_at("standard", 20_000.0, &[point(3, 2)]);
     apply(

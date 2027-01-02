@@ -942,6 +942,10 @@ function drawRoadMutationPreview(
     ) {
       continue;
     }
+    // An accepted Remove track preview marks only the track that goes.
+    if (mutationType === "removeTrack" && previewAccepted && skipped.has(key)) {
+      continue;
+    }
     const isNew = changed.has(key) && !skipped.has(key);
     if (
       neutralScope &&

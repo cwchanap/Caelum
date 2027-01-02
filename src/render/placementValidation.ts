@@ -166,8 +166,8 @@ function blockedRejection(
 /**
  * Read-only mirror of `add_metro_station_costed`'s rejection order for the
  * single-tile station tool: outOfBounds → stationNeedsEmptyLand →
- * blockedTile (water / roundabout island / building / present bus stop) →
- * nodeAlreadyExists → trackRequired.
+ * nodeAlreadyExists → blockedTile (water / roundabout island / building /
+ * present bus stop) → trackRequired.
  */
 function metroStationPlacementFailure(
   state: GameState,
@@ -180,6 +180,14 @@ function metroStationPlacementFailure(
   if (tile.kind === "road") {
     return placementRejection("stationNeedsEmptyLand");
   }
+  if (
+    state.transit.stations.some(
+      (station) =>
+        station.status === "present" && samePoint(station.position, point),
+    )
+  ) {
+    return placementRejection("nodeAlreadyExists");
+  }
   const hasBusStop = state.transit.stops.some(
     (stop) => stop.status === "present" && samePoint(stop.position, point),
   );
@@ -190,14 +198,6 @@ function metroStationPlacementFailure(
     hasBusStop
   ) {
     return blockedRejection(state, [point], "blockedTile");
-  }
-  if (
-    state.transit.stations.some(
-      (station) =>
-        station.status === "present" && samePoint(station.position, point),
-    )
-  ) {
-    return placementRejection("nodeAlreadyExists");
   }
   if (tile.hasTrack !== true) {
     return placementRejection("trackRequired");

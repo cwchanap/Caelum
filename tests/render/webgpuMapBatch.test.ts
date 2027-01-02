@@ -1353,7 +1353,7 @@ describe("buildMapBatch track layer", () => {
     // No rail sprites (layers >= 15) are emitted by the map batch.
     expect(rows.every((row) => row[7]! < 15)).toBe(true);
     // Isolated tile (10,10) emits no surface track ring either.
-    expect(verticesOfColor(batch.vertices, colors.track)).toHaveLength(0);
+    expect(verticesOfColor(batch.vertices, "#33302b")).toHaveLength(0);
     // Trees stay drawn on tiles that have track underneath.
     const treesWithTrack = rows.filter((row) => row[7]! < 3);
     expect(treesWithTrack).toHaveLength(baselineTrees.length);

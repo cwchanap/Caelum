@@ -94,22 +94,14 @@ pub fn can_place_building(
             ));
         };
 
-        if building_type == "metroStation" {
-            if tile.kind == "road" {
-                return Err(placement_rejection(
-                    RejectionCode::StationNeedsEmptyLand,
-                    *point,
-                    &occupied_tiles,
-                ));
-            }
-            if tile.kind != "empty" || tile.road_structure_id.is_some() {
-                return Err(placement_rejection(
-                    RejectionCode::BlockedFootprint,
-                    *point,
-                    &occupied_tiles,
-                ));
-            }
-        } else if tile.kind != "empty" || tile.road_structure_id.is_some() {
+        if building_type == "metroStation" && tile.kind == "road" {
+            return Err(placement_rejection(
+                RejectionCode::StationNeedsEmptyLand,
+                *point,
+                &occupied_tiles,
+            ));
+        }
+        if tile.kind != "empty" || tile.road_structure_id.is_some() {
             return Err(placement_rejection(
                 RejectionCode::BlockedFootprint,
                 *point,
