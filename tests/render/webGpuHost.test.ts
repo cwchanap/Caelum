@@ -4022,7 +4022,45 @@ describe("createGameHost frame contents", () => {
     ) {
       layers.push(spriteRows[offset + 7]!);
     }
-    expect(layers).toContain(TRANSIT_SPRITE_LAYERS.trackStraight);
+    expect(layers.every((layer) => layer < TRANSIT_SPRITE_LAYERS.busStop)).toBe(
+      true,
+    );
+
+    fx.host.stop();
+  });
+
+  it("inserts the underground veil and tunnels below previews and routes and rebuilds routes on tool change", () => {
+    const state = withTracks(unpaused(stateWithVehicleForFrame()), [
+      { x: 4, y: 5 },
+      { x: 5, y: 5 },
+    ]);
+    const fx = createFixture({ state, ui: { selectedRouteId: "route-001" } });
+    fx.host.start();
+    fx.fireFrame(16);
+    const normal = fx.renderer.frames.at(-1)!;
+    expect(normal.overSprites!.map((batch) => batch.role)).toEqual([
+      "structural",
+      "dynamic",
+      "route",
+    ]);
+    const normalRouteVertices = normal.overSprites![2]!.vertices;
+
+    // Switching only activeTool to "track" turns on underground view:
+    // overSprites gains the veil+tunnels batch before underRoutes and routes,
+    // and the route batch rebuilds immediately despite same state & selection.
+    fx.setUi({ activeTool: "track" });
+    fx.fireFrame(33);
+    const underground = fx.renderer.frames.at(-1)!;
+    expect(underground.overSprites!.map((batch) => batch.role)).toEqual([
+      "structural",
+      "dynamic",
+      "dynamic",
+      "route",
+    ]);
+    expect(underground.overSprites![1]!.vertices.length).toBeGreaterThan(0);
+    expect(underground.overSprites![3]!.vertices).not.toEqual(
+      normalRouteVertices,
+    );
 
     fx.host.stop();
   });

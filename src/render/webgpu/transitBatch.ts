@@ -32,6 +32,7 @@ import {
   SPRITE_TEXELS_PER_TILE,
   TRANSIT_SPRITE_LAYERS,
 } from "./spriteLayers";
+import { UNDERGROUND_BUS_OPACITY, isUndergroundView } from "./undergroundView";
 
 /** Alpha applied to route geometry when a different route is emphasized. */
 export const UNRELATED_ROUTE_OPACITY = 0.42;
@@ -537,15 +538,22 @@ function drawStopAccessIndicators(g: SolidGeometry, state: GameState): void {
 function markerColors(
   lines: readonly RenderableLine[],
   emphasizedIds: ReadonlySet<string>,
+  underground: boolean,
 ): Map<string, Rgba> {
   const byWaypoint = new Map<string, Rgba>();
   const emphasizedClaims = new Set<string>();
   for (const line of lines) {
-    const emphasized = emphasizedIds.size === 0 || emphasizedIds.has(line.id);
-    const color = withAlpha(
-      parseColor(line.color),
-      emphasized ? 1 : UNRELATED_ROUTE_OPACITY,
-    );
+    const emphasized =
+      line.mode === "metro"
+        ? emphasizedIds.size === 0 || emphasizedIds.has(line.id)
+        : !underground &&
+          (emphasizedIds.size === 0 || emphasizedIds.has(line.id));
+    // Stations never fade in either view, whatever line is selected.
+    const alpha =
+      line.mode === "metro"
+        ? 1
+        : lineOpacityFor(line.mode, line.id, emphasizedIds, underground);
+    const color = withAlpha(parseColor(line.color), alpha);
     for (const waypointId of line.waypointIds) {
       if (emphasizedClaims.has(waypointId)) continue;
       if (!emphasized && byWaypoint.has(waypointId)) continue;
@@ -599,6 +607,7 @@ function drawRouteNodeCues(
   lines: readonly RenderableLine[],
   corridors: CorridorGroups,
   emphasizedIds: ReadonlySet<string>,
+  underground: boolean,
 ): void {
   const cues: Array<{
     lineId: string;
@@ -617,9 +626,7 @@ function drawRouteNodeCues(
   for (const line of lines) {
     const cueColor = withAlpha(
       parseColor(line.color),
-      emphasizedIds.size === 0 || emphasizedIds.has(line.id)
-        ? 1
-        : UNRELATED_ROUTE_OPACITY,
+      lineOpacityFor(line.mode, line.id, emphasizedIds, underground),
     );
     const nodes =
       line.mode === "bus" ? state.transit.stops : state.transit.stations;
@@ -790,11 +797,44 @@ function editedRouteId(ui: UiState): string | null {
     : null;
 }
 
-/** Cache key for committed route geometry: scene revision plus the
- *  selected/edited-route emphasis. Hosts reuse it to skip re-tessellation
- *  while the structural scene and emphasis are unchanged. */
+/** Emphasized route ids for the current view. Underground, bus selection and
+ *  editing do not drive emphasis — only metro lines stand out from each other,
+ *  so selecting a bus line leaves every metro line at full strength. */
+export function emphasizedRouteIds(state: GameState, ui: UiState): Set<string> {
+  const underground = isUndergroundView(ui);
+  const metroIds = underground
+    ? new Set(state.transit.metroLines.map((line) => line.id))
+    : null;
+  const ids = new Set<string>();
+  for (const routeId of [ui.selectedRouteId, editedRouteId(ui)]) {
+    if (routeId === null) continue;
+    if (metroIds !== null && !metroIds.has(routeId)) continue;
+    ids.add(routeId);
+  }
+  return ids;
+}
+
+/** Alpha applied to one route's line, vehicles, and cues. */
+export function lineOpacityFor(
+  mode: "bus" | "metro",
+  lineId: string,
+  emphasizedIds: ReadonlySet<string>,
+  underground: boolean,
+): number {
+  if (underground && mode === "bus") {
+    return UNDERGROUND_BUS_OPACITY;
+  }
+  if (emphasizedIds.size > 0) {
+    return emphasizedIds.has(lineId) ? 1 : UNRELATED_ROUTE_OPACITY;
+  }
+  return mode === "metro" && !underground ? UNRELATED_ROUTE_OPACITY : 1;
+}
+
+/** Cache key for committed route geometry: scene revision, selected/edited
+ *  route emphasis, and underground view state. Hosts reuse it to skip
+ *  re-tessellation while the structural scene, emphasis, and view agree. */
 export function routeStyleKeyFor(ui: UiState, sceneRevision: number): string {
-  return `routes:${sceneRevision}:${ui.selectedRouteId ?? "-"}:${editedRouteId(ui) ?? "-"}`;
+  return `routes:${sceneRevision}:${ui.selectedRouteId ?? "-"}:${editedRouteId(ui) ?? "-"}:${isUndergroundView(ui) ? "u" : "n"}`;
 }
 
 /**
@@ -813,13 +853,9 @@ export function buildTransitBatch(
   sprites: Float32Array<ArrayBuffer>;
   routeStyleKey: string;
 } {
-  const editedId = editedRouteId(ui);
+  const underground = isUndergroundView(ui);
   const routeStyleKey = routeStyleKeyFor(ui, sceneRevision);
-  const emphasizedIds = new Set(
-    [ui.selectedRouteId, editedId].filter(
-      (routeId): routeId is string => routeId !== null,
-    ),
-  );
+  const emphasizedIds = emphasizedRouteIds(state, ui);
   const g = new SolidGeometry();
   const sprites: number[] = [];
   const lines = renderableLines(state);
@@ -842,40 +878,50 @@ export function buildTransitBatch(
   for (const line of lines) {
     const color = withAlpha(
       parseColor(line.color),
-      emphasizedIds.size === 0 || emphasizedIds.has(line.id)
-        ? 1
-        : UNRELATED_ROUTE_OPACITY,
+      lineOpacityFor(line.mode, line.id, emphasizedIds, underground),
     );
     drawLegs(g, nodes, line.legs, color, line.lineWidth, line.id, corridors);
   }
 
   // Direction markers mark the selected committed route only — an
   // edited-but-unselected route keeps its dashed geometry without markers.
+  // Underground view omits bus direction arrows even when a bus line is selected.
   for (const line of lines) {
     if (line.id !== ui.selectedRouteId) continue;
+    if (underground && line.mode === "bus") continue;
     drawSelectedLineMarkers(g, line, corridors);
   }
-  drawStopAccessIndicators(g, state);
-  drawRouteNodeCues(g, state, lines, corridors, emphasizedIds);
+  if (!underground) {
+    drawStopAccessIndicators(g, state);
+  }
+  drawRouteNodeCues(g, state, lines, corridors, emphasizedIds, underground);
 
-  const markerColorsByWaypoint = markerColors(lines, emphasizedIds);
-  const defaultStopRim =
-    emphasizedIds.size === 0
+  const markerColorsByWaypoint = markerColors(
+    lines,
+    emphasizedIds,
+    underground,
+  );
+  const busStopFaceTint: Rgba = underground
+    ? [1, 1, 1, UNDERGROUND_BUS_OPACITY]
+    : [1, 1, 1, 1];
+  const defaultStopRim = underground
+    ? withAlpha(STOP_MARKER_COLOR, UNDERGROUND_BUS_OPACITY)
+    : emphasizedIds.size === 0
       ? STOP_MARKER_COLOR
       : withAlpha(STOP_MARKER_COLOR, UNRELATED_ROUTE_OPACITY);
-  const defaultStationRim =
-    emphasizedIds.size === 0
-      ? STATION_MARKER_COLOR
-      : withAlpha(STATION_MARKER_COLOR, UNRELATED_ROUTE_OPACITY);
+  // Stations never fade in either view, whatever line is selected.
+  const stationFaceTint: Rgba = [1, 1, 1, 1];
+  const defaultStationRim = STATION_MARKER_COLOR;
   const marker = (
     point: TripPosition,
     half: number,
     face: number,
+    faceTint: Rgba,
     rimLayer: number,
     rim: Rgba,
   ): void => {
     for (const [layer, tint] of [
-      [face, [1, 1, 1, 1]],
+      [face, faceTint],
       [rimLayer, rim],
     ] as const) {
       sprites.push(
@@ -901,6 +947,7 @@ export function buildTransitBatch(
       point,
       STOP_MARKER_RADIUS,
       TRANSIT_SPRITE_LAYERS.busStop,
+      busStopFaceTint,
       TRANSIT_SPRITE_LAYERS.busStopRing,
       rim,
     );
@@ -913,6 +960,7 @@ export function buildTransitBatch(
       point,
       STATION_MARKER_HALF,
       TRANSIT_SPRITE_LAYERS.metroStation,
+      stationFaceTint,
       TRANSIT_SPRITE_LAYERS.metroStationRing,
       rim,
     );

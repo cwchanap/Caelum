@@ -42,8 +42,6 @@ export const TRANSIT_SPRITE_TYPES = [
   "busStopRing",
   "metroStation",
   "metroStationRing",
-  "trackStraight",
-  "trackCorner",
 ] as const;
 export type TransitSpriteType = (typeof TRANSIT_SPRITE_TYPES)[number];
 

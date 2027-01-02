@@ -2110,6 +2110,49 @@ describe("selectMapTextOverlayItems", () => {
       );
 
       expect(items[0]?.anchor).toEqual({ x: 6, y: 8 });
+
+      const undergroundItems = itemsOfKind(
+        state,
+        {
+          ...createUiState(),
+          activeTool: "track",
+          selectedRouteId: "metro-001",
+        },
+        "routeFailure",
+      );
+      expect(undergroundItems[0]?.anchor).toEqual({ x: 6, y: 8 });
+    });
+
+    it("omits bus failure guidance in underground view while keeping it in normal view", () => {
+      const base = routeState([leg("a", "b", "missingNode")]);
+      const state: GameState = {
+        ...base,
+        transit: {
+          ...base.transit,
+          stops: base.transit.stops.map((stop) =>
+            stop.id === "b" ? { ...stop, status: "missing" as const } : stop,
+          ),
+        },
+      };
+
+      expect(
+        itemsOfKind(
+          state,
+          { ...createUiState(), selectedRouteId: "route-001" },
+          "routeFailure",
+        ),
+      ).toHaveLength(1);
+      expect(
+        itemsOfKind(
+          state,
+          {
+            ...createUiState(),
+            activeTool: "track",
+            selectedRouteId: "route-001",
+          },
+          "routeFailure",
+        ),
+      ).toHaveLength(0);
     });
 
     it("anchors a zero-duration last-valid step at its geometry midpoint", () => {

@@ -8,8 +8,6 @@ import type {
 } from "../../src/domain/types";
 import { buildOverlayRanges } from "../../src/render/webgpu/overlayBatch";
 import { buildMapBatch, terrainFillAt } from "../../src/render/webgpu/mapBatch";
-import { SPRITE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
-import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
 import {
   SOLID_VERTEX_FLOATS,
   parseColor,
@@ -108,20 +106,6 @@ function hasVertexNearRgba(
         (value, index) => Math.abs(value - rgba[index]!) < EPSILON,
       ),
   );
-}
-
-function spriteRowsOf(sprites: Float32Array): number[][] {
-  const rows: number[][] = [];
-  for (
-    let offset = 0;
-    offset < sprites.length;
-    offset += SPRITE_INSTANCE_FLOATS
-  ) {
-    rows.push(
-      Array.from(sprites.slice(offset, offset + SPRITE_INSTANCE_FLOATS)),
-    );
-  }
-  return rows;
 }
 
 /** Counts whole-board `state.map.tiles` scans made by one overlay build. */
@@ -575,6 +559,61 @@ describe("buildOverlayRanges broken route markers", () => {
     });
     // Focused leg grows to radius 8: exact rim vertex at (112+8, 48).
     expect(hasVertexNear(focused, colors.late, 120, 48)).toBe(true);
+
+    const { underRoutes: underground } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "track",
+      selectedRouteId: "metro-001",
+    });
+    expect(hasVertexNear(underground, colors.unserved, 200, 198.5)).toBe(true);
+    expect(hasVertexNear(underground, colors.late, 112, 54)).toBe(true);
+  });
+
+  it("omits broken-leg markers for a selected bus line in underground view", () => {
+    const base = withStops(createTestGameState(), [
+      presentStop("stop-1", { x: 1, y: 1 }),
+      {
+        id: "stop-gone",
+        kind: "busStop" as const,
+        status: "missing" as const,
+        position: { x: 5, y: 5 },
+        platforms: [],
+      },
+    ]);
+    const state = {
+      ...base,
+      transit: {
+        ...base.transit,
+        routes: [
+          {
+            id: "route-001",
+            name: "Route 1",
+            color: "#e04f39",
+            stopIds: ["stop-1", "stop-gone"],
+            vehicleIds: [],
+            active: true,
+            pattern: "loop" as const,
+            revision: 1,
+            legs: [routeLeg("stop-1", "stop-gone", "missingNode", null)],
+            pathBroken: true,
+            targetHeadwaySeconds: null,
+            serviceMetrics: null,
+          },
+        ],
+      },
+    };
+    const normal = buildOverlayRanges(state, {
+      ...createUiState(),
+      selectedRouteId: "route-001",
+    }).underRoutes;
+    expect(hasVertexNear(normal, colors.unserved, 168, 166.5)).toBe(true);
+
+    const underground = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "track",
+      selectedRouteId: "route-001",
+    }).underRoutes;
+    expect(verticesOfColor(underground, colors.unserved)).toHaveLength(0);
   });
 
   it("draws missing-node crosses and disconnected-leg dots", () => {
@@ -1113,19 +1152,8 @@ describe("buildOverlayRanges placement and mutation previews", () => {
         y: 260,
       }),
     ).toBe(false);
-    // The fixture really puts corner art over the cut: (8,8)'s track
-    // neighbours sit north and west, so its sprite is the west–north corner
-    // piece whose rails cross the chamfered triangle. Sprites draw between
-    // the solid ranges, so "remains visible" means the post-sprite range
-    // covers the cut with nothing opaque.
-    const corner = spriteRowsOf(buildMapBatch(state, "hidden").sprites).find(
-      (row) =>
-        row[0] === 272 &&
-        row[1] === 272 &&
-        row[2] === 0 &&
-        row[7] === TRANSIT_SPRITE_LAYERS.trackCorner,
-    );
-    expect(corner).toBeDefined();
+    // Sprites draw between the solid ranges, so "remains visible" means the
+    // post-sprite range covers the cut with nothing opaque.
     for (const point of [
       { x: 264, y: 260 },
       { x: 262, y: 262 },
@@ -2936,6 +2964,131 @@ describe("buildOverlayRanges wait-risk markers", () => {
 
     expect(dup.length).toBe(single.length);
     expect(hasVertexNear(dup, colors.late, 88, 80)).toBe(true);
+  });
+
+  it("omits wait-risk markers for a selected bus line in underground view", () => {
+    const state = waitState([waitRow("route-001", "stop-atrisk", 2)]);
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "track",
+      selectedRouteId: "route-001",
+    });
+
+    expect(verticesOfColor(underRoutes, colors.late)).toHaveLength(0);
+  });
+});
+
+describe("buildOverlayRanges track preview existing tiles", () => {
+  it("leaves existing track neutral on a refused $499 stroke while unaffordable tiles stay red", () => {
+    const state = withTracks({ ...createTestGameState(), budget: 499 }, [
+      { x: 2, y: 2 },
+    ]);
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "track",
+      drag: {
+        tool: "track",
+        start: { x: 2, y: 2 },
+        current: { x: 4, y: 2 },
+      },
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layTrackLine",
+          points: [
+            { x: 2, y: 2 },
+            { x: 3, y: 2 },
+            { x: 4, y: 2 },
+          ],
+        },
+        // preview.rs puts the whole attempted stroke in changedTiles with empty
+        // skippedTiles and warningTiles when the stroke is completely refused.
+        changedTiles: [
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        skippedTiles: [],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: { code: "insufficientBudget", context: {} },
+      },
+    });
+
+    // Tile (2,2) center (80,80) already has track -> left unmarked (no red/green).
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 80, y: 80 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 80, y: 80 }),
+    ).toBe(false);
+    // Tiles (3,2) center (112,80) and (4,2) center (144,80) stay red.
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 112, y: 80 }),
+    ).toBe(true);
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 144, y: 80 }),
+    ).toBe(true);
+  });
+
+  it("leaves existing track neutral on a partial accepted stroke while warningTiles stay red", () => {
+    const state = withTracks({ ...createTestGameState(), budget: 500 }, [
+      { x: 2, y: 2 },
+    ]);
+    const { underRoutes } = buildOverlayRanges(state, {
+      ...createUiState(),
+      activeTool: "track",
+      drag: {
+        tool: "track",
+        start: { x: 2, y: 2 },
+        current: { x: 4, y: 2 },
+      },
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "layTrackLine",
+          points: [
+            { x: 2, y: 2 },
+            { x: 3, y: 2 },
+            { x: 4, y: 2 },
+          ],
+        },
+        changedTiles: [{ x: 3, y: 2 }],
+        skippedTiles: [
+          { x: 2, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 500,
+        routeImpacts: [],
+        warnings: [
+          {
+            code: "tilesUnaffordable",
+            context: { footprint: [{ x: 4, y: 2 }] },
+          },
+        ],
+        rejection: null,
+      },
+    });
+
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 80, y: 80 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 80, y: 80 }),
+    ).toBe(false);
+    expect(
+      coversPoint(underRoutes, colors.previewValid, { x: 112, y: 80 }),
+    ).toBe(true);
+    expect(
+      coversPoint(underRoutes, colors.previewInvalid, { x: 144, y: 80 }),
+    ).toBe(true);
   });
 });
 

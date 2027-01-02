@@ -18,8 +18,6 @@ import busStopUrl from "../../assets/sunny-diorama/markers/bus-stop.webp";
 import busStopRingUrl from "../../assets/sunny-diorama/markers/bus-stop-ring.webp";
 import metroStationUrl from "../../assets/sunny-diorama/markers/metro-station.webp";
 import metroStationRingUrl from "../../assets/sunny-diorama/markers/metro-station-ring.webp";
-import trackStraightUrl from "../../assets/sunny-diorama/markers/track-straight.webp";
-import trackCornerUrl from "../../assets/sunny-diorama/markers/track-corner.webp";
 import {
   BUILDING_SPRITE_TYPES,
   SPRITE_ATLAS_HEIGHT,
@@ -27,7 +25,6 @@ import {
   SPRITE_LAYER_COUNT,
   SPRITE_MIP_LEVEL_COUNT,
   SPRITE_TEXELS_PER_TILE,
-  TRANSIT_SPRITE_LAYERS,
   TRANSIT_SPRITE_TYPES,
   type SpriteBuildingType,
   type TransitSpriteType,
@@ -63,8 +60,6 @@ export const TRANSIT_SPRITE_URLS = {
   busStopRing: busStopRingUrl,
   metroStation: metroStationUrl,
   metroStationRing: metroStationRingUrl,
-  trackStraight: trackStraightUrl,
-  trackCorner: trackCornerUrl,
 } as const satisfies Record<TransitSpriteType, string>;
 
 interface SpriteLayerSource {
@@ -147,9 +142,8 @@ export async function loadSpriteImages(): Promise<readonly HTMLImageElement[]> {
  * `loadSpriteImages()` into a single layered `texture_2d_array`: one
  * transparent 576x384 layer per sprite, eight CPU mips generated through one
  * fixed-size 2D canvas (never resized — resizing resets image smoothing).
- * Each mip uploads its source-sized top-left crop, with one extruded gutter
- * texel at the straight rail's east edge. Synchronous: decoding happened in
- * `loadSpriteImages()`. Destroys the partially created texture and
+ * Each mip uploads its source-sized top-left crop. Synchronous: decoding
+ * happened in `loadSpriteImages()`. Destroys the partially created texture and
  * rethrows on any upload failure, so callers fail startup loudly instead
  * of drawing a broken atlas.
  */
@@ -184,22 +178,6 @@ export function createSpriteAtlasTexture(
         const height = Math.max(1, source.height >> level);
         context.clearRect(0, 0, SPRITE_ATLAS_WIDTH, SPRITE_ATLAS_HEIGHT);
         context.drawImage(image, 0, 0, width, height);
-        const railGutter =
-          layer === TRANSIT_SPRITE_LAYERS.trackStraight ? 1 : 0;
-        if (railGutter) {
-          // Linear sampling must not blend a rail's opaque end with padding.
-          context.drawImage(
-            canvas,
-            width - 1,
-            0,
-            1,
-            height,
-            width,
-            0,
-            1,
-            height,
-          );
-        }
         device.queue.copyExternalImageToTexture(
           { source: canvas },
           {
@@ -209,7 +187,7 @@ export function createSpriteAtlasTexture(
             colorSpace: "srgb",
             premultipliedAlpha: true,
           },
-          { width: width + railGutter, height },
+          { width, height },
         );
       }
     });

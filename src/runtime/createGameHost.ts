@@ -29,6 +29,7 @@ import {
 } from "../render/inspectorPlacement";
 import {
   SOLID_VERTEX_FLOATS,
+  SolidGeometry,
   shapeTriangleCountsOf,
 } from "../render/webgpu/primitives";
 import {
@@ -46,6 +47,10 @@ import {
   buildTransitBatch,
   routeStyleKeyFor,
 } from "../render/webgpu/transitBatch";
+import {
+  drawUndergroundView,
+  isUndergroundView,
+} from "../render/webgpu/undergroundView";
 import { buildOverlayRanges } from "../render/webgpu/overlayBatch";
 import { staleHeldRoadPreview } from "./runtimeSelectors";
 import {
@@ -260,6 +265,11 @@ export function createGameHostWithRenderer(
   // World-space tessellation caches (the expensive part); vertex transforms
   // to clip space are applied per draw.
   let sceneCache: SceneBatch | null = null;
+  let undergroundCache: {
+    key: string;
+    map: GameMap;
+    vertices: Float32Array<ArrayBuffer>;
+  } | null = null;
   let routeCache: BatchCache | null = null;
   let filteredArrowsCache: {
     key: string;
@@ -359,6 +369,31 @@ export function createGameHostWithRenderer(
     return sceneCache;
   };
 
+  const undergroundBatch = (
+    state: GameState,
+    ui: UiState,
+    revision: number,
+  ): Float32Array<ArrayBuffer> => {
+    const underground = isUndergroundView(ui);
+    const key = `underground:${revision}:${underground ? "u" : "n"}`;
+    if (
+      undergroundCache === null ||
+      undergroundCache.key !== key ||
+      undergroundCache.map !== state.map
+    ) {
+      const g = new SolidGeometry();
+      if (underground) {
+        drawUndergroundView(g, state, ui);
+      }
+      undergroundCache = {
+        key,
+        map: state.map,
+        vertices: g.toFloat32Array(),
+      };
+    }
+    return undergroundCache.vertices;
+  };
+
   const routeBatch = (
     state: GameState,
     ui: UiState,
@@ -400,7 +435,11 @@ export function createGameHostWithRenderer(
       return filteredArrowsCache.arrows ?? sceneArrows;
     }
     const exclude = new Set<string>();
-    if (isSelectMode(ui) && ui.selectedRouteId !== null) {
+    if (
+      isSelectMode(ui) &&
+      !isUndergroundView(ui) &&
+      ui.selectedRouteId !== null
+    ) {
       for (const tileKey of selectedRouteRoadTileKeys(
         state,
         ui.selectedRouteId,
@@ -735,6 +774,7 @@ export function createGameHostWithRenderer(
       revision,
       scene.roadSigns,
     );
+    const underground = undergroundBatch(latest, ui, revision);
     const { instances, vehicleIds } = encodeVehicleInstances({
       previous,
       latest,
@@ -762,24 +802,29 @@ export function createGameHostWithRenderer(
       vertices: transformVertices(vertices),
       shapeTriangleCounts: shapeTriangleCountsOf(vertices),
     });
-    // The opaque reused-road patch is a ground-level solid: draw it before
-    // structural sprites so held-preview repairs cannot erase track art.
+    // The opaque reused-road patch is a ground-level solid drawn before
+    // structural sprites.
     const solids = [solidBatch("structural", scene.vertices)];
     if (overlays.underSprites.length > 0) {
       solids.push(solidBatch("dynamic", overlays.underSprites));
     }
+    const overSprites = [solidBatch("structural", structuralArrows)];
+    if (underground.length > 0) {
+      overSprites.push(solidBatch("dynamic", underground));
+    }
+    overSprites.push(
+      solidBatch("dynamic", overlays.underRoutes),
+      solidBatch("route", route.vertices),
+    );
     return {
       frame: {
-        // Structural sprites, committed routes, markers, draft, vehicles, handles.
+        // Structural sprites, signs, optional underground veil/tunnels,
+        // overlays, committed routes, markers, draft, vehicles, handles.
         solids,
         sprites: {
           instances: transformSpriteInstances(scene.sprites, 0),
         },
-        overSprites: [
-          solidBatch("structural", structuralArrows),
-          solidBatch("dynamic", overlays.underRoutes),
-          solidBatch("route", route.vertices),
-        ],
+        overSprites,
         markerSprites: {
           instances: transformSpriteInstances(route.sprites, 1),
         },

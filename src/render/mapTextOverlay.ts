@@ -32,6 +32,7 @@ import { roadMutationForUi } from "../runtime/roadMutations";
 import type { RoadMutationPreviewView } from "../runtime/types";
 import type { UiState } from "../ui/uiState";
 import { pointAndTangentAt } from "./pathGeometry";
+import { isUndergroundView } from "./webgpu/undergroundView";
 import {
   areaPaintFailure,
   buildingPlacementFailure,
@@ -583,8 +584,14 @@ function routeFailureItems(
   if (ui.selectedRouteId === null) {
     return [];
   }
+  const busRoute = state.transit.routes.find(
+    (route) => route.id === ui.selectedRouteId,
+  );
+  if (busRoute !== undefined && isUndergroundView(ui)) {
+    return [];
+  }
   const selected =
-    state.transit.routes.find((route) => route.id === ui.selectedRouteId) ??
+    busRoute ??
     state.transit.metroLines.find((line) => line.id === ui.selectedRouteId);
   if (selected === undefined) {
     return [];

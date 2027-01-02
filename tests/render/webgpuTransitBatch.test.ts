@@ -18,6 +18,7 @@ import {
   parseColor,
 } from "../../src/render/webgpu/primitives";
 import { UNRELATED_ROUTE_OPACITY } from "../../src/render/webgpu/transitBatch";
+import { UNDERGROUND_BUS_OPACITY } from "../../src/render/webgpu/undergroundView";
 import { colors } from "../../src/render/colors";
 import { SPRITE_INSTANCE_FLOATS } from "../../src/render/gameplayRenderer";
 import { TRANSIT_SPRITE_LAYERS } from "../../src/render/webgpu/spriteLayers";
@@ -757,10 +758,10 @@ function pixelArc(): PathGeometry {
 }
 
 describe("buildTransitBatch route style key", () => {
-  it("encodes scene revision, selected route, and edited route", () => {
+  it("encodes scene revision, selected route, edited route, and underground view", () => {
     const state = stateWithLegs([routeLeg("a", "b", "connected", linePath())]);
     const base = buildTransitBatch(state, createUiState(), 7);
-    expect(base.routeStyleKey).toBe("routes:7:-:-");
+    expect(base.routeStyleKey).toBe("routes:7:-:-:n");
 
     expect(
       buildTransitBatch(
@@ -768,7 +769,19 @@ describe("buildTransitBatch route style key", () => {
         { ...createUiState(), selectedRouteId: "route-001" },
         7,
       ).routeStyleKey,
-    ).toBe("routes:7:route-001:-");
+    ).toBe("routes:7:route-001:-:n");
+
+    expect(
+      buildTransitBatch(
+        state,
+        {
+          ...createUiState(),
+          activeTool: "track",
+          selectedRouteId: "route-001",
+        },
+        7,
+      ).routeStyleKey,
+    ).toBe("routes:7:route-001:-:u");
 
     const editing = {
       ...createUiState(),
@@ -782,12 +795,12 @@ describe("buildTransitBatch route style key", () => {
       },
     };
     expect(buildTransitBatch(state, editing, 7).routeStyleKey).toBe(
-      "routes:7:-:route-001",
+      "routes:7:-:route-001:n",
     );
     expect(
       buildTransitBatch(state, { ...editing, selectedRouteId: "route-001" }, 8)
         .routeStyleKey,
-    ).toBe("routes:8:route-001:route-001");
+    ).toBe("routes:8:route-001:route-001:n");
   });
 });
 
@@ -846,8 +859,18 @@ describe("buildTransitBatch committed legs", () => {
         ],
       },
     };
-    const { vertices } = buildTransitBatch(state, createUiState(), 1);
+    const normal = buildTransitBatch(state, createUiState(), 1).vertices;
+    expect(alphasOfColor(normal, "#3355aa")).toHaveLength(1);
+    expect(alphasOfColor(normal, "#3355aa")[0]).toBeCloseTo(
+      UNRELATED_ROUTE_OPACITY,
+      5,
+    );
 
+    const { vertices } = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track" },
+      1,
+    );
     expect(hasVertexNear(vertices, "#3355aa", 48, 44)).toBe(true);
     expect(hasVertexNear(vertices, "#3355aa", 176, 52)).toBe(true);
   });
@@ -1887,7 +1910,11 @@ describe("buildTransitBatch nodes and cues", () => {
           })),
         },
       };
-      const { vertices } = buildTransitBatch(state, createUiState(), 1);
+      const ui =
+        mode === "metro"
+          ? { ...createUiState(), activeTool: "track" as const }
+          : createUiState();
+      const { vertices } = buildTransitBatch(state, ui, 1);
       expectSharedCueLayout(vertices, mode, 4);
     }
   });
@@ -1934,7 +1961,8 @@ describe("buildTransitBatch nodes and cues", () => {
         })),
       },
     };
-    const { vertices } = buildTransitBatch(state, createUiState(), 1);
+    const metroUi = { ...createUiState(), activeTool: "track" as const };
+    const { vertices } = buildTransitBatch(state, metroUi, 1);
 
     const axisCue = tileSize / 2 - 3;
     expect(vertexCountNear(vertices, "#111111", 48, 48 - axisCue)).toBe(24);
@@ -1970,11 +1998,7 @@ describe("buildTransitBatch nodes and cues", () => {
         })),
       },
     };
-    const diagonalVertices = buildTransitBatch(
-      diagonal,
-      createUiState(),
-      1,
-    ).vertices;
+    const diagonalVertices = buildTransitBatch(diagonal, metroUi, 1).vertices;
     const component = ((88 * tileSize) / 192 + 2) / Math.SQRT2;
     expect(
       vertexCountNear(
@@ -2008,7 +2032,11 @@ describe("buildTransitBatch nodes and cues", () => {
 
   it("keeps three-line shared metro cues attached inside the node tile", () => {
     const state = sharedMetroCorridorState(3);
-    const { vertices } = buildTransitBatch(state, createUiState(), 1);
+    const { vertices } = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track" },
+      1,
+    );
 
     const axisCue = tileSize / 2 - 3;
     expect(vertexCountNear(vertices, "#111111", 48, 48 - axisCue)).toBe(24);
@@ -2020,7 +2048,11 @@ describe("buildTransitBatch nodes and cues", () => {
 
   it("fans four-line shared metro cues around the outside of the rim", () => {
     const state = sharedMetroCorridorState(4);
-    const { vertices } = buildTransitBatch(state, createUiState(), 1);
+    const { vertices } = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track" },
+      1,
+    );
 
     const fanX = 3.3194449758734716;
     const edgeCue = tileSize / 2 - 3;
@@ -2043,7 +2075,11 @@ describe("buildTransitBatch nodes and cues", () => {
 
   it("keeps dense four-way metro hub cues on their intended sides", () => {
     const state = denseMetroHubState();
-    const { vertices } = buildTransitBatch(state, createUiState(), 1);
+    const { vertices } = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track" },
+      1,
+    );
 
     // The hub's vertical corridors fan east/west and its horizontal corridors
     // fan north/south. Negative corridor offsets come first in deterministic
@@ -2115,7 +2151,7 @@ describe("buildTransitBatch nodes and cues", () => {
     ).toBeCloseTo(bestCheckedSpacing, 5);
   });
 
-  it("emits one dimmed station rim and an opaque face", () => {
+  it("keeps station face and rim at full strength regardless of selection or view", () => {
     const base = createTestGameState();
     const state = {
       ...base,
@@ -2147,24 +2183,207 @@ describe("buildTransitBatch nodes and cues", () => {
         ],
       },
     };
-    const { sprites } = buildTransitBatch(
-      state,
+    for (const ui of [
+      createUiState(),
       { ...createUiState(), selectedRouteId: "route-unrelated" },
+      { ...createUiState(), selectedRouteId: "metro-001" },
+      {
+        ...createUiState(),
+        activeTool: "track" as const,
+        selectedRouteId: "route-unrelated",
+      },
+    ]) {
+      const { sprites } = buildTransitBatch(state, ui, 1);
+      expect(sprites.length).toBe(2 * SPRITE_INSTANCE_FLOATS);
+      expectTint(
+        markerRow(sprites, 144, 144, TRANSIT_SPRITE_LAYERS.metroStationRing),
+        "#3366cc",
+        1,
+      );
+      expect(
+        markerRow(sprites, 144, 144, TRANSIT_SPRITE_LAYERS.metroStation).slice(
+          8,
+          12,
+        ),
+      ).toEqual([1, 1, 1, 1]);
+    }
+  });
+
+  it("fades selected bus line, stops, and cues and omits bus chrome while keeping metro full underground", () => {
+    const busLineA: Route = {
+      id: "route-001",
+      name: "Bus 1",
+      color: "#e04f39",
+      stopIds: ["a", "b"],
+      vehicleIds: [],
+      active: true,
+      pattern: "loop",
+      revision: 1,
+      legs: [routeLeg("a", "b", "connected", linePath())],
+      pathBroken: false,
+      targetHeadwaySeconds: null,
+      serviceMetrics: null,
+    };
+    // Shared corridor creates displaced cues for both bus lines at stop a.
+    const busLineB: Route = {
+      ...busLineA,
+      id: "route-002",
+      name: "Bus 2",
+      color: "#2f9e44",
+    };
+    const trackPath: TransitPath = {
+      kind: "track",
+      steps: [
+        {
+          position: { x: 1, y: 5 },
+          heading: "east",
+          geometry: { kind: "line", from: { x: 1, y: 5 }, to: { x: 5, y: 5 } },
+          travelSeconds: 2,
+        },
+      ],
+      totalTravelSeconds: 2,
+    };
+    const metroLineA: MetroLine = {
+      id: "metro-001",
+      name: "Metro 1",
+      color: "#3355aa",
+      stationIds: ["s1"],
+      vehicleIds: [],
+      active: true,
+      pattern: "loop",
+      revision: 1,
+      legs: [routeLeg("s1", "s1", "connected", trackPath)],
+      pathBroken: false,
+      targetHeadwaySeconds: null,
+      serviceMetrics: null,
+    };
+    const metroLineB: MetroLine = {
+      ...metroLineA,
+      id: "metro-002",
+      name: "Metro 2",
+      color: "#117733",
+    };
+    const base = createTestGameState();
+    const state: GameState = {
+      ...base,
+      transit: {
+        ...base.transit,
+        stops: [
+          {
+            id: "a",
+            kind: "busStop",
+            status: "present",
+            position: { x: 1, y: 1 },
+            roadAccess: { roadPoint: { x: 1, y: 2 } },
+            platforms: [],
+          },
+          {
+            id: "b",
+            kind: "busStop",
+            status: "present",
+            position: { x: 5, y: 1 },
+            platforms: [],
+          },
+        ],
+        stations: [
+          {
+            id: "s1",
+            status: "present",
+            position: { x: 1, y: 5 },
+            platforms: [],
+          },
+          {
+            id: "s-unserved",
+            status: "present",
+            position: { x: 9, y: 5 },
+            platforms: [],
+          },
+        ],
+        routes: [busLineA, busLineB],
+        metroLines: [metroLineA, metroLineB],
+      },
+    };
+
+    // Underground with bus line selected: mode overrides selectedRouteId for buses.
+    const busSelected = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track", selectedRouteId: "route-001" },
+      1,
+    );
+    // Bus line and cue alphas are both UNDERGROUND_BUS_OPACITY (no alpha 1).
+    expect(alphasOfColor(busSelected.vertices, "#e04f39")).toEqual([
+      UNDERGROUND_BUS_OPACITY,
+    ]);
+    expect(alphasOfColor(busSelected.vertices, "#2f9e44")).toEqual([
+      UNDERGROUND_BUS_OPACITY,
+    ]);
+    // Bus halo (#ffffffaa), direction marker ring (#ffffff), and stop access arrow (#111820) are omitted.
+    expect(verticesOfColor(busSelected.vertices, "#ffffffaa")).toHaveLength(0);
+    expect(verticesOfColor(busSelected.vertices, "#ffffff")).toHaveLength(0);
+    expect(verticesOfColor(busSelected.vertices, colors.hover)).toHaveLength(0);
+    // Bus stop face AND ring are both faded to UNDERGROUND_BUS_OPACITY.
+    expectTint(
+      markerRow(busSelected.sprites, 48, 48, TRANSIT_SPRITE_LAYERS.busStop),
+      "#ffffff",
+      UNDERGROUND_BUS_OPACITY,
+    );
+    expectTint(
+      markerRow(busSelected.sprites, 48, 48, TRANSIT_SPRITE_LAYERS.busStopRing),
+      "#e04f39",
+      UNDERGROUND_BUS_OPACITY,
+    );
+    // Both metro lines and both stations (served & unserved, face & ring) stay full strength.
+    expect(alphasOfColor(busSelected.vertices, "#3355aa")).toEqual([1]);
+    expect(alphasOfColor(busSelected.vertices, "#117733")).toEqual([1]);
+    expectTint(
+      markerRow(
+        busSelected.sprites,
+        48,
+        176,
+        TRANSIT_SPRITE_LAYERS.metroStationRing,
+      ),
+      "#3355aa",
+      1,
+    );
+    expectTint(
+      markerRow(
+        busSelected.sprites,
+        304,
+        176,
+        TRANSIT_SPRITE_LAYERS.metroStationRing,
+      ),
+      colors.metro,
       1,
     );
 
-    expect(sprites.length).toBe(2 * SPRITE_INSTANCE_FLOATS);
-    expectTint(
-      markerRow(sprites, 144, 144, TRANSIT_SPRITE_LAYERS.metroStationRing),
-      "#3366cc",
+    // Underground with metro-001 selected: metro-001 stands out (halo + full), metro-002 fades, buses stay very faint.
+    const metroSelected = buildTransitBatch(
+      state,
+      { ...createUiState(), activeTool: "track", selectedRouteId: "metro-001" },
+      1,
+    );
+    expect(alphasOfColor(metroSelected.vertices, "#3355aa")).toEqual([1]);
+    expect(alphasOfColor(metroSelected.vertices, "#117733")[0]).toBeCloseTo(
       UNRELATED_ROUTE_OPACITY,
+      5,
     );
     expect(
-      markerRow(sprites, 144, 144, TRANSIT_SPRITE_LAYERS.metroStation).slice(
-        8,
-        12,
+      verticesOfColor(metroSelected.vertices, "#ffffffaa").length,
+    ).toBeGreaterThan(0);
+    expect(alphasOfColor(metroSelected.vertices, "#e04f39")).toEqual([
+      UNDERGROUND_BUS_OPACITY,
+    ]);
+    // Stations stay full strength even when another metro line is selected.
+    expectTint(
+      markerRow(
+        metroSelected.sprites,
+        304,
+        176,
+        TRANSIT_SPRITE_LAYERS.metroStationRing,
       ),
-    ).toEqual([1, 1, 1, 1]);
+      colors.metro,
+      1,
+    );
   });
 });
 

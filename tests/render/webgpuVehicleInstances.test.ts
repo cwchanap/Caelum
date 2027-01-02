@@ -33,6 +33,7 @@ import {
   renderableLines,
   UNRELATED_ROUTE_OPACITY,
 } from "../../src/render/webgpu/transitBatch";
+import { UNDERGROUND_BUS_OPACITY } from "../../src/render/webgpu/undergroundView";
 import { parseColor } from "../../src/render/webgpu/primitives";
 import { buildRenderScaleState } from "../helpers/renderScaleState";
 import { createTestGameState } from "../helpers/gameState";
@@ -1860,5 +1861,100 @@ describe("bus lanes", () => {
     // Before the bus lane the bus still drives on its own line.
     const before = busVehicle({ stepProgress: 0 });
     expect(Math.abs(busY(before, shared(before)) - middle)).toBeGreaterThan(1);
+  });
+});
+
+describe("underground view vehicle opacity", () => {
+  it("applies view-first opacity rules for buses and metro trains", () => {
+    const base = stateWithVehicles(
+      [],
+      [
+        busVehicle({
+          id: "bus-1",
+          mode: "bus",
+          lineId: "route-001",
+          parkedPosition: { x: 2, y: 2 },
+        }),
+        busVehicle({
+          id: "metro-1",
+          mode: "metro",
+          lineId: "metro-001",
+          parkedPosition: { x: 4, y: 4 },
+        }),
+      ],
+    );
+    const state: GameState = {
+      ...base,
+      transit: {
+        ...base.transit,
+        metroLines: [
+          ...base.transit.metroLines,
+          {
+            ...base.transit.metroLines[0]!,
+            id: "metro-002",
+            name: "Metro 2",
+            color: "#117733",
+            vehicleIds: ["metro-2"],
+          },
+        ],
+        vehicles: [
+          ...base.transit.vehicles,
+          busVehicle({
+            id: "metro-2",
+            mode: "metro",
+            lineId: "metro-002",
+            parkedPosition: { x: 5, y: 4 },
+          }),
+        ],
+      },
+    };
+    const alphaById = (
+      uiOverrides: Partial<ReturnType<typeof createUiState>>,
+    ) => {
+      const encoded = encodeVehicleInstances({
+        previous: null,
+        latest: state,
+        ui: { ...createUiState(), ...uiOverrides },
+        alpha: 1,
+        paused: true,
+        viewport: { minX: 0, minY: 0, maxX: 1000, maxY: 1000 },
+        cssPxPerWorldPx: 1,
+      });
+      const result = new Map<string, number>();
+      encoded.vehicleIds.forEach((id, index) => {
+        result.set(id, encoded.instances[index * VEHICLE_INSTANCE_FLOATS + 8]!);
+      });
+      return result;
+    };
+
+    // Normal view, nothing selected: bus full, metro trains faint.
+    const normalNone = alphaById({});
+    expectNear(normalNone.get("bus-1")!, 1);
+    expectNear(normalNone.get("metro-1")!, UNRELATED_ROUTE_OPACITY);
+    expectNear(normalNone.get("metro-2")!, UNRELATED_ROUTE_OPACITY);
+
+    // Normal view, metro-001 selected: metro-001 full, metro-002 and bus faint.
+    const normalMetro = alphaById({ selectedRouteId: "metro-001" });
+    expectNear(normalMetro.get("bus-1")!, UNRELATED_ROUTE_OPACITY);
+    expectNear(normalMetro.get("metro-1")!, 1);
+    expectNear(normalMetro.get("metro-2")!, UNRELATED_ROUTE_OPACITY);
+
+    // Underground view, bus selected: bus STILL very faint; all metro trains full.
+    const undergroundBus = alphaById({
+      activeTool: "track",
+      selectedRouteId: "route-001",
+    });
+    expectNear(undergroundBus.get("bus-1")!, UNDERGROUND_BUS_OPACITY);
+    expectNear(undergroundBus.get("metro-1")!, 1);
+    expectNear(undergroundBus.get("metro-2")!, 1);
+
+    // Underground view, metro-001 selected: metro-001 full, metro-002 faint, bus very faint.
+    const undergroundMetro = alphaById({
+      activeTool: "track",
+      selectedRouteId: "metro-001",
+    });
+    expectNear(undergroundMetro.get("bus-1")!, UNDERGROUND_BUS_OPACITY);
+    expectNear(undergroundMetro.get("metro-1")!, 1);
+    expectNear(undergroundMetro.get("metro-2")!, UNRELATED_ROUTE_OPACITY);
   });
 });

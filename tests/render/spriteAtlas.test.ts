@@ -175,8 +175,6 @@ describe("sprite atlas table", () => {
       busStopRing: 16,
       metroStation: 17,
       metroStationRing: 18,
-      trackStraight: 19,
-      trackCorner: 20,
     });
 
     const images = await loadSpriteImages();
@@ -222,7 +220,7 @@ describe("sprite atlas table", () => {
     const buildingTypes = Object.keys(BUILDING_CATALOG).filter(
       (type) => type !== "busStop" && type !== "metroStation",
     );
-    expect(SPRITE_LAYER_COUNT).toBe(21);
+    expect(SPRITE_LAYER_COUNT).toBe(19);
     for (const [index, type] of buildingTypes.entries()) {
       expect(BUILDING_SPRITE_LAYERS[type as SpriteBuildingType]).toBe(
         TREE_SPRITE_URLS.length + index,
@@ -230,13 +228,11 @@ describe("sprite atlas table", () => {
     }
   });
 
-  it("appends six transit layers without moving the existing layers", () => {
-    expect(SPRITE_LAYER_COUNT).toBe(21);
+  it("appends four transit marker layers without moving the existing layers", () => {
+    expect(SPRITE_LAYER_COUNT).toBe(19);
     expect(BUILDING_SPRITE_LAYERS.busTerminal).toBe(3);
     expect(BUILDING_SPRITE_LAYERS.parkPlaza).toBe(14);
-    expect(Object.values(TRANSIT_SPRITE_LAYERS)).toEqual([
-      15, 16, 17, 18, 19, 20,
-    ]);
+    expect(Object.values(TRANSIT_SPRITE_LAYERS)).toEqual([15, 16, 17, 18]);
   });
 });
 
@@ -299,7 +295,7 @@ describe("loadSpriteImages", () => {
 });
 
 describe("createSpriteAtlasTexture", () => {
-  it("extrudes only the straight rail east edge into its gutter at every mip", async () => {
+  it("uploads exact mip crops with no gutter extrusion", async () => {
     registerShippedDimensions();
     const { device, textureUploads } = createFakeDevice();
     const images = await loadSpriteImages();
@@ -310,40 +306,15 @@ describe("createSpriteAtlasTexture", () => {
     const extrusions = context.calls.filter(
       (call) => call.source === context.canvas,
     );
-    expect(extrusions).toHaveLength(SPRITE_MIP_LEVEL_COUNT);
-    for (let level = 0; level < SPRITE_MIP_LEVEL_COUNT; level += 1) {
-      const width = 192 >> level;
-      const height = 192 >> level;
-      expect(extrusions[level]!.args).toEqual([
-        width - 1,
-        0,
-        1,
-        height,
-        width,
-        0,
-        1,
-        height,
-      ]);
-      const callIndex = context.calls.indexOf(extrusions[level]!);
-      expect(context.calls[callIndex - 1]).toMatchObject({
-        kind: "drawImage",
-        source: images[TRANSIT_SPRITE_LAYERS.trackStraight],
-        width,
-        height,
-      });
-    }
+    expect(extrusions).toHaveLength(0);
     for (const upload of textureUploads) {
       const source = images[upload.originZ!]!;
-      const width = source.naturalWidth >> upload.mipLevel;
-      expect(upload.width).toBe(
-        width +
-          (upload.originZ === TRANSIT_SPRITE_LAYERS.trackStraight ? 1 : 0),
-      );
+      expect(upload.width).toBe(source.naturalWidth >> upload.mipLevel);
       expect(upload.height).toBe(source.naturalHeight >> upload.mipLevel);
     }
   });
 
-  it("uploads one rgba8unorm 576x384x21 mipmapped 2d-array texture", async () => {
+  it("uploads one rgba8unorm 576x384x19 mipmapped 2d-array texture", async () => {
     registerShippedDimensions();
     const { device, textures, textureUploads } = createFakeDevice();
 
