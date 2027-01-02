@@ -30,7 +30,6 @@ pub(crate) fn classify(intent: &GameIntent) -> BuildClass {
         | GameIntent::LayRoadLine { .. }
         | GameIntent::CycleRoadDirection { .. }
         | GameIntent::PlaceRoundabout { .. }
-        | GameIntent::LayTrack { .. }
         | GameIntent::LayTrackLine { .. }
         | GameIntent::PaintAreaRectangle { .. } => BuildClass::Map,
         GameIntent::AddBusStop { point } | GameIntent::AddMetroStation { point } => {

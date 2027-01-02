@@ -208,7 +208,7 @@ fn validate_replaceable_occupancy(
         state
             .map
             .tile(*point)
-            .is_some_and(|tile| tile.has_track || !matches!(tile.kind.as_str(), "empty" | "road"))
+            .is_some_and(|tile| !matches!(tile.kind.as_str(), "empty" | "road"))
     });
     if has_building || has_transit_node || blocked_tile {
         return Err(blocked_footprint(&template.footprint));

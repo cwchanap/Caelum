@@ -147,10 +147,6 @@ fn every_build_on_water_is_refused_and_says_so() {
     let water_line = vec![WATER, at(1, 32), at(2, 32)];
     let mut intents = vec![
         GameIntent::LayRoad { point: WATER },
-        GameIntent::LayTrack { point: WATER },
-        GameIntent::LayTrackLine {
-            points: water_line.clone(),
-        },
         GameIntent::PlaceRoundabout {
             origin: WATER,
             size: RoundaboutSize::Compact2x2,
@@ -210,16 +206,24 @@ fn water_is_not_blamed_for_a_refusal_at_a_land_tile() {
     poor.budget = 50;
     let mut engine = GameEngine::from_snapshot(poor).unwrap();
     let into_the_bay = vec![at(2, 30), at(1, 30), at(0, 30)];
-    for intent in [
-        street(into_the_bay.clone(), RoadPreset::TwoWay),
-        GameIntent::LayTrackLine {
+    let street_context = engine
+        .dispatch(street(into_the_bay.clone(), RoadPreset::TwoWay))
+        .rejection
+        .unwrap()
+        .context;
+    assert_eq!(street_context.point, Some(at(2, 30)));
+    assert_eq!(street_context.blocked_reason, None);
+    let track_rejection = engine
+        .dispatch(GameIntent::LayTrackLine {
             points: into_the_bay,
-        },
-    ] {
-        let context = engine.dispatch(intent).rejection.unwrap().context;
-        assert_eq!(context.point, Some(at(2, 30)));
-        assert_eq!(context.blocked_reason, None);
-    }
+        })
+        .rejection
+        .unwrap();
+    assert_eq!(
+        track_rejection.code,
+        caelum_core::RejectionCode::InsufficientBudget
+    );
+    assert_eq!(track_rejection.context.blocked_reason, None);
 
     // A one-way street against an existing one, reaching on into the water.
     let mut engine = west_end("creative");
@@ -280,12 +284,12 @@ fn a_stroke_into_the_bay_stops_at_the_waterline_and_says_why() {
         }),
         std::slice::from_ref(&water)
     );
-    // Track can't run along Beach Avenue; water is not blamed for that tile.
+    // Track runs beneath both Beach Avenue and the water without warnings.
     assert_eq!(
         skipped(RoadMutation::LayTrackLine {
             points: points.clone(),
         }),
-        [(vec![at(3, 30)], None), water]
+        []
     );
 
     let mut engine = west_end("creative");

@@ -778,10 +778,7 @@ fn unsafe_port_mapping_and_structure_ownership_reject_identically_in_both_preset
 }
 
 #[test]
-fn tracks_transit_nodes_and_buildings_reject_the_whole_placement() {
-    let mut track = GameEngine::new();
-    dispatch(&mut track, GameIntent::LayTrack { point: point(5, 5) });
-
+fn transit_nodes_and_buildings_reject_the_whole_placement() {
     let mut node = GameEngine::new();
     dispatch(
         &mut node,
@@ -810,7 +807,7 @@ fn tracks_transit_nodes_and_buildings_reject_the_whole_placement() {
         },
     );
 
-    for mut engine in [track, node, building] {
+    for mut engine in [node, building] {
         let before = engine.snapshot();
         let result = engine.dispatch(GameIntent::PlaceRoundabout {
             origin: point(5, 5),
@@ -826,7 +823,7 @@ fn tracks_transit_nodes_and_buildings_reject_the_whole_placement() {
 }
 
 #[test]
-fn placement_that_would_structure_own_a_tracked_ring_rejects_atomically() {
+fn placement_that_structure_owns_a_tracked_ring_succeeds_and_keeps_track() {
     let mut engine = GameEngine::new();
     let west = point(3, 4);
     let a = point(4, 4);
@@ -836,31 +833,17 @@ fn placement_that_would_structure_own_a_tracked_ring_rejects_atomically() {
     let south = point(4, 6);
     road_line(&mut engine, vec![a, b, d, c, a]);
     road_line(&mut engine, vec![west, a, c, south]);
-    dispatch(&mut engine, GameIntent::LayTrack { point: a });
-    assert_eq!(
-        engine.snapshot().map.tile(a).unwrap().road_structure_id,
-        None
-    );
+    dispatch(&mut engine, GameIntent::LayTrackLine { points: vec![a] });
 
-    let before = engine.snapshot();
     let result = engine.dispatch(GameIntent::PlaceRoundabout {
         origin: b,
         size: RoundaboutSize::Compact2x2,
     });
 
-    assert!(!result.applied, "{result:?}");
-    assert_eq!(
-        result.rejection.as_ref().map(|rejection| &rejection.code),
-        Some(&RejectionCode::BlockedTile)
-    );
-    assert_eq!(
-        result
-            .rejection
-            .as_ref()
-            .and_then(|rejection| rejection.context.point),
-        Some(a)
-    );
-    assert_eq!(engine.snapshot(), before);
+    assert!(result.applied, "{result:?}");
+    let tile = engine.snapshot().map.tile(a).unwrap().clone();
+    assert!(tile.has_track);
+    assert!(tile.road_structure_id.is_some());
 }
 
 #[test]
@@ -992,7 +975,22 @@ fn low_budget_roundabout_preview_rejects_standard_and_preserves_creative_without
 #[test]
 fn blocked_roundabout_preview_keeps_attempted_geometry_and_cost_without_mutation() {
     let mut engine = GameEngine::new();
-    dispatch(&mut engine, GameIntent::LayTrack { point: point(5, 5) });
+    dispatch(
+        &mut engine,
+        GameIntent::PaintAreaRectangle {
+            area: "residential".into(),
+            start: point(5, 5),
+            end: point(6, 5),
+        },
+    );
+    dispatch(
+        &mut engine,
+        GameIntent::PlaceBuilding {
+            building_type: "smallHouse".into(),
+            origin: point(5, 5),
+            rotation: 0,
+        },
+    );
     let before = engine.snapshot();
     let topology = engine.road_topology_for_test().clone();
     let template =
@@ -1106,7 +1104,6 @@ fn every_roundabout_owned_tile_blocks_other_infrastructure_and_zoning() {
     let before = engine.snapshot();
     for intent in [
         GameIntent::LayRoad { point: point(6, 5) },
-        GameIntent::LayTrack { point: point(5, 4) },
         GameIntent::AddBusStop { point: point(5, 4) },
         GameIntent::PaintAreaRectangle {
             area: "residential".into(),

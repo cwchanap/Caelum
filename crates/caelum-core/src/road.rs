@@ -6,8 +6,8 @@ use crate::cost_policy::CostPolicy;
 use crate::heading::{heading_between, offset, offset_components, oncoming_side, opposite};
 use crate::intent::RoadPreset;
 use crate::model::{
-    track_conflicts_with_structure, DrivingSide, GameMap, GameSnapshot, Heading, JunctionControl,
-    Point, RoadPort, RoadStructure, RoundaboutSize, Tile,
+    DrivingSide, GameMap, GameSnapshot, Heading, JunctionControl, Point, RoadPort, RoadStructure,
+    RoundaboutSize, Tile,
 };
 use crate::rejection::{BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode};
 use crate::transit::ROAD_COST;
@@ -39,9 +39,6 @@ pub enum RoadMutation {
     },
     RemoveAtTiles {
         points: Vec<Point>,
-    },
-    LayTrack {
-        point: Point,
     },
     LayTrackLine {
         points: Vec<Point>,
@@ -77,10 +74,7 @@ pub fn apply_road_mutation(
     // Track is not a road change (D1): it never runs the sequence below, in
     // the preview or on release. The engine commits track through `transit::`
     // directly, so the preview returns before the road steps too.
-    let track = matches!(
-        mutation,
-        RoadMutation::LayTrack { .. } | RoadMutation::LayTrackLine { .. }
-    );
+    let track = matches!(mutation, RoadMutation::LayTrackLine { .. });
     // Step 1: take every turnaround off so the change and its validations
     // apply to plain lanes. `baseline` is the plain-lane view the stroke
     // reads; the player's `state` keeps the turnarounds and stays the step-8
@@ -293,19 +287,6 @@ fn apply_linear_tiles_in_order(
                 return Err(GameplayRejection::at(RejectionCode::BlockedTile, points[0]));
             }
             0
-        }
-        RoadMutation::LayTrack { point } => {
-            let costed = crate::transit::lay_track_costed(original, point)?;
-            *candidate = costed.into_snapshot();
-            // The charge tracks the actual write: an already-laid tile is a
-            // free no-op, a newly tracked tile reports the nominal cost.
-            if original.map.tile(*point) != candidate.map.tile(*point) {
-                report.changed_tiles.push(*point);
-                crate::transit::TRACK_COST
-            } else {
-                report.skipped_tiles.push(*point);
-                0
-            }
         }
         RoadMutation::LayTrackLine { points } => {
             let outcome = crate::transit::lay_track_line_outcome(original, points)?;
@@ -1188,11 +1169,6 @@ fn refresh_automatic_junctions(map: &mut GameMap) -> GameplayResult<()> {
                 };
                 tile.road_structure_id = Some(structure.id().to_string());
                 tile.one_way = None;
-                // Ownership would make this track tile unrestorable; reject the
-                // whole mutation instead of leaving a track-bearing structure.
-                if track_conflicts_with_structure(tile) {
-                    return Err(GameplayRejection::at(RejectionCode::BlockedTile, *point));
-                }
             }
         }
         map.road_structures.extend(structures);

@@ -519,10 +519,9 @@ fn validate_buildings<'a>(
                 });
             };
             let valid_tile = if definition.effect == "metroStation" {
-                tile.has_track && tile.road_structure_id.is_none()
+                tile.kind == "empty" && tile.has_track && tile.road_structure_id.is_none()
             } else {
                 tile.kind == "empty"
-                    && !tile.has_track
                     && tile.road_structure_id.is_none()
                     && definition
                         .allowed_area
@@ -650,10 +649,9 @@ fn validate_nodes_and_platforms(
             building_footprint,
         )?;
         if station.status == TransitNodeStatus::Present
-            && !snapshot
-                .map
-                .tile(station.position)
-                .is_some_and(|tile| tile.has_track && tile.road_structure_id.is_none())
+            && !snapshot.map.tile(station.position).is_some_and(|tile| {
+                tile.kind == "empty" && tile.has_track && tile.road_structure_id.is_none()
+            })
         {
             return Err(PersistenceError::InvalidEntity {
                 entity: node.clone(),

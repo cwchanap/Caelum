@@ -257,7 +257,6 @@ fn candidate_sites(
                             !occupied.contains(&point)
                                 && state.map.tile(point).is_some_and(|tile| {
                                     tile.kind == "empty"
-                                        && !tile.has_track
                                         && tile.road_structure_id.is_none()
                                         && tile.area.as_deref() == Some(*area)
                                 })

@@ -93,37 +93,6 @@ pub fn lay_road(state: &GameSnapshot, point: &Point) -> GameplayResult<GameSnaps
         .map(|result| result.snapshot)
 }
 
-pub fn lay_track(state: &GameSnapshot, point: &Point) -> GameplayResult<GameSnapshot> {
-    lay_track_costed(state, point).map(CostedMutation::into_snapshot)
-}
-
-pub(crate) fn lay_track_costed(
-    state: &GameSnapshot,
-    point: &Point,
-) -> GameplayResult<CostedMutation> {
-    // Track already on the tile is a harmless no-op — the same skip the line
-    // stroke applies per tile — not a blocked placement and not a charge.
-    if get_tile(&state.map, point).is_some_and(|tile| tile.has_track) {
-        return Ok(CostedMutation::free(state.clone()));
-    }
-    let authorized = CostPolicy::from_snapshot(state)
-        .quote(TRACK_COST, state.budget)
-        .authorize()?;
-    if !is_valid_track_placement(state, point) {
-        let code = if get_tile(&state.map, point).is_none() {
-            RejectionCode::OutOfBounds
-        } else {
-            RejectionCode::BlockedTile
-        };
-        return Err(GameplayRejection::at(code, *point));
-    }
-
-    let mut next = state.clone();
-    authorized.apply_to(&mut next.budget)?;
-    set_tile_track(&mut next.map, point, true);
-    Ok(CostedMutation::new(next))
-}
-
 pub fn lay_road_line(
     state: &GameSnapshot,
     points: &[Point],
@@ -186,8 +155,7 @@ pub(crate) fn lay_track_line_outcome(
     crate::road::deduplicate_points(&mut unaffordable_tiles);
 
     if !changed {
-        // Every requested tile already carried track: a harmless no-op like
-        // the single-tile path, not an invalid stroke.
+        // Every requested tile already carried track: a harmless no-op, not an invalid stroke.
         if blocked_tiles.is_empty() && unaffordable_tiles.is_empty() {
             return Ok(TrackLineOutcome {
                 snapshot: next,
@@ -195,6 +163,9 @@ pub(crate) fn lay_track_line_outcome(
                 blocked_tiles,
                 unaffordable_tiles,
             });
+        }
+        if !unaffordable_tiles.is_empty() {
+            return Err(GameplayRejection::budget(TRACK_COST, next.budget));
         }
         return Err(GameplayRejection::empty_stroke(
             RejectionCode::InvalidTrackStroke,
@@ -372,7 +343,6 @@ pub(crate) fn add_bus_stop_costed(
             }
             Some(tile)
                 if tile.kind != "empty"
-                    || tile.has_track
                     || tile.road_structure_id.is_some()
                     || is_building_occupied(state, point)
                     || is_transit_node_at(state, point) =>
@@ -426,26 +396,35 @@ pub(crate) fn add_metro_station_costed(
         .quote(METRO_STATION_COST, state.budget)
         .authorize()?;
     if !is_valid_metro_station_placement(state, point) {
-        let rejection = match get_tile(&state.map, point) {
-            None => GameplayRejection::at(RejectionCode::OutOfBounds, *point),
-            Some(tile) if !tile.has_track => {
-                GameplayRejection::at(RejectionCode::TrackRequired, *point)
-            }
-            Some(_) => state
-                .transit
-                .stations
-                .iter()
-                .find(|station| is_present_node(station.status) && station.position == *point)
-                .map_or_else(
-                    || GameplayRejection::at(RejectionCode::BlockedTile, *point),
-                    |station| {
+        let rejection =
+            match get_tile(&state.map, point) {
+                None => GameplayRejection::at(RejectionCode::OutOfBounds, *point),
+                Some(tile) if tile.kind == "road" => {
+                    GameplayRejection::at(RejectionCode::StationNeedsEmptyLand, *point)
+                }
+                Some(tile)
+                    if tile.kind != "empty"
+                        || tile.road_structure_id.is_some()
+                        || is_building_occupied(state, point)
+                        || is_bus_stop_at(state, point) =>
+                {
+                    GameplayRejection::at(RejectionCode::BlockedTile, *point)
+                }
+                Some(tile) => {
+                    if let Some(station) = state.transit.stations.iter().find(|station| {
+                        is_present_node(station.status) && station.position == *point
+                    }) {
                         let mut rejection =
                             node_rejection(RejectionCode::NodeAlreadyExists, &station.id, None);
                         rejection.context.point = Some(*point);
                         rejection
-                    },
-                ),
-        };
+                    } else if !tile.has_track {
+                        GameplayRejection::at(RejectionCode::TrackRequired, *point)
+                    } else {
+                        GameplayRejection::at(RejectionCode::BlockedTile, *point)
+                    }
+                }
+            };
         return Err(rejection);
     }
 
@@ -1781,7 +1760,6 @@ fn unique_passenger_ids(passenger_ids: &[String]) -> Vec<String> {
 fn is_valid_bus_stop_placement(state: &GameSnapshot, point: &Point) -> bool {
     get_tile(&state.map, point).is_some_and(|tile| {
         tile.kind == "empty"
-            && !tile.has_track
             && tile.road_structure_id.is_none()
             && !is_building_occupied(state, point)
             && !is_transit_node_at(state, point)
@@ -1791,26 +1769,16 @@ fn is_valid_bus_stop_placement(state: &GameSnapshot, point: &Point) -> bool {
 
 fn is_valid_metro_station_placement(state: &GameSnapshot, point: &Point) -> bool {
     get_tile(&state.map, point).is_some_and(|tile| {
-        (tile.kind == "road" || tile.kind == "empty")
+        tile.kind == "empty"
             && tile.has_track
-            && tile.road_structure_id.is_none()
-            && !is_building_occupied(state, point)
-            && !state
-                .transit
-                .stations
-                .iter()
-                .any(|station| is_present_node(station.status) && station.position == *point)
-    })
-}
-
-fn is_valid_track_placement(state: &GameSnapshot, point: &Point) -> bool {
-    get_tile(&state.map, point).is_some_and(|tile| {
-        (tile.kind == "empty" || tile.kind == "road")
-            && !tile.has_track
             && tile.road_structure_id.is_none()
             && !is_building_occupied(state, point)
             && !is_transit_node_at(state, point)
     })
+}
+
+fn is_valid_track_placement(state: &GameSnapshot, point: &Point) -> bool {
+    get_tile(&state.map, point).is_some_and(|tile| !tile.has_track)
 }
 
 fn is_building_occupied(state: &GameSnapshot, point: &Point) -> bool {
@@ -1820,12 +1788,16 @@ fn is_building_occupied(state: &GameSnapshot, point: &Point) -> bool {
         .any(|building| building.occupied_tiles.iter().any(|tile| tile == point))
 }
 
-fn is_transit_node_at(state: &GameSnapshot, point: &Point) -> bool {
+fn is_bus_stop_at(state: &GameSnapshot, point: &Point) -> bool {
     state
         .transit
         .stops
         .iter()
         .any(|stop| is_present_node(stop.status) && stop.position == *point)
+}
+
+fn is_transit_node_at(state: &GameSnapshot, point: &Point) -> bool {
+    is_bus_stop_at(state, point)
         || state
             .transit
             .stations

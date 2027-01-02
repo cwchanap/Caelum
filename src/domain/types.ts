@@ -1,5 +1,5 @@
 export type TileKind = "empty" | "road" | "water";
-export const SNAPSHOT_SCHEMA_VERSION = 22 as const;
+export const SNAPSHOT_SCHEMA_VERSION = 23 as const;
 export type EconomyPreset = "standard" | "creative";
 export type SandboxTemplateId =
   | "blankGrid"
@@ -168,6 +168,7 @@ export type RejectionCode =
   | "noRoadAccess"
   | "stopMustBeBesideRoad"
   | "trackRequired"
+  | "stationNeedsEmptyLand"
   | "invalidRoadStroke"
   | "invalidTrackStroke"
   | "oneWayParallelTooClose"

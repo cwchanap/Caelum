@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const SNAPSHOT_SCHEMA_VERSION: u16 = 22;
+pub const SNAPSHOT_SCHEMA_VERSION: u16 = 23;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -591,13 +591,6 @@ impl Tile {
     pub fn has_bus_lane(&self) -> bool {
         self.bus_lane && self.one_way.is_some()
     }
-}
-
-/// Track may cross an ordinary unowned road tile, but never a tile owned by a
-/// road structure (junction or roundabout): structure footprints are
-/// exclusive, so `has_track` plus an owner is an illegal coexistence.
-pub(crate) fn track_conflicts_with_structure(tile: &Tile) -> bool {
-    tile.has_track && tile.road_structure_id.is_some()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

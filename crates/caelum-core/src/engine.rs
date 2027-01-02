@@ -574,11 +574,6 @@ impl GameEngine {
                 )
                 .map(NetworkCandidate::from_road),
             ),
-            GameIntent::LayTrack { point } => {
-                let candidate =
-                    self.network_candidate(transit::lay_track_costed(&self.snapshot, &point));
-                self.commit_network_mutation(candidate)
-            }
             GameIntent::LayTrackLine { points } => {
                 let candidate =
                     self.network_candidate(transit::lay_track_line_costed(&self.snapshot, &points));

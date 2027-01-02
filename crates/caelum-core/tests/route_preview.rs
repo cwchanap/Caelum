@@ -756,7 +756,12 @@ fn route_preview_returns_typed_validation_with_generation() {
         },
     );
     dispatch(&mut engine, GameIntent::AddBusStop { point: point(2, 1) });
-    dispatch(&mut engine, GameIntent::LayTrack { point: point(3, 3) });
+    dispatch(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: vec![point(3, 3)],
+        },
+    );
     dispatch(
         &mut engine,
         GameIntent::AddMetroStation { point: point(3, 3) },

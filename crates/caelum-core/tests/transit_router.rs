@@ -88,8 +88,8 @@ fn bus_single_step_state() -> caelum_core::GameSnapshot {
 fn metro_single_step_state() -> caelum_core::GameSnapshot {
     let mut engine = GameEngine::new();
     for x in 2..=12 {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, 4).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, 4).into()],
         });
     }
     engine.dispatch(GameIntent::AddMetroStation {

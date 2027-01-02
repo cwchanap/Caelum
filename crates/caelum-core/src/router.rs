@@ -547,8 +547,8 @@ mod tests {
 
     fn track_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
         for x in from_x..=to_x {
-            engine.dispatch(GameIntent::LayTrack {
-                point: (x, y).into(),
+            engine.dispatch(GameIntent::LayTrackLine {
+                points: vec![(x, y).into()],
             });
         }
     }
@@ -591,10 +591,10 @@ mod tests {
 
     fn bus_and_metro_engine() -> GameEngine {
         let mut engine = bus_route_engine();
-        track_line(&mut engine, 8, 2, 12);
-        engine.dispatch(GameIntent::AddMetroStation { point: point(2, 8) });
+        track_line(&mut engine, 7, 2, 12);
+        engine.dispatch(GameIntent::AddMetroStation { point: point(2, 7) });
         engine.dispatch(GameIntent::AddMetroStation {
-            point: point(12, 8),
+            point: point(12, 7),
         });
         create_loop_route(
             &mut engine,

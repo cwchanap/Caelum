@@ -640,11 +640,10 @@ fn road_track_crossing_restores_and_carries_the_metro_vehicle() {
     );
 }
 
-/// Restore must reject track on a structure-owned tile even when the tile kind
-/// is `empty` — the protected island of a 3x3 roundabout. A `kind == "road"`
-/// guard would let this illegal state through.
+/// Restore accepts underground track on a structure-owned tile, including the
+/// center island of a 3x3 roundabout (`kind == "empty"`).
 #[test]
-fn restore_rejects_track_on_structure_owned_empty_tile() {
+fn restore_accepts_track_on_structure_owned_empty_tile() {
     let mut engine = GameEngine::new();
     // A + crossing replaced by a Standard3x3 roundabout: the center island is
     // an `empty` tile owned by the roundabout structure.
@@ -685,21 +684,18 @@ fn restore_rejects_track_on_structure_owned_empty_tile() {
         .tile_mut(center)
         .expect("roundabout island tile")
         .has_track = true;
-    let before = engine.snapshot();
+    let candidate_island = candidate.map.tile(center).expect("roundabout island tile");
+    assert!(candidate_island.has_track);
 
-    let error = match engine.restore_snapshot(candidate) {
-        Ok(_) => panic!("track on a structure-owned tile must be rejected"),
-        Err(error) => error,
-    };
-    let SnapshotLoadError::InvalidSnapshot(diagnostic) = error else {
-        panic!("expected an invalid snapshot diagnostic, got {error:?}");
-    };
-    let value: serde_json::Value =
-        serde_json::from_str(&diagnostic).expect("diagnostic should be JSON");
-    assert_eq!(value["code"], serde_json::json!("invalidTile"));
-    assert_eq!(
-        value["context"]["reason"]["kind"],
-        serde_json::json!("invalidInfrastructureCoexistence")
+    engine
+        .restore_snapshot(candidate)
+        .expect("track under a structure-owned tile must be accepted");
+    assert!(
+        engine
+            .snapshot()
+            .map
+            .tile(center)
+            .expect("roundabout island tile")
+            .has_track
     );
-    assert_eq!(engine.snapshot(), before);
 }

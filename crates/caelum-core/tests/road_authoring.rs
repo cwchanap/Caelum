@@ -2191,7 +2191,7 @@ fn blocked_track_stroke_warns_only_the_blocked_tiles() {
         size: RoundaboutSize::Compact2x2,
     });
     assert!(placed.applied, "roundabout fixture: {placed:?}");
-    let points = vec![point(2, 2), point(3, 2), point(4, 2)];
+    let points = vec![point(2, 2), point(3, 2), point(-1, 2)];
 
     let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
         mutation: RoadMutation::LayTrackLine {
@@ -2200,15 +2200,15 @@ fn blocked_track_stroke_warns_only_the_blocked_tiles() {
         generation: 1,
     });
     assert_eq!(preview.rejection, None);
-    assert_eq!(preview.changed_tiles, vec![point(2, 2)]);
-    assert_eq!(preview.skipped_tiles, vec![point(3, 2), point(4, 2)]);
-    assert_eq!(preview.cost, TRACK_COST);
+    assert_eq!(preview.changed_tiles, vec![point(2, 2), point(3, 2)]);
+    assert_eq!(preview.skipped_tiles, vec![point(-1, 2)]);
+    assert_eq!(preview.cost, 2 * TRACK_COST);
     let blocked = preview
         .warnings
         .iter()
         .find(|warning| warning.code == WarningCode::TilesBlocked)
-        .expect("partial stroke should warn about the blocked tiles");
-    assert_eq!(blocked.context.footprint, vec![point(3, 2), point(4, 2)]);
+        .expect("partial stroke should warn about out-of-bounds tiles");
+    assert_eq!(blocked.context.footprint, vec![point(-1, 2)]);
     assert!(preview
         .warnings
         .iter()
@@ -2218,8 +2218,7 @@ fn blocked_track_stroke_warns_only_the_blocked_tiles() {
     assert!(committed.applied, "{committed:?}");
     let after = engine.snapshot();
     assert!(after.map.tile(point(2, 2)).unwrap().has_track);
-    assert!(!after.map.tile(point(3, 2)).unwrap().has_track);
-    assert!(!after.map.tile(point(4, 2)).unwrap().has_track);
+    assert!(after.map.tile(point(3, 2)).unwrap().has_track);
 }
 
 #[test]
@@ -2277,7 +2276,9 @@ fn blocked_road_stroke_warns_only_the_blocked_tiles() {
 #[test]
 fn existing_track_is_a_harmless_skip_not_a_blocked_cause() {
     let mut engine = blank_engine();
-    let laid = engine.dispatch(GameIntent::LayTrack { point: point(2, 2) });
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![point(2, 2)],
+    });
     assert!(laid.applied, "track fixture: {laid:?}");
 
     let points = vec![point(2, 2), point(3, 2), point(4, 2)];
@@ -2352,11 +2353,11 @@ fn fully_skipped_track_stroke_is_a_no_op_not_a_rejection() {
     // Every requested tile already carries track: same harmless skip the line
     // applies per tile mid-stroke — never a rejection, a warning, or a charge.
     let mut engine = blank_engine();
-    for point in [point(2, 2), point(3, 2)] {
-        let laid = engine.dispatch(GameIntent::LayTrack { point });
-        assert!(laid.applied, "track fixture: {laid:?}");
-    }
     let points = vec![point(2, 2), point(3, 2)];
+    let laid = engine.dispatch(GameIntent::LayTrackLine {
+        points: points.clone(),
+    });
+    assert!(laid.applied, "track fixture: {laid:?}");
 
     let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
         mutation: RoadMutation::LayTrackLine {
@@ -2373,28 +2374,6 @@ fn fully_skipped_track_stroke_is_a_no_op_not_a_rejection() {
     let committed = engine.dispatch(GameIntent::LayTrackLine {
         points: points.clone(),
     });
-    assert!(!committed.applied);
-    assert_eq!(committed.rejection, None);
-}
-
-#[test]
-fn single_track_tile_on_existing_track_is_a_no_op() {
-    // Single-tile parity with the line stroke: already-laid track is skipped
-    // instead of rejected, matching "already-built tiles never warn".
-    let mut engine = blank_engine();
-    let laid = engine.dispatch(GameIntent::LayTrack { point: point(2, 2) });
-    assert!(laid.applied, "track fixture: {laid:?}");
-
-    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
-        mutation: RoadMutation::LayTrack { point: point(2, 2) },
-        generation: 1,
-    });
-    assert_eq!(preview.rejection, None);
-    assert!(preview.changed_tiles.is_empty());
-    assert_eq!(preview.skipped_tiles, vec![point(2, 2)]);
-    assert_eq!(preview.cost, 0);
-
-    let committed = engine.dispatch(GameIntent::LayTrack { point: point(2, 2) });
     assert!(!committed.applied);
     assert_eq!(committed.rejection, None);
 }

@@ -129,7 +129,7 @@ describe("bus stop placement", () => {
     );
   });
 
-  it("rejects a bus stop anchor on a track tile even beside a road", () => {
+  it("accepts a bus stop anchor on a track tile beside a road", () => {
     const state = withRoads(createTestGameState(), [
       { x: 4, y: 5 },
       { x: 4, y: 6 },
@@ -144,10 +144,8 @@ describe("bus stop placement", () => {
       },
     };
 
-    expect(canPlaceBusStop(withTrack, { x: 4, y: 4 })).toBe(false);
-    expect(busStopPlacementFailure(withTrack, { x: 4, y: 4 })?.code).toBe(
-      "blockedTile",
-    );
+    expect(canPlaceBusStop(withTrack, { x: 4, y: 4 })).toBe(true);
+    expect(busStopPlacementFailure(withTrack, { x: 4, y: 4 })).toBeNull();
   });
 });
 
@@ -209,7 +207,7 @@ describe("buildingPlacementFailure", () => {
     ).toBe("outOfBounds");
   });
 
-  it("returns blockedFootprint on a tracked footprint tile", () => {
+  it("returns null on a tracked footprint tile", () => {
     const state = withTracks(
       withAreas(createTestGameState(), "residential", [
         { x: 5, y: 5 },
@@ -220,7 +218,7 @@ describe("buildingPlacementFailure", () => {
 
     expect(
       buildingPlacementFailure(state, "smallHouse", { x: 5, y: 5 }, 0),
-    ).toEqual({ code: "blockedFootprint", context: {} });
+    ).toBeNull();
   });
 
   it("returns buildingRequiresMatchingZone with the required area", () => {
@@ -251,12 +249,12 @@ describe("buildingPlacementFailure", () => {
 describe("metroStation placement failure", () => {
   const trackTile = { x: 8, y: 8 };
 
-  it("returns trackRequired off track, even on a structure tile", () => {
+  it("returns blockedTile before trackRequired on a structure tile", () => {
     const structured = withStructureTile(createTestGameState(), trackTile);
 
     expect(
       buildingPlacementFailure(structured, "metroStation", trackTile, 0)?.code,
-    ).toBe("trackRequired");
+    ).toBe("blockedTile");
   });
 
   it("returns outOfBounds off the map", () => {

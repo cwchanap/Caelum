@@ -71,8 +71,8 @@ pub fn mixed_peak_snapshot(count: usize, bus_route_count: usize) -> GameSnapshot
     for x in 1..=26 {
         apply(
             &mut engine,
-            GameIntent::LayTrack {
-                point: (x, 9).into(),
+            GameIntent::LayTrackLine {
+                points: vec![(x, 9).into()],
             },
             "track corridor",
         );

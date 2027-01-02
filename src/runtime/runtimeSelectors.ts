@@ -403,7 +403,7 @@ function tileAt(map: GameMap, point: Point): Tile | undefined {
 /** Narrow variant for vacant zoned land: the zone plus a proximity hint, not
  *  a growth guarantee — Rust active-services and footprint checks govern.
  *  Restricted to tiles growth can actually develop, mirroring growth.rs:
- *  empty, un-tracked, un-structured land in a homes/workplaces zone. */
+ *  empty, un-structured land in a homes/workplaces zone. */
 function buildZoneInspector(
   state: GameState,
   point: Point,
@@ -412,7 +412,6 @@ function buildZoneInspector(
   if (
     tile === undefined ||
     tile.kind !== "empty" ||
-    tile.hasTrack === true ||
     tile.roadStructureId !== undefined ||
     tile.area === undefined ||
     !GROWTH_AREA_KINDS.has(tile.area)

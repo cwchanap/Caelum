@@ -295,8 +295,8 @@ fn road_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
 
 fn track_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
     for x in from_x..=to_x {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, y).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, y).into()],
         });
     }
 }
@@ -801,11 +801,11 @@ fn duplicate_stop_route_is_rejected_atomically() {
 #[test]
 fn disconnected_metro_creation_is_rejected_atomically() {
     let mut engine = GameEngine::new();
-    engine.dispatch(GameIntent::LayTrack {
-        point: (2, 4).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(2, 4).into()],
     });
-    engine.dispatch(GameIntent::LayTrack {
-        point: (12, 4).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(12, 4).into()],
     });
     engine.dispatch(GameIntent::AddMetroStation {
         point: (2, 4).into(),
@@ -1000,7 +1000,7 @@ fn terminal_demolition_uses_canonical_origin_and_obstruction_blocks_restore() {
     assert_eq!(terminal.status, TransitNodeStatus::Missing);
     assert!(engine.snapshot().buildings.is_empty());
 
-    let obstruction = engine.dispatch(GameIntent::LayTrack {
+    let obstruction = engine.dispatch(GameIntent::LayRoad {
         point: (2, 4).into(),
     });
     assert!(obstruction.applied);
@@ -1319,8 +1319,8 @@ fn bulldozes_track_before_road_on_crossing_tile() {
     engine.dispatch(GameIntent::LayRoad {
         point: (4, 4).into(),
     });
-    engine.dispatch(GameIntent::LayTrack {
-        point: (4, 4).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(4, 4).into()],
     });
 
     let _first = engine.dispatch(GameIntent::RemoveAtTile {
@@ -2283,38 +2283,8 @@ fn track_stroke_charges_each_unique_new_tile_and_creative_ignores_budget() {
 }
 
 #[test]
-fn construction_cost_checks_precede_track_and_node_geometry_in_standard_only() {
+fn construction_cost_checks_precede_node_geometry_in_standard_only() {
     let base = GameEngine::new().snapshot();
-    let mut standard_track = policy_engine(base.clone(), EconomyPreset::Standard, 0);
-    let mut creative_track = policy_engine(base.clone(), EconomyPreset::Creative, 0);
-    let standard_track_before = standard_track.snapshot();
-    let creative_track_before = creative_track.snapshot();
-    let standard_track_topology = standard_track.road_topology_for_test().clone();
-    let creative_track_topology = creative_track.road_topology_for_test().clone();
-    let standard_track_result = standard_track.dispatch(GameIntent::LayTrack {
-        point: point(999, 999),
-    });
-    let creative_track_result = creative_track.dispatch(GameIntent::LayTrack {
-        point: point(999, 999),
-    });
-    assert_eq!(
-        standard_track_result.rejection.unwrap().code,
-        RejectionCode::InsufficientBudget
-    );
-    assert_eq!(
-        creative_track_result.rejection.unwrap().code,
-        RejectionCode::OutOfBounds
-    );
-    assert_eq!(standard_track.snapshot(), standard_track_before);
-    assert_eq!(creative_track.snapshot(), creative_track_before);
-    assert_eq!(
-        standard_track.road_topology_for_test(),
-        &standard_track_topology
-    );
-    assert_eq!(
-        creative_track.road_topology_for_test(),
-        &creative_track_topology
-    );
 
     let mut standard_stop = policy_engine(base.clone(), EconomyPreset::Standard, 0);
     let mut creative_stop = policy_engine(base.clone(), EconomyPreset::Creative, 0);
@@ -2555,23 +2525,21 @@ fn lay_road_line_dual_bidirectional_duplicate_points_yield_no_reverse_lane() {
     assert_eq!(engine.snapshot().budget, 120_000 - 100);
 }
 
-/// A track crossing may stay an unowned road tile, but a road edit that would
-/// turn it into an owned T/+ junction must be rejected atomically: the owned
-/// track state cannot be restored. The fixture lays track on an empty tile
-/// before the horizontal road line, so the center ends up road+track but
-/// unowned. Using `LayRoadLine` (not individual `LayRoad`) is required because
-/// `connect_neighbor_endpoints` skips neighbors with ≥2 existing connections —
-/// only `connect_authored_sequence` in a road line can add the third and
-/// fourth connections to the crossing tile.
+/// A road edit that turns a track crossing into an owned T/+ junction succeeds
+/// and keeps the underground track. Using `LayRoadLine` (not individual
+/// `LayRoad`) ensures `connect_authored_sequence` adds the third and fourth
+/// connections to the crossing tile.
 #[test]
-fn perpendicular_road_line_cannot_claim_a_track_crossing() {
+fn perpendicular_road_line_claims_a_track_crossing_and_keeps_track() {
     let mut engine = GameEngine::new();
     let center = Point { x: 5, y: 5 };
 
-    // Lay track on an empty tile first (track is valid on empty tiles), then a
-    // horizontal road line through the center: E/W connections only, so the
-    // crossing stays unowned.
-    engine.dispatch(GameIntent::LayTrack { point: center });
+    // Lay track underground first, then a horizontal road line through the
+    // center: E/W connections only, so the crossing stays unowned until the
+    // perpendicular stroke arrives.
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![center],
+    });
     road_line(&mut engine, 5, 4, 6);
 
     let before = engine.snapshot();
@@ -2583,8 +2551,6 @@ fn perpendicular_road_line_cannot_claim_a_track_crossing() {
         "fixture: crossing must stay unowned"
     );
 
-    // The perpendicular stroke adds the third and fourth connections, which
-    // would stamp automatic-junction ownership onto the track tile.
     let points = vec![Point { x: 5, y: 4 }, center, Point { x: 5, y: 6 }];
     let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
         mutation: RoadMutation::LayRoadLine {
@@ -2593,37 +2559,25 @@ fn perpendicular_road_line_cannot_claim_a_track_crossing() {
         },
         generation: 1,
     });
-    let preview_rejection = preview
-        .rejection
-        .expect("preview should reject the junction over track");
-    assert_eq!(preview_rejection.code, RejectionCode::BlockedTile);
-    assert_eq!(preview_rejection.context.point, Some(center));
+    assert_eq!(preview.rejection, None);
 
     let result = engine.dispatch(GameIntent::LayRoadLine {
         points,
         preset: RoadPreset::TwoWay,
     });
     assert!(
-        !result.applied,
-        "junction ownership over track should be rejected"
+        result.applied,
+        "junction ownership over underground track should succeed: {result:?}"
     );
-    let rejection = result
-        .rejection
-        .expect("dispatch should carry the rejection");
-    assert_eq!(rejection.code, RejectionCode::BlockedTile);
-    assert_eq!(rejection.context.point, Some(center));
+    let tile = engine
+        .snapshot()
+        .map
+        .tile(center)
+        .expect("center tile exists")
+        .clone();
+    assert!(tile.has_track, "junction must keep underground track");
+    assert!(tile.road_structure_id.is_some());
 
-    let after = engine.snapshot();
-    assert_eq!(
-        after.map, before.map,
-        "rejected edit must not change the map"
-    );
-    assert_eq!(after.budget, before.budget);
-    let tile = after.map.tile(center).expect("center tile exists");
-    assert!(tile.has_track, "rejected edit must not clear track");
-    assert_eq!(tile.road_structure_id, None);
-
-    // The surviving unowned crossing is still a legal save.
     GameEngine::from_snapshot(engine.snapshot_for_save())
-        .expect("crossing snapshot should restore");
+        .expect("crossing junction snapshot should restore");
 }

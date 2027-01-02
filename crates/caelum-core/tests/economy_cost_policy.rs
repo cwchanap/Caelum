@@ -150,7 +150,9 @@ fn prepared_metro_station() -> GameSnapshot {
     let mut engine = GameEngine::new();
     assert!(
         engine
-            .dispatch(GameIntent::LayTrack { point: point(4, 4) })
+            .dispatch(GameIntent::LayTrackLine {
+                points: vec![point(4, 4)],
+            })
             .applied
     );
     engine.snapshot()
@@ -326,7 +328,9 @@ fn low_budget_transit_nodes_tracks_and_buildings_reject_standard_and_apply_creat
 
     assert_low_budget_pair(
         &GameEngine::new().snapshot(),
-        GameIntent::LayTrack { point: point(2, 2) },
+        GameIntent::LayTrackLine {
+            points: vec![point(2, 2)],
+        },
         TRACK_COST,
     );
     assert_low_budget_pair(
@@ -382,11 +386,6 @@ fn funded_transit_nodes_tracks_and_buildings_have_nominal_cost_parity() {
     let small_house_cost = building_definition("smallHouse").unwrap().cost;
     let terminal_cost = building_definition("busTerminal").unwrap().cost;
 
-    assert_funded_pair(
-        &GameEngine::new().snapshot(),
-        GameIntent::LayTrack { point: point(2, 2) },
-        TRACK_COST,
-    );
     assert_funded_pair(
         &GameEngine::new().snapshot(),
         GameIntent::LayTrackLine {
@@ -767,25 +766,10 @@ fn creative_track_stroke_reports_nominal_cost_and_deducts_nothing() {
 fn funded_rejections_preserve_policy_parity_and_engine_state() {
     assert_funded_paired_rejection(
         &GameEngine::new().snapshot(),
-        GameIntent::LayTrack {
-            point: point(999, 999),
+        GameIntent::LayTrackLine {
+            points: vec![point(999, 999)],
         },
-        RejectionCode::OutOfBounds,
-    );
-
-    let mut structure = GameEngine::new();
-    assert!(
-        structure
-            .dispatch(GameIntent::PlaceRoundabout {
-                origin: point(5, 5),
-                size: RoundaboutSize::Compact2x2,
-            })
-            .applied
-    );
-    assert_funded_paired_rejection(
-        &structure.snapshot(),
-        GameIntent::LayTrack { point: point(5, 5) },
-        RejectionCode::BlockedTile,
+        RejectionCode::InvalidTrackStroke,
     );
 
     let mut existing_node = engine_for(&prepared_bus_stop(), EconomyPreset::Standard, 120_000);

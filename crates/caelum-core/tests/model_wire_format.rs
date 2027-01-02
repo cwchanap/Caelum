@@ -47,7 +47,9 @@ fn transit_node_status_defaults_to_present_when_missing() {
     let restored: Stop = serde_json::from_value(stop_value).expect("missing status defaults");
     assert_eq!(restored.status, TransitNodeStatus::Present);
 
-    engine.dispatch(GameIntent::LayTrack { point: point(5, 5) });
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![point(5, 5)],
+    });
     let _station_result = engine.dispatch(GameIntent::AddMetroStation { point: point(5, 5) });
     let mut station_value = serde_json::to_value(&engine.snapshot().transit.stations[0]).unwrap();
     assert_eq!(station_value["status"], json!("present"));
@@ -249,18 +251,20 @@ fn vehicle_wire_uses_tagged_path_cursor_without_legacy_progress() {
 #[test]
 fn snapshot_carries_the_authoritative_schema_version() {
     let snapshot = create_initial_snapshot();
-    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 22);
+    assert_eq!(SNAPSHOT_SCHEMA_VERSION, 23);
     assert_eq!(snapshot.schema_version, SNAPSHOT_SCHEMA_VERSION);
     assert_eq!(
         serde_json::to_value(snapshot).unwrap()["schemaVersion"],
-        json!(22)
+        json!(23)
     );
 }
 
 fn metro_line_fixture() -> MetroLine {
     let mut engine = GameEngine::new();
     for x in 2..=10 {
-        let result = engine.dispatch(GameIntent::LayTrack { point: point(x, 5) });
+        let result = engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![point(x, 5)],
+        });
         assert!(result.applied, "fixture track should apply: {result:?}");
     }
     for x in [2, 10] {
@@ -429,7 +433,7 @@ fn retire_service_vehicle_intent_is_line_id_only() {
 fn default_snapshot_serializes_standard_sandbox_rules() {
     let value = serde_json::to_value(create_initial_snapshot()).unwrap();
 
-    assert_eq!(value["schemaVersion"], json!(22));
+    assert_eq!(value["schemaVersion"], json!(23));
     assert_eq!(value["rules"]["economyPreset"], json!("standard"));
     assert_eq!(
         value["rules"]["sandbox"],
@@ -1041,11 +1045,6 @@ fn all_game_intent_variants_use_camel_case_wire_names() {
             vec![("point", json!({ "x": 4, "y": 5 }))],
         ),
         (
-            GameIntent::LayTrack { point: p(6, 7) },
-            "layTrack",
-            vec![("point", json!({ "x": 6, "y": 7 }))],
-        ),
-        (
             GameIntent::LayTrackLine {
                 points: vec![p(0, 0), p(2, 0)],
             },
@@ -1210,7 +1209,6 @@ fn all_game_intent_variants_use_camel_case_wire_names() {
             GameIntent::LayRoadLine { .. } => "layRoadLine",
             GameIntent::CycleRoadDirection { .. } => "cycleRoadDirection",
             GameIntent::PlaceRoundabout { .. } => "placeRoundabout",
-            GameIntent::LayTrack { .. } => "layTrack",
             GameIntent::LayTrackLine { .. } => "layTrackLine",
             GameIntent::RemoveAtTile { .. } => "removeAtTile",
             GameIntent::RemoveAtTiles { .. } => "removeAtTiles",
@@ -1645,6 +1643,7 @@ fn rejection_code_camel_case_spellings_are_exhaustive() {
             RejectionCode::NoRoadAccess => "noRoadAccess",
             RejectionCode::StopMustBeBesideRoad => "stopMustBeBesideRoad",
             RejectionCode::TrackRequired => "trackRequired",
+            RejectionCode::StationNeedsEmptyLand => "stationNeedsEmptyLand",
             RejectionCode::InvalidRoadStroke => "invalidRoadStroke",
             RejectionCode::InvalidTrackStroke => "invalidTrackStroke",
             RejectionCode::OneWayParallelTooClose => "oneWayParallelTooClose",
@@ -1686,6 +1685,7 @@ fn rejection_code_camel_case_spellings_are_exhaustive() {
         RejectionCode::NoRoadAccess,
         RejectionCode::StopMustBeBesideRoad,
         RejectionCode::TrackRequired,
+        RejectionCode::StationNeedsEmptyLand,
         RejectionCode::InvalidRoadStroke,
         RejectionCode::InvalidTrackStroke,
         RejectionCode::OneWayParallelTooClose,
