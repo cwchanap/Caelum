@@ -35,11 +35,11 @@ const WORKPLACES: &[(&str, &str)] = &[
     ("industrial", "factory"),
 ];
 
-/// Growth passes run at whole multiples of the interval. The epsilon keeps a
-/// substep that ends a rounding error short of the boundary on its far side,
-/// so coarse and fine ticks credit the same pass.
+/// Growth passes run at whole multiples of the interval. Rounding-error-short
+/// tick ends are snapped explicitly below; an event strictly before the
+/// boundary must not consume the crossing early.
 fn growth_index(time: f64) -> f64 {
-    ((time + EPSILON) / GROWTH_INTERVAL_SECONDS).floor()
+    (time / GROWTH_INTERVAL_SECONDS).floor()
 }
 
 /// The next growth time strictly after `time`; a tick boundary.
