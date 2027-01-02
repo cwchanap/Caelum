@@ -27,7 +27,7 @@ The fastest trip wins, as today. It can now hold three rides, each on another li
 
 - **Limit:** one constant, three rides. Bus, metro, bus is the case that matters, and each further ride adds another wait.
 - **No penalty for changing.** A change already costs the walk between the stops and the wait for the next line.
-- **Equal times:** fewer rides win, then the lower line id. Walking wins over both, as today.
+- **Equal times:** fewer rides win, and walking wins over any ride. Between trips with the same number of rides, the first ride decides: the lower line id, then the earlier place to get on and to get off in the line's order. If the first rides are the same, the second ride decides, and so on. That is today's order, apart from fewer rides coming first.
 
 Nothing after the planner changes. Walking, boarding, riding, fares, the transit share and the load check already take a trip with any number of legs. A trip still pays one fare when it arrives.
 
@@ -35,16 +35,18 @@ Nothing after the planner changes. Walking, boarding, riding, fares, the transit
 
 Today `RoutePlanner` lists every ride and every pair of rides before the first person is planned, and then goes through the whole list for each person. With seven lines and 39 stops that list has 256,512 entries. A third ride would multiply it again, so the list goes.
 
-The planner keeps the best arrival time at each stop, for one round per ride:
+The planner keeps the best arrival for **each stop of each line**, for one round per ride. Two lines that share a stop have an entry each. With one entry per stop, a slightly later arrival by another line would be lost, and with it a change that only that line allows, because the next ride has to be on a different line.
 
-1. Start with the walk from home to each stop.
-2. For each ride of each line: arrival = time at the boarding stop + wait + ride. Keep the best per stop.
-3. Walk from each stop to the stops of other lines, or stay if they share the stop. That is the start of the next round.
+1. Start with the walk from home to each entry.
+2. For each ride of each line: arrival = time at the boarding stop + wait + ride. Keep the best per entry.
+3. Walk from each entry to the entries of other lines. At a shared stop that walk is zero. That is the start of the next round.
 4. After every round, compare the best arrival plus the last walk with the best trip so far.
 
-Three rounds give the best trip with up to three rides, and the way back through the kept choices gives its legs. The kept arrivals lose nothing: each is kept per stop and line, and the only rule for changing is that the next line is a different one.
+Three rounds give the best trip with up to three rides, and the way back through the kept choices gives its legs. So the result is the best trip, not an estimate of it.
 
-The walks between stops are worked out once per batch. Ride times and waits stay cached as today and are refreshed when traffic changes. Services are sorted by line id, so the order of lines in the snapshot can't decide a tie.
+The walks between stops are worked out once per batch. Ride times and waits stay cached as today and are refreshed when traffic changes. Services are sorted by line id.
+
+The order of the loops can't decide ties. It would compare the last ride first. So every entry also carries its rides so far as a small fixed-size key of line, place to get on and place to get off. It is compared only when two times are exactly equal: for an arrival, for the best change into an entry, and for the final trip.
 
 This replaces `RouteShape`, its two variants and its identity keys. The count of listed trips in `RouteChoiceBatchStats` has no meaning any more and goes too.
 
@@ -64,11 +66,13 @@ A rider gives up after 240 s of waiting. Today that is one budget for the whole 
 
 From now on patience starts again at 240 s whenever a trip moves on to its next leg, and when its plan is thrown away because a line was edited or removed. So a rider who waits 200 s for the bus still has 240 s for the train.
 
-Then the separate counter for the wait on the current leg, `current_leg_wait_seconds`, always equals 240 s minus the patience left. It goes, together with its load check and the tolerance that check needs. The health of a line reads the wait from the patience.
+Then the separate counter for the wait on the current leg, `current_leg_wait_seconds`, always equals 240 s minus the patience left. It goes, together with its load check and the tolerance that check needs. The health of a line reads the wait from the patience, with the helper `elapsed_wait_seconds` that the metrics already use.
 
 - **One place moves a trip to its next leg** and resets its patience. Today seven places reset the counter by hand.
 - **A rider who boards and gets off in the same piece of time** keeps full patience for the next wait. The wait before boarding still goes into the total once.
-- **Unchanged:** the 240 s, who boards first, the moment of giving up, the trip deadline, and the "low patience" mark of a line.
+- **Who boards first changes, for the better.** People with the least patience left board first. Today that puts riders who waited at an earlier stop ahead of people who have waited longer at this one. From now on it is first come, first served at each stop. The code for it stays.
+- **The tick has to know about the new patience beforehand.** It is split at the moment a person gives up, and that moment is worked out before the trip moves on to its next leg. For a trip that is about to start a leg or to get a new plan, it has to use the full 240 s and not the patience left over. Otherwise a loaded trip with no patience left gives up at the end of a long tick, and after 240 s in short ones.
+- **Unchanged:** the 240 s, the trip deadline, and the "low patience" mark of a line with its limit of 60 s. That mark still matters for lines with a target interval of 180 s or more.
 - **The average wait** in the top figures now covers only the wait at the current stop, not earlier ones of the same trip.
 
 Trial, a Large grid city with one metro line and four bus lines, four vehicles each. People who gave up in the first four days:
