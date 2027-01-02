@@ -18,7 +18,6 @@ import {
   SPRITE_ATLAS_HEIGHT,
   SPRITE_ATLAS_WIDTH,
   SPRITE_TEXELS_PER_TILE,
-  TRANSIT_SPRITE_LAYERS,
   spriteLayerFor,
   treeSpriteLayer,
 } from "./spriteLayers";
@@ -42,7 +41,6 @@ import {
 const GRID_WIDTH = 1;
 const ROAD_STROKE_WIDTH = 4;
 const ROUNDABOUT_STROKE_WIDTH = 5;
-const TRACK_WIDTH = 4;
 const ONE_WAY_ARROW_WIDTH = 2;
 const BUILDING_SHADOW_COLOR = "rgba(74, 56, 34, 0.25)";
 
@@ -97,7 +95,6 @@ const WATER_WAVE = parseColor(colors.waterWave);
 const BEACH_FILL = parseColor(colors.beach);
 const PARK_FILL = parseColor(colors.parkLawn);
 const CENTERLINE = parseColor(colors.roadCenterline);
-const TRACK = parseColor(colors.track);
 const ONE_WAY_ARROW = parseColor(colors.oneWayArrow);
 const ROUNDABOUT_ISLAND = parseColor(colors.roundaboutIsland);
 const BUILDING_SHADOW = parseColor(BUILDING_SHADOW_COLOR);
@@ -2420,97 +2417,6 @@ function drawLotPerimeters(
   }
 }
 
-type TrackPiece = {
-  kind: "straight" | "corner" | "half";
-  rotation: 0 | 90 | 180 | 270;
-};
-
-/** N=1, E=2, S=4, W=8; art begins west–east or west–north. */
-export const TRACK_PIECES: readonly (readonly TrackPiece[])[] = [
-  [],
-  [{ kind: "half", rotation: 90 }],
-  [{ kind: "half", rotation: 180 }],
-  [{ kind: "corner", rotation: 90 }],
-  [{ kind: "half", rotation: 270 }],
-  [{ kind: "straight", rotation: 90 }],
-  [{ kind: "corner", rotation: 180 }],
-  [
-    { kind: "straight", rotation: 90 },
-    { kind: "half", rotation: 180 },
-  ],
-  [{ kind: "half", rotation: 0 }],
-  [{ kind: "corner", rotation: 0 }],
-  [{ kind: "straight", rotation: 0 }],
-  [
-    { kind: "straight", rotation: 0 },
-    { kind: "half", rotation: 90 },
-  ],
-  [{ kind: "corner", rotation: 270 }],
-  [
-    { kind: "straight", rotation: 90 },
-    { kind: "half", rotation: 0 },
-  ],
-  [
-    { kind: "straight", rotation: 0 },
-    { kind: "half", rotation: 270 },
-  ],
-  [
-    { kind: "straight", rotation: 0 },
-    { kind: "half", rotation: 90 },
-    { kind: "half", rotation: 270 },
-  ],
-];
-
-function drawTracks(
-  g: SolidGeometry,
-  sprites: number[],
-  state: GameState,
-): void {
-  const trackKeys = new Set(
-    state.map.tiles
-      .filter((tile) => tile.hasTrack === true)
-      .map((tile) => `${tile.x},${tile.y}`),
-  );
-  if (trackKeys.size === 0) return;
-
-  for (const tile of state.map.tiles) {
-    if (tile.hasTrack !== true) continue;
-    const tileCenter = center(tile);
-    let mask = 0;
-    for (const [index, { offset }] of CARDINAL_OFFSETS.entries()) {
-      if (trackKeys.has(`${tile.x + offset.x},${tile.y + offset.y}`))
-        mask |= 1 << index;
-    }
-    if (mask === 0) {
-      // Canvas strokes an arc (radius 4, lineWidth 4): a ring band 2..6.
-      g.ring(tileCenter, 4 + TRACK_WIDTH / 2, TRACK_WIDTH, TRACK);
-    }
-    for (const piece of TRACK_PIECES[mask]!) {
-      const angle = (piece.rotation * Math.PI) / 180;
-      const half = piece.kind === "half";
-      const shift = half ? tileSize / 4 : 0;
-      sprites.push(
-        tileCenter.x - Math.cos(angle) * shift,
-        tileCenter.y - Math.sin(angle) * shift,
-        angle,
-        half ? tileSize / 4 : tileSize / 2,
-        tileSize / 2,
-        (SPRITE_TEXELS_PER_TILE / SPRITE_ATLAS_WIDTH) * (half ? 0.5 : 1),
-        SPRITE_TEXELS_PER_TILE / SPRITE_ATLAS_HEIGHT,
-        piece.kind === "corner"
-          ? TRANSIT_SPRITE_LAYERS.trackCorner
-          : TRANSIT_SPRITE_LAYERS.trackStraight,
-        1,
-        1,
-        1,
-        1,
-        0,
-        0,
-      );
-    }
-  }
-}
-
 /** One small wave mark per water tile, moved about so they do not line up. */
 function drawWaves(g: SolidGeometry, map: GameMap): void {
   const segments = 6;
@@ -2542,7 +2448,6 @@ function drawTrees(
     if (
       tile.kind !== "empty" ||
       (tile.area !== undefined && tile.area !== "park") ||
-      tile.hasTrack === true ||
       tile.roadStructureId !== undefined ||
       islandKeys.has(keyOf(tile)) ||
       tileOwners.has(keyOf(tile)) ||
@@ -2720,11 +2625,11 @@ export function selectedRouteRoadTileKeys(
 /**
  * Tessellates the structural map scene — tile fills/grid, shaded ground under
  * road silhouettes, vacant-lot perimeters, tree shadows, kerbs, roads,
- * automatic junctions, roundabouts, isolated-track indicators, and building
- * shadows. Trees, buildings and connected rails emit structural sprite rows.
- * One-way arrows and junction signs emit as a separate solid range so the host
- * can paint them over the opaque rail art, trees and buildings; transit-node markers are emitted separately above
- * routes by transitBatch.
+ * automatic junctions, roundabouts, and building shadows. Trees and buildings
+ * emit structural sprite rows. One-way arrows and junction signs emit as a
+ * separate solid range so the host can paint them over the trees and
+ * buildings; transit-node markers are emitted separately above routes by
+ * transitBatch.
  */
 export function buildMapBatch(
   state: GameState,
@@ -2933,8 +2838,6 @@ export function buildMapBatch(
       drawRoundabout(g, structure);
     }
   }
-
-  drawTracks(g, sprites, state);
 
   // One footprint shadow per sprite-bearing building (rotated size, same
   // +3/+3 offset as before). Flat roofs and outlines are gone — the textured

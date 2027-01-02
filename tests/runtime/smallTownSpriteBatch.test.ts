@@ -64,7 +64,6 @@ function expectedTreeTiles(state: GameState): Tile[] {
     (tile) =>
       tile.kind === "empty" &&
       tile.area === undefined &&
-      tile.hasTrack !== true &&
       tile.roadStructureId === undefined &&
       !islands.has(`${tile.x},${tile.y}`) &&
       !owners.has(`${tile.x},${tile.y}`) &&

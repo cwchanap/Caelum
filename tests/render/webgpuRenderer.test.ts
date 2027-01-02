@@ -1243,8 +1243,8 @@ describe("createWebGpuRenderer", () => {
       const bufferCount = buffers.length;
       renderer.render(selected.frame);
 
-      expect(unselected.route.routeStyleKey).toBe("routes:2:-:-");
-      expect(selected.route.routeStyleKey).toBe("routes:2:route-001:-");
+      expect(unselected.route.routeStyleKey).toBe("routes:2:-:-:n");
+      expect(selected.route.routeStyleKey).toBe("routes:2:route-001:-:n");
       // Buffer identity is role-based: the emphasis change re-tessellates the
       // route range (halo geometry is bigger, so the route buffer grows once,
       // grow-only) instead of retaining a second per-key route buffer.

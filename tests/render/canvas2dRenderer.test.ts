@@ -28,6 +28,10 @@ import {
   TRANSIT_SPRITE_LAYERS,
   type SpriteBuildingType,
 } from "../../src/render/webgpu/spriteLayers";
+import { drawUndergroundView } from "../../src/render/webgpu/undergroundView";
+import { createUiState } from "../../src/ui/uiState";
+import { createTestGameState } from "../helpers/gameState";
+import { withTracks } from "../helpers/mapFixtures";
 
 /* -- Recording 2D context ------------------------------------------------ */
 
@@ -1562,5 +1566,57 @@ describe("createCanvas2dRenderer", () => {
     expect(solidFills[1]!.state.globalAlpha).toBeCloseTo(0.18, 6);
     expect(solidFills[2]!.subpaths).toHaveLength(4);
     expect(solidFills[2]!.state.globalAlpha).toBe(1);
+  });
+
+  it("renders the underground veil and dashed tunnels below lines and previews", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 300;
+    const renderer = createCanvas2dRenderer(makeImages());
+    renderer.configure(canvas);
+
+    const state = withTracks(createTestGameState(), [
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+      { x: 4, y: 2 },
+    ]);
+    const underground = new SolidGeometry();
+    drawUndergroundView(underground, state, {
+      ...createUiState(),
+      activeTool: "track",
+    });
+    const undergroundVertices = underground.toFloat32Array();
+    const preview = new SolidGeometry()
+      .rect(0, 0, 10, 10, RED)
+      .toFloat32Array();
+
+    renderer.render({
+      solids: [],
+      overSprites: [
+        {
+          role: "dynamic",
+          vertices: undergroundVertices,
+          shapeTriangleCounts: shapeTriangleCountsOf(undergroundVertices),
+        },
+        {
+          role: "dynamic",
+          vertices: preview,
+          shapeTriangleCounts: shapeTriangleCountsOf(preview),
+        },
+      ],
+      vehicles: [],
+    });
+
+    const solidFills = fills([contexts[0]!]);
+    // 1 translucent veil run, 1 merged opaque white casing run, 1 merged opaque
+    // purple dash run, then the preview run above them.
+    expect(solidFills).toHaveLength(4);
+    expect(solidFills[0]!.state.fillStyle).toBe("rgb(248,244,232)");
+    expect(solidFills[0]!.state.globalAlpha).toBeCloseTo(0.6, 5);
+    expect(solidFills[1]!.state.fillStyle).toBe("rgb(255,255,255)");
+    expect(solidFills[1]!.state.globalAlpha).toBe(1);
+    expect(solidFills[2]!.state.fillStyle).toBe("rgb(106,81,198)");
+    expect(solidFills[2]!.state.globalAlpha).toBe(1);
+    expect(solidFills[3]!.state.fillStyle).toBe("rgb(255,0,0)");
   });
 });

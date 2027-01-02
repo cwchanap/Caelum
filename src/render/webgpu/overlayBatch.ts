@@ -56,6 +56,7 @@ import {
   type RoadSilhouetteMode,
 } from "./mapBatch";
 import { draftLegVertices } from "./transitBatch";
+import { isUndergroundView } from "./undergroundView";
 import { SolidGeometry, parseColor, withAlpha } from "./primitives";
 import {
   CROWDING_FULL_ALPHA,
@@ -344,8 +345,12 @@ function drawBrokenRouteMarkers(
   ui: UiState,
 ): void {
   if (ui.selectedRouteId === null) return;
+  const busRoute = state.transit.routes.find(
+    (route) => route.id === ui.selectedRouteId,
+  );
+  if (busRoute !== undefined && isUndergroundView(ui)) return;
   const selected =
-    state.transit.routes.find((route) => route.id === ui.selectedRouteId) ??
+    busRoute ??
     state.transit.metroLines.find((line) => line.id === ui.selectedRouteId);
   if (selected === undefined) return;
 
@@ -388,6 +393,12 @@ function drawWaitRiskMarkers(
   ui: UiState,
 ): void {
   if (ui.selectedRouteId === null) return;
+  if (
+    isUndergroundView(ui) &&
+    !state.transit.metroLines.some((line) => line.id === ui.selectedRouteId)
+  ) {
+    return;
+  }
   const nodesByPlatform = new Map<string, { id: string; position: Point }>();
   for (const node of [...state.transit.stops, ...state.transit.stations]) {
     if (node.status !== "present") continue;
@@ -879,6 +890,7 @@ function drawRoadMutationPreview(
   const previewAccepted = preview.rejection === null;
   const mutationType = ui.roadMutationPreview?.mutation?.type;
   const isRoundaboutPlacement = mutationType === "placeRoundabout";
+  const isTrackStroke = mutationType === "layTrackLine";
   // Neutral reuse is scoped to the held road-laying answer: other tools keep
   // their existing valid/invalid tile highlight.
   const neutralScope =
@@ -919,6 +931,17 @@ function drawRoadMutationPreview(
   for (const point of [...preview.changedTiles, ...preview.skippedTiles]) {
     const key = `${point.x},${point.y}`;
     const warned = warningTiles.has(key);
+    // Refused track strokes put every attempted tile in changedTiles with empty
+    // skippedTiles/warningTiles, so check live tile.hasTrack directly (O(1)
+    // row-major lookup) to keep existing track neutral.
+    if (
+      isTrackStroke &&
+      !warned &&
+      isInMap(state, point) &&
+      state.map.tiles[point.y * state.map.width + point.x]?.hasTrack === true
+    ) {
+      continue;
+    }
     const isNew = changed.has(key) && !skipped.has(key);
     if (
       neutralScope &&

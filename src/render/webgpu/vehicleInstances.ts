@@ -22,11 +22,13 @@ import { BUS_LANE_CENTER_PX, hasBusLane } from "./mapBatch";
 import { parseColor, withAlpha, type Rgba } from "./primitives";
 import {
   corridorsFor,
+  emphasizedRouteIds,
+  lineOpacityFor,
   presentationForRoute,
   presentationPath,
   type CorridorGroups,
-  UNRELATED_ROUTE_OPACITY,
 } from "./transitBatch";
+import { isUndergroundView } from "./undergroundView";
 
 export interface WorldViewport {
   minX: number;
@@ -240,6 +242,8 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
   const { previous, latest, alpha, paused } = input;
   const corridors = corridorsFor(latest);
   const lineColorsById = lineColors(latest);
+  const underground = isUndergroundView(input.ui);
+  const emphasizedIds = emphasizedRouteIds(latest, input.ui);
   const previousById = new Map<string, Vehicle>();
   if (previous !== null) {
     for (const vehicle of previous.transit.vehicles) {
@@ -286,7 +290,7 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
     const color = withAlpha(
       lineColorsById.get(vehicle.lineId) ??
         (vehicle.mode === "bus" ? BUS_COLOR : METRO_COLOR),
-      emphasizedOpacity(input, vehicle),
+      lineOpacityFor(vehicle.mode, vehicle.lineId, emphasizedIds, underground),
     );
     if (
       sample.point.x < input.viewport.minX - margin ||
@@ -312,23 +316,6 @@ export function encodeVehicleInstances(input: EncodeVehicleInstancesInput): {
     instances: instances.subarray(0, offset) as Float32Array<ArrayBuffer>,
     vehicleIds,
   };
-}
-
-function emphasizedOpacity(
-  input: EncodeVehicleInstancesInput,
-  vehicle: Vehicle,
-): number {
-  const editedRouteId =
-    input.ui.routeDraft?.source.kind === "edit"
-      ? input.ui.routeDraft.source.routeId
-      : null;
-  const hasEmphasis =
-    input.ui.selectedRouteId !== null || editedRouteId !== null;
-  const emphasized =
-    hasEmphasis &&
-    (vehicle.lineId === input.ui.selectedRouteId ||
-      vehicle.lineId === editedRouteId);
-  return emphasized || !hasEmphasis ? 1 : UNRELATED_ROUTE_OPACITY;
 }
 
 /** Same-line, same-itinerary continuity: same step, or exactly one step
