@@ -73,7 +73,7 @@ Then the separate counter for the wait on the current leg, `current_leg_wait_sec
 - **Who boards first changes, for the better.** People with the least patience left board first. Today that puts riders who waited at an earlier stop ahead of people who have waited longer at this one. From now on it is first come, first served at each stop. The code for it stays.
 - **The tick has to know about the new patience beforehand.** It is split at the moment a person gives up, and that moment is worked out before the trip moves on to its next leg. For a trip that is about to start a leg or to get a new plan, it has to use the full 240 s and not the patience left over. Otherwise a loaded trip with no patience left gives up at the end of a long tick, and after 240 s in short ones.
 - **Unchanged:** the 240 s, the trip deadline, and the "low patience" mark of a line with its limit of 60 s. That mark still matters for lines with a target interval of 180 s or more.
-- **The average wait** in the top figures now covers only the wait at the current stop, not earlier ones of the same trip.
+- **The average wait** in the top figures now covers only the wait at the current stop, not earlier ones of the same trip. It is also worked out again when a line edit sends waiting riders back to planning. Today that happens only when time moves on, so after an edit on pause the top bar still shows the wait of people who no longer wait. The total wait doesn't change.
 
 Trial, a Large grid city with one metro line and four bus lines, four vehicles each. People who gave up in the first four days:
 
