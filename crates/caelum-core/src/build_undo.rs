@@ -36,9 +36,9 @@ pub(crate) fn classify(intent: &GameIntent) -> BuildClass {
             BuildClass::Placement(*point)
         }
         GameIntent::PlaceBuilding { origin, .. } => BuildClass::Placement(*origin),
-        GameIntent::RemoveAtTile { .. } | GameIntent::RemoveAtTiles { .. } => {
-            BuildClass::Demolition
-        }
+        GameIntent::RemoveAtTile { .. }
+        | GameIntent::RemoveAtTiles { .. }
+        | GameIntent::RemoveTrack { .. } => BuildClass::Demolition,
         GameIntent::UndoLastBuild => BuildClass::Undo,
         GameIntent::SetPaused { .. }
         | GameIntent::SetSpeed { .. }

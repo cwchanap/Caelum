@@ -191,6 +191,9 @@ describe("BuildPanel item cards", () => {
     expect(screen.getByTestId("build-item-track")).toHaveTextContent(
       "1×1 · $500/tile",
     );
+    expect(screen.getByTestId("build-item-removeTrack")).toHaveTextContent(
+      "1×1 · Free",
+    );
     expect(screen.getByTestId("build-item-busStop")).toHaveTextContent(
       "1×1 · $2,000",
     );
@@ -209,11 +212,20 @@ describe("BuildPanel item cards", () => {
       const view = renderView({ activeBuildGroup: group.id });
       for (const item of groupItems(group)) {
         const card = screen.getByTestId(`build-item-${item.id}`);
+        const expectedArtId = item.id === "removeTrack" ? "track" : item.id;
         expect(
           within(card)
             .getByRole("presentation", { hidden: true })
             .getAttribute("src"),
-        ).toContain(`/build-items/${item.id}.webp`);
+        ).toContain(`/build-items/${expectedArtId}.webp`);
+        const removeBadge = card.querySelector(
+          '[data-testid="build-item-remove-badge"]',
+        );
+        if (item.id === "removeTrack") {
+          expect(removeBadge).not.toBeNull();
+        } else {
+          expect(removeBadge).toBeNull();
+        }
       }
       view.unmount();
     }
@@ -227,7 +239,9 @@ describe("BuildPanel item cards", () => {
     const artIds = Object.keys(art)
       .map((path) => path.slice(path.lastIndexOf("/") + 1, -".webp".length))
       .sort();
+    // Remove track intentionally reuses the Track thumbnail with a red cross badge.
     const itemIds = BUILD_GROUPS.flatMap((group) => groupItems(group))
+      .filter((item) => item.id !== "removeTrack")
       .map((item) => item.id)
       .sort();
     expect(artIds).toEqual(itemIds);
@@ -526,9 +540,10 @@ describe("BuildPanel shortcuts", () => {
     renderPanel({ activeBuildGroup: "transit" });
     for (const [id, keyShortcuts, chip] of [
       ["track", "1 t", "1 / T"],
-      ["busStop", "2", "2"],
-      ["busTerminal", "3", "3"],
-      ["metroStation", "4", "4"],
+      ["removeTrack", "2", "2"],
+      ["busStop", "3", "3"],
+      ["busTerminal", "4", "4"],
+      ["metroStation", "5", "5"],
     ]) {
       const card = screen.getByTestId(`build-item-${id}`);
       expect(card).toHaveAttribute("aria-keyshortcuts", keyShortcuts);
@@ -586,8 +601,32 @@ describe("BuildPanel shortcuts", () => {
     renderPanel({ activeBuildGroup: "transit" });
     const track = screen.getByRole("button", { name: "Track" });
     expect(track).toHaveAttribute("title", "Track (1 / T)");
+    const removeTrack = screen.getByRole("button", { name: "Remove track" });
+    expect(removeTrack).toHaveAttribute("aria-keyshortcuts", "2");
     const busStop = screen.getByRole("button", { name: "Bus Stop" });
-    expect(busStop).toHaveAttribute("aria-keyshortcuts", "2");
+    expect(busStop).toHaveAttribute("aria-keyshortcuts", "3");
+  });
+
+  it("shows Removing badge and copy for Remove track and underground copy for Track", () => {
+    const view = renderView({
+      activeBuildGroup: "transit",
+      activeTool: "removeTrack",
+    });
+    expect(screen.getByTestId("build-item-active-badge")).toHaveTextContent(
+      "Removing",
+    );
+    expect(screen.getByTestId("active-item-description")).toHaveTextContent(
+      "Drag over metro track to take it out. Nothing on the surface changes.",
+    );
+    view.unmount();
+
+    renderPanel({ activeBuildGroup: "transit", activeTool: "track" });
+    expect(screen.getByTestId("active-item-description")).toHaveTextContent(
+      "Underground metro track below any tile; trains follow the drawn path.",
+    );
+    expect(screen.getByTestId("active-item-description")).not.toHaveTextContent(
+      /avoid buildings|junctions/i,
+    );
   });
 });
 
@@ -696,8 +735,8 @@ describe("BuildPanel footer", () => {
       ],
       [
         "transit",
-        "Place on the map. Pick another item here or press 1–4. Esc stops placing.",
-        ["1–4", "Esc"],
+        "Build on the map. Pick another item here or press 1–5. Esc stops placing.",
+        ["1–5", "Esc"],
       ],
       [
         "zones",

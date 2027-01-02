@@ -223,6 +223,65 @@ describe("track mutation derivation", () => {
   });
 });
 
+describe("removeTrack mutation derivation", () => {
+  it("derives a single-point removeTrack mutation on hover and single-tile drag", () => {
+    const state = createTestGameState();
+    expect(
+      roadMutationForUi(state, {
+        ...createUiState(),
+        activeTool: "removeTrack",
+        hoverTile: { x: 5, y: 5 },
+      }),
+    ).toEqual({ type: "removeTrack", points: [{ x: 5, y: 5 }] });
+
+    expect(
+      roadMutationForUi(state, {
+        ...createUiState(),
+        activeTool: "removeTrack",
+        drag: {
+          tool: "removeTrack",
+          start: { x: 3, y: 3 },
+          current: { x: 3, y: 3 },
+        },
+      }),
+    ).toEqual({ type: "removeTrack", points: [{ x: 3, y: 3 }] });
+  });
+
+  it("derives an inclusive rectangle for a removeTrack drag", () => {
+    const state = createTestGameState();
+    const ui = {
+      ...createUiState(),
+      activeTool: "removeTrack" as const,
+      drag: {
+        tool: "removeTrack" as const,
+        start: { x: 2, y: 3 },
+        current: { x: 3, y: 4 },
+      },
+    };
+    expect(roadMutationForUi(state, ui)).toEqual({
+      type: "removeTrack",
+      points: [
+        { x: 2, y: 3 },
+        { x: 3, y: 3 },
+        { x: 2, y: 4 },
+        { x: 3, y: 4 },
+      ],
+    });
+    expect(
+      roadMutationIsPrefix(
+        { type: "removeTrack", points: [{ x: 2, y: 3 }] },
+        {
+          type: "removeTrack",
+          points: [
+            { x: 2, y: 3 },
+            { x: 3, y: 3 },
+          ],
+        },
+      ),
+    ).toBe(true);
+  });
+});
+
 describe("track held-preview identity", () => {
   const stroke = (points: Array<{ x: number; y: number }>) =>
     ({ type: "layTrackLine", points }) as const;

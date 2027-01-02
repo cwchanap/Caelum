@@ -1052,6 +1052,13 @@ fn all_game_intent_variants_use_camel_case_wire_names() {
             vec![("points", json!([{ "x": 0, "y": 0 }, { "x": 2, "y": 0 }]))],
         ),
         (
+            GameIntent::RemoveTrack {
+                points: vec![p(0, 0), p(2, 0)],
+            },
+            "removeTrack",
+            vec![("points", json!([{ "x": 0, "y": 0 }, { "x": 2, "y": 0 }]))],
+        ),
+        (
             GameIntent::RemoveAtTile { point: p(8, 9) },
             "removeAtTile",
             vec![("point", json!({ "x": 8, "y": 9 }))],
@@ -1210,6 +1217,7 @@ fn all_game_intent_variants_use_camel_case_wire_names() {
             GameIntent::CycleRoadDirection { .. } => "cycleRoadDirection",
             GameIntent::PlaceRoundabout { .. } => "placeRoundabout",
             GameIntent::LayTrackLine { .. } => "layTrackLine",
+            GameIntent::RemoveTrack { .. } => "removeTrack",
             GameIntent::RemoveAtTile { .. } => "removeAtTile",
             GameIntent::RemoveAtTiles { .. } => "removeAtTiles",
             GameIntent::AddBusStop { .. } => "addBusStop",

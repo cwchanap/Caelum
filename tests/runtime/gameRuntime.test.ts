@@ -547,6 +547,19 @@ function applyIntent(
       ),
     };
   }
+  if (intent.type === "removeTrack") {
+    return {
+      ...snapshot,
+      map: intent.points.reduce(
+        (map, point) =>
+          updateTile(map, point, (tile) => ({
+            ...tile,
+            hasTrack: false,
+          })),
+        snapshot.map,
+      ),
+    };
+  }
   if (intent.type === "removeAtTiles") {
     return {
       ...snapshot,
@@ -554,7 +567,7 @@ function applyIntent(
         (map, point) =>
           updateTile(map, point, (tile) => {
             const { oneWay: _oneWay, ...rest } = tile;
-            return { ...rest, kind: "empty", hasTrack: false };
+            return { ...rest, kind: "empty" };
           }),
         snapshot.map,
       ),
@@ -796,7 +809,7 @@ function applyIntent(
       ...snapshot,
       map: updateTile(snapshot.map, intent.point, (tile) => {
         const { oneWay: _oneWay, ...rest } = tile;
-        return { ...rest, kind: "empty", hasTrack: false };
+        return { ...rest, kind: "empty" };
       }),
     };
   }
@@ -9384,7 +9397,7 @@ describe("runtime track tap feedback", () => {
       source: "trackTap",
       tone: "info",
       message:
-        "Track needs at least two tiles. Drag across empty land or an ordinary road; avoid buildings and protected junctions.",
+        "Track needs at least two tiles. Drag across any tiles on the map to run metro track underground.",
       details: [],
       dismissible: true,
       announce: true,
@@ -9410,6 +9423,53 @@ describe("runtime track tap feedback", () => {
     });
     expect(dragged.ui.trackTapNotice).toBeNull();
     expect(dragged.shell.actionFeedback).toBeNull();
+  });
+
+  it("removes track on single click, single-tile drag, and rectangle drag and reports Removing / Track mode", async () => {
+    const backend = backendSpy();
+    const runtime = await createGameRuntime({
+      createHost: createFakeGameHost,
+      hoverPreviewDebounceMs: 0,
+      backend,
+    });
+    const armed = runtime.setTool("removeTrack");
+    expect(armed.shell.command.activeModeEyebrow).toBe("Removing");
+    expect(armed.shell.command.activeModeLabel).toBe("Track");
+    expect(armed.shell.command.buildToolActive).toBe(true);
+
+    await runtime.handleTileClick({ x: 4, y: 4 });
+    expect(backend.intents.at(-1)).toEqual({
+      type: "removeTrack",
+      points: [{ x: 4, y: 4 }],
+    });
+
+    const started = runtime.startDrag({ x: 5, y: 5 });
+    expect(started.ui).toMatchObject({
+      activeTool: "removeTrack",
+      drag: {
+        tool: "removeTrack",
+        start: { x: 5, y: 5 },
+        current: { x: 5, y: 5 },
+      },
+    });
+    await runtime.commitDrag();
+    expect(backend.intents.at(-1)).toEqual({
+      type: "removeTrack",
+      points: [{ x: 5, y: 5 }],
+    });
+
+    runtime.startDrag({ x: 2, y: 3 });
+    runtime.setDragCurrent({ x: 3, y: 4 });
+    await runtime.commitDrag();
+    expect(backend.intents.at(-1)).toEqual({
+      type: "removeTrack",
+      points: [
+        { x: 2, y: 3 },
+        { x: 3, y: 3 },
+        { x: 2, y: 4 },
+        { x: 3, y: 4 },
+      ],
+    });
   });
   it("keeps a tap notice when a dispatch queued before the tap resolves", async () => {
     const backend = deferredDispatchBackend();
@@ -10005,12 +10065,19 @@ describe("fake backend applyIntent coverage", () => {
     expect(laid.applied).toBe(true);
     expect(tileAt(backend.snapshotInternal(), 2, 3)?.hasTrack).toBe(true);
 
-    const removed = await backend.dispatch({
+    const removedSurface = await backend.dispatch({
       type: "removeAtTile",
       point: { x: 2, y: 3 },
     });
-    expect(removed.applied).toBe(true);
+    expect(removedSurface.applied).toBe(true);
     expect(tileAt(backend.snapshotInternal(), 2, 3)?.kind).toBe("empty");
+    expect(tileAt(backend.snapshotInternal(), 2, 3)?.hasTrack).toBe(true);
+
+    const removedTrack = await backend.dispatch({
+      type: "removeTrack",
+      points: [{ x: 2, y: 3 }],
+    });
+    expect(removedTrack.applied).toBe(true);
     expect(tileAt(backend.snapshotInternal(), 2, 3)?.hasTrack).toBe(false);
   });
 

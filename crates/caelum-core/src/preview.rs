@@ -292,7 +292,9 @@ pub fn preview_road_mutation(
         Ok(candidate) => candidate,
         Err(rejection) => {
             let rejection = match request.mutation {
-                RoadMutation::RemoveAtTile { .. } | RoadMutation::RemoveAtTiles { .. } => rejection,
+                RoadMutation::RemoveAtTile { .. }
+                | RoadMutation::RemoveAtTiles { .. }
+                | RoadMutation::RemoveTrack { .. } => rejection,
                 _ => rejection.naming_cause(snapshot),
             };
             return rejected_road_preview(snapshot, generation, &request.mutation, rejection);
@@ -305,7 +307,7 @@ pub fn preview_road_mutation(
         }
     };
     let authored_tiles = match request.mutation {
-        RoadMutation::LayTrackLine { .. } => Vec::new(),
+        RoadMutation::LayTrackLine { .. } | RoadMutation::RemoveTrack { .. } => Vec::new(),
         _ => candidate
             .changed_tiles
             .iter()
@@ -610,7 +612,8 @@ fn preview_network_candidate(
         | RoadMutation::LayRoadLine { .. }
         | RoadMutation::CycleRoadDirection { .. }
         | RoadMutation::PlaceRoundabout { .. }
-        | RoadMutation::LayTrackLine { .. } => road::apply_road_mutation(snapshot, mutation),
+        | RoadMutation::LayTrackLine { .. }
+        | RoadMutation::RemoveTrack { .. } => road::apply_road_mutation(snapshot, mutation),
     }?;
     Ok(crate::engine::normalize_road_mutation_result(
         snapshot, result,
@@ -699,9 +702,9 @@ fn attempted_mutation_tiles(map: &GameMap, mutation: &RoadMutation) -> Vec<Point
         RoadMutation::LayRoadLine { points, preset } => {
             road::road_line_footprint(map, points, *preset)
         }
-        RoadMutation::RemoveAtTiles { points } | RoadMutation::LayTrackLine { points } => {
-            points.clone()
-        }
+        RoadMutation::RemoveAtTiles { points }
+        | RoadMutation::LayTrackLine { points }
+        | RoadMutation::RemoveTrack { points } => points.clone(),
         RoadMutation::PlaceRoundabout { origin, .. } => vec![*origin],
     }
 }

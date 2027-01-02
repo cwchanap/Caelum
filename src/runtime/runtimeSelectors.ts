@@ -248,6 +248,8 @@ export function selectActiveMode(ui: UiState): ActiveModeView {
         };
       case "track":
         return { eyebrow: "Placing", label: "Track", buildToolActive: true };
+      case "removeTrack":
+        return { eyebrow: "Removing", label: "Track", buildToolActive: true };
     }
   }
   if (ui.activeTool === "busRoute" || ui.activeTool === "metroLine") {
@@ -1166,7 +1168,7 @@ function selectActionFeedback(
       source: "trackTap",
       tone: "info",
       message:
-        "Track needs at least two tiles. Drag across empty land or an ordinary road; avoid buildings and protected junctions.",
+        "Track needs at least two tiles. Drag across any tiles on the map to run metro track underground.",
       details: [],
       dismissible: true,
       announce: true,

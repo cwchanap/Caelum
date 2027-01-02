@@ -49,8 +49,8 @@
       { text: " stops placing." },
     ],
     transit: [
-      { text: "Place on the map. Pick another item here or press " },
-      { text: "1–4", strong: true },
+      { text: "Build on the map. Pick another item here or press " },
+      { text: "1–5", strong: true },
       { text: ". " },
       { text: "Esc", strong: true },
       { text: " stops placing." },
@@ -223,7 +223,7 @@
       const dimension = ROUNDABOUT_DIMENSIONS[action.size];
       return { width: dimension, height: dimension };
     }
-    if (action.kind === "track") {
+    if (action.kind === "track" || action.kind === "removeTrack") {
       return { width: 1, height: 1 };
     }
     return null;
@@ -373,10 +373,30 @@
                 <span class="build-item__media">
                   <img
                     class="build-item__art"
-                    src={itemThumbnails[item.id]}
+                    src={item.action.kind === "removeTrack"
+                      ? itemThumbnails.track
+                      : itemThumbnails[item.id]}
                     alt=""
                     aria-hidden="true"
                   />
+                  {#if item.action.kind === "removeTrack"}
+                    <span
+                      class="build-item__remove-badge"
+                      data-testid="build-item-remove-badge"
+                      aria-hidden="true"
+                      ><svg
+                        class="build-item__remove-badge-cross"
+                        viewBox="0 0 12 12"
+                        fill="none"
+                        ><path
+                          d="M3 3 9 9M9 3 3 9"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                        /></svg
+                      ></span
+                    >
+                  {/if}
                   {#if itemActive}
                     <span
                       class="build-item__badge"
@@ -395,7 +415,9 @@
                         /></svg
                       >{item.action.kind === "area"
                         ? "Painting"
-                        : "Placing"}</span
+                        : item.action.kind === "removeTrack"
+                          ? "Removing"
+                          : "Placing"}</span
                     >
                   {/if}
                   {#if shortcutLabel !== undefined}
@@ -614,6 +636,25 @@
     font-size: 9px;
     font-weight: 600;
     line-height: 1.4;
+  }
+
+  .build-item__remove-badge {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--surface-raised);
+    border-radius: 999px;
+    background: var(--danger);
+    color: var(--surface-raised);
+  }
+
+  .build-item__remove-badge-cross {
+    width: 11px;
+    height: 11px;
   }
 
   /* Armed-tile status pill on the thumbnail's lower-left corner, opposite

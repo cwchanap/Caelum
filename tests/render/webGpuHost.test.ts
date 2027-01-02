@@ -1377,6 +1377,36 @@ describe("createGameHost lifecycle", () => {
     expect(callbacks.onDragCommit).toHaveBeenCalledTimes(1);
   });
 
+  it("drives removeTrack through drag callbacks on pointer press and release", () => {
+    const { canvas, callbacks, setUi, fireFrame } = createFixture({
+      ui: { activeTool: "removeTrack" },
+    });
+    fireFrame(0);
+    const tile = { x: 4, y: 3 };
+    const at = center(tile);
+
+    dispatchPointer(canvas, "pointerdown", {
+      ...at,
+      pointerId: 1,
+      button: 0,
+      buttons: 1,
+    });
+    expect(callbacks.onDragStart).toHaveBeenCalledWith(tile);
+    setUi({
+      drag: { tool: "removeTrack", start: tile, current: tile },
+    });
+    dispatchPointer(canvas, "pointerup", {
+      ...at,
+      pointerId: 1,
+      button: 0,
+      buttons: 0,
+    });
+    canvas.dispatchEvent(new MouseEvent("click", { ...at, bubbles: true }));
+
+    expect(callbacks.onDragCommit).toHaveBeenCalledTimes(1);
+    expect(callbacks.onTileClick).not.toHaveBeenCalled();
+  });
+
   it("keeps the visible drag geometry when a scene update lands before the zoom redraw", () => {
     const { canvas, callbacks, setUi, fireFrame, setSceneRevision } =
       createFixture({

@@ -105,6 +105,7 @@ export type Tool =
   | "road"
   | "roundabout"
   | "track"
+  | "removeTrack"
   | "remove";
 export type RoadPreset = "twoWay" | "oneWay" | "dualBidirectional" | "dualBus";
 export type Overlay = "coverage" | "crowding" | "demand" | "traffic";
@@ -205,7 +206,8 @@ export type BlockedTileReason =
   | "building"
   | "roundabout"
   | "differentRoad"
-  | "water";
+  | "water"
+  | "station";
 
 export interface RejectionContext {
   routeId?: string;

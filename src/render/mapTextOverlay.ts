@@ -429,6 +429,21 @@ function cursorBadgeText(
       }
       return previewBadge(label, state, preview);
     }
+    case "removeTrack": {
+      const label = "⦿ Remove track";
+      // Idle hover suppresses removal rejections; during a drag the verdict
+      // is what the stroke will do, so it stays visible.
+      if (staleHeldPreview) {
+        return pendingOrNeutralBadge(label, ui.roadMutationPreviewPending);
+      }
+      if (
+        preview === null ||
+        (preview.rejection !== null && ui.drag === null)
+      ) {
+        return { text: label, a11yText: a11yLabel(label) };
+      }
+      return previewBadge(label, state, preview);
+    }
     default:
       return null;
   }

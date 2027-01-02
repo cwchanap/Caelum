@@ -55,6 +55,8 @@ export function isBuildItemActive(
       return selection.activeTool === action.tool;
     case "track":
       return selection.activeTool === "track";
+    case "removeTrack":
+      return selection.activeTool === "removeTrack";
   }
 }
 

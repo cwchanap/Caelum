@@ -60,6 +60,9 @@ pub enum BlockedTileReason {
     /// A road that does not match the one being drawn.
     DifferentRoad,
     Water,
+    /// A present metro station blocks removing the track beneath it. Only
+    /// `remove_track` sets this, never `occupant()`.
+    Station,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

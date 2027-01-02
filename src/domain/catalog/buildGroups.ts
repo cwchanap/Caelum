@@ -15,6 +15,7 @@ export type BuildItemAction =
   | { kind: "road"; roadPreset: RoadPreset }
   | { kind: "roundabout"; size: RoundaboutSize }
   | { kind: "track" }
+  | { kind: "removeTrack" }
   | { kind: "tool"; tool: Extract<Tool, "busStop" | "metroStation"> }
   | { kind: "area"; area: AreaKind }
   | { kind: "building"; building: BuildingType };
@@ -221,9 +222,18 @@ export const BUILD_GROUPS: BuildMenuGroup[] = [
           {
             id: "track",
             label: "Track",
-            description: "Metro track tile; trains follow the drawn path.",
+            description:
+              "Underground metro track below any tile; trains follow the drawn path.",
             cost: { amount: 500, unit: "perTile" },
             action: { kind: "track" },
+          },
+          {
+            id: "removeTrack",
+            label: "Remove track",
+            description:
+              "Drag over metro track to take it out. Nothing on the surface changes.",
+            cost: "free",
+            action: { kind: "removeTrack" },
           },
           transitBuildingItem("busStop"),
           buildingItem("busTerminal"),

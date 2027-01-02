@@ -1277,7 +1277,7 @@ fn lay_road_line_dual_bidirectional_reverse_lane_is_drag_order_invariant() {
 }
 
 #[test]
-fn lay_track_line_and_remove_at_tiles_skip_invalid_tiles_but_apply_valid_tiles() {
+fn lay_track_line_and_remove_track_skip_invalid_tiles_but_apply_valid_tiles() {
     let mut engine = GameEngine::new();
     let track = engine.dispatch(GameIntent::LayTrackLine {
         points: vec![(4, 4).into(), (5, 4).into(), (100, 100).into()],
@@ -1296,7 +1296,7 @@ fn lay_track_line_and_remove_at_tiles_skip_invalid_tiles_but_apply_valid_tiles()
             .has_track
     );
 
-    let removed = engine.dispatch(GameIntent::RemoveAtTiles {
+    let removed = engine.dispatch(GameIntent::RemoveTrack {
         points: vec![(4, 4).into(), (5, 4).into(), (100, 100).into()],
     });
 
@@ -1314,7 +1314,7 @@ fn lay_track_line_and_remove_at_tiles_skip_invalid_tiles_but_apply_valid_tiles()
 }
 
 #[test]
-fn bulldozes_track_before_road_on_crossing_tile() {
+fn bulldozes_road_and_leaves_track_on_crossing_tile() {
     let mut engine = GameEngine::new();
     engine.dispatch(GameIntent::LayRoad {
         point: (4, 4).into(),
@@ -1323,22 +1323,10 @@ fn bulldozes_track_before_road_on_crossing_tile() {
         points: vec![(4, 4).into()],
     });
 
-    let _first = engine.dispatch(GameIntent::RemoveAtTile {
+    let first = engine.dispatch(GameIntent::RemoveAtTile {
         point: (4, 4).into(),
     });
-    let snapshot = engine.snapshot();
-    let tile = snapshot
-        .map
-        .tiles
-        .iter()
-        .find(|tile| tile.x == 4 && tile.y == 4)
-        .unwrap();
-    assert_eq!(tile.kind, "road");
-    assert!(!tile.has_track);
-
-    let _second = engine.dispatch(GameIntent::RemoveAtTile {
-        point: (4, 4).into(),
-    });
+    assert!(first.applied);
     let snapshot = engine.snapshot();
     let tile = snapshot
         .map
@@ -1347,6 +1335,24 @@ fn bulldozes_track_before_road_on_crossing_tile() {
         .find(|tile| tile.x == 4 && tile.y == 4)
         .unwrap();
     assert_eq!(tile.kind, "empty");
+    assert!(tile.has_track);
+
+    let second = engine.dispatch(GameIntent::RemoveAtTile {
+        point: (4, 4).into(),
+    });
+    assert!(!second.applied);
+    assert_eq!(
+        second.rejection.map(|rejection| rejection.code),
+        Some(RejectionCode::BlockedTile)
+    );
+    let snapshot = engine.snapshot();
+    let tile = snapshot
+        .map
+        .tiles
+        .iter()
+        .find(|tile| tile.x == 4 && tile.y == 4)
+        .unwrap();
+    assert!(tile.has_track);
 }
 
 #[test]

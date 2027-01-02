@@ -68,6 +68,9 @@ pub enum GameIntent {
     LayTrackLine {
         points: Vec<Point>,
     },
+    RemoveTrack {
+        points: Vec<Point>,
+    },
     RemoveAtTile {
         point: Point,
     },
