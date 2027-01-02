@@ -279,6 +279,31 @@ describe("metroStation placement failure", () => {
     ).toBe("nodeAlreadyExists");
   });
 
+  it("returns nodeAlreadyExists even when the present station also has a building record", () => {
+    const base = addTestMetroStation(
+      withTracks(createTestGameState(), [trackTile]),
+      trackTile,
+    );
+    const state = {
+      ...base,
+      buildings: [
+        {
+          id: "bld-001",
+          type: "metroStation" as const,
+          origin: trackTile,
+          rotation: 0 as const,
+          occupiedTiles: [trackTile],
+          placedAt: 0,
+          transitNodeId: base.transit.stations[0]!.id,
+        },
+      ],
+    };
+
+    expect(
+      buildingPlacementFailure(state, "metroStation", trackTile, 0)?.code,
+    ).toBe("nodeAlreadyExists");
+  });
+
   it("returns blockedTile on a tracked structure tile", () => {
     const state = withStructureTile(
       withTracks(createTestGameState(), [trackTile]),
