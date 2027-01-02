@@ -587,7 +587,7 @@ mod tests {
             json!({ "request": { "kind": "chapter", "chapterId": "westEnd" } }),
         )
         .expect("chapter build IPC succeeds");
-        assert_eq!(built["schemaVersion"], 22);
+        assert_eq!(built["schemaVersion"], 23);
         assert_eq!(built["chapter"]["id"], "westEnd");
 
         let mark = json!({ "id": "westEnd", "finished": false });

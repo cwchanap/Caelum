@@ -305,7 +305,7 @@ pub fn preview_road_mutation(
         }
     };
     let authored_tiles = match request.mutation {
-        RoadMutation::LayTrack { .. } | RoadMutation::LayTrackLine { .. } => Vec::new(),
+        RoadMutation::LayTrackLine { .. } => Vec::new(),
         _ => candidate
             .changed_tiles
             .iter()
@@ -610,7 +610,6 @@ fn preview_network_candidate(
         | RoadMutation::LayRoadLine { .. }
         | RoadMutation::CycleRoadDirection { .. }
         | RoadMutation::PlaceRoundabout { .. }
-        | RoadMutation::LayTrack { .. }
         | RoadMutation::LayTrackLine { .. } => road::apply_road_mutation(snapshot, mutation),
     }?;
     Ok(crate::engine::normalize_road_mutation_result(
@@ -696,8 +695,7 @@ fn attempted_mutation_tiles(map: &GameMap, mutation: &RoadMutation) -> Vec<Point
     match mutation {
         RoadMutation::LayRoad { point }
         | RoadMutation::CycleRoadDirection { point }
-        | RoadMutation::RemoveAtTile { point }
-        | RoadMutation::LayTrack { point } => vec![*point],
+        | RoadMutation::RemoveAtTile { point } => vec![*point],
         RoadMutation::LayRoadLine { points, preset } => {
             road::road_line_footprint(map, points, *preset)
         }

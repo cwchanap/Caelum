@@ -16,8 +16,8 @@ fn road_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
 
 fn track_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
     for x in from_x..=to_x {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, y).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, y).into()],
         });
     }
 }

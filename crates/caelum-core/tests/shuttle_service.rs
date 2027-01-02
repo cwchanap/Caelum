@@ -64,8 +64,8 @@ fn shuttle_state() -> caelum_core::model::GameSnapshot {
 fn metro_shuttle_state() -> caelum_core::model::GameSnapshot {
     let mut engine = GameEngine::new();
     for x in 2..=10 {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, 4).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, 4).into()],
         });
     }
     for x in [2, 6, 10] {
@@ -638,8 +638,8 @@ fn terminal_and_loop_rules_are_mode_correct() {
 
     let mut metro = GameEngine::new();
     for x in 2..=10 {
-        metro.dispatch(GameIntent::LayTrack {
-            point: (x, 4).into(),
+        metro.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, 4).into()],
         });
     }
     for x in [2, 10] {

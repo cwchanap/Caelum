@@ -65,9 +65,6 @@ pub enum GameIntent {
         origin: Point,
         size: RoundaboutSize,
     },
-    LayTrack {
-        point: Point,
-    },
     LayTrackLine {
         points: Vec<Point>,
     },

@@ -20,6 +20,7 @@ pub enum RejectionCode {
     NoRoadAccess,
     StopMustBeBesideRoad,
     TrackRequired,
+    StationNeedsEmptyLand,
     InvalidRoadStroke,
     InvalidTrackStroke,
     OneWayParallelTooClose,

@@ -1137,17 +1137,15 @@ describe("selectMapTextOverlayItems", () => {
         text: "⦿ Residential zone · Free",
         a11yText: "Residential zone, Free",
       });
-      // Tracked tiles are not paintable -> ⊘ with the blocked reason.
+      // Underground track no longer blocks zoning.
       const tracked = itemsOfKind(
         withTracks(state, [{ x: 2, y: 2 }]),
         { ...ui, selectedArea: "residential" },
         "cursorBadge",
       )[0];
       expect(tracked).toMatchObject({
-        text: "⊘ Residential zone · Free",
-        a11yText: "Residential zone, Free, Tile is blocked",
-        reason: "Tile is blocked",
-        tone: "danger",
+        text: "⦿ Residential zone · Free",
+        a11yText: "Residential zone, Free",
       });
     });
 

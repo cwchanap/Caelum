@@ -291,16 +291,22 @@ fn a_metro_line_does_not_count_for_the_streets_goal() {
     for x in 40..=42 {
         apply(
             &mut engine,
-            GameIntent::LayTrack {
-                point: point(x, 27),
+            GameIntent::LayTrackLine {
+                points: vec![point(x, 27)],
             },
         );
     }
     for x in [40, 42] {
         apply(
             &mut engine,
+            GameIntent::LayTrackLine {
+                points: vec![point(x, 26)],
+            },
+        );
+        apply(
+            &mut engine,
             GameIntent::AddMetroStation {
-                point: point(x, 27),
+                point: point(x, 26),
             },
         );
     }

@@ -44,7 +44,6 @@ fn refused(engine: &mut GameEngine, intent: GameIntent) -> GameplayRejection {
         GameIntent::LayRoadLine { points, preset } => {
             Some(RoadMutation::LayRoadLine { points, preset })
         }
-        GameIntent::LayTrackLine { points } => Some(RoadMutation::LayTrackLine { points }),
         GameIntent::PlaceRoundabout { origin, size } => {
             Some(RoadMutation::PlaceRoundabout { origin, size })
         }
@@ -92,8 +91,7 @@ fn all_tools_on(points: Vec<Point>) -> Vec<GameIntent> {
     vec![
         street(points.clone(), RoadPreset::TwoWay),
         street(points.clone(), RoadPreset::OneWay),
-        street(points.clone(), RoadPreset::DualBidirectional),
-        GameIntent::LayTrackLine { points },
+        street(points, RoadPreset::DualBidirectional),
         GameIntent::PlaceRoundabout {
             origin: first,
             size: RoundaboutSize::Compact2x2,
@@ -175,7 +173,7 @@ fn a_road_that_does_not_match_the_stroke_is_named() {
 }
 
 #[test]
-fn a_stop_in_the_way_is_named_for_streets_and_track_too() {
+fn a_stop_in_the_way_is_named_for_streets_too() {
     let mut engine = blank();
     build(&mut engine, street(row(4, 3..=9), RoadPreset::TwoWay));
     build(&mut engine, GameIntent::AddBusStop { point: at(5, 5) });

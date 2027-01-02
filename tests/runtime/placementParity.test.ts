@@ -194,10 +194,16 @@ describe("placement validation parity with caelum-core", () => {
       { type: "addMetroStation", point: { x: 14, y: 4 } },
       buildingFailure("metroStation", { x: 14, y: 4 }),
     );
-    // trackRequired wins even on a structure-owned roundabout tile.
+    // A roundabout circulation tile is a road tile, so stationNeedsEmptyLand
+    // wins before trackRequired.
+    const tsRoundaboutStation = buildingFailure("metroStation", {
+      x: 20,
+      y: 10,
+    });
+    expect(tsRoundaboutStation?.code).toBe("stationNeedsEmptyLand");
     await probe(
       { type: "addMetroStation", point: { x: 20, y: 10 } },
-      buildingFailure("metroStation", { x: 20, y: 10 }),
+      tsRoundaboutStation,
     );
 
     // Success probes: a stop beside the connected road and a house inside
@@ -419,5 +425,118 @@ describe("placement validation parity with caelum-core", () => {
       expect(rejectionMessage(rejection!)).toBe("You can't build on water.");
       expect(placementFailureReason(hover!)).toBe("Can't build on water");
     }
+  });
+
+  it("checks station surface rules before track and allows surface builds above track", async () => {
+    const backend = await createWasmBackend();
+    const city = await backend.buildSandboxSnapshot({
+      kind: "sandbox",
+      templateId: "blankGrid",
+      mapSize: "small",
+      drivingSide: "right",
+      economyPreset: "creative",
+      startingCapital: 0,
+      demandMultiplier: 1,
+    });
+    if (!city.ok) throw new Error(`sandbox build failed: ${city.error.code}`);
+    const restored = await backend.restoreSnapshot(city.snapshot);
+    if (!restored.ok) throw new Error(restored.error.code);
+    let state = applyPresentationUpdate(null, restored.update);
+
+    for (const intent of [
+      {
+        type: "layRoadLine",
+        points: [
+          { x: 4, y: 6 },
+          { x: 5, y: 6 },
+          { x: 6, y: 6 },
+        ],
+        preset: "twoWay",
+      },
+      {
+        type: "layTrackLine",
+        points: [
+          { x: 5, y: 6 },
+          { x: 5, y: 7 },
+          { x: 8, y: 8 },
+        ],
+      },
+      { type: "addBusStop", point: { x: 5, y: 7 } },
+      {
+        type: "paintAreaRectangle",
+        area: "residential",
+        start: { x: 10, y: 6 },
+        end: { x: 11, y: 6 },
+      },
+      {
+        type: "placeBuilding",
+        buildingType: "smallHouse",
+        origin: { x: 10, y: 6 },
+        rotation: 0,
+      },
+    ] satisfies GameIntent[]) {
+      const result = await backend.dispatch(intent);
+      expect(result.applied, intent.type).toBe(true);
+      state = applyPresentationUpdate(state, result.update);
+    }
+
+    const stationProbes: Array<
+      [Point, GameplayRejection["code"], BlockedTileReason | undefined]
+    > = [
+      [{ x: 5, y: 7 }, "blockedTile", "busStop"],
+      [{ x: 5, y: 6 }, "stationNeedsEmptyLand", undefined],
+      [{ x: 4, y: 6 }, "stationNeedsEmptyLand", undefined],
+      [{ x: 10, y: 6 }, "blockedTile", "building"],
+      [{ x: 14, y: 6 }, "trackRequired", undefined],
+    ];
+    for (const [point, expectedCode, expectedReason] of stationProbes) {
+      const hover = buildingPlacementFailure(state, "metroStation", point, 0);
+      const { rejection } = await backend.dispatch({
+        type: "addMetroStation",
+        point,
+      });
+      expect(hover?.code).toBe(expectedCode);
+      expect(rejection?.code).toBe(expectedCode);
+      expect(hover?.context.blockedReason).toBe(expectedReason);
+      expect(rejection?.context.blockedReason).toBe(expectedReason);
+    }
+
+    // Surface builds above track at (8, 8) (and beside road at (6, 7) with track).
+    const trackPoint = { x: 8, y: 8 };
+    expect(areaPaintFailure(state, trackPoint)).toBeNull();
+    const zoneResult = await backend.dispatch({
+      type: "paintAreaRectangle",
+      area: "residential",
+      start: trackPoint,
+      end: { x: 9, y: 8 },
+    });
+    expect(zoneResult.applied).toBe(true);
+    state = applyPresentationUpdate(state, zoneResult.update);
+
+    expect(
+      buildingPlacementFailure(state, "smallHouse", trackPoint, 0),
+    ).toBeNull();
+    expect(
+      (
+        await backend.dispatch({
+          type: "placeBuilding",
+          buildingType: "smallHouse",
+          origin: trackPoint,
+          rotation: 0,
+        })
+      ).applied,
+    ).toBe(true);
+
+    const trackBesideRoad = await backend.dispatch({
+      type: "layTrackLine",
+      points: [{ x: 6, y: 7 }],
+    });
+    expect(trackBesideRoad.applied).toBe(true);
+    state = applyPresentationUpdate(state, trackBesideRoad.update);
+    expect(busStopPlacementFailure(state, { x: 6, y: 7 })).toBeNull();
+    expect(
+      (await backend.dispatch({ type: "addBusStop", point: { x: 6, y: 7 } }))
+        .applied,
+    ).toBe(true);
   });
 });

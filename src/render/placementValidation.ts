@@ -165,8 +165,9 @@ function blockedRejection(
 
 /**
  * Read-only mirror of `add_metro_station_costed`'s rejection order for the
- * single-tile station tool: outOfBounds → trackRequired (which wins even on a
- * structure-owned or occupied tile) → nodeAlreadyExists → blockedTile.
+ * single-tile station tool: outOfBounds → stationNeedsEmptyLand →
+ * blockedTile (water / roundabout island / building / present bus stop) →
+ * nodeAlreadyExists → trackRequired.
  */
 function metroStationPlacementFailure(
   state: GameState,
@@ -176,11 +177,19 @@ function metroStationPlacementFailure(
   if (tile === null) {
     return placementRejection("outOfBounds");
   }
-  if (tile.hasTrack !== true) {
-    return placementRejection(
-      "trackRequired",
-      isWaterAt(state, point) ? { blockedReason: "water" } : {},
-    );
+  if (tile.kind === "road") {
+    return placementRejection("stationNeedsEmptyLand");
+  }
+  const hasBusStop = state.transit.stops.some(
+    (stop) => stop.status === "present" && samePoint(stop.position, point),
+  );
+  if (
+    tile.kind !== "empty" ||
+    tile.roadStructureId !== undefined ||
+    isBuildingOccupied(state, point) ||
+    hasBusStop
+  ) {
+    return blockedRejection(state, [point], "blockedTile");
   }
   if (
     state.transit.stations.some(
@@ -190,12 +199,8 @@ function metroStationPlacementFailure(
   ) {
     return placementRejection("nodeAlreadyExists");
   }
-  if (
-    tile.roadStructureId !== undefined ||
-    (tile.kind !== "empty" && tile.kind !== "road") ||
-    isBuildingOccupied(state, point)
-  ) {
-    return blockedRejection(state, [point], "blockedTile");
+  if (tile.hasTrack !== true) {
+    return placementRejection("trackRequired");
   }
   return null;
 }
@@ -230,7 +235,6 @@ export function buildingPlacementFailure(
     if (
       tile.roadStructureId !== undefined ||
       tile.kind !== "empty" ||
-      tile.hasTrack === true ||
       isBuildingOccupied(state, point) ||
       isTransitNodeAt(state, point)
     ) {
@@ -273,7 +277,6 @@ export function busStopPlacementFailure(
   }
   if (
     tile.kind !== "empty" ||
-    tile.hasTrack === true ||
     tile.roadStructureId !== undefined ||
     isBuildingOccupied(state, anchor) ||
     isTransitNodeAt(state, anchor)
@@ -300,7 +303,6 @@ export function areaPaintFailure(
   }
   if (
     tile.kind !== "empty" ||
-    tile.hasTrack === true ||
     tile.roadStructureId !== undefined ||
     isBuildingOccupied(state, point) ||
     isTransitNodeAt(state, point)

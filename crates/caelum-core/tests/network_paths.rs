@@ -38,8 +38,8 @@ fn road_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
 
 fn track_line(engine: &mut GameEngine, y: i32, from_x: i32, to_x: i32) {
     for x in from_x..=to_x {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, y).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, y).into()],
         });
     }
 }
@@ -64,11 +64,11 @@ fn deterministic_equal_shortest_paths_use_north_east_south_west_order() {
     let mut engine = GameEngine::new();
     track_line(&mut engine, 2, 5, 7);
     track_line(&mut engine, 4, 5, 7);
-    engine.dispatch(GameIntent::LayTrack {
-        point: (5, 3).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(5, 3).into()],
     });
-    engine.dispatch(GameIntent::LayTrack {
-        point: (7, 3).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(7, 3).into()],
     });
 
     let path = network::find_track_path(&engine.snapshot().map, &(5, 2).into(), &(7, 4).into())
@@ -97,14 +97,8 @@ fn finds_path_between_pinned_access_tiles() {
 fn one_way_roads_constrain_buses_but_not_metro() {
     let mut engine = GameEngine::new();
     road_line(&mut engine, 5, 7, 9);
-    engine.dispatch(GameIntent::LayTrack {
-        point: (7, 5).into(),
-    });
-    engine.dispatch(GameIntent::LayTrack {
-        point: (8, 5).into(),
-    });
-    engine.dispatch(GameIntent::LayTrack {
-        point: (9, 5).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(7, 5).into(), (8, 5).into(), (9, 5).into()],
     });
     engine.dispatch(GameIntent::CycleRoadDirection {
         point: (8, 5).into(),

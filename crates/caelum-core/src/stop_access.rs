@@ -382,7 +382,6 @@ fn access_for_road_point(map: &GameMap, road_point: Point) -> Option<StopRoadAcc
 fn is_free_anchor(snapshot: &GameSnapshot, point: Point) -> bool {
     snapshot.map.tile(point).is_some_and(|tile| {
         tile.kind == "empty"
-            && !tile.has_track
             && tile.road_structure_id.is_none()
             && !snapshot
                 .buildings

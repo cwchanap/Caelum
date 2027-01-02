@@ -42,7 +42,7 @@ describe("WASM backend", () => {
     expect(built.ok).toBe(true);
     if (!built.ok) return;
 
-    expect(built.snapshot.schemaVersion).toBe(22);
+    expect(built.snapshot.schemaVersion).toBe(23);
     expect(built.snapshot.dayTrips).toBe(0);
     expect(built.snapshot.dayTransitTrips).toBe(0);
     expect(built.snapshot.chapter).toEqual({

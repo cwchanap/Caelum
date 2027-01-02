@@ -192,8 +192,8 @@ fn large_tick_with_short_metro_segment_advances_full_delta() {
     let mut engine = GameEngine::new();
     // Two adjacent metro stations -> a single 1-tile segment between them.
     for x in 2..=3 {
-        engine.dispatch(GameIntent::LayTrack {
-            point: (x, 4).into(),
+        engine.dispatch(GameIntent::LayTrackLine {
+            points: vec![(x, 4).into()],
         });
     }
     engine.dispatch(GameIntent::AddMetroStation {
@@ -267,8 +267,8 @@ fn short_metro_segment_large_tick_matches_stepped_tick() {
     let build = || -> GameEngine {
         let mut engine = GameEngine::new();
         for x in 2..=3 {
-            engine.dispatch(GameIntent::LayTrack {
-                point: (x, 4).into(),
+            engine.dispatch(GameIntent::LayTrackLine {
+                points: vec![(x, 4).into()],
             });
         }
         engine.dispatch(GameIntent::AddMetroStation {
@@ -443,15 +443,15 @@ fn deployed_metro_engine() -> GameEngine {
             (2..=12).rev().collect()
         };
         for x in columns {
-            let result = engine.dispatch(GameIntent::LayTrack {
-                point: (x, y).into(),
+            let result = engine.dispatch(GameIntent::LayTrackLine {
+                points: vec![(x, y).into()],
             });
             assert!(result.applied, "serpentine track should apply: {result:?}");
         }
         if y < 16 {
             let x = if y % 4 == 2 { 12 } else { 2 };
-            let result = engine.dispatch(GameIntent::LayTrack {
-                point: (x, y + 1).into(),
+            let result = engine.dispatch(GameIntent::LayTrackLine {
+                points: vec![(x, y + 1).into()],
             });
             assert!(
                 result.applied,

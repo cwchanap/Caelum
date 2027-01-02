@@ -241,10 +241,17 @@ describe("placementFailureReason", () => {
     ["blockedTile", {}, "Tile is blocked"],
     ["stopMustBeBesideRoad", {}, "Place beside a road, not on it"],
     ["trackRequired", {}, "Needs metro track"],
+    ["stationNeedsEmptyLand", {}, "Not on a road"],
     ["nodeAlreadyExists", {}, "Station already here"],
     ["noRoadAccess", {}, "Needs a connected road nearby"],
   ] as const)("maps %s to its hover reason", (code, context, expected) => {
     expect(placementFailureReason(rejection(code, context))).toBe(expected);
+  });
+
+  it("maps stationNeedsEmptyLand to its full sentence", () => {
+    expect(rejectionMessage(rejection("stationNeedsEmptyLand"))).toBe(
+      "Place the station on empty land, not on a road.",
+    );
   });
 
   it("names the required zone on a zone mismatch", () => {

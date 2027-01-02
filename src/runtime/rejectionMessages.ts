@@ -129,6 +129,8 @@ export function rejectionMessage(rejection: GameplayRejection): string {
       return "Place stops beside a road, not on it.";
     case "trackRequired":
       return "Build track here first.";
+    case "stationNeedsEmptyLand":
+      return "Place the station on empty land, not on a road.";
     case "invalidRoadStroke":
       return "That road stroke has no valid tiles.";
     case "invalidTrackStroke":
@@ -214,6 +216,8 @@ export function placementFailureReason(rejection: GameplayRejection): string {
       return "Place beside a road, not on it";
     case "trackRequired":
       return "Needs metro track";
+    case "stationNeedsEmptyLand":
+      return "Not on a road";
     case "nodeAlreadyExists":
       return "Station already here";
     case "buildingRequiresMatchingZone":

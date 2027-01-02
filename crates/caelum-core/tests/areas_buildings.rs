@@ -347,8 +347,8 @@ fn place_metro_station_building_requires_track_and_creates_linked_station() {
         Some(&RejectionCode::TrackRequired)
     );
 
-    engine.dispatch(GameIntent::LayTrack {
-        point: (8, 2).into(),
+    engine.dispatch(GameIntent::LayTrackLine {
+        points: vec![(8, 2).into()],
     });
     let placed = engine.dispatch(GameIntent::PlaceBuilding {
         building_type: "metroStation".to_string(),

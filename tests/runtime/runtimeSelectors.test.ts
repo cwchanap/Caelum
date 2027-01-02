@@ -3192,11 +3192,10 @@ describe("selectShellState vacant zone", () => {
     expect(selectShellState(state, inspectAt("12,8")).inspector).toBeNull();
   });
 
-  it("skips the zone inspector on land growth cannot develop", () => {
+  it("skips the zone inspector on land growth cannot develop, but keeps it above track", () => {
     let state = runningBusState();
-    // Civic and park land never grows in caelum-core, and the Rust
-    // eligibility rule also excludes tracked and structured tiles — the hint
-    // must not promise growth there.
+    // Civic and park land never grows in caelum-core; underground track no
+    // longer blocks growth on zoned land.
     state = withTestZone(state, { x: 4, y: 3 }, "park");
     state = withTestZone(state, { x: 4, y: 4 }, "civic");
     state = withTracks(withTestZone(state, { x: 4, y: 5 }, "residential"), [
@@ -3205,7 +3204,10 @@ describe("selectShellState vacant zone", () => {
 
     expect(selectShellState(state, inspectAt("4,3")).inspector).toBeNull();
     expect(selectShellState(state, inspectAt("4,4")).inspector).toBeNull();
-    expect(selectShellState(state, inspectAt("4,5")).inspector).toBeNull();
+    expect(selectShellState(state, inspectAt("4,5")).inspector).toMatchObject({
+      kind: "zone",
+      zoneLabel: "Residential Zone",
+    });
   });
 
   it("prefers the building inspector on an occupied zoned tile", () => {
