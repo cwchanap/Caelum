@@ -233,10 +233,13 @@ pub(crate) fn tick_trips(
             next = transit::settle_due_zero_time_vehicle_events(&next, &road_flow);
         }
 
-        let next_boundary = next_boundary_after(&next, &road_flow, world);
+        let (next_boundary, fixed_boundary) = next_boundary_after(&next, &road_flow, world);
         let substep_end = next_boundary
             .map(|boundary| boundary.min(final_time))
             .unwrap_or(final_time);
+        // A real event can land within EPSILON of midnight; still advance the
+        // following fixed boundary by that tiny delta rather than skipping it.
+        let ends_at_fixed_boundary = substep_end == fixed_boundary;
         // Epsilon snapping exists for a tick whose own end lands a rounding
         // error short of a growth instant. An event boundary strictly before
         // that instant keeps its exact timestamp so pre-midnight arrivals are
@@ -244,12 +247,12 @@ pub(crate) fn tick_trips(
         let snap_end_to_growth_time = next_boundary.is_none_or(|boundary| final_time < boundary);
         let mut substep_delta = (substep_end - next.time).max(0.0);
         debug_assert!(
-            substep_delta > EPSILON,
+            substep_delta > 0.0,
             "no forward tick boundary at time {} before final_time {}",
             next.time,
             final_time
         );
-        if substep_delta <= EPSILON {
+        if substep_delta <= EPSILON && !ends_at_fixed_boundary {
             // Release builds consume the residual time so the tick contract holds.
             substep_delta = final_time - next.time;
         }
@@ -651,14 +654,20 @@ fn just_disembarked_trip_ids(
         .collect()
 }
 
+/// Day and growth boundaries are clock-fixed: they must keep their exact
+/// timestamp instead of the epsilon promotion used for ordinary events.
+fn next_fixed_boundary_after(state: &GameSnapshot) -> f64 {
+    let next_day_boundary = (f64::from(state.day) + 1.0) * GAME_DAY_SECONDS;
+    next_day_boundary.min(crate::growth::next_growth_time(state.time))
+}
+
 fn next_boundary_after(
     state: &GameSnapshot,
     flow: &traffic::RoadFlow,
     world: &World,
-) -> Option<f64> {
-    let mut next = None;
-    let next_day_boundary = (f64::from(state.day) + 1.0) * GAME_DAY_SECONDS;
-    track_next_boundary(&mut next, next_day_boundary, state.time);
+) -> (Option<f64>, f64) {
+    let fixed_boundary = next_fixed_boundary_after(state);
+    let mut next = Some(fixed_boundary);
 
     // The ECS population scheduler owns every citizen wake (commute departures,
     // returns, move-ins). Its earliest future due-time key is the next
@@ -677,13 +686,7 @@ fn next_boundary_after(
         }
     }
 
-    track_next_boundary(
-        &mut next,
-        crate::growth::next_growth_time(state.time),
-        state.time,
-    );
-
-    next
+    (next, fixed_boundary)
 }
 
 fn track_active_trip_boundary(

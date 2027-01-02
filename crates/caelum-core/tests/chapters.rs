@@ -951,6 +951,46 @@ fn a_tick_ending_at_or_half_epsilon_before_midnight_finishes_the_chapter_at_midn
 }
 
 #[test]
+fn a_pre_midnight_transit_arrival_inside_epsilon_is_checked_at_midnight() {
+    let arrival = MIDNIGHT - 0.8 * EPSILON;
+    let mut snapshot = midnight_share_engine(5).snapshot();
+    snapshot.day_trips = 11;
+    snapshot.time = arrival - 20.0;
+    snapshot.clock_minutes = caelum_core::clock::clock_minutes(snapshot.time);
+    snapshot.sims = vec![travelling_worker_sim("sim-001", point(20, 3))];
+    snapshot.active_trips = vec![active_trip(
+        "trip-pre-midnight",
+        "sim-001",
+        point(13, 4),
+        vec![bus_leg(), walk_leg()],
+        TripStatus::Walking,
+        MIDNIGHT + 900.0,
+    )];
+    let mut engine = GameEngine::from_snapshot(snapshot).unwrap();
+    unpause(&mut engine);
+
+    engine.tick(21.0);
+
+    let state = engine.snapshot();
+    assert_eq!(state.time, MIDNIGHT);
+    assert!(state.paused);
+    assert_eq!(
+        state.chapter.as_ref().unwrap().met_goals,
+        vec![true, true, true]
+    );
+    assert_eq!(
+        state.last_closed_day,
+        Some(ClosedDayEconomy {
+            day: 0,
+            fares: 200,
+            running_costs: 0,
+            trips: 12,
+            transit_trips: 6,
+        })
+    );
+}
+
+#[test]
 fn loading_refuses_a_chapter_that_does_not_match_its_own_data() {
     let expect_refused =
         |snapshot: GameSnapshot, needle: &str| match GameEngine::from_snapshot(snapshot) {
