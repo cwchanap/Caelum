@@ -679,9 +679,7 @@ fn referenced_demolition_preserves_shared_node_and_route_identity() {
                 .any(|leg| leg.status == RouteLegStatus::MissingNode)
     }));
 
-    let reused = engine.dispatch(GameIntent::LayTrackLine {
-        points: vec![point(6, 4)],
-    });
+    let reused = engine.dispatch(GameIntent::LayRoad { point: point(6, 4) });
     assert!(
         reused.applied,
         "a missing stop must not occupy its anchor: {reused:?}"
