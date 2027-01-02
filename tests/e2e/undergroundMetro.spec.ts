@@ -210,6 +210,8 @@ test("runs, preserves across demolish and reload, and breaks underground metro o
   await expect(feedback).toContainText(
     "Place the station on empty land, not on a road.",
   );
+  await feedback.getByRole("button", { name: "Dismiss" }).click();
+  await expect(feedback).toHaveCount(0);
   await clickMapTile(canvas, { x: 9, y: 23 });
   await expect(feedback).toContainText(
     "Place the station on empty land, not on a road.",
@@ -410,7 +412,47 @@ test("runs, preserves across demolish and reload, and breaks underground metro o
   expect(reloadedLine.pathBroken).toBe(false);
 
   // Drag Remove track across (30, 20) to (32, 20): preview names the line,
-  // releasing removes the track and breaks the line while leaving Jervis St.
+  // releasing removes the track and breaks the line while leaving the surface
+  // (kind, oneWay, buildings, stops) unchanged across all three tiles.
+  const removeTiles = [
+    { x: 30, y: 20 },
+    { x: 31, y: 20 },
+    { x: 32, y: 20 },
+  ] as const;
+  const surfaceSnapshot = (
+    state: Awaited<ReturnType<typeof runtimeSnapshot>>["state"],
+  ) => {
+    const keys = new Set(removeTiles.map((point) => `${point.x},${point.y}`));
+    return {
+      tiles: removeTiles.map(({ x, y }) => {
+        const tile = state.map.tiles.find(
+          (candidate) => candidate.x === x && candidate.y === y,
+        );
+        return { x, y, kind: tile?.kind ?? null, oneWay: tile?.oneWay ?? null };
+      }),
+      buildings: state.buildings
+        .filter((building) =>
+          building.occupiedTiles.some((tile) =>
+            keys.has(`${tile.x},${tile.y}`),
+          ),
+        )
+        .map(
+          (building) =>
+            `${building.id}:${building.type}@${building.origin.x},${building.origin.y}`,
+        )
+        .sort(),
+      stops: state.transit.stops
+        .filter((stop) => keys.has(`${stop.position.x},${stop.position.y}`))
+        .map(
+          (stop) =>
+            `${stop.id}:${stop.status}@${stop.position.x},${stop.position.y}`,
+        )
+        .sort(),
+    };
+  };
+  const surfaceBeforeRemove = surfaceSnapshot(
+    (await runtimeSnapshot(page)).state,
+  );
   await selectBuildLeaf(page, "transit", "removeTrack");
   await beginHeldDrag(page, canvas, { x: 30, y: 20 }, { x: 32, y: 20 });
   const removePreview = (await runtimeSnapshot(page)).ui.roadMutationPreview!;
@@ -426,19 +468,17 @@ test("runs, preserves across demolish and reload, and breaks underground metro o
   await expect
     .poll(async () => {
       const { state } = await runtimeSnapshot(page);
-      return [30, 31, 32].every(
-        (x) =>
-          state.map.tiles.find((tile) => tile.x === x && tile.y === 20)
+      return removeTiles.every(
+        ({ x, y }) =>
+          state.map.tiles.find((tile) => tile.x === x && tile.y === y)
             ?.hasTrack !== true,
       );
     })
     .toBe(true);
 
   const afterRemove = await runtimeSnapshot(page);
-  expect(
-    afterRemove.state.map.tiles.find((tile) => tile.x === 30 && tile.y === 20)
-      ?.kind,
-  ).toBe("road");
+  expect(surfaceSnapshot(afterRemove.state)).toEqual(surfaceBeforeRemove);
+  expect(surfaceBeforeRemove.tiles[0]?.kind).toBe("road");
   expect(
     afterRemove.state.transit.metroLines.find(
       (line) => line.id === savedLine.id,
