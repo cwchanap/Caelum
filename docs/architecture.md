@@ -20,7 +20,7 @@ Caelum runs as a shared browser + Tauri frontend with a Svelte shell around a st
 
 ### Population ownership (ECS)
 
-`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v22 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
+`GameEngine` owns the shell snapshot, the road topology, and the ECS population world/schedule. The live shell's `sims` vector is empty at runtime — latent citizens live only in the ECS world. The exact-time scheduler wakes only due events (no whole-population scan), and a tick commits the shell and ECS state as one unit. The explicit durable snapshot (`GameEngine::snapshot` / `snapshot_for_save`) reconstructs schema-v23 sims from the world; ordinary tick/dispatch/presentation never does. One `project_update` consumes `PopulationAggregates` — built either from durable sims or from the ECS population index, with parity coverage. HPA-348 owns route-choice batching. HPA-640 owns WebGPU/viewport/LOD/cadence.
 
 The crate is deterministic: no `SystemTime`/`Instant`/`rand` in library source (`Instant` exists only in native example tooling, such as `examples/presentation_scale.rs`); HashMaps/HashSets are used only for lookup, never for ordered output. The `transit_build`, `router_planning`, `network_paths`, and `platforms` tests are golden/characterization tests that pin the Rust core's behavior to specific values.
 
@@ -87,15 +87,15 @@ contract is deliberately a shared runtime seam, not a plugin or host-platform
 API. Neither adapter exposes a runtime identity, session object, validation
 operation, or mutating sandbox operation.
 
-The host contract is `SNAPSHOT_SCHEMA_VERSION = 22`. Every snapshot carries
+The host contract is `SNAPSHOT_SCHEMA_VERSION = 23`. Every snapshot carries
 required Rust-owned `GameRules`.
 `rules.sandbox.startingCapital` is required and records the exact amount reset
 must restore; it is an integer from `0` through `i32::MAX`.
 Omitting `startingCapital`, omitting a placed building's required `placedAt`,
 omitting a bus route or Metro line's required-nullable `targetHeadwaySeconds`, or
-supplying any other malformed schema-v22 content,
+supplying any other malformed schema-v23 content,
 rejects the snapshot. Hosts reject every snapshot whose schema is not
-22—including every older schema; development saves are disposable and are
+23—including every older schema; development saves are disposable and are
 cleared rather than migrated. A chapter snapshot is also refused when its
 progress does not match the chapter's own map, size, driving side, economy,
 goal count, or when its day transit trips exceed day trips.
@@ -113,7 +113,7 @@ catalog: resident membership uses each sim's `home`, workplace membership uses
 `workplace`, and the catalog supplies the capacity. Occupancy and capacity are
 not persisted or queried through a backend method.
 
-Linear road, track, remove, and area strokes may partially apply in authored order where their intent allows skipped tiles. Direction changes, route creation/updates, and roundabout placement/removal are atomic mutations. A tile owned by any road structure blocks every other infrastructure or zoning operation until that structure is removed through its owning mutation.
+Linear road, track (`layTrackLine`; the unused single-tile `layTrack` action is removed), remove, `removeTrack`, and area strokes may partially apply in authored order where their intent allows skipped tiles. Direction changes, route creation/updates, and roundabout placement/removal are atomic mutations. A tile owned by any road structure blocks every other surface infrastructure or zoning operation until that structure is removed through its owning mutation.
 
 ### Persistence host boundary
 
@@ -200,7 +200,7 @@ releases and skips the save if the finish was already stored. Opening Campaign
 from a chapter city flushes unsaved chapter changes first.
 
 The browser persistence adapter is `indexedDbCitySaveStore.ts`: one fresh
-`caelum-city-saves-v17` IndexedDB database (version `17`), one `cities` object
+`caelum-city-saves-v18` IndexedDB database (version `18`), one `cities` object
 store, and full
 `CitySaveRecord` values keyed by opaque city ID. City identity metadata is
 stored once at create time and projected into every `CitySummary`: `id`,
@@ -216,7 +216,7 @@ transaction remains active.
 
 The native persistence adapter is `tauriCitySaveStore.ts`: six narrow Tauri
 commands own application-data JSON files under
-`<app_data_dir>/cities-v17/city-<hex-id>.json`. Create payloads are written to a
+`<app_data_dir>/cities-v18/city-<hex-id>.json`. Create payloads are written to a
 sibling temporary file first and committed with a create-only hard link;
 update and rename payloads are likewise temp-first and replace the committed
 file only after the complete payload is written. Listing ignores malformed,
@@ -247,7 +247,7 @@ Tauri startup:
   createTauriBackend
   -> createTauriCitySaveStore
        -> city_store_* Tauri commands
-       -> <app_data_dir>/cities-v17/city-<hex-id>.json
+       -> <app_data_dir>/cities-v18/city-<hex-id>.json
   -> same city-list/create-city/runtime flow
 ```
 
@@ -333,11 +333,12 @@ below are for Small:
   zoned blocks, nine starting buildings, parks, and English Bay. Beach tiles
   are plain land; only the renderer draws land beside water as sand.
 
-`"water"` is a tile kind that only a template can author. Nothing can be built,
-laid, or zoned on it: placement refuses it like any other occupied tile.
+`"water"` is a tile kind that only a template can author. Nothing on the surface can be built,
+laid, or zoned on it: placement refuses it like any other occupied tile (underground metro track is exempt and runs below any tile).
 `GameplayRejection::naming_cause` names what blocked a build
 (`context.blockedReason`: water, a stop, a building, a roundabout, or a road
-that does not match) for every build tool in one place. Street,
+that does not match) for every build tool in one place; `removeTrack` sets
+`station` directly when a drag hits only track under a station. Street,
 park, and water names belong to the template, not to the save: the scene wire
 carries them as `mapNames`, `src/render/mapNames.ts` picks where each one goes
 on the streets and parks that still stand, and `MapTextOverlay.svelte` draws
@@ -449,6 +450,16 @@ Every service leg starts with a stand at its first stop — a bus stands 2 s and
 ### Road structures
 
 Roundabouts are Rust-owned 2x2/3x3 stamps whose ring order follows the driving side: counterclockwise on a right-side map, clockwise on a left-side one. Placement captures compatible boundary ports, may replace only fully contained bare roads/automatic junctions, preserves latent area, and removes as one structure. A roundabout placed against a road end connects to that end — an avenue end attaches only when both lanes meet a port position, both lanes or neither.
+
+### Underground metro
+
+Track (`Tile.has_track`) is a subterranean layer below everything else on the map. Every tile inside the map accepts track at `$500` per new tile (existing track is skipped free; a zero-purchase unaffordable `layTrackLine` stroke returns `insufficientBudget`, and the unused single-tile `layTrack` action is removed). Zoning, buildings, city growth, roads, bus lanes, junctions, roundabouts, bus stops, and terminals ignore track, and load validation no longer rejects track under junctions or roundabouts.
+
+Metro stations occupy one tile of empty surface land with track below (no road, water, building, present bus stop, or other present station). Placement and load validation check the surface before track so roads return `stationNeedsEmptyLand` ("Place the station on empty land, not on a road.") and buildings/stops/water keep their existing blocked reasons instead of telling the player to lay track first.
+
+Demolish operates on the surface only and leaves track alone. Removing track uses the dedicated `removeTrack` action and **Remove track** Build > Transit item (`1×1 · Free`, shortcut key `2`, Track thumbnail with red cross badge). It shares Demolish's drag preview/removal shape (red preview, no road tiles returned, no surface-blocker lookup when no track is hit), cannot be undone and clears the undo slot like Demolish, and skips track beneath stations — setting `BlockedTileReason::Station` directly when only station tiles are in the drag.
+
+The underground view (`src/render/webgpu/undergroundView.ts`) is active while `track`, `removeTrack`, `metroStation`, or a metro route draft/edit is active. Drawn as plain solid geometry between the buildings and previews/lines (shared by WebGPU and the Canvas2D fallback), it lays a light cream veil over the board and renders white-cased dashed purple tunnels. Metro lines and trains render at full strength while bus lines, buses, stop faces, stop rings, and marks render very faint even when selected — omitting bus halos, direction arrows, stop-to-road arrows, warnings, and failure labels in the underground view. In the normal view, plain tunnels are hidden and unselected metro lines/trains dim, while stations (both face and ring) stay full strength in both views regardless of selection. Rail map sprites (`track-straight.webp`, `track-corner.webp`) and `railGutter` are removed, and trees remain on tracked tiles.
 
 ## Area zoning layer
 
@@ -563,7 +574,7 @@ Rust remains the gameplay authority; the HPA-544 `PresentationUpdate` wire is un
 
 - `createGameRuntime()` owns orchestration plus the internal `sceneRevision` (bumped once per scene-carrying update) that keys the host's world-space batch caches.
 - `createGameHost` (`src/runtime/createGameHost.ts`) owns the canvas surface, pointer/keyboard input wiring, resize handling, the `requestAnimationFrame` loop with ≤10 Hz one-in-flight tick admission (250 ms wall-delta clamp), and fatal device-loss forwarding to the shell error path. The renderer behind it is chosen once at startup through a strict WebGPU capability probe (`probeWebGpuCapability` in `src/runtime/createGameHost.ts`): WebGPU when the adapter, device, preferred format, and probe swap-chain setup all succeed; otherwise the limited Canvas2D fallback (`src/render/canvas2d/`) built on the renderer-neutral `GameplayRenderer` contract (`src/render/gameplayRenderer.ts`). Unexpected WebGPU device loss after startup stays terminal — there is no second fallback.
-- `src/render/webgpu/` modules own geometric presentation: painter-order solid batches, up to two ordered instanced textured-sprite draws for shipped map art — structural sprites and badge/marker sprites over one `texture_2d_array` atlas uploaded at startup with premultiplied-alpha blending — under the painter stage `solids → sprites → overSprites → markerSprites → overMarkers → vehicles → overVehicles`, the single instanced vehicle draw, vehicle interpolation between observed snapshots, and viewport culling before encode/upload. `boardTransform.ts` keeps the shared tile↔pixel mapping (`tileSize = 32`), the camera math, and the chapter goals-card left inset (`chapterGoalsFolded`/`chapterGoalsInset`) carried in `BoardSize` and used by the host, map text, Inspector and goals card.
+- `src/render/webgpu/` modules own geometric presentation: painter-order solid batches, up to two ordered instanced textured-sprite draws for shipped map art — structural sprites and badge/marker sprites over one `texture_2d_array` atlas uploaded at startup with premultiplied-alpha blending — under the painter stage `solids → sprites → overSprites → markerSprites → overMarkers → vehicles → overVehicles`, the single instanced vehicle draw, vehicle interpolation between observed snapshots, viewport culling before encode/upload, and the tool-driven underground view (`undergroundView.ts`, drawn below previews and transit lines; rail map sprites and `railGutter` are removed, and trees remain on tracked tiles). `boardTransform.ts` keeps the shared tile↔pixel mapping (`tileSize = 32`), the camera math, and the chapter goals-card left inset (`chapterGoalsFolded`/`chapterGoalsInset`) carried in `BoardSize` and used by the host, map text, Inspector and goals card.
 - The runtime owns one display host for its whole life. Canvas unmount (New City / City Library screen switches) only detaches input and unconfigures the canvas context; GPU resources survive and the remounted canvas reuses them. Terminal teardown (`runtime.dispose()` on App unmount, or fatal `failBackend` / shell-error termination) calls `gameHost.destroy()` to destroy the renderer, atlas, and device.
 - The map camera (`{ zoom, center }`, `null` for the fitted whole-map view, or `retained: true` marking a passive layout result) is local view state on `RuntimeSnapshot.camera`. It is never saved or sent to Rust, survives UI resets, Escape, and sandbox reset (same map size), and returns to `null` when a city is created or loaded. The host owns camera input because it knows the board's CSS size: wheel zoom anchored at the cursor, middle-drag or Space+drag pan under every tool, and plain left-drag pan past 4 px under click tools. Buttons and keys (arrows, `+`/`-`, `0`) go through `RuntimeController.adjustCamera`. The GPU transform, pointer mapping, and DOM text overlay all call `getBoardTransform(board, map, camera)`, and vehicle culling uses the visible world rectangle. On a passive, already-mounted board resize, canonical Fit (`null`) stays `null` and refits centered in the new safe stage; a non-null framed camera preserves its rendered absolute scale and offsets, using `retained` (resolved without `clampCamera`) only when clamping cannot reproduce the old pixels. A non-null view coalesces back to `null` only when its complete projected transform is again the canonical Fit, while explicit Fit always resets to `null`.
 - Svelte owns HUD, panels, and the DOM map-text overlay (`mapTextOverlay.ts`), which render from runtime snapshots.

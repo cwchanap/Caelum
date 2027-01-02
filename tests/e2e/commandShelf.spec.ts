@@ -1624,22 +1624,22 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
   await page.mouse.move(startPoint.x, startPoint.y);
   await page.mouse.down();
   await page.mouse.move(endPoint.x, endPoint.y, { steps: 8 });
-  await expect(badge).toContainText("$3,000");
+  await expect(badge).toContainText("$4,000");
   await page.mouse.move(startPoint.x, startPoint.y, { steps: 8 });
   await expect(badge).toContainText("Drag at least two tiles");
-  await expect(badge).not.toContainText("$3,000");
+  await expect(badge).not.toContainText("$4,000");
   await page.mouse.up();
   await drainGameplayQueue(page);
   expect(await hasTrack(strokeStart)).toBe(false);
   expect((await runtimeSnapshot(page)).state.budget).toBe(startingBudget);
   expect((await runtimeSnapshot(page)).persistence.dirty).toBe(false);
 
+  // Underground track runs straight under the center junction without warning.
   await page.mouse.move(startPoint.x, startPoint.y);
   await page.mouse.down();
   await page.mouse.move(endPoint.x, endPoint.y, { steps: 8 });
-  await expect(badge).toContainText("$3,000");
-  await expect(badge).toContainText("2 tiles blocked");
-  await expect(badge).toHaveClass(/map-text-warning/);
+  await expect(badge).toContainText("$4,000");
+  await expect(badge).not.toHaveClass(/map-text-warning/);
   await page.mouse.up();
 
   const laid = [
@@ -1647,24 +1647,16 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
     { x: 14, y: 5 },
     { x: 14, y: 6 },
     { x: 14, y: 7 },
+    { x: 14, y: 8 },
+    { x: 14, y: 9 },
     { x: 14, y: 10 },
     { x: 14, y: 11 },
   ];
   await expect
     .poll(async () => Promise.all(laid.map((point) => hasTrack(point))))
-    .toEqual([true, true, true, true, true, true]);
+    .toEqual([true, true, true, true, true, true, true, true]);
   const settled = await runtimeSnapshot(page);
-  for (const point of [
-    { x: 14, y: 8 },
-    { x: 14, y: 9 },
-  ]) {
-    expect(
-      settled.state.map.tiles.find(
-        (tile) => tile.x === point.x && tile.y === point.y,
-      )?.hasTrack ?? false,
-    ).toBe(false);
-  }
-  expect(settled.state.budget).toBe(117_000);
+  expect(settled.state.budget).toBe(116_000);
   await expect(feedback).toHaveCount(0);
 
   const secondStart = await mapTileViewportPoint(canvas, { x: 12, y: 10 });
@@ -1686,7 +1678,7 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
       );
     })
     .toEqual([true, true, true, true, true]);
-  expect((await runtimeSnapshot(page)).state.budget).toBe(115_000);
+  expect((await runtimeSnapshot(page)).state.budget).toBe(114_000);
   await expect(feedback).toHaveCount(0);
 
   // A short gesture after a valid stroke is still a no-op: it must not
@@ -1694,11 +1686,11 @@ test("requires a two-tile track drag and charges only laid tiles", async ({
   // undo refunds the full $2,000 charge.
   await clickMapTile(canvas, { x: 13, y: 10 });
   await drainGameplayQueue(page);
-  expect((await runtimeSnapshot(page)).state.budget).toBe(115_000);
+  expect((await runtimeSnapshot(page)).state.budget).toBe(114_000);
   await page.keyboard.press("Control+Z");
   await expect
     .poll(async () => (await runtimeSnapshot(page)).state.budget)
-    .toBe(117_000);
+    .toBe(116_000);
   // Tiles unique to the undone stroke lose their track; x=14 was already
   // laid by the first stroke and is outside this assertion on purpose.
   await expect
@@ -1890,7 +1882,7 @@ for (const viewport of buildGridViewports) {
 
     const expectedItems = {
       roads: 6,
-      transit: 4,
+      transit: 5,
       zones: 6,
       buildings: 11,
     } as const;

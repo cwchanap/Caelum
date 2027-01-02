@@ -316,6 +316,12 @@ export async function expectSharedCuePixels(
       const count = index + 1;
       if (count < 2) continue;
       await clearRouteSelection(page);
+      if (mode === "metro") {
+        await selectBuildLeaf(page, "transit", "track");
+        await page.mouse.move(1, 1);
+      } else {
+        await selectTool(page, "select");
+      }
       await centerAtMaxZoom(page, {
         x: 7.5,
         y: mode === "bus" ? 9.5 : 6.5,
@@ -323,6 +329,7 @@ export async function expectSharedCuePixels(
       await expectVisibleCueColors(page, mode, count);
     }
   }
+  await selectTool(page, "select");
 }
 
 /** Builds a separate lower road with westbound and eastbound local routes

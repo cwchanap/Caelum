@@ -19,7 +19,6 @@ import {
   expectMixedCorridorCuePixels,
   expectSharedCuePixels,
 } from "./transitCues";
-import { expectOneWayArrowVisibleThroughTrack } from "./oneWayTrackArrows";
 
 // colors.road #5f6d75 — the opaque asphalt silhouette fill (drawRoadSilhouette
 // in mapBatch.ts), recomputed here to keep the oracle independent of render
@@ -46,20 +45,12 @@ async function hideWebGpu(page: Page): Promise<void> {
   });
 }
 
-test("transit art joins rails and colors physical badges on Canvas2D", async ({
+test("transit art draws tunnels underground and colors physical badges on Canvas2D", async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await hideWebGpu(page);
   await expectTransitSpriteScene(page, "canvas2d");
-});
-
-test("one-way road arrows stay visible through straight track on Canvas2D", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await hideWebGpu(page);
-  await expectOneWayArrowVisibleThroughTrack(page, "canvas2d");
 });
 
 test("shared transit cue colors stay visible on Canvas2D", async ({ page }) => {
