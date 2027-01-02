@@ -808,6 +808,56 @@ describe("selectMapTextOverlayItems", () => {
       }
     });
 
+    it("suppresses idle removeTrack rejections and shows station wording during drag", () => {
+      const state = withTracks(createTestGameState(), [{ x: 2, y: 2 }]);
+      const stationRejection = {
+        code: "blockedTile" as const,
+        context: {
+          affectedRouteIds: [],
+          blockedReason: "station" as const,
+          point: { x: 2, y: 2 },
+        },
+      };
+      const basePreview = {
+        generation: 1,
+        mutation: { type: "removeTrack" as const, points: [{ x: 2, y: 2 }] },
+        changedTiles: [{ x: 2, y: 2 }],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 0,
+        skippedTiles: [],
+        routeImpacts: [],
+        warnings: [],
+        rejection: stationRejection,
+      };
+      const idleUi: UiState = {
+        ...createUiState(),
+        activeTool: "removeTrack",
+        hoverTile: { x: 2, y: 2 },
+        roadPreviewGeneration: 1,
+        roadMutationPreview: basePreview,
+      };
+      expect(itemsOfKind(state, idleUi, "cursorBadge")[0]).toMatchObject({
+        text: "⦿ Remove track",
+        a11yText: "Remove track",
+      });
+
+      const dragUi: UiState = {
+        ...idleUi,
+        drag: {
+          tool: "removeTrack",
+          start: { x: 2, y: 2 },
+          current: { x: 2, y: 2 },
+        },
+      };
+      expect(itemsOfKind(state, dragUi, "cursorBadge")[0]).toMatchObject({
+        text: "⦿ Remove track · Demolish station first ⊘",
+        a11yText:
+          "Remove track, Demolish the station before removing its track. Cannot place.",
+        tone: "warning",
+      });
+    });
+
     it("labels the stop and station tools with their catalog prices", () => {
       // Two connected road tiles: a lone road has no reciprocal edge and is
       // not usable_road for stop access under the Rust parity rules.

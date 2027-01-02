@@ -174,6 +174,7 @@ export type GameIntent =
   | { type: "cycleRoadDirection"; point: Point }
   | { type: "placeRoundabout"; origin: Point; size: RoundaboutSize }
   | { type: "layTrackLine"; points: Point[] }
+  | { type: "removeTrack"; points: Point[] }
   | { type: "removeAtTile"; point: Point }
   | { type: "removeAtTiles"; points: Point[] }
   | { type: "addBusStop"; point: Point }
@@ -330,6 +331,7 @@ export type RoadMutation =
   | { type: "cycleRoadDirection"; point: Point }
   | { type: "placeRoundabout"; origin: Point; size: RoundaboutSize }
   | { type: "layTrackLine"; points: Point[] }
+  | { type: "removeTrack"; points: Point[] }
   | { type: "removeAtTile"; point: Point }
   | { type: "removeAtTiles"; points: Point[] };
 

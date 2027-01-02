@@ -83,6 +83,10 @@ const BLOCKED_REASON_COPY: Record<
     message: "You can't build on water.",
     hover: "Can't build on water",
   },
+  station: {
+    message: "Demolish the station before removing its track.",
+    hover: "Demolish station first",
+  },
 };
 
 export function rejectionMessage(rejection: GameplayRejection): string {

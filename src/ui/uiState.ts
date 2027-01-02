@@ -53,9 +53,9 @@ export type HeldRoadMutationPreview = RoadMutationPreviewResponse & {
 };
 
 /** Tools that drive placement via a press-drag gesture rather than a click. */
-export type DragTool = "road" | "track" | "remove" | "area";
+export type DragTool = "road" | "track" | "remove" | "removeTrack" | "area";
 
-/** An in-progress road/track/remove/area drag. Atomic by construction —
+/** An in-progress road/track/remove/removeTrack/area drag. Atomic by construction —
  *  `tool`, `start`, and `current` are always present together (and the `area`
  *  variant additionally carries its `area: AreaKind`), so the illegal states
  *  a three-field model allows (a start with no current tile, an area drag
@@ -64,7 +64,7 @@ export type DragTool = "road" | "track" | "remove" | "area";
  *  check. */
 export type DragGesture =
   | {
-      tool: "road" | "track" | "remove";
+      tool: "road" | "track" | "remove" | "removeTrack";
       start: Point;
       current: Point;
     }
@@ -158,7 +158,8 @@ export function heldRoadPreviewVisible(ui: UiState): boolean {
     ui.activeTool === "road" ||
     ui.activeTool === "track" ||
     ui.activeTool === "roundabout" ||
-    ui.activeTool === "remove"
+    ui.activeTool === "remove" ||
+    ui.activeTool === "removeTrack"
   );
 }
 

@@ -98,6 +98,7 @@ const ROAD_MUTATION_INTENT_TYPES = new Set<GameIntent["type"]>([
   "cycleRoadDirection",
   "placeRoundabout",
   "layTrackLine",
+  "removeTrack",
   "removeAtTile",
   "removeAtTiles",
 ]);
@@ -2011,6 +2012,9 @@ export async function createGameRuntime(
     if (ui.activeTool === "remove") {
       return { type: "removeAtTile", point };
     }
+    if (ui.activeTool === "removeTrack") {
+      return { type: "removeTrack", points: [point] };
+    }
     // Road is handled by `roadClickIntent` via `enqueueComputedDispatch` at the
     // call sites, so it is intentionally absent from this synchronous lookup.
     return null;
@@ -2260,7 +2264,12 @@ export async function createGameRuntime(
           drag: { tool, area: ui.selectedArea, start: point, current: point },
         });
       }
-      if (tool !== "road" && tool !== "track" && tool !== "remove") {
+      if (
+        tool !== "road" &&
+        tool !== "track" &&
+        tool !== "remove" &&
+        tool !== "removeTrack"
+      ) {
         return commit(state, ui);
       }
       // A new gesture is the boundary the held preview can describe: keep it
@@ -2360,6 +2369,9 @@ export async function createGameRuntime(
       }
       if (gesture.tool === "remove") {
         return enqueueDispatch({ type: "removeAtTiles", points });
+      }
+      if (gesture.tool === "removeTrack") {
+        return enqueueDispatch({ type: "removeTrack", points });
       }
       if (gesture.tool === "track") {
         return enqueueDispatch({ type: "layTrackLine", points });

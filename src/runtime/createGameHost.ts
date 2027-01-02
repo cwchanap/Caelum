@@ -65,7 +65,13 @@ import { createCanvas2dRenderer } from "../render/canvas2d/renderer";
 import { createWebGpuRenderer } from "../render/webgpu/renderer";
 
 /** Tools that drive placement via a press-drag gesture rather than a click. */
-const DRAG_TOOLS = new Set<Tool>(["road", "track", "remove", "area"]);
+const DRAG_TOOLS = new Set<Tool>([
+  "road",
+  "track",
+  "remove",
+  "removeTrack",
+  "area",
+]);
 
 /** Wall time that must accumulate before one host tick is admitted (10 Hz). */
 const TICK_INTERVAL_MS = 100;

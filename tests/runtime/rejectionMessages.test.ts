@@ -184,6 +184,11 @@ describe("rejectionMessage", () => {
       "Different road here",
     ],
     ["water", "You can't build on water.", "Can't build on water"],
+    [
+      "station",
+      "Demolish the station before removing its track.",
+      "Demolish station first",
+    ],
   ] as const)(
     "names %s as what blocked a build, whatever the rejection code",
     (blockedReason, message, hoverReason) => {

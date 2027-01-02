@@ -579,6 +579,12 @@ impl GameEngine {
                     self.network_candidate(transit::lay_track_line_costed(&self.snapshot, &points));
                 self.commit_network_mutation(candidate)
             }
+            GameIntent::RemoveTrack { points } => {
+                let candidate = self.network_candidate(
+                    transit::remove_track(&self.snapshot, &points).map(CostedMutation::free),
+                );
+                self.commit_network_mutation(candidate)
+            }
             GameIntent::RemoveAtTile { point } => {
                 let candidate = self.network_candidate(
                     transit::remove_at_tile(&self.snapshot, &point).map(CostedMutation::free),

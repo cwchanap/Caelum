@@ -568,3 +568,403 @@ fn metro_line_under_buildings_carries_riders_and_survives_reload() {
     reloaded.tick(10.0);
     assert!(reloaded.snapshot().transit.metro_lines[0].active);
 }
+
+#[test]
+fn demolish_leaves_track_across_surface_and_rejects_track_only_tile() {
+    let mut engine = blank_engine("standard", 200_000.0);
+    // Track along y=6 from (2,6) to (10,6).
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (2..=10).map(|x| point(x, 6)).collect(),
+        },
+    );
+    // Street along y=6 across (3,6)-(5,6) and a connected road beside bus stop (6,6).
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (3..=5).map(|x| point(x, 6)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: vec![point(6, 5), point(7, 5)],
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(&mut engine, GameIntent::AddBusStop { point: point(6, 6) });
+    // House at (8,6).
+    apply(
+        &mut engine,
+        GameIntent::PaintAreaRectangle {
+            area: "residential".to_string(),
+            start: point(8, 6),
+            end: point(9, 6),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::PlaceBuilding {
+            building_type: "smallHouse".to_string(),
+            origin: point(8, 6),
+            rotation: 0,
+        },
+    );
+
+    // Demolish across street (4,6), bus stop (6,6), house (8,6).
+    apply(
+        &mut engine,
+        GameIntent::RemoveAtTiles {
+            points: vec![point(4, 6), point(6, 6), point(8, 6)],
+        },
+    );
+    let after = engine.snapshot();
+    assert_eq!(after.map.tile(point(4, 6)).unwrap().kind, "empty");
+    assert!(after.map.tile(point(4, 6)).unwrap().has_track);
+    assert!(
+        after.transit.stops.is_empty(),
+        "bus stop at (6,6) should be demolished"
+    );
+    assert!(after.map.tile(point(6, 6)).unwrap().has_track);
+    assert!(
+        after.buildings.is_empty(),
+        "house at (8,6) should be demolished"
+    );
+    assert!(after.map.tile(point(8, 6)).unwrap().has_track);
+
+    // Track-only tile (2,6): Demolish finds nothing to remove.
+    let single = engine.dispatch(GameIntent::RemoveAtTile { point: point(2, 6) });
+    assert!(!single.applied);
+    assert_eq!(
+        single.rejection.map(|r| r.code),
+        Some(RejectionCode::BlockedTile)
+    );
+    assert!(engine.snapshot().map.tile(point(2, 6)).unwrap().has_track);
+
+    let multi = engine.dispatch(GameIntent::RemoveAtTiles {
+        points: vec![point(2, 6), point(10, 6)],
+    });
+    assert!(!multi.applied);
+    assert_eq!(
+        multi.rejection.map(|r| r.code),
+        Some(RejectionCode::BlockedTile)
+    );
+    assert!(engine.snapshot().map.tile(point(2, 6)).unwrap().has_track);
+    assert!(engine.snapshot().map.tile(point(10, 6)).unwrap().has_track);
+}
+
+#[test]
+fn remove_track_clears_track_for_free_and_leaves_surface_untouched() {
+    let mut engine = engine_with_water_at("standard", 200_000.0, &[point(10, 6)]);
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (2..=10).map(|x| point(x, 6)).collect(),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (3..=5).map(|x| point(x, 6)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: vec![point(6, 5), point(7, 5)],
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(&mut engine, GameIntent::AddBusStop { point: point(6, 6) });
+    apply(
+        &mut engine,
+        GameIntent::PaintAreaRectangle {
+            area: "residential".to_string(),
+            start: point(8, 6),
+            end: point(9, 6),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::PlaceBuilding {
+            building_type: "smallHouse".to_string(),
+            origin: point(8, 6),
+            rotation: 0,
+        },
+    );
+
+    let budget_before = engine.snapshot().budget;
+    let street_before = engine.snapshot().map.tile(point(4, 6)).cloned().unwrap();
+
+    // Remove track across street, stop, house, and water.
+    apply(
+        &mut engine,
+        GameIntent::RemoveTrack {
+            points: vec![point(4, 6), point(6, 6), point(8, 6), point(10, 6)],
+        },
+    );
+    let after = engine.snapshot();
+    assert_eq!(after.budget, budget_before, "RemoveTrack is free");
+    for x in [4, 6, 8, 10] {
+        assert!(
+            !after.map.tile(point(x, 6)).unwrap().has_track,
+            "track at ({x},6) should be removed"
+        );
+    }
+    assert_eq!(after.map.tile(point(4, 6)).unwrap().kind, "road");
+    assert_eq!(
+        after.map.tile(point(4, 6)).unwrap().road_connections,
+        street_before.road_connections
+    );
+    assert_eq!(after.transit.stops.len(), 1);
+    assert_eq!(after.buildings.len(), 1);
+    assert_eq!(after.map.tile(point(10, 6)).unwrap().kind, "water");
+
+    // Single-tile [point] RemoveTrack works.
+    apply(
+        &mut engine,
+        GameIntent::RemoveTrack {
+            points: vec![point(2, 6)],
+        },
+    );
+    assert!(!engine.snapshot().map.tile(point(2, 6)).unwrap().has_track);
+    assert!(engine.snapshot().map.tile(point(3, 6)).unwrap().has_track);
+}
+
+#[test]
+fn remove_track_skips_present_station_and_allows_missing_station_tombstone() {
+    let mut engine = blank_engine("standard", 200_000.0);
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (4..=10).map(|x| point(x, 6)).collect(),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::AddMetroStation { point: point(4, 6) },
+    );
+    apply(
+        &mut engine,
+        GameIntent::AddMetroStation {
+            point: point(10, 6),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Metro,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec!["station-001".to_string(), "station-002".to_string()],
+        },
+    );
+
+    // Drag across station (4,6) and adjacent track (5,6): removes (5,6), skips (4,6).
+    let mixed_preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::RemoveTrack {
+            points: vec![point(4, 6), point(5, 6)],
+        },
+        generation: 1,
+    });
+    assert!(mixed_preview.rejection.is_none());
+    assert_eq!(mixed_preview.changed_tiles, vec![point(5, 6)]);
+    assert_eq!(mixed_preview.skipped_tiles, vec![point(4, 6)]);
+    assert!(
+        mixed_preview
+            .warnings
+            .iter()
+            .all(|w| w.code != caelum_core::preview::WarningCode::TilesBlocked),
+        "station-skipped tile should not emit a generic TilesBlocked warning: {:?}",
+        mixed_preview.warnings
+    );
+
+    apply(
+        &mut engine,
+        GameIntent::RemoveTrack {
+            points: vec![point(4, 6), point(5, 6)],
+        },
+    );
+    assert!(engine.snapshot().map.tile(point(4, 6)).unwrap().has_track);
+    assert!(!engine.snapshot().map.tile(point(5, 6)).unwrap().has_track);
+
+    // Station tile alone is refused with BlockedTileReason::Station (also in preview).
+    let preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::RemoveTrack {
+            points: vec![point(4, 6)],
+        },
+        generation: 2,
+    });
+    let preview_rejection = preview.rejection.expect("station preview rejects");
+    assert_eq!(preview_rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(
+        preview_rejection.context.blocked_reason,
+        Some(BlockedTileReason::Station)
+    );
+    assert_eq!(preview_rejection.context.point, Some(point(4, 6)));
+
+    let refused = engine.dispatch(GameIntent::RemoveTrack {
+        points: vec![point(4, 6)],
+    });
+    assert!(!refused.applied);
+    let rejection = refused.rejection.expect("station dispatch rejects");
+    assert_eq!(rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(
+        rejection.context.blocked_reason,
+        Some(BlockedTileReason::Station)
+    );
+    assert!(engine.snapshot().map.tile(point(4, 6)).unwrap().has_track);
+
+    // Demolish the referenced station -> Missing tombstone -> track beneath can be removed.
+    apply(&mut engine, GameIntent::RemoveAtTile { point: point(4, 6) });
+    assert_eq!(
+        engine
+            .snapshot()
+            .transit
+            .stations
+            .iter()
+            .find(|s| s.id == "station-001")
+            .unwrap()
+            .status,
+        caelum_core::model::TransitNodeStatus::Missing
+    );
+    apply(
+        &mut engine,
+        GameIntent::RemoveTrack {
+            points: vec![point(4, 6)],
+        },
+    );
+    assert!(!engine.snapshot().map.tile(point(4, 6)).unwrap().has_track);
+}
+
+#[test]
+fn remove_track_preview_names_broken_line_omits_road_tiles_and_skips_naming_cause() {
+    let mut engine = engine_with_water_at("standard", 200_000.0, &[point(2, 2)]);
+    // Build a house at (4,2) with no track.
+    apply(
+        &mut engine,
+        GameIntent::PaintAreaRectangle {
+            area: "residential".to_string(),
+            start: point(4, 2),
+            end: point(5, 2),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::PlaceBuilding {
+            building_type: "smallHouse".to_string(),
+            origin: point(4, 2),
+            rotation: 0,
+        },
+    );
+    // Metro line along y=6 crossing a connected street at (7,5)-(7,7).
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (4..=10).map(|x| point(x, 6)).collect(),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::LayRoadLine {
+            points: (5..=7).map(|y| point(7, y)).collect(),
+            preset: RoadPreset::TwoWay,
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::AddMetroStation { point: point(4, 6) },
+    );
+    apply(
+        &mut engine,
+        GameIntent::AddMetroStation {
+            point: point(10, 6),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::CreateRoute {
+            mode: TransitMode::Metro,
+            pattern: ServicePattern::Loop,
+            waypoint_ids: vec!["station-001".to_string(), "station-002".to_string()],
+        },
+    );
+
+    // Cut under the connected street at (7,6): returns changed tile and broken metro line, NO authored_tiles.
+    let cut_preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::RemoveTrack {
+            points: vec![point(7, 6)],
+        },
+        generation: 1,
+    });
+    assert!(cut_preview.rejection.is_none());
+    assert_eq!(cut_preview.changed_tiles, vec![point(7, 6)]);
+    assert!(
+        cut_preview.authored_tiles.is_empty(),
+        "removeTrack preview must not include road tiles: {:?}",
+        cut_preview.authored_tiles
+    );
+    assert_eq!(
+        cut_preview.route_impacts,
+        vec![caelum_core::preview::RouteImpact {
+            route_id: "metro-001".to_string(),
+            kind: caelum_core::preview::RouteImpactKind::Broken,
+        }]
+    );
+
+    // Empty drag over water (2,2) and house (4,2) with no track does NOT name water/building cause.
+    let empty_preview = engine.preview_road_mutation(RoadMutationPreviewRequest {
+        mutation: RoadMutation::RemoveTrack {
+            points: vec![point(2, 2), point(4, 2)],
+        },
+        generation: 2,
+    });
+    let rejection = empty_preview.rejection.expect("empty drag rejects");
+    assert_eq!(rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(rejection.context.blocked_reason, None);
+
+    let empty_dispatch = engine.dispatch(GameIntent::RemoveTrack {
+        points: vec![point(2, 2), point(4, 2)],
+    });
+    assert!(!empty_dispatch.applied);
+    let dispatch_rejection = empty_dispatch.rejection.expect("empty drag rejects");
+    assert_eq!(dispatch_rejection.code, RejectionCode::BlockedTile);
+    assert_eq!(dispatch_rejection.context.blocked_reason, None);
+
+    // Empty points vec is rejected cleanly.
+    let none_dispatch = engine.dispatch(GameIntent::RemoveTrack { points: vec![] });
+    assert!(!none_dispatch.applied);
+    assert_eq!(
+        none_dispatch.rejection.map(|r| r.code),
+        Some(RejectionCode::BlockedTile)
+    );
+}
+
+#[test]
+fn remove_track_is_not_undoable_and_clears_prior_build_undo() {
+    let mut engine = blank_engine("standard", 200_000.0);
+    apply(
+        &mut engine,
+        GameIntent::LayTrackLine {
+            points: (2..=5).map(|x| point(x, 6)).collect(),
+        },
+    );
+    apply(
+        &mut engine,
+        GameIntent::RemoveTrack {
+            points: vec![point(3, 6)],
+        },
+    );
+    assert!(!engine.snapshot().map.tile(point(3, 6)).unwrap().has_track);
+
+    let undo = engine.dispatch(GameIntent::UndoLastBuild);
+    assert!(!undo.applied);
+    assert_eq!(
+        undo.rejection.map(|r| r.code),
+        Some(RejectionCode::NothingToUndo)
+    );
+    assert!(!engine.snapshot().map.tile(point(3, 6)).unwrap().has_track);
+    assert!(engine.snapshot().map.tile(point(2, 6)).unwrap().has_track);
+}

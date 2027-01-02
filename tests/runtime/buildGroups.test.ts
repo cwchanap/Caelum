@@ -75,6 +75,7 @@ describe("BUILD_GROUPS", () => {
     ]);
     expect(transit.map((item) => item.id)).toEqual([
       "track",
+      "removeTrack",
       "busStop",
       "busTerminal",
       "metroStation",
@@ -240,7 +241,7 @@ describe("buildGroupShortcuts", () => {
       }
     }
     expect(Object.keys(buildGroupShortcuts(BUILD_GROUPS[3]))).toHaveLength(9);
-    expect(Object.keys(buildGroupShortcuts(BUILD_GROUPS[1]))).toHaveLength(4);
+    expect(Object.keys(buildGroupShortcuts(BUILD_GROUPS[1]))).toHaveLength(5);
   });
 });
 

@@ -9,13 +9,13 @@ import type { UiState } from "../ui/uiState";
 import type { GameIntent, RoadMutation } from "./backend/types";
 
 /** Inclusive tile list a drag gesture mutates: an axis-locked line for road
- *  and track strokes, a row-major rectangle for remove. */
+ *  and track strokes, a row-major rectangle for remove and removeTrack. */
 export function dragMutationPoints(
-  tool: "road" | "track" | "remove",
+  tool: "road" | "track" | "remove" | "removeTrack",
   start: Point,
   current: Point,
 ): Point[] {
-  return tool === "remove"
+  return tool === "remove" || tool === "removeTrack"
     ? rectanglePoints(start, current)
     : axisLockedLine(start, current);
 }
@@ -62,7 +62,8 @@ export function roadMutationForUi(
     gesture !== null &&
     (gesture.tool === "road" ||
       gesture.tool === "track" ||
-      gesture.tool === "remove")
+      gesture.tool === "remove" ||
+      gesture.tool === "removeTrack")
   ) {
     const points = dragMutationPoints(
       gesture.tool,
@@ -73,6 +74,9 @@ export function roadMutationForUi(
       return points.length === 1
         ? { type: "removeAtTile", point: points[0] }
         : { type: "removeAtTiles", points };
+    }
+    if (gesture.tool === "removeTrack") {
+      return { type: "removeTrack", points };
     }
     if (gesture.tool === "track") {
       return points.length < 2 ? null : { type: "layTrackLine", points };
@@ -94,6 +98,9 @@ export function roadMutationForUi(
   }
   if (candidate.activeTool === "remove") {
     return { type: "removeAtTile", point: candidate.hoverTile };
+  }
+  if (candidate.activeTool === "removeTrack") {
+    return { type: "removeTrack", points: [candidate.hoverTile] };
   }
   return null;
 }
@@ -123,6 +130,8 @@ function mutationIdentity(mutation: RoadMutation): {
       };
     case "layTrackLine":
       return { key: "layTrackLine", points: mutation.points };
+    case "removeTrack":
+      return { key: "removeTrack", points: mutation.points };
     case "removeAtTile":
       return { key: "removeAtTile", points: [mutation.point] };
     case "removeAtTiles":

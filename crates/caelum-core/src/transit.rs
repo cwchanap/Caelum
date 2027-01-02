@@ -9,7 +9,9 @@ use crate::model::{
     TripStatus, Vehicle,
 };
 use crate::platforms::{bus_platforms, metro_platforms, on_platform_trip_ids, platform_waiter_ids};
-use crate::rejection::{GameplayRejection, GameplayResult, RejectionCode, RejectionContext};
+use crate::rejection::{
+    BlockedTileReason, GameplayRejection, GameplayResult, RejectionCode, RejectionContext,
+};
 use crate::road::{apply_road_mutation, RoadMutation};
 use crate::route_lifecycle::is_route_operational;
 use crate::stop_access::derive_stop_access;
@@ -189,6 +191,43 @@ pub(crate) fn lay_track_line_costed(
     lay_track_line_outcome(state, points).map(|outcome| CostedMutation::new(outcome.snapshot))
 }
 
+/// Removes underground track along `points` for free without touching the
+/// surface. Track beneath a present metro station is skipped; if nothing is
+/// removed and at least one track tile was under a present station, returns
+/// `BlockedTile` with `BlockedTileReason::Station` (only this action sets
+/// that reason).
+pub fn remove_track(state: &GameSnapshot, points: &[Point]) -> GameplayResult<GameSnapshot> {
+    if points.is_empty() {
+        return Err(GameplayRejection::new(RejectionCode::BlockedTile));
+    }
+
+    let mut next = state.clone();
+    let mut changed = false;
+    let mut first_station_blocked: Option<Point> = None;
+    for point in points {
+        let Some(tile) = get_tile(&next.map, point) else {
+            continue;
+        };
+        if !tile.has_track {
+            continue;
+        }
+        if is_station_at(&next, point) {
+            first_station_blocked.get_or_insert(*point);
+            continue;
+        }
+        set_tile_track(&mut next.map, point, false);
+        changed = true;
+    }
+
+    if !changed {
+        return Err(match first_station_blocked {
+            Some(point) => GameplayRejection::blocked_by(BlockedTileReason::Station, point),
+            None => GameplayRejection::at(RejectionCode::BlockedTile, points[0]),
+        });
+    }
+    Ok(next)
+}
+
 pub fn remove_at_tiles(state: &GameSnapshot, points: &[Point]) -> GameplayResult<GameSnapshot> {
     if points.is_empty() {
         return Err(GameplayRejection::new(RejectionCode::BlockedTile));
@@ -253,7 +292,7 @@ pub fn remove_at_tile(state: &GameSnapshot, point: &Point) -> GameplayResult<Gam
     // lanes. This gate is roundabout-specific: ordinary ROAD demolition
     // that hits no roundabout still runs the shared sequence per tile
     // through `remove_infrastructure_at_tile` → `apply_road_mutation`;
-    // buildings, stops and track removals bypass it.
+    // buildings and stops bypass it, and Demolish never touches track.
     let mut pieces_off = crate::turnarounds::PiecesTakenOff::default();
     if crate::roundabouts::is_roundabout_owned(&state.map, *point) {
         pieces_off = crate::turnarounds::take_turnarounds_off(&mut roundabout_candidate.map);
@@ -1114,11 +1153,6 @@ fn remove_infrastructure_at_tile(
         return Err(GameplayRejection::at(RejectionCode::OutOfBounds, *point));
     };
 
-    let mut next = state.clone();
-    if tile.has_track {
-        set_tile_track(&mut next.map, point, false);
-        return Ok(next);
-    }
     if tile.kind == "road" {
         return apply_road_mutation(state, &RoadMutation::RemoveAtTile { point: *point })
             .map(|result| result.snapshot);
@@ -1796,13 +1830,16 @@ fn is_bus_stop_at(state: &GameSnapshot, point: &Point) -> bool {
         .any(|stop| is_present_node(stop.status) && stop.position == *point)
 }
 
+fn is_station_at(state: &GameSnapshot, point: &Point) -> bool {
+    state
+        .transit
+        .stations
+        .iter()
+        .any(|station| is_present_node(station.status) && station.position == *point)
+}
+
 fn is_transit_node_at(state: &GameSnapshot, point: &Point) -> bool {
-    is_bus_stop_at(state, point)
-        || state
-            .transit
-            .stations
-            .iter()
-            .any(|station| is_present_node(station.status) && station.position == *point)
+    is_bus_stop_at(state, point) || is_station_at(state, point)
 }
 
 fn get_tile<'a>(map: &'a GameMap, point: &Point) -> Option<&'a Tile> {

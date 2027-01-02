@@ -1412,6 +1412,53 @@ describe("buildOverlayRanges placement and mutation previews", () => {
     };
     const { underRoutes: track } = buildOverlayRanges(state, trackUi);
     expect(hasVertexNear(track, colors.previewValid, 160, 160)).toBe(true);
+
+    // Cut under a connected street: empty authoredTiles and removal tint.
+    const streetWithTrack = withTracks(
+      withRoads(state, [
+        { x: 4, y: 5 },
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
+      ]),
+      [{ x: 5, y: 5 }],
+    );
+    const removeTrackUi = {
+      ...createUiState(),
+      activeTool: "removeTrack" as const,
+      drag: {
+        tool: "removeTrack" as const,
+        start: { x: 5, y: 5 },
+        current: { x: 5, y: 5 },
+      },
+      roadPreviewGeneration: 1,
+      roadMutationPreview: {
+        generation: 1,
+        mutation: {
+          type: "removeTrack" as const,
+          points: [{ x: 5, y: 5 }],
+        },
+        changedTiles: [{ x: 5, y: 5 }],
+        skippedTiles: [],
+        authoredTiles: [],
+        generatedStructures: [],
+        cost: 0,
+        routeImpacts: [],
+        warnings: [],
+        rejection: null,
+      },
+    };
+    const { underRoutes: removeTrack, underSprites: removeTrackSprites } =
+      buildOverlayRanges(streetWithTrack, removeTrackUi);
+    expect(hasVertexNear(removeTrack, colors.previewInvalid, 160, 160)).toBe(
+      true,
+    );
+    expect(verticesOfColor(removeTrack, colors.previewValid)).toHaveLength(0);
+    expect(
+      verticesOfColor(removeTrackSprites, colors.previewValid),
+    ).toHaveLength(0);
+    expect(verticesOfColor(removeTrackSprites, colors.roadCurb)).toHaveLength(
+      0,
+    );
   });
 
   it("restores shaded ground where the candidate closes a live join", () => {

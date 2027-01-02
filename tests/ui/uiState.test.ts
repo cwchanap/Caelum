@@ -34,7 +34,9 @@ describe("createUiState build menu defaults", () => {
 });
 
 describe("heldRoadPreviewVisible", () => {
-  const drag = (tool: "road" | "track" | "remove" | "area"): DragGesture =>
+  const drag = (
+    tool: "road" | "track" | "remove" | "removeTrack" | "area",
+  ): DragGesture =>
     tool === "area"
       ? {
           tool,
@@ -45,7 +47,7 @@ describe("heldRoadPreviewVisible", () => {
       : { tool, start: { x: 1, y: 1 }, current: { x: 3, y: 1 } };
 
   it("is visible mid-drag for every non-area tool", () => {
-    for (const tool of ["road", "track", "remove"] as const) {
+    for (const tool of ["road", "track", "remove", "removeTrack"] as const) {
       const ui: UiState = { ...createUiState(), drag: drag(tool) };
       expect(heldRoadPreviewVisible(ui)).toBe(true);
     }
@@ -57,7 +59,13 @@ describe("heldRoadPreviewVisible", () => {
   });
 
   it("is visible idle only while a road-family tool is armed", () => {
-    for (const tool of ["road", "track", "roundabout", "remove"] as const) {
+    for (const tool of [
+      "road",
+      "track",
+      "roundabout",
+      "remove",
+      "removeTrack",
+    ] as const) {
       const ui: UiState = { ...createUiState(), activeTool: tool };
       expect(heldRoadPreviewVisible(ui)).toBe(true);
     }

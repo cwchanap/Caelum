@@ -43,6 +43,9 @@ pub enum RoadMutation {
     LayTrackLine {
         points: Vec<Point>,
     },
+    RemoveTrack {
+        points: Vec<Point>,
+    },
 }
 
 pub struct RoadMutationResult {
@@ -74,7 +77,10 @@ pub fn apply_road_mutation(
     // Track is not a road change (D1): it never runs the sequence below, in
     // the preview or on release. The engine commits track through `transit::`
     // directly, so the preview returns before the road steps too.
-    let track = matches!(mutation, RoadMutation::LayTrackLine { .. });
+    let track = matches!(
+        mutation,
+        RoadMutation::LayTrackLine { .. } | RoadMutation::RemoveTrack { .. }
+    );
     // Step 1: take every turnaround off so the change and its validations
     // apply to plain lanes. `baseline` is the plain-lane view the stroke
     // reads; the player's `state` keeps the turnarounds and stays the step-8
@@ -306,6 +312,22 @@ fn apply_linear_tiles_in_order(
                 .skipped_tiles
                 .retain(|point| !report.changed_tiles.contains(point));
             outcome.cost
+        }
+        RoadMutation::RemoveTrack { points } => {
+            *candidate = crate::transit::remove_track(original, points)?;
+            for point in points {
+                if original.map.tile(*point) != candidate.map.tile(*point) {
+                    report.changed_tiles.push(*point);
+                } else {
+                    report.skipped_tiles.push(*point);
+                }
+            }
+            deduplicate_points(&mut report.changed_tiles);
+            deduplicate_points(&mut report.skipped_tiles);
+            report
+                .skipped_tiles
+                .retain(|point| !report.changed_tiles.contains(point));
+            0
         }
     };
 

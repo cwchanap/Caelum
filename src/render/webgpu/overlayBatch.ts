@@ -1189,7 +1189,13 @@ function drawDragPreview(
   // agree. Held accepted geometry stays only while its request still
   // describes a prefix of the gesture.
   if (!staleHeldRoadPreview(state, ui)) {
-    drawRoadMutationPreview(g, patch, state, ui, gesture.tool === "remove");
+    drawRoadMutationPreview(
+      g,
+      patch,
+      state,
+      ui,
+      gesture.tool === "remove" || gesture.tool === "removeTrack",
+    );
   }
 }
 
@@ -1353,7 +1359,13 @@ export function buildOverlayRanges(
     // pending, so draw nothing of the old verdict and let the current tile's
     // hover highlight through instead of suppressing it.
     if (!staleHeldRoadPreview(state, ui)) {
-      drawRoadMutationPreview(g, patch, state, ui, ui.activeTool === "remove");
+      drawRoadMutationPreview(
+        g,
+        patch,
+        state,
+        ui,
+        ui.activeTool === "remove" || ui.activeTool === "removeTrack",
+      );
       previewsRendered = ui.roadMutationPreview !== null;
     }
   }
