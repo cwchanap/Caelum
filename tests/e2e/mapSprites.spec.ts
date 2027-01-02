@@ -21,9 +21,8 @@ import {
   expectMixedCorridorCuePixels,
   expectSharedCuePixels,
 } from "./transitCues";
-import { expectOneWayArrowVisibleThroughTrack } from "./oneWayTrackArrows";
 
-test("all six shipped transit sprites decode to nonempty 192px art and white masks", async ({
+test("all four shipped transit sprites decode to nonempty 192px art and white masks", async ({
   page,
 }) => {
   await page.goto("/");
@@ -33,8 +32,6 @@ test("all six shipped transit sprites decode to nonempty 192px art and white mas
       "bus-stop-ring",
       "metro-station",
       "metro-station-ring",
-      "track-straight",
-      "track-corner",
     ];
     return Promise.all(
       names.map(async (name) => {
@@ -100,18 +97,11 @@ test("all six shipped transit sprites decode to nonempty 192px art and white mas
   ).toEqual([255, 0, 0, 255, 0]);
 });
 
-test("transit art joins rails and colors physical badges on WebGPU", async ({
+test("transit art draws tunnels underground and colors physical badges on WebGPU", async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await expectTransitSpriteScene(page, "webgpu");
-});
-
-test("one-way road arrows stay visible through straight track on WebGPU", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await expectOneWayArrowVisibleThroughTrack(page, "webgpu");
 });
 
 test("shared transit cue colors stay visible on WebGPU", async ({ page }) => {

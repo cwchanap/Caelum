@@ -488,18 +488,22 @@ export async function expectTransitSpriteScene(
 ): Promise<void> {
   const canvas = await buildTransitSpriteScene(page, renderer);
 
-  // Opaque ballast on the joins of the real 192px straight/corner assets.
-  // At Fit the probes sit exactly on the tile edges (±16): the ballast band
-  // at an asset edge is ~1.5 world px wide, narrower than one device px at
-  // Fit (1/(scale*dpr) ≈ 2.5–2.9 world px), and sampleTilePixels rounds to
-  // the nearest device px, so a probe 1 world px inside the edge can land on
-  // the neighbouring sleeper texels. On the edge, the sampled pixel
-  // straddles the join and both sides are ballast at every scale — but an
-  // opposing pair then names the same world point, so at max zoom (below)
-  // independent probes just inside BOTH sides verify each side's own edge
-  // texels. There one device px is 1/3 world px, the ballast band is ~4.5
-  // device px wide, and rounding (±0.5 device px) cannot carry a ±15 probe
-  // out of its own tile's band.
+  const TUNNEL_PURPLE = [106, 81, 198] as const;
+  const TUNNEL_CASING = [255, 255, 255] as const;
+  const veiledGrass = (tile: {
+    x: number;
+    y: number;
+  }): [number, number, number] => {
+    const base = grassRgb(tile);
+    return [
+      base[0] * 0.4 + 248 * 0.6,
+      base[1] * 0.4 + 244 * 0.6,
+      base[2] * 0.4 + 232 * 0.6,
+    ];
+  };
+
+  // Normal view hides plain track completely so grass remains visible at
+  // the straight, T-junction, and corner joins.
   const seamJoinProbes: PixelProbe[] = [
     { tile: { x: 8, y: 6 }, dx: 16, dy: 0 },
     { tile: { x: 9, y: 6 }, dx: -16, dy: 0 },
@@ -507,7 +511,9 @@ export async function expectTransitSpriteScene(
     { tile: { x: 11, y: 6 }, dx: -16, dy: 0 },
     { tile: { x: 11, y: 6 }, dx: 0, dy: 16 },
     { tile: { x: 11, y: 7 }, dx: 0, dy: -16 },
-    // The south side of the endpoint has no neighbor and no rail.
+    // North arm of the T-junction at (9,6).
+    { tile: { x: 9, y: 6 }, dx: 0, dy: -16 },
+    // The south side of the endpoint has no neighbor and no tunnel.
     { tile: { x: 11, y: 7 }, dx: 0, dy: 13 },
   ];
   const seamInsideProbes: PixelProbe[] = seamJoinProbes.map((probe) => ({
@@ -515,22 +521,51 @@ export async function expectTransitSpriteScene(
     dx: probe.dx === 16 ? 15 : probe.dx === -16 ? -15 : probe.dx,
     dy: probe.dy === 16 ? 15 : probe.dy === -16 ? -15 : probe.dy,
   }));
-  const checkSeams = async (probes: PixelProbe[]): Promise<void> => {
-    const pixels = await sampleTilePixels(page, probes);
-    for (let i = 0; i < 6; i += 1) {
-      expect(
-        closeToColor(pixels[i]!, [222, 198, 163], 60),
-        `rail edge ${i}: ${pixels[i]}`,
-      ).toBe(true);
-    }
+  const normalJoinPairs: ReadonlyArray<
+    [{ x: number; y: number }, { x: number; y: number }]
+  > = [
+    [
+      { x: 8, y: 6 },
+      { x: 9, y: 6 },
+    ],
+    [
+      { x: 9, y: 6 },
+      { x: 8, y: 6 },
+    ],
+    [
+      { x: 10, y: 6 },
+      { x: 11, y: 6 },
+    ],
+    [
+      { x: 11, y: 6 },
+      { x: 10, y: 6 },
+    ],
+    [
+      { x: 11, y: 6 },
+      { x: 11, y: 7 },
+    ],
+    [
+      { x: 11, y: 7 },
+      { x: 11, y: 6 },
+    ],
+    [
+      { x: 9, y: 6 },
+      { x: 9, y: 5 },
+    ],
+    [
+      { x: 11, y: 7 },
+      { x: 11, y: 7 },
+    ],
+  ];
+  const normalSamples = await sampleTilePixels(page, seamJoinProbes);
+  for (let i = 0; i < 7; i += 1) {
+    const [tileA, tileB] = normalJoinPairs[i]!;
     expect(
-      closeToColor(pixels[6]!, grassRgb({ x: 11, y: 7 }), 12),
-      `no phantom rail: ${pixels[6]}`,
+      closeToColor(normalSamples[i]!, grassRgb(tileA), 12) ||
+        closeToColor(normalSamples[i]!, grassRgb(tileB), 12),
+      `normal view hides tunnel join ${i}: ${normalSamples[i]}`,
     ).toBe(true);
-  };
-  // Keep the original default-viewport Fit seam oracle before the larger
-  // reference viewport resize below.
-  await checkSeams(seamJoinProbes);
+  }
   // HPA-979's legibility contract uses the 1440×900 Large-map Fit, not the
   // smaller default Playwright viewport. Apply it only for this measurement
   // so the long interaction flow keeps the cheaper original canvas size.
@@ -543,7 +578,6 @@ export async function expectTransitSpriteScene(
   expect((await runtimeSnapshot(page)).camera).toBeNull();
   await expect(page.getByTestId("map-zoom-fit")).toBeDisabled();
   const fit = await sampleFrameTransform(page);
-  await checkSeams(seamJoinProbes);
   const fitTileCssPx = fit!.scale * tileSize;
   expect(fitTileCssPx).toBeCloseTo(
     expectedLargeFitTileCssPx({ width: 1440, height: 900 }),
@@ -572,13 +606,84 @@ export async function expectTransitSpriteScene(
   await settleLayout(page);
   const transform = await sampleFrameTransform(page);
   expect(transform!.scale * 32).toBeCloseTo(96, 1);
-  await checkSeams(seamJoinProbes);
-  // Independent per-side edge texels, valid only at this scale (see above).
-  await checkSeams(seamInsideProbes);
+
+  const normalInsideSamples = await sampleTilePixels(page, seamInsideProbes);
+  for (let i = 0; i < 7; i += 1) {
+    expect(
+      closeToColor(
+        normalInsideSamples[i]!,
+        grassRgb(normalJoinPairs[i]![0]),
+        12,
+      ),
+      `max-zoom normal view hides tunnel inside ${i}: ${normalInsideSamples[i]}`,
+    ).toBe(true);
+  }
+
+  // Tile (11,7) hashes to a tree centered at approximately (+2,+1.4),
+  // with a +3/+3 shadow. Underground track leaves the surface tree intact.
+  const treePixels = await sampleTilePixels(page, [
+    { tile: { x: 11, y: 7 }, dx: 2, dy: 6 },
+    { tile: { x: 11, y: 7 }, dx: 5, dy: 7 },
+  ]);
+  expect(
+    treePixels.some(
+      (pixel) => !closeToColor(pixel, grassRgb({ x: 11, y: 7 }), 12),
+    ),
+    `tree or shadow remains above underground track: ${JSON.stringify(treePixels)}`,
+  ).toBe(true);
+
+  // Switch to the Track tool to inspect the underground view tunnels.
+  await selectBuildLeaf(page, "transit", "track");
+  await page.mouse.move(1, 1);
+  await settleLayout(page);
+
+  const checkTunnelSeams = async (probes: PixelProbe[]): Promise<void> => {
+    const pixels = await sampleTilePixels(page, probes);
+    for (let i = 0; i < 7; i += 1) {
+      expect(
+        closeToColor(pixels[i]!, TUNNEL_PURPLE, 12),
+        `tunnel edge ${i}: ${pixels[i]}`,
+      ).toBe(true);
+    }
+    expect(
+      closeToColor(pixels[7]!, veiledGrass({ x: 11, y: 7 }), 12),
+      `no phantom tunnel south of endpoint: ${pixels[7]}`,
+    ).toBe(true);
+  };
+  await checkTunnelSeams(seamJoinProbes);
+  await checkTunnelSeams(seamInsideProbes);
+
+  // Verify the dashed core gaps and flank expose the white casing, while
+  // straight, T-junction, corner, and endpoint centers show purple core.
+  const tunnelDetail = await sampleTilePixels(page, [
+    { tile: { x: 8, y: 6 }, dx: 0, dy: 0 },
+    { tile: { x: 9, y: 6 }, dx: 0, dy: 0 },
+    { tile: { x: 11, y: 6 }, dx: 0, dy: 0 },
+    { tile: { x: 11, y: 7 }, dx: 0, dy: 0 },
+    { tile: { x: 8, y: 6 }, dx: 8, dy: 0 },
+    { tile: { x: 11, y: 7 }, dx: 0, dy: -8 },
+    { tile: { x: 8, y: 6 }, dx: 0, dy: 5.5 },
+  ]);
+  for (let i = 0; i < 4; i += 1) {
+    expect(
+      closeToColor(tunnelDetail[i]!, TUNNEL_PURPLE, 12),
+      `tunnel center ${i}: ${tunnelDetail[i]}`,
+    ).toBe(true);
+  }
+  for (let i = 4; i < 7; i += 1) {
+    expect(
+      closeToColor(tunnelDetail[i]!, TUNNEL_CASING, 12),
+      `tunnel casing ${i}: ${tunnelDetail[i]}`,
+    ).toBe(true);
+  }
 
   // Max zoom alone does not prove badge scale: measure both tinted rim axes.
   // The opaque rim diameter is 144 of 192 source texels (72 CSS px), with the
-  // antialiased alpha bbox reaching 75 CSS px.
+  // antialiased alpha bbox reaching 75 CSS px. Switch back to Select first so
+  // the bus badge is at full strength instead of underground faintness.
+  await selectTool(page, "select");
+  await page.mouse.move(1, 1);
+  await settleLayout(page);
   for (const [label, tile, matches] of [
     ["bus", stops[0], redRim],
     ["metro", stations[0], blueRim],
@@ -621,15 +726,11 @@ export async function expectTransitSpriteScene(
     ).toBe(true);
   }
 
-  // Place each join at N+0.6 device pixels so pixel N's center lies 0.1px
-  // inside the west/north asset's edge, where linear filtering sees its
-  // gutter. Covers every join in the scene — straight|straight (two),
-  // straight|corner-endpoint, and the corner|endpoint vertical join —
-  // because each pairs different assets/rotations whose edge texels need
-  // not fail together. centreOn adds half a tile to the point on BOTH axes,
-  // so the point passed below subtracts it back — otherwise repeated joins
-  // drift the view half a tile per join and later probes leave the board.
-  // Each join re-derives its shift from the live transform.
+  // Place each tunnel join at N+0.6 device pixels while underground so both
+  // sides meet cleanly across the tile boundary with no gap.
+  await selectBuildLeaf(page, "transit", "track");
+  await page.mouse.move(1, 1);
+  await settleLayout(page);
   const expectFractionalJoin = async (join: {
     axis: "x" | "y";
     edgeWorld: number;
@@ -683,7 +784,7 @@ export async function expectTransitSpriteScene(
     );
     for (const [index, pixel] of joinPixels.entries()) {
       expect(
-        closeToColor(pixel, [222, 198, 163], 4),
+        closeToColor(pixel, TUNNEL_PURPLE, 4),
         `fractional join ${join.axis}=${join.edgeWorld} step ${index}: ${pixel}`,
       ).toBe(true);
     }
@@ -696,30 +797,9 @@ export async function expectTransitSpriteScene(
   ]) {
     await expectFractionalJoin(join);
   }
-
-  // Tile (11,7) hashes to a tree centered at approximately (+2,+1.4),
-  // with a +3/+3 shadow. Track suppresses both across their old footprint.
-  const obstructionPixels = await sampleTilePixels(page, [
-    { tile: { x: 11, y: 7 }, dx: 2, dy: 6 },
-    { tile: { x: 11, y: 7 }, dx: 5, dy: 7 },
-  ]);
-  for (const pixel of obstructionPixels) {
-    expect(
-      closeToColor(pixel, grassRgb({ x: 11, y: 7 }), 12),
-      `no tree or shadow: ${pixel}`,
-    ).toBe(true);
-  }
-
-  // The rotated west-half endpoint uses source texel x≈16 (brown sleeper),
-  // not texel x≈32 from squeezing the full straight image into half a tile.
-  const [half] = await sampleTilePixels(page, [
-    { tile: { x: 11, y: 7 }, dx: 0, dy: -13.33 },
-  ]);
-  expect(
-    closeToColor(half!, [154, 123, 94], 35),
-    `half rail sleeper: ${half}`,
-  ).toBe(true);
-  expect(closeToColor(half!, [222, 198, 163], 30)).toBe(false);
+  await selectTool(page, "select");
+  await page.mouse.move(1, 1);
+  await settleLayout(page);
 
   await expectMetroBadge(page, [40, 103, 178], 35);
   await expectRoadsideStopAnchors(page, stops);
