@@ -11,7 +11,9 @@ Each checkpoint ends with its own tests green. The full gate runs once, at the e
 
 ### CP1 — Track and stations in the core (D1, D2, D5)
 
-- [ ] `transit.rs`: track on any tile inside the map. Stations on empty land with track below.
+- [ ] `transit.rs`: track on any tile inside the map. Stations on empty land with track below, and not on a bus stop. What is on the tile is checked before track. `buildings.rs` has a second copy of the station rule, so change both.
+- [ ] The code `stationNeedsEmptyLand` in `rejection.rs` and `types.ts`, with its message and its short form at the cursor in `rejectionMessages.ts`.
+- [ ] `placementValidation.ts` and the growth hint in `runtimeSelectors.ts`: the same rules and the same order as the core.
 - [ ] Remove the track conditions from zoning, buildings, growth, stop anchors, roundabouts and junction forming, and from the load checks in `persistence/`. `track_conflicts_with_structure` goes away.
 - [ ] `persistence/`: loading refuses a station that isn't on empty land with track.
 - [ ] Remove the single-tile `layTrack` action.
@@ -19,32 +21,33 @@ Each checkpoint ends with its own tests green. The full gate runs once, at the e
 - [ ] Rust tests:
   - one stroke under a building, a junction, a roundabout, a stop and water lays and charges every new tile, and the city loads again;
   - each kind of surface build works on tiles with track, and city growth builds there;
-  - a station is refused on a street and without track;
+  - a station is refused on a street with track and without it, both times with the new code, and on a house without track the house is named;
+  - a station is refused on a bus stop above track, and `placementParity.test.ts` checks the same tile;
   - a metro line under buildings runs and carries riders, and keeps running after save and load.
-- [ ] Replace the old tests. In the trial 19 core tests failed. Most state the old rules: delete or turn them around. Some only place a station on a street in their setup: move it beside the street.
+- [ ] Replace the old tests. In the trial 19 core tests failed. Most state the old rules: delete or turn them around. Some only place a station on a street in their setup: move it beside the street. `driving_side_mirror_tests.rs` and `model_wire_format.rs` also use the removed action and the schema number.
 
 ### CP2 — Remove track (D3)
 
-- [ ] `transit.rs`, `intent.rs`, `engine.rs`, `preview.rs`, `build_undo.rs`: the `removeTrack` action, its preview, and its place beside Demolish for Undo. Demolish no longer touches track.
-- [ ] `rejection.rs`: the blocked reason `station`, with its text in `rejectionMessages.ts`. Also the text for a station on a street.
-- [ ] The wire types and the drag tool in TypeScript. Still nine backend methods.
-- [ ] `buildGroups.ts` and `BuildPanel.svelte`: the item after Track, with the Track picture and a red cross badge. Key 2, so the later items move by one and the hint says 1–5. T stays for Track. The active badge says "Removing".
+- [ ] `transit.rs`, `intent.rs`, `engine.rs`, `preview.rs`, `build_undo.rs`: the `removeTrack` action, its preview, and its place beside Demolish for Undo. Demolish no longer touches track. `preview.rs` has its own list of removals that don't name a cause: add the action there too.
+- [ ] `rejection.rs`: the blocked reason `station`, set by `removeTrack` itself and not by the general search for what is in the way. Text in `rejectionMessages.ts`.
+- [ ] The wire types, and the drag tool everywhere Demolish's drag is listed: `createGameHost.ts`, `uiState.ts`, `roadMutations.ts` and `createGameRuntime.ts`. A single click or tap removes one tile. Still nine backend methods.
+- [ ] `overlayBatch.ts` and `mapTextOverlay.ts`: the preview is red like Demolish's, and plain hovering shows no refusal.
+- [ ] `buildGroups.ts` and `BuildPanel.svelte`: the item after Track, with the Track picture (there is no file of its own to look up) and a red cross badge. It says "1×1 · Free". Key 2, so the later items move by one and the hint says 1–5. T stays for Track. The active badge says "Removing".
 - [ ] Texts: Track's description, and the message for a single tap, which still says to avoid buildings and junctions.
-- [ ] Tests: Demolish across a street, a house and a stop above a tunnel leaves all track; Remove track leaves the surface; track under a station stays; the preview names the line that breaks; Undo after Remove track has nothing to undo.
+- [ ] Tests: Demolish across a street, a house and a stop above a tunnel leaves all track; Remove track leaves the surface; track under a station stays; the preview names the line that breaks; a drag over water or a house without track doesn't speak of building; the preview is red; one click removes one tile; Undo after Remove track has nothing to undo.
 
 ### CP3 — The underground view (D4)
 
 - [ ] `src/render/webgpu/`: one new module with the question "is the view on?" and the drawing of veil and tunnels. `overlayBatch.ts` draws it below previews and lines.
-- [ ] `transitBatch.ts` and `vehicleInstances.ts`: the strengths from the table in the spec. The key that decides when lines are drawn again has to include the view.
-- [ ] `mapBatch.ts`, `spriteLayers.ts`, `spriteAtlas.ts`: no rail pictures. Delete the two files and their lines in the art README.
-- [ ] `placementValidation.ts` and the growth hint in `runtimeSelectors.ts`: the same rules as the core. `placementParity.test.ts` compares them.
-- [ ] `overlayBatch.ts`: a Track preview doesn't mark existing track red.
-- [ ] Tests: the view for each tool and for a metro draft, and off for a bus draft and a selected metro line; line and train strengths; lines are drawn again when only the tool changes; the tunnel joins straight, corner, T and single tiles; the Canvas2D fallback draws the same batch.
+- [ ] `transitBatch.ts` and `vehicleInstances.ts`: the strengths and the order of rules from the spec. Stop faces and the marks at stops have their own strength today, and station rings take that of their line, so each needs its own change. The key that decides when lines are drawn again has to include the view.
+- [ ] `mapBatch.ts`, `spriteLayers.ts`, `spriteAtlas.ts`: no rail pictures, and no special case for rail edges in the atlas. Delete the two files and their lines in the art README. Tests that count atlas layers or expect rails change with it: `spriteAtlas`, `webgpuMapBatch`, `webgpuOverlayBatch` and `webGpuHost`.
+- [ ] `overlayBatch.ts`: a Track preview doesn't mark existing track red, and still marks tiles the money doesn't reach.
+- [ ] Tests: the view for each tool and for a metro draft, and off for a bus draft and a selected metro line; line and train strengths; with a bus line selected underground, all of it is very faint and the metro is not; stations at full strength with any line selected, in both views; lines are drawn again when only the tool changes; the tunnel joins straight, corner, T and single tiles; the Canvas2D fallback draws the same batch.
 
 ### CP4 — Docs and full gate
 
 - [ ] `CLAUDE.md` and `docs/architecture.md`: track is below the surface and nothing blocks it, stations need empty land, Demolish and Remove track, the underground view, schema 23 and the v18 stores.
-- [ ] The new Playwright flow (acceptance 2), and the existing metro flows in `routes.spec.ts`, `trackTouch.spec.ts` and `mapSprites.spec.ts` adjusted to the new rules.
+- [ ] The new Playwright flow (acceptance 2), and the existing metro flows in `routes.spec.ts`, `trackTouch.spec.ts`, `mapSprites.spec.ts` and `canvasFallback.spec.ts` adjusted to the new rules. The last two share `transitSpriteScene.ts` and `oneWayTrackArrows.ts`: rail checks become tunnel checks, and the test for one-way arrows above rails goes, because nothing is drawn over them now.
 - [ ] Run the full local gate once: check, lint, format, unit tests, build, Playwright, and the Rust workspace tests, clippy and format. Playwright doesn't run on pull requests, so the local run is the one that counts.
 
 ## Risks
@@ -52,6 +55,7 @@ Each checkpoint ends with its own tests green. The full gate runs once, at the e
 | Risk | Mitigation |
 | --- | --- |
 | A surface rule still refuses a tile with track. | CP1 builds every kind of thing above track. The parity test covers the TypeScript copy. |
+| A new way to place two things on one tile makes a city that can't be loaded. | The core test for a station on a stop, and the parity test. |
 | Lines keep the strength of the old view after a tool change. | The key for drawing lines includes the view, with a test for it. |
 | The player doesn't find the tunnels in the normal view. | Lines and trains stay visible, only fainter, and the Track tool shows every tunnel. |
 
@@ -63,7 +67,7 @@ An agent runs all checks through automated suites and browser MCP tools. The bro
 2. **Browser flow (Playwright, real WASM):** on a New City with the West End map and Standard money:
    - Drag Track from (2, 33) to (2, 20). No tile is refused, and the money falls by $7,000. Drag on to (50, 20): 48 new tiles for $24,000.
    - Drag from (26, 20) to (26, 8), under the houses at (26, 15) and (26, 19). The preview says $6,000 and shows no red tile, and the build costs the same.
-   - In a second city, the same but Creative, lay the same track and place stations at (6, 20), (23, 20) and (40, 20). One at (9, 20), on Bidwell Street, is refused with the text about empty land.
+   - In a second city, the same but Creative, lay the same track and place stations at (6, 20), (23, 20) and (40, 20). One at (9, 20), on Bidwell Street, is refused with the text about empty land. So is one at (9, 23), a street tile without track.
    - Create and run a metro line over the three stations. Let a day pass with `runtime.tick`. Trips were finished, and the line is not broken.
    - Demolish the house at (26, 19) and the street tile at (15, 20). The track count is the same, and the line still runs.
    - Place a house and a bus stop on free tiles above the track.
